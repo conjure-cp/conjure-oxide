@@ -18,7 +18,7 @@ use conjure_cp::{
         eval_constant,
         serde::{HasId, ObjId},
     },
-    bug, into_matrix_expr,
+    into_matrix_expr,
     rule_engine::{
         ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
     },
@@ -333,8 +333,7 @@ fn expand_ac_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applica
     }
 
     let mut symbols = symbols.clone();
-    let results = expand_native(comprehension, &mut symbols)
-        .unwrap_or_else(|e| bug!("native AC comprehension expansion failed: {e}"));
+    let results = expand_native(comprehension, &mut symbols).or(Err(RuleNotApplicable))?;
     let results = simplify_expanded_ac_results(results, ac_operator_kind);
 
     Ok(RuleEffect::with_symbols(
