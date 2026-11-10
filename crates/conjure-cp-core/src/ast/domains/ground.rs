@@ -557,6 +557,11 @@ impl GroundDomain {
         }
     }
 
+    /// Enumerates the values of a supported finite domain.
+    ///
+    /// Returns [`DomainOpError::EnumerationUnsupported`] for domain kinds whose
+    /// enumeration is not implemented, and [`DomainOpError::Unbounded`] when a
+    /// finite bound is required.
     pub fn values(&self) -> Result<Box<dyn Iterator<Item = Literal>>, DomainOpError> {
         match self {
             GroundDomain::Empty(_) => Ok(Box::new(vec![].into_iter())),
@@ -665,10 +670,7 @@ impl GroundDomain {
             }
             GroundDomain::Sequence(attrs, inner_dom) => {
                 if attrs.jectivity != JectivityAttr::None {
-                    // Injective/surjective/bijective sequence enumeration is not yet needed by any
-                    // in-scope case (the two exhaustive tests using it are deferred pending enum
-                    // support), so it is left unimplemented rather than guessed at untested.
-                    todo!("Enumerating jective sequence domains is not yet supported")
+                    return Err(DomainOpError::EnumerationUnsupported("jective sequence"));
                 }
 
                 let min_sz = attrs.size.low().copied().unwrap_or(0).max(0);
@@ -698,13 +700,9 @@ impl GroundDomain {
                         .map(|elems| Literal::AbstractLiteral(AbstractLiteral::Set(elems))),
                 ))
             }
-            GroundDomain::MSet(..) => todo!("Enumerating multi-set domains is not yet supported"),
-            GroundDomain::Function(..) => {
-                todo!("Enumerating function domains is not yet supported")
-            }
-            GroundDomain::Relation(..) => {
-                todo!("Enumerating relation domains is not yet supported")
-            }
+            GroundDomain::MSet(..) => Err(DomainOpError::EnumerationUnsupported("multi-set")),
+            GroundDomain::Function(..) => Err(DomainOpError::EnumerationUnsupported("function")),
+            GroundDomain::Relation(..) => Err(DomainOpError::EnumerationUnsupported("relation")),
             GroundDomain::Partition(attr, inner_dom) => {
                 let elements: Vec<Literal> = inner_dom.values()?.collect();
                 let n = elements.len();
