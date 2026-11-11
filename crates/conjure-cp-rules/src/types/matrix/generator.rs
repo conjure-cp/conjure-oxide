@@ -13,6 +13,16 @@ fn lower_matrix_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicatio
     let Expr::Comprehension(metadata, comprehension) = expr else {
         return Err(RuleNotApplicable);
     };
+    // Substituting into a later generator's dependent domain needs separate handling.
+    if comprehension
+        .qualifiers
+        .iter()
+        .filter(|qualifier| !matches!(qualifier, ComprehensionQualifier::Condition(_)))
+        .count()
+        != 1
+    {
+        return Err(RuleNotApplicable);
+    }
     let (index, old_ptr, source, index_domain) = comprehension
         .qualifiers
         .iter()
