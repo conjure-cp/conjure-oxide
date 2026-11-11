@@ -1,6 +1,6 @@
 use conjure_cp::ast::{
-    Atom, DeclarationPtr, DomainPtr, Expression as Expr, Metadata, Moo, Reference, SymbolTable,
-    comprehension::ComprehensionQualifier,
+    AbstractLiteral, Atom, DeclarationPtr, DomainPtr, Expression as Expr, Metadata, Moo, Reference,
+    SymbolTable, comprehension::ComprehensionQualifier,
 };
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
@@ -20,6 +20,13 @@ fn lower_matrix_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicatio
         .filter(|qualifier| !matches!(qualifier, ComprehensionQualifier::Condition(_)))
         .count()
         != 1
+    {
+        return Err(RuleNotApplicable);
+    }
+    if has_embedded_domain(&comprehension.return_expression)
+        || comprehension.qualifiers.iter().any(|qualifier| {
+            matches!(qualifier, ComprehensionQualifier::Condition(condition) if has_embedded_domain(condition))
+        })
     {
         return Err(RuleNotApplicable);
     }
@@ -82,4 +89,18 @@ fn indexed_source(source: &Expr) -> Option<(Expr, DomainPtr)> {
     };
     index.length().ok()?;
     Some((source.clone(), index.clone().into()))
+}
+
+/// Domain bounds need substitution beyond the expression traversal used here.
+fn has_embedded_domain(expression: &Expr) -> bool {
+    expression.any_expression(|candidate| match candidate {
+        Expr::Comprehension(..)
+        | Expr::InDomain(..)
+        | Expr::TypeAnnotation(..)
+        | Expr::DomainAnnotation(..) => true,
+        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(_, domain)) => {
+            domain.as_ground().is_none()
+        }
+        _ => false,
+    })
 }
