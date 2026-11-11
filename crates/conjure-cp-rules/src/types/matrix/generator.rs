@@ -32,8 +32,8 @@ fn lower_matrix_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicatio
                 return None;
             };
             let source = ptr.as_quantified_expr()?;
-            let index_domain = outer_index_domain(&source)?;
-            Some((index, ptr.clone(), (*source).clone(), index_domain))
+            let (source, index_domain) = indexed_source(&source)?;
+            Some((index, ptr.clone(), source, index_domain))
         })
         .ok_or(RuleNotApplicable)?;
 
@@ -69,10 +69,10 @@ fn lower_matrix_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicatio
     )))
 }
 
-/// Follow lettings to recover a literal list's finite index bounds.
-fn outer_index_domain(source: &Expr) -> Option<DomainPtr> {
+/// Follow a source letting before indexing its matrix value.
+fn indexed_source(source: &Expr) -> Option<(Expr, DomainPtr)> {
     if let Expr::Atomic(_, Atom::Reference(reference)) = source
-        && let Some(result) = reference.with_resolved_expression(outer_index_domain)
+        && let Some(result) = reference.with_resolved_expression(indexed_source)
     {
         return result;
     }
@@ -81,5 +81,5 @@ fn outer_index_domain(source: &Expr) -> Option<DomainPtr> {
         return None;
     };
     index.length().ok()?;
-    Some(index.clone().into())
+    Some((source.clone(), index.clone().into()))
 }
