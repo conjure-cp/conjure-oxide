@@ -2,6 +2,7 @@ language Essence 1.3
 $ Witnesses must come from their computed collection, not its value-domain envelope.
 find values : matrix indexed by [int(1)] of int(0..1)
 find target : int(0..1)
+find constant_choice : int(0..2)
 find collection : set (size 1) of int(0..1)
 find offset : int(1..2)
 letting witnesses be [offset, offset+2]
@@ -9,5 +10,6 @@ find answer : int(1..4)
 such that
     or([matrix_witness = target | matrix_witness <- values]),
     or([set_witness = 1 | set_witness <- collection]),
+    or([constant_witness = constant_choice | constant_witness <- {0, 2}]),
     or([answer = letting_witness | letting_witness <- witnesses]),
     exists domain_witness : int(0..1) . domain_witness = target
