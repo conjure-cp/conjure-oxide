@@ -6,6 +6,6 @@ for solver in minion sat; do
         if [ "$model" = parameter ]; then
             set -- "$@" weight.param
         fi
-        conjure-oxide --parser=tree-sitter --solver="$solver" --solver-timeout=5s solve "$@"
+        conjure-oxide --solver="$solver" --solver-timeout=5s solve "$@"
     done
 done
