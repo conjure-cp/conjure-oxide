@@ -580,6 +580,9 @@ pub(super) fn sequences(
         return Err(DomainOpError::Unbounded);
     }
     let (minimum, maximum) = bounds(&attrs.size, injective.then_some(usize::MAX))?;
+    if minimum > maximum {
+        return Ok(Box::new(std::iter::empty()));
+    }
     let inner = inner.clone();
     let attribute = attrs.jectivity.clone();
     Ok(Box::new(
