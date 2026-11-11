@@ -1,0 +1,11 @@
+language Essence 1.3
+$ Existential witnesses must come from each computed collection.
+find values : matrix indexed by [int(1)] of int(0..1)
+find target, left, right : int(0..1)
+find offset : int(1..2)
+letting witnesses be [offset, offset+2]
+find answer : int(1..4)
+such that
+    or([witness = target | witness <- values]),
+    exists witness in {left,right} . witness = 1,
+    or([answer = witness | witness <- witnesses])

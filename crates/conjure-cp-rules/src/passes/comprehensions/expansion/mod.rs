@@ -552,6 +552,13 @@ fn rewrite_exists_comprehension_to_constraints(
     comprehension: &Comprehension,
     symbols: &mut SymbolTable,
 ) -> Option<Vec<Expr>> {
+    // Expression generators carry source membership, not just a value domain.
+    if comprehension.qualifiers.iter().any(|qualifier| {
+        matches!(qualifier, ComprehensionQualifier::ExpressionGenerator { .. })
+    }) {
+        return None;
+    }
+
     let quantified_declarations = quantified_declarations(comprehension)?;
 
     let mut replacements_by_id: HashMap<ObjId, DeclarationPtr> = HashMap::new();
