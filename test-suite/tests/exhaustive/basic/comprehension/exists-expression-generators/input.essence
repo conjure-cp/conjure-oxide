@@ -1,11 +1,13 @@
 language Essence 1.3
-$ Existential witnesses must come from each computed collection.
+$ Witnesses must come from their computed collection, not its value-domain envelope.
 find values : matrix indexed by [int(1)] of int(0..1)
-find target, left, right : int(0..1)
+find target : int(0..1)
+find collection : set (size 1) of int(0..1)
 find offset : int(1..2)
 letting witnesses be [offset, offset+2]
 find answer : int(1..4)
 such that
-    or([witness = target | witness <- values]),
-    exists witness in {left,right} . witness = 1,
-    or([answer = witness | witness <- witnesses])
+    or([matrix_witness = target | matrix_witness <- values]),
+    or([set_witness = 1 | set_witness <- collection]),
+    or([answer = letting_witness | letting_witness <- witnesses]),
+    exists domain_witness : int(0..1) . domain_witness = target
