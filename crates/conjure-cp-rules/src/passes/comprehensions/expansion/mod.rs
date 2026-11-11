@@ -554,7 +554,10 @@ fn rewrite_exists_comprehension_to_constraints(
 ) -> Option<Vec<Expr>> {
     // Expression generators carry source membership, not just a value domain.
     if comprehension.qualifiers.iter().any(|qualifier| {
-        matches!(qualifier, ComprehensionQualifier::ExpressionGenerator { .. })
+        matches!(
+            qualifier,
+            ComprehensionQualifier::ExpressionGenerator { .. }
+        )
     }) {
         return None;
     }

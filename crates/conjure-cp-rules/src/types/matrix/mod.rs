@@ -3,6 +3,7 @@ mod bubble;
 mod comparison;
 mod components;
 mod flatten;
+mod generator;
 mod indexed_flatten;
 mod packed;
 mod remove_dimension;
