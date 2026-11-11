@@ -3,20 +3,33 @@
 use crate::ast::{Atom, Expression, Metadata, Model, Moo, Reference};
 use crate::bug;
 
-/// Introduces an auxiliary find variable for a non-atomic optimisation objective and links it
-/// with an aux declaration constraint.
+/// Introduces an auxiliary find variable for an objective that is not a find reference,
+/// and links it with an auxiliary declaration constraint.
 ///
-/// Objectives that are already atoms (for example `minimising z`) are left unchanged.
+/// Objectives that already refer to find variables (for example `minimising z`) are unchanged.
+/// Only the objective's head alias chain is followed; its operands retain their references.
 pub fn introduce_objective_auxiliary(mut model: Model) -> Model {
     let Some(objective) = model.objective.as_ref() else {
         return model;
     };
 
-    if matches!(&objective.expression, Expression::Atomic(_, _)) {
+    let mut expr = objective.expression.clone();
+    while let Expression::Atomic(_, Atom::Reference(reference)) = &expr
+        && let Some(body) = reference.resolve_expression()
+    {
+        expr = body;
+    }
+    if matches!(
+        &expr,
+        Expression::Atomic(_, Atom::Reference(reference)) if reference.ptr().as_find().is_some()
+    ) {
+        model
+            .objective
+            .as_mut()
+            .expect("objective is present")
+            .expression = expr;
         return model;
     }
-
-    let expr = objective.expression.clone();
 
     let Some(domain) = expr.domain_of() else {
         bug!(

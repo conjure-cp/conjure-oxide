@@ -1749,8 +1749,24 @@ impl Expression {
     /// It is generally undefined to edit the length of a matrix unless it is a list (as defined by
     /// [`Expression::unwrap_list`]). Users of this function should ensure that, if the matrix is
     /// reconstructed, the index domain and the number of elements in the matrix remain the same.
+    /// Value-letting aliases are followed without changing their declarations.
     pub fn unwrap_matrix_unchecked(self) -> Option<(Vec<Expression>, DomainPtr)> {
+        fn from_borrowed(expr: &Expression) -> Option<(Vec<Expression>, DomainPtr)> {
+            match expr {
+                Expression::Atomic(_, Atom::Reference(reference)) => {
+                    reference.with_resolved_expression(from_borrowed).flatten()
+                }
+                Expression::TypeAnnotation(_, inner, _)
+                | Expression::DomainAnnotation(_, inner, _) => from_borrowed(inner),
+                // Only copy a matrix that escapes the declaration's read lock.
+                _ if expr.is_matrix_literal() => expr.clone().unwrap_matrix_unchecked(),
+                _ => None,
+            }
+        }
         match self {
+            Expression::Atomic(_, Atom::Reference(reference)) => {
+                reference.with_resolved_expression(from_borrowed).flatten()
+            }
             Expression::TypeAnnotation(_, expr, _) | Expression::DomainAnnotation(_, expr, _) => {
                 Moo::unwrap_or_clone(expr).unwrap_matrix_unchecked()
             }
