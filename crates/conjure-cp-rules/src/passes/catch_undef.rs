@@ -70,10 +70,27 @@ fn catch_undef_total(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 fn bubble_parts(expr: &Expr) -> Option<(Expr, Expr)> {
     fn inspect(expr: &Expr, resolving: &mut HashSet<ObjId>) -> Option<(Expr, Expr)> {
         match expr {
-            Expr::Bubble(_, value, condition) => Some((
-                Moo::unwrap_or_clone(Moo::clone(value)),
-                Moo::unwrap_or_clone(Moo::clone(condition)),
-            )),
+            Expr::Bubble(_, value, condition) => {
+                if is_total_resolving_lettings(value) {
+                    Some((
+                        Moo::unwrap_or_clone(Moo::clone(value)),
+                        Moo::unwrap_or_clone(Moo::clone(condition)),
+                    ))
+                } else {
+                    // Wait for every partial child to reach the bubble head before consuming it.
+                    let (value, inner_condition) = inspect(value, resolving)?;
+                    Some((
+                        value,
+                        Expr::And(
+                            Metadata::new(),
+                            Moo::new(matrix_expr![
+                                inner_condition,
+                                Moo::unwrap_or_clone(Moo::clone(condition))
+                            ]),
+                        ),
+                    ))
+                }
+            }
             Expr::Atomic(_, Atom::Reference(reference)) => {
                 let id = reference.id();
                 if !resolving.insert(id.clone()) {
