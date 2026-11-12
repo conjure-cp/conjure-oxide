@@ -1298,11 +1298,27 @@ impl Domain {
         Err(DomainOpError::NotGround)
     }
 
+    /// Get the iterator element domain, following domain lettings without grounding bounds.
     pub fn element_domain(&self) -> Option<DomainPtr> {
-        match self {
-            Domain::Ground(gd) => gd.element_domain().map(DomainPtr::from),
-            Domain::Unresolved(ud) => ud.element_domain(),
+        fn element(
+            domain: &Domain,
+            seen: &mut HashSet<crate::ast::serde::ObjId>,
+        ) -> Option<DomainPtr> {
+            match domain {
+                Domain::Ground(ground) => ground.element_domain().map(DomainPtr::from),
+                Domain::Unresolved(unresolved) => match unresolved.as_ref() {
+                    UnresolvedDomain::Reference(reference) => {
+                        if !seen.insert(reference.id()) {
+                            return None;
+                        }
+                        let body = reference.ptr().as_domain_letting()?;
+                        element(body.as_ref(), seen)
+                    }
+                    _ => unresolved.element_domain(),
+                },
+            }
         }
+        element(self, &mut HashSet::new())
     }
 }
 
