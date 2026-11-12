@@ -161,7 +161,7 @@ fn prepare_ac_generator_model(
     (generator_model, useful)
 }
 
-/// Skip return-value pruning for nested comprehensions or aliases to shadowed declarations.
+/// Skip return-value pruning for nested comprehensions, shadowed declarations or partial value lettings.
 fn requires_plain_expansion(
     expr: &Expression,
     symbols: &SymbolTable,
@@ -193,7 +193,9 @@ fn requires_plain_expansion(
         return true;
     }
     while let Some(reference) = pending.pop() {
-        if reference.with_resolved_expression(|body| inspect(body, &mut pending)) == Some(true) {
+        if reference.with_resolved_expression(|body| !body.is_safe() || inspect(body, &mut pending))
+            == Some(true)
+        {
             return true;
         }
     }
