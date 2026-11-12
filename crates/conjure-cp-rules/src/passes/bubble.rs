@@ -137,6 +137,22 @@ fn bubbled_value_letting(reference: &Reference) -> Option<(Expression, Expressio
     ))
 }
 
+/// An empty minimum or maximum is undefined, including under `catchUndef`.
+#[register_rule("Bubble", 6000, [Min, Max])]
+fn empty_extremum_is_undefined(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
+    let (Expression::Min(_, elements) | Expression::Max(_, elements)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if elements.list_len() != Some(0) {
+        return Err(RuleNotApplicable);
+    }
+    Ok(RuleEffect::pure(Expression::Bubble(
+        Metadata::new(),
+        Moo::new(0.into()),
+        Moo::new(false.into()),
+    )))
+}
+
 // Bubble applications
 
 /// Converts an unsafe division to a safe division with a bubble condition.

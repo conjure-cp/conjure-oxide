@@ -157,7 +157,13 @@ fn expand_nested_comprehensions(
             return Ok(expr);
         }
         let results = expand_native(comprehension.as_ref().clone(), parent_symbols)?;
-        return Ok(into_matrix_expr!(results));
+        let expanded = super::guard_extremum_presence(comprehension, into_matrix_expr!(results));
+        // A dependent witness must expand before the surrounding generator binding expires.
+        return if matches!(expanded, Expression::Bubble(..)) {
+            expand_nested_comprehensions(expanded, parent_symbols)
+        } else {
+            Ok(expanded)
+        };
     }
 
     let children = expr

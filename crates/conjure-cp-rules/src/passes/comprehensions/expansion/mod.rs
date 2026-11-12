@@ -253,6 +253,30 @@ fn simplify_expanded_ac_results(results: Vec<Expr>, ac_operator: ACOperatorKind)
     }
 }
 
+/// Keep filtered min/max partial when every generated element is excluded.
+pub(super) fn guard_extremum_presence(comprehension: &Comprehension, expanded: Expr) -> Expr {
+    if !matches!(
+        comprehension.skip_operator,
+        Some(ACOperatorKind::Min | ACOperatorKind::Max)
+    ) {
+        return expanded;
+    }
+    let condition = if expanded.list_len() == Some(0) {
+        false.into()
+    } else if comprehension.qualifiers.iter().any(|qualifier| {
+        matches!(qualifier, ComprehensionQualifier::Condition(condition) if eval_constant(condition).is_none())
+    }) {
+        // Count presence using the same generators and filters, independently of tail values.
+        let mut present = comprehension.clone();
+        present.return_expression = true.into();
+        present.skip_operator = Some(ACOperatorKind::Or);
+        Expr::Or(Metadata::new(), Moo::new(Expr::Comprehension(Metadata::new(), Moo::new(present))))
+    } else {
+        return expanded;
+    };
+    Expr::Bubble(Metadata::new(), Moo::new(expanded), Moo::new(condition))
+}
+
 /// Rewrite top-level `exists` comprehensions into constraints over fresh auxiliary `find`s.
 ///
 /// `exists` is represented as `or([comprehension])`. The quantified variables become
@@ -368,7 +392,7 @@ fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applicatio
     let mut symbols = symbols.clone();
     let comprehension_domain = comprehension.domain_of();
     let skip_operator = comprehension.skip_operator;
-    let results = expand_native(comprehension, &mut symbols).or(Err(RuleNotApplicable))?;
+    let results = expand_native(comprehension.clone(), &mut symbols).or(Err(RuleNotApplicable))?;
     let results = match skip_operator {
         Some(op) => simplify_expanded_ac_results(results, op),
         None => results,
@@ -380,6 +404,7 @@ fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applicatio
         }
         _ => expanded,
     };
+    let expanded = guard_extremum_presence(&comprehension, expanded);
     Ok(RuleEffect::with_symbols(expanded, symbols))
 }
 
@@ -435,15 +460,16 @@ fn expand_comprehension_via_solver(expr: &Expr, symbols: &SymbolTable) -> Applic
         Err(e) => {
             debug!(why=%e, "via-solver comprehension expansion failed, falling back to native expansion");
             let mut symbols = symbols.clone();
-            let results = expand_native(comprehension, &mut symbols).or(Err(RuleNotApplicable))?;
+            let results =
+                expand_native(comprehension.clone(), &mut symbols).or(Err(RuleNotApplicable))?;
             return Ok(RuleEffect::with_symbols(
-                into_matrix_expr!(results),
+                guard_extremum_presence(&comprehension, into_matrix_expr!(results)),
                 symbols,
             ));
         }
     };
     Ok(RuleEffect::with_symbols(
-        into_matrix_expr!(results),
+        guard_extremum_presence(&comprehension, into_matrix_expr!(results)),
         symbols.clone(),
     ))
 }

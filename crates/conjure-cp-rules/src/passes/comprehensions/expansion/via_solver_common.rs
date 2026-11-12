@@ -252,7 +252,13 @@ fn expand_nested_comprehensions(expr: Expression) -> Result<Expression, SolverEr
         return Ok(expr);
     }
 
-    Ok(into_matrix_expr!(expand_via_solver(comprehension)?))
+    let expanded = into_matrix_expr!(expand_via_solver(comprehension.clone())?);
+    let expanded = super::guard_extremum_presence(&comprehension, expanded);
+    if matches!(expanded, Expression::Bubble(..)) {
+        expand_nested_comprehensions(expanded)
+    } else {
+        Ok(expanded)
+    }
 }
 
 /// Instantiates the held-back guards under the bindings currently in force.
