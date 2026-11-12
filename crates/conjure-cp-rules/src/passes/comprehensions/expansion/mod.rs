@@ -632,7 +632,8 @@ fn quantified_declarations(comprehension: &Comprehension) -> Option<Vec<Declarat
         .collect()
 }
 
-fn replace_declaration_ptrs_in_expr(
+/// Rebind references in an expression, including the bodies and guards of nested comprehensions.
+pub(crate) fn replace_declaration_ptrs_in_expr(
     expr: Expr,
     replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
     replacements_by_name: &HashMap<Name, DeclarationPtr>,

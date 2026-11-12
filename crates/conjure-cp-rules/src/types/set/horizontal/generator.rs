@@ -1,4 +1,6 @@
-use crate::passes::comprehensions::expansion::replace_declaration_ptrs_in_domain;
+use crate::passes::comprehensions::expansion::{
+    replace_declaration_ptrs_in_domain, replace_declaration_ptrs_in_expr,
+};
 use conjure_cp::ast::serde::HasId;
 use conjure_cp::ast::{
     Atom, DeclarationPtr, Expression as Expr, Metadata, Moo, ReturnType, SymbolTable, Typeable,
@@ -8,7 +10,6 @@ use conjure_cp::collections::{HashMap, HashMapExt};
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
-use uniplate::Biplate;
 
 /// Lower iteration over a set to finite-domain iteration guarded by membership.
 ///
@@ -62,19 +63,16 @@ fn lower_set_expression_generator(expr: &Expr, _: &SymbolTable) -> ApplicationRe
     // Each later qualifier sees the declarations introduced before it. If its
     // domain or source changes, rebind its uses in the remainder as well.
     let mut replacements = HashMap::from_iter([(old_ptr.id(), replacement.clone())]);
+    let by_name = HashMap::new();
     for qualifier in &mut comprehension.qualifiers[index + 1..] {
-        let rebind = |decl: DeclarationPtr| replacements.get(&decl.id()).cloned().unwrap_or(decl);
         let (ptr, updated) = match qualifier {
             ComprehensionQualifier::Generator { ptr } => {
                 let domain = ptr.domain().ok_or(RuleNotApplicable)?;
                 if domain.as_ground().is_some() {
                     continue;
                 }
-                let updated = replace_declaration_ptrs_in_domain(
-                    domain.clone(),
-                    &replacements,
-                    &HashMap::new(),
-                );
+                let updated =
+                    replace_declaration_ptrs_in_domain(domain.clone(), &replacements, &by_name);
                 if updated == domain {
                     continue;
                 }
@@ -83,7 +81,8 @@ fn lower_set_expression_generator(expr: &Expr, _: &SymbolTable) -> ApplicationRe
             }
             ComprehensionQualifier::ExpressionGenerator { ptr } => {
                 let source = (*ptr.as_quantified_expr().ok_or(RuleNotApplicable)?).clone();
-                let updated = source.transform_bi(&rebind);
+                let updated =
+                    replace_declaration_ptrs_in_expr(source.clone(), &replacements, &by_name);
                 if updated == source {
                     continue;
                 }
@@ -91,7 +90,7 @@ fn lower_set_expression_generator(expr: &Expr, _: &SymbolTable) -> ApplicationRe
                 (ptr, decl)
             }
             ComprehensionQualifier::Condition(guard) => {
-                *guard = guard.transform_bi(&rebind);
+                *guard = replace_declaration_ptrs_in_expr(guard.clone(), &replacements, &by_name);
                 continue;
             }
         };
@@ -100,11 +99,7 @@ fn lower_set_expression_generator(expr: &Expr, _: &SymbolTable) -> ApplicationRe
         *ptr = updated;
     }
     comprehension.return_expression =
-        comprehension
-            .return_expression
-            .transform_bi(&|decl: DeclarationPtr| {
-                replacements.get(&decl.id()).cloned().unwrap_or(decl)
-            });
+        replace_declaration_ptrs_in_expr(comprehension.return_expression, &replacements, &by_name);
     comprehension.qualifiers.splice(
         index..=index,
         [
