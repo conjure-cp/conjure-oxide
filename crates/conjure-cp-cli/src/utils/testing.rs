@@ -563,7 +563,7 @@ pub fn normalize_solutions_for_comparison(
         for (k, v) in updates {
             let v = match v {
                 Literal::AbstractLiteral(value) => {
-                    Literal::AbstractLiteral(normalize_set_literal_order(value))
+                    Literal::AbstractLiteral(normalize_literal_order(value))
                 }
                 value => value,
             };
@@ -595,8 +595,12 @@ fn solution_essence_cmp(
         .unwrap_or_else(|| lhs.len().cmp(&rhs.len()))
 }
 
-fn normalize_set_literal_order(value: AbstractLiteral<Literal>) -> AbstractLiteral<Literal> {
+fn normalize_literal_order(value: AbstractLiteral<Literal>) -> AbstractLiteral<Literal> {
     value.transform(&|value| match value {
+        AbstractLiteral::Record(mut fields) => {
+            fields.sort_by(|left, right| left.name.cmp(&right.name));
+            AbstractLiteral::Record(fields)
+        }
         AbstractLiteral::Set(mut members) => {
             members.sort_by(Literal::essence_cmp);
             AbstractLiteral::Set(members)
