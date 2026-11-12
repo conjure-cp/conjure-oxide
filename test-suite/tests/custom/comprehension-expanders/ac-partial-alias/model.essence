@@ -1,8 +1,9 @@
 language Essence 1.3
-find x : int(0..1)
-letting first be 2/x
+given offset, coefficient : int(-3..3)
+find x : int(offset..offset+1)
+letting first be coefficient/(x-offset)
 letting second be first
-find answer : int(0..2)
+find answer : int(-3..3)
 such that
-    x != 0,
-    answer = sum([second | i : int(1), x != 0])
+    x != offset,
+    answer = sum([second | i : int(1), x != offset])
