@@ -7,9 +7,10 @@ letting Mixed be domain tuple(I,bool)
 letting MixedAlias be domain Mixed
 letting Nested be domain tuple(Alias,I)
 letting NestedAlias be domain Nested
-find pair_sum, mixed_sum : int(0..100)
-find nested_sum : int(0..200)
+find pair : Alias
+find mixed : MixedAlias
+find nested : NestedAlias
 such that
-    pair_sum = sum([a+b | (a,b) : Alias]),
-    mixed_sum = sum([a+toInt(flag) | (a,flag) : MixedAlias]),
-    nested_sum = sum([p[1]+p[2]+c | (p,c) : NestedAlias])
+    pair[1] >= 1,
+    mixed[1] <= n,
+    nested[1][2] = pair[2]
