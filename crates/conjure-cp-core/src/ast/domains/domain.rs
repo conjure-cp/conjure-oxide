@@ -1359,6 +1359,16 @@ mod tests {
     }
 
     #[test]
+    fn union_discards_empty_integer_ranges() {
+        let empty = GroundDomain::Int(vec![Range::Bounded(10, 1)], None);
+        let nonempty = GroundDomain::Int(vec![Range::Single(5)], None);
+
+        assert_eq!(empty.union(&nonempty), Ok(nonempty.clone()));
+        assert_eq!(nonempty.union(&empty), Ok(nonempty));
+        assert_eq!(empty.union(&empty), Ok(GroundDomain::Int(vec![], None)));
+    }
+
+    #[test]
     fn union_dereferences_domain_lettings() {
         let declaration = DeclarationPtr::new_domain_letting(
             Name::user("Alias"),

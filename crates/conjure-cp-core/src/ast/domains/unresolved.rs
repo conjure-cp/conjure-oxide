@@ -243,6 +243,7 @@ impl UnresolvedDomain {
         }
     }
 
+    /// Evaluate symbolic bounds and resolve references to produce a ground domain.
     pub fn resolve(&self) -> Result<GroundDomain, DomainOpError> {
         match self {
             UnresolvedDomain::IntFromValues(expr) => {
@@ -264,9 +265,7 @@ impl UnresolvedDomain {
                 .map(|ranges| {
                     let ranges = ranges
                         .into_iter()
-                        .filter(
-                            |range| !matches!(range, Range::Bounded(lower, upper) if lower > upper),
-                        )
+                        .filter(|range| !range.is_empty())
                         .collect::<Vec<_>>();
                     GroundDomain::Int(Range::squeeze(&ranges), representation.clone())
                 }),

@@ -301,6 +301,7 @@ fn union_sequence_sizes(left: &Range<i32>, right: &Range<i32>) -> Range<i32> {
 }
 
 impl GroundDomain {
+    /// Combine two compatible ground domains.
     pub fn union(&self, other: &GroundDomain) -> Result<GroundDomain, DomainOpError> {
         // Keep implemented variants before `todo!` variants so mixed-domain unions report a type
         // error instead of entering an unsupported implementation. Each group uses declaration
@@ -336,8 +337,12 @@ impl GroundDomain {
             (GroundDomain::Bool, GroundDomain::Bool) => Ok(GroundDomain::Bool),
             (GroundDomain::Bool, _) | (_, GroundDomain::Bool) => Err(DomainOpError::WrongType),
             (GroundDomain::Int(r1, _), GroundDomain::Int(r2, _)) => {
-                let mut rngs = r1.clone();
-                rngs.extend(r2.clone());
+                let rngs = r1
+                    .iter()
+                    .chain(r2.iter())
+                    .filter(|range| !range.is_empty())
+                    .cloned()
+                    .collect::<Vec<_>>();
                 Ok(GroundDomain::Int(Range::squeeze(&rngs), None))
             }
             (GroundDomain::Int(_, _), _) | (_, GroundDomain::Int(_, _)) => {

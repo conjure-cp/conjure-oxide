@@ -57,6 +57,11 @@ impl<A> Range<A> {
 }
 
 impl<A: Ord> Range<A> {
+    /// Whether the range contains no values.
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Range::Bounded(lower, upper) if lower > upper)
+    }
+
     pub fn contains(&self, val: &A) -> bool {
         match self {
             Range::Single(x) => x == val,
