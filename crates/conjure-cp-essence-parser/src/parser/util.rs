@@ -15,21 +15,17 @@ use conjure_cp_core::ast::{Name, SymbolTablePtr};
 pub struct ParseContext<'a> {
     pub source_code: &'a str,
     pub root: &'a Node<'a>,
-    pub symbols: Option<SymbolTablePtr>,
+    pub symbols: SymbolTablePtr,
     pub errors: &'a mut Vec<RecoverableParseError>,
     pub source_map: &'a mut SourceMap,
     pub decl_spans: &'a mut BTreeMap<Name, SpanId>,
-    /// What type the current expression/literal itself should be
-    pub typechecking_context: TypecheckingContext,
-    /// What type the elements within a collection should be
-    pub inner_typechecking_context: TypecheckingContext,
 }
 
 impl<'a> ParseContext<'a> {
     pub fn new(
         source_code: &'a str,
         root: &'a Node<'a>,
-        symbols: Option<SymbolTablePtr>,
+        symbols: SymbolTablePtr,
         errors: &'a mut Vec<RecoverableParseError>,
         source_map: &'a mut SourceMap,
         decl_spans: &'a mut BTreeMap<Name, SpanId>,
@@ -41,8 +37,6 @@ impl<'a> ParseContext<'a> {
             errors,
             source_map,
             decl_spans,
-            typechecking_context: TypecheckingContext::Unknown,
-            inner_typechecking_context: TypecheckingContext::Unknown,
         }
     }
 
@@ -51,7 +45,7 @@ impl<'a> ParseContext<'a> {
     }
 
     /// Create a new ParseContext with different symbols but sharing source_code, root, errors, and source_map.
-    pub fn with_new_symbols(&mut self, symbols: Option<SymbolTablePtr>) -> ParseContext<'_> {
+    pub fn with_new_symbols(&mut self, symbols: SymbolTablePtr) -> ParseContext<'_> {
         ParseContext {
             source_code: self.source_code,
             root: self.root,
@@ -59,8 +53,6 @@ impl<'a> ParseContext<'a> {
             errors: self.errors,
             source_map: self.source_map,
             decl_spans: self.decl_spans,
-            typechecking_context: self.typechecking_context,
-            inner_typechecking_context: self.inner_typechecking_context,
         }
     }
 
@@ -96,26 +88,6 @@ impl<'a> ParseContext<'a> {
         };
         span_with_hover(node, self.source_code, self.source_map, hover);
     }
-}
-
-// Used to detect type mismatches during parsing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TypecheckingContext {
-    Boolean,
-    Arithmetic,
-    Set,
-    SetOrMatrix,
-    MSet,
-    Matrix,
-    Tuple,
-    Record,
-    Partition,
-    Permutation,
-    Sequence,
-    Function,
-    Relation,
-    /// Context is unknown or flexible
-    Unknown,
 }
 
 /// Parse the given source code into a syntax tree using tree-sitter.

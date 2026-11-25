@@ -16,31 +16,31 @@ use crate::{
 #[derive(Debug, Clone)]
 pub enum Statement {
     Language(String),
-    Letting(Vec<LettingDeclaration>),
-    Given(Vec<VariableDeclaration>),
+    Letting(Vec<NamesValuePair<LettingDeclarationValue>>),
+    Given(Vec<NamesValuePair<VariableDeclarationDomain>>),
     Where(Vec<Expression>),
     SuchThat(Vec<Expression>),
-    Find(Vec<VariableDeclaration>),
+    Find(FindKind, Vec<NamesValuePair<VariableDeclarationDomain>>),
     Objective(),
     Dominance(),
 }
 
 #[derive(Debug, Clone)]
-pub struct VariableDeclaration {
+pub enum FindKind {
+    Find,
+    FindAux,
+}
+
+#[derive(Debug, Clone)]
+pub struct NamesValuePair<T> {
     pub idents: Vec<Name>,
-    pub domain: VariableDeclarationDomain,
+    pub value: T,
 }
 
 #[derive(Debug, Clone)]
 pub enum VariableDeclarationDomain {
     Domain(DomainPtr),
     Enum,
-}
-
-#[derive(Debug, Clone)]
-pub struct LettingDeclaration {
-    pub idents: Vec<Name>,
-    pub value: LettingDeclarationValue,
 }
 
 #[derive(Debug, Clone)]
@@ -67,12 +67,18 @@ pub fn parse_statement(ctx: &mut ParseContext, node: &Node) -> Result<Statement,
             Statement::Language(lang)
         }
         "find_statement" => {
+            let kw = parse_ident(ctx, &field!(node, "find_keyword"));
+            let kind = match kw.as_ref() {
+                "find" => FindKind::Find,
+                "findAux" => FindKind::FindAux,
+                _ => unreachable!(),
+            };
             let decls = node
                 .named_children(&mut node.walk())
                 .map(|n| parse_variable_declaration(ctx, &n))
                 .collect::<Result<_, FatalParseError>>()?;
 
-            Statement::Find(decls)
+            Statement::Find(kind, decls)
         }
         "given_statement" => {
             let decls = node
@@ -122,7 +128,7 @@ pub fn parse_statement(ctx: &mut ParseContext, node: &Node) -> Result<Statement,
 fn parse_variable_declaration(
     ctx: &mut ParseContext,
     node: &Node,
-) -> Result<VariableDeclaration, FatalParseError> {
+) -> Result<NamesValuePair<VariableDeclarationDomain>, FatalParseError> {
     let idents = node
         .children_by_field_name("variables", &mut node.walk())
         .map(|v| parse_name(ctx, &v))
@@ -136,13 +142,16 @@ fn parse_variable_declaration(
         unreachable!()
     };
 
-    Ok(VariableDeclaration { idents, domain })
+    Ok(NamesValuePair {
+        idents,
+        value: domain,
+    })
 }
 
 fn parse_letting_declaration(
     ctx: &mut ParseContext,
     node: &Node,
-) -> Result<LettingDeclaration, FatalParseError> {
+) -> Result<NamesValuePair<LettingDeclarationValue>, FatalParseError> {
     let idents = node
         .children_by_field_name("variables", &mut node.walk())
         .map(|v| parse_name(ctx, &v))
@@ -166,5 +175,5 @@ fn parse_letting_declaration(
         unreachable!()
     };
 
-    Ok(LettingDeclaration { idents, value })
+    Ok(NamesValuePair { idents, value })
 }

@@ -1,41 +1,33 @@
-use std::cell::LazyCell;
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 use crate::errors::{FatalParseError, RecoverableParseError};
+use crate::field;
 use crate::parser::atom::parse_constant;
 use crate::parser::domain::parse_domain;
 use crate::parser::{ParseContext, parse_ident, parse_name};
 
-use crate::field;
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
-use conjure_cp_core::ast::comprehension::Comprehension;
 use conjure_cp_core::ast::{
-    AbstractLiteral, Atom, Domain, Expression, Field, IntVal, Metadata, Moo, Name, Range,
+    AbstractLiteral, Atom, Domain, Expression, Field, IntVal, Metadata, Moo, Name, Range, Reference,
 };
 use conjure_cp_core::{domain_int, matrix_expr, range};
 use tree_sitter::Node;
-
-fn register(
-    builtin: &mut HashMap<&'static str, (u8, Builtin)>,
-    name: &'static str,
-    n_args: u8,
-    func: impl Into<Builtin>,
-) {
-    builtin.insert(name, (n_args, func.into()));
-}
 
 enum Builtin {
     Unary(fn(Expression) -> Expression),
     Binary(fn(Expression, Expression) -> Expression),
     Ternary(fn(Expression, Expression, Expression) -> Expression),
-    Quaternary(fn(Expression, Expression, Expression, Expression) -> Expression),
+    // Quaternary(fn(Expression, Expression, Expression, Expression) -> Expression),
     OptBinary(fn(Option<Expression>, Expression) -> Expression),
 }
 
-#[rustfmt::skip]
-const BUILTIN_TABLE: LazyCell<HashMap<&'static str, Builtin>> = LazyCell::new(|| {
-    fn moo(a: Expression) -> Moo<Expression> { Moo::new(a) }
+fn moo<T>(a: T) -> Moo<T> {
+    Moo::new(a)
+}
 
+#[rustfmt::skip]
+static BUILTIN_TABLE: LazyLock<HashMap<&'static str, Builtin>> = LazyLock::new(|| {
     use Builtin as B;
     use Expression as E;
     use Metadata as M;
@@ -79,10 +71,9 @@ const BUILTIN_TABLE: LazyCell<HashMap<&'static str, Builtin>> = LazyCell::new(||
         ("atLeast",            B::Ternary(|a, b, c| E::AtLeast (M::new(), moo(a), moo(b), moo(c)))),
         ("atMost",             B::Ternary(|a, b, c| E::AtMost  (M::new(), moo(a), moo(b), moo(c)))),
 
-        // ("pred",       B::Unary(|a|     E::Pred(      m(), Moo::new(a)))),
-        // ("succ",       B::Unary(|a|     E::Succ(      m(), Moo::new(a)))),
+        // ("pred",       B::Unary(|a|     E::Pred(      m(), moo(a)))),
+        // ("succ",       B::Unary(|a|     E::Succ(      m(), moo(a)))),
     ])
-
 });
 
 pub fn parse_expression(ctx: &mut ParseContext, node: Node) -> Result<Expression, FatalParseError> {
@@ -90,11 +81,12 @@ pub fn parse_expression(ctx: &mut ParseContext, node: Node) -> Result<Expression
     let expr = match node.kind() {
         // basics
         "identifier" => {
-            todo!()
-            // let Some(atom) = parse_variable(ctx, &node)? else {
-            //     todo!();
-            // };
-            // Expression::Atomic(Metadata::new(), atom)
+            let name = parse_name(ctx, &node)?;
+            let symbols = ctx.symbols.write();
+            let Some(decl) = symbols.lookup(&name) else {
+                todo!();
+            };
+            Expression::Atomic(m, Atom::Reference(Reference::new(decl)))
         }
         "sub_expr" => parse_expression(ctx, field!(node, "expression"))?,
 
@@ -177,7 +169,7 @@ pub fn parse_expression(ctx: &mut ParseContext, node: Node) -> Result<Expression
                 name: parse_name(ctx, &field!(nvp, "name"))?,
                 value: parse_expression(ctx, field!(nvp, "value"))?,
             };
-            Expression::AbstractLiteral(m, AbstractLiteral::Variant(Moo::new(pair)))
+            Expression::AbstractLiteral(m, AbstractLiteral::Variant(moo(pair)))
         }
         "relation_literal" => {
             let relations = node
@@ -217,19 +209,19 @@ pub fn parse_expression(ctx: &mut ParseContext, node: Node) -> Result<Expression
         // unary operations
         "not_expr" => {
             let inner = parse_expression(ctx, field!(node, "expression"))?;
-            Expression::Not(m, Moo::new(inner))
+            Expression::Not(m, moo(inner))
         }
         "negative_expr" => {
             let inner = parse_expression(ctx, field!(node, "expression"))?;
-            Expression::Neg(m, Moo::new(inner))
+            Expression::Neg(m, moo(inner))
         }
         "abs_value_expr" => {
             let inner = parse_expression(ctx, field!(node, "expression"))?;
-            Expression::Abs(m, Moo::new(inner))
+            Expression::Abs(m, moo(inner))
         }
         "factorial_expr" => {
             let inner = parse_expression(ctx, field!(node, "expression"))?;
-            Expression::Factorial(m, Moo::new(inner))
+            Expression::Factorial(m, moo(inner))
         }
         // other expressions
         "apply_expr" => parse_function_application(ctx, node)?,
@@ -243,7 +235,7 @@ pub fn parse_expression(ctx: &mut ParseContext, node: Node) -> Result<Expression
                 })
                 .collect::<Result<_, _>>()?;
 
-            Expression::UnsafeIndex(m, Moo::new(collection), indices)
+            Expression::UnsafeIndex(m, moo(collection), indices)
         }
         "from_solution" => {
             let _variable = parse_name(ctx, &field!(node, "variable"))?;
@@ -279,7 +271,7 @@ pub fn parse_expression(ctx: &mut ParseContext, node: Node) -> Result<Expression
             // let wrapped_comprehension =
             //     Expression::Comprehension(Metadata::new(), comprehension.into());
 
-            // operator(m, Moo::new(wrapped_comprehension))
+            // operator(m, moo(wrapped_comprehension))
             todo!()
         }
         "comprehension_expr" => {
@@ -302,7 +294,7 @@ pub fn parse_expression(ctx: &mut ParseContext, node: Node) -> Result<Expression
             //
             // Expression::Comprehension(
             //     m,
-            //     Moo::new(Comprehension {
+            //     moo(Comprehension {
             //         return_expression,
             //         qualifiers: todo!(),
             //         skip_operator: todo!(),
@@ -349,7 +341,7 @@ pub fn parse_expression(ctx: &mut ParseContext, node: Node) -> Result<Expression
 //         for index in path {
 //             value = Expression::SafeIndex(
 //                 Metadata::new(),
-//                 Moo::new(value),
+//                 moo(value),
 //                 vec![Expression::from(Literal::Int(index))],
 //             );
 //         }
@@ -411,7 +403,6 @@ fn parse_function_application(
 
     if fn_node.kind() == "builtin_function" {
         let name = parse_ident(ctx, &fn_node);
-        dbg!(&name);
         if let Some(builtin) = BUILTIN_TABLE.get(name.as_str()) {
             return Ok(match builtin {
                 Builtin::Unary(f) => match <[_; 1]>::try_from(args) {
@@ -426,9 +417,19 @@ fn parse_function_application(
                     Ok([a, b, c]) => f(a, b, c),
                     Err(v) => todo!(),
                 },
-                Builtin::Quaternary(f) => todo!(),
-                Builtin::OptBinary(f) => todo!(),
+                // Builtin::Quaternary(f) => todo!(),
+                Builtin::OptBinary(f) => {
+                    if let Ok([a]) = <[_; 1]>::try_from(args.clone()) {
+                        f(None, a)
+                    } else if let Ok([a, b]) = <[_; 2]>::try_from(args) {
+                        f(Some(a), b)
+                    } else {
+                        todo!()
+                    }
+                }
             });
+        } else {
+            todo!();
         }
     }
 
@@ -438,11 +439,7 @@ fn parse_function_application(
         todo!("error");
     };
 
-    Ok(Expression::Image(
-        Metadata::new(),
-        Moo::new(function),
-        Moo::new(arg),
-    ))
+    Ok(Expression::Image(Metadata::new(), moo(function), moo(arg)))
 }
 
 pub fn parse_binary_expression(
@@ -459,35 +456,35 @@ pub fn parse_binary_expression(
     let op_token_node = field!(node, "operator");
     let operator_token = &ctx.source_code[op_token_node.start_byte()..op_token_node.end_byte()];
     Ok(match operator_token {
-        "+" => Expression::Sum(m, Moo::new(matrix_expr![left, right; domain_int!(1..)])),
-        "-" => Expression::Difference(m, Moo::new(left), Moo::new(right)),
-        "*" => Expression::Product(m, Moo::new(matrix_expr![left, right; domain_int!(1..)])),
-        "/" => Expression::UnsafeDiv(m, Moo::new(left), Moo::new(right)),
-        "%" => Expression::UnsafeMod(m, Moo::new(left), Moo::new(right)),
-        "**" => Expression::UnsafePow(m, Moo::new(left), Moo::new(right)),
-        "/\\" => Expression::And(m, Moo::new(matrix_expr![left, right; domain_int!(1..)])),
-        "\\/" => Expression::Or(m, Moo::new(matrix_expr![left, right; domain_int!(1..)])),
-        "->" => Expression::Imply(m, Moo::new(left), Moo::new(right)),
-        "<->" => Expression::Iff(m, Moo::new(left), Moo::new(right)),
-        "==" => Expression::Eq(m, Moo::new(left), Moo::new(right)),
-        "!=" => Expression::Neq(m, Moo::new(left), Moo::new(right)),
-        "<" => Expression::Lt(m, Moo::new(left), Moo::new(right)),
-        "<=" => Expression::Leq(m, Moo::new(left), Moo::new(right)),
-        ">" => Expression::Gt(m, Moo::new(left), Moo::new(right)),
-        ">=" => Expression::Geq(m, Moo::new(left), Moo::new(right)),
-        "<lex" => Expression::LexLt(m, Moo::new(left), Moo::new(right)),
-        "<=lex" => Expression::LexLeq(m, Moo::new(left), Moo::new(right)),
-        ">lex" => Expression::LexGt(m, Moo::new(left), Moo::new(right)),
-        ">=lex" => Expression::LexGeq(m, Moo::new(left), Moo::new(right)),
-        "in" => Expression::In(m, Moo::new(left), Moo::new(right)),
-        "subset" => Expression::Subset(m, Moo::new(left), Moo::new(right)),
-        "subsetEq" => Expression::SubsetEq(m, Moo::new(left), Moo::new(right)),
-        "supset" => Expression::Supset(m, Moo::new(left), Moo::new(right)),
-        "supsetEq" => Expression::SupsetEq(m, Moo::new(left), Moo::new(right)),
-        "substring" => Expression::Substring(m, Moo::new(left), Moo::new(right)),
-        "subsequence" => Expression::Subsequence(m, Moo::new(left), Moo::new(right)),
-        "union" => Expression::Union(m, Moo::new(left), Moo::new(right)),
-        "intersect" => Expression::Intersect(m, Moo::new(left), Moo::new(right)),
+        "+" => Expression::Sum(m, moo(matrix_expr![left, right; domain_int!(1..)])),
+        "-" => Expression::Difference(m, moo(left), moo(right)),
+        "*" => Expression::Product(m, moo(matrix_expr![left, right; domain_int!(1..)])),
+        "/" => Expression::UnsafeDiv(m, moo(left), moo(right)),
+        "%" => Expression::UnsafeMod(m, moo(left), moo(right)),
+        "**" => Expression::UnsafePow(m, moo(left), moo(right)),
+        "/\\" => Expression::And(m, moo(matrix_expr![left, right; domain_int!(1..)])),
+        "\\/" => Expression::Or(m, moo(matrix_expr![left, right; domain_int!(1..)])),
+        "->" => Expression::Imply(m, moo(left), moo(right)),
+        "<->" => Expression::Iff(m, moo(left), moo(right)),
+        "==" => Expression::Eq(m, moo(left), moo(right)),
+        "!=" => Expression::Neq(m, moo(left), moo(right)),
+        "<" => Expression::Lt(m, moo(left), moo(right)),
+        "<=" => Expression::Leq(m, moo(left), moo(right)),
+        ">" => Expression::Gt(m, moo(left), moo(right)),
+        ">=" => Expression::Geq(m, moo(left), moo(right)),
+        "<lex" => Expression::LexLt(m, moo(left), moo(right)),
+        "<=lex" => Expression::LexLeq(m, moo(left), moo(right)),
+        ">lex" => Expression::LexGt(m, moo(left), moo(right)),
+        ">=lex" => Expression::LexGeq(m, moo(left), moo(right)),
+        "in" => Expression::In(m, moo(left), moo(right)),
+        "subset" => Expression::Subset(m, moo(left), moo(right)),
+        "subsetEq" => Expression::SubsetEq(m, moo(left), moo(right)),
+        "supset" => Expression::Supset(m, moo(left), moo(right)),
+        "supsetEq" => Expression::SupsetEq(m, moo(left), moo(right)),
+        "substring" => Expression::Substring(m, moo(left), moo(right)),
+        "subsequence" => Expression::Subsequence(m, moo(left), moo(right)),
+        "union" => Expression::Union(m, moo(left), moo(right)),
+        "intersect" => Expression::Intersect(m, moo(left), moo(right)),
         _ => todo!(),
     })
 }
