@@ -89,7 +89,6 @@ pub fn parse_expression(ctx: &mut ParseContext, node: Node) -> Result<Expression
             Expression::Atomic(m, Atom::Reference(Reference::new(decl)))
         }
         "sub_expr" => parse_expression(ctx, field!(node, "expression"))?,
-
         // literals
         "constant" => {
             let lit = parse_constant(ctx, &node)?;
@@ -233,9 +232,9 @@ pub fn parse_expression(ctx: &mut ParseContext, node: Node) -> Result<Expression
                     // TODO: null index
                     parse_expression(ctx, field!(n, "index"))
                 })
-                .collect::<Result<_, _>>()?;
+                .collect::<result<_, _>>()?;
 
-            Expression::UnsafeIndex(m, moo(collection), indices)
+            expression::unsafeindex(m, moo(collection), indices)
         }
         "from_solution" => {
             let _variable = parse_name(ctx, &field!(node, "variable"))?;
