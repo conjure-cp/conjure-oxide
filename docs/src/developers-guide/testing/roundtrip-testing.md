@@ -1,5 +1,5 @@
 [//]: # (Authors: Nicholas Davidson, Soph Morgulchik)
-[//]: # (Last Updated: 24/05/2026)
+[//]: # (Last Updated: 29/11/2026)
 
 # Roundtrip Testing
 ## Overview
@@ -26,18 +26,10 @@ The second phase tests that the structure of the input does not change during pa
 - The newly generated Essence is then parsed back into Conjure-Oxide and used to generate a new AST and output Essence file
 - This new Essence file is then compared with the previously generated one and asserted equal.
 
-
-## Multiple Parsers
-Roundtrip tests support both the legacy and tree-sitter parsers.
-
-The parser used for a test can be specified in a `config.toml` in the test directory using the form `parsers = [<string list of parsers>]`, where `"via-conjure"` refers to the legacy parser and `"tree-sitter"` refers to the tree-sitter parser.
-
-If no parser is specified, both parsers will be used by default. Each parser uses separate generated and expected files, as the output may differ between parsers.
-
 ## Testing Parser Errors
-Error output tests are located in `./tests-integration/tests/roundtrip/invalid`, split into semantic and syntactic subdirectories.
+Error output tests are located in `./test-suite/tests/roundtrip/invalid`, split into semantic and syntactic subdirectories.
 
-Test directories may contain a `notes.txt` file documenting known differences between the error outputs of the legacy and tree-sitter parsers, or noting missing error detection functionality. Essence files that currently produce incorrect error outputs for both parsers are labelled `input.disabled`.
+Test directories may contain a `notes.txt` file documenting known differences between error outputs, or noting missing error detection functionality. Essence files that currently produce incorrect error outputs are labelled `generated-error.txt` and compared against `expected-error.txt`.
 
 ## Parameter Files Handling
 Roundtrip tests treat `.param` files as an optional “instantiate” step that runs after the main model parses. For each test directory, the program looks for a `.param` file and, if present, parses it with the same parser + shared `Context` as the `.essence` input. If both parses succeed, it instantiates the problem model with the parameter model with [`instantiate_model`](https://github.com/conjure-cp/conjure-oxide/blob/main/crates/conjure-cp-core/src/instantiate.rs). 
