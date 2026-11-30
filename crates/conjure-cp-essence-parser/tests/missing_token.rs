@@ -5,9 +5,9 @@ use conjure_cp_essence_parser::util::get_tree;
 #[test]
 fn missing_identifier() {
     let source = "find: bool";
-    let (cst, _) = get_tree(&source).unwrap();
+    let cst = get_tree(source).unwrap();
 
-    let diagnostics = get_diagnostics(&source, &cst);
+    let diagnostics = get_diagnostics(source, &cst);
     assert_eq!(diagnostics.len(), 1, "Expected exactly one diagnostic");
 
     let diag = &diagnostics[0];
@@ -18,9 +18,9 @@ fn missing_identifier() {
 #[test]
 fn missing_colon() {
     let source = "find x bool";
-    let (cst, _) = get_tree(&source).unwrap();
+    let cst = get_tree(source).unwrap();
 
-    let diagnostics = get_diagnostics(&source, &cst);
+    let diagnostics = get_diagnostics(source, &cst);
 
     // Should be exactly one diagnostic
     assert_eq!(diagnostics.len(), 1, "Expected exactly one diagnostic");
@@ -36,9 +36,9 @@ fn missing_domain() {
 find x: bool
 find y:
     ";
-    let (cst, _) = get_tree(&source).unwrap();
+    let cst = get_tree(source).unwrap();
 
-    let diagnostics = get_diagnostics(&source, &cst);
+    let diagnostics = get_diagnostics(source, &cst);
 
     // Should be exactly one diagnostic
     assert_eq!(diagnostics.len(), 1, "Expected exactly one diagnostic");
@@ -54,9 +54,9 @@ fn missing_contraint() {
 find x: bool
 such that
     ";
-    let (cst, _) = get_tree(&source).unwrap();
+    let cst = get_tree(source).unwrap();
 
-    let diagnostics = get_diagnostics(&source, &cst);
+    let diagnostics = get_diagnostics(source, &cst);
 
     // Should be exactly one diagnostic
     assert_eq!(diagnostics.len(), 1, "Expected exactly one diagnostic");
@@ -73,9 +73,9 @@ fn multiple_missing_tokens() {
 find x: int(1..3
 letting x be
     ";
-    let (cst, _) = get_tree(&source).unwrap();
+    let cst = get_tree(source).unwrap();
 
-    let diagnostics = get_diagnostics(&source, &cst);
+    let diagnostics = get_diagnostics(source, &cst);
 
     // Should be exactly one diagnostic
     assert_eq!(diagnostics.len(), 2, "Expected two diagnostics");
@@ -90,9 +90,9 @@ letting x be
 #[test]
 fn missing_rparen_in_int_domain_at_eof() {
     let source = "find x: int(1..3";
-    let (cst, _) = get_tree(&source).unwrap();
+    let cst = get_tree(source).unwrap();
 
-    let diagnostics = get_diagnostics(&source, &cst);
+    let diagnostics = get_diagnostics(source, &cst);
     assert_eq!(diagnostics.len(), 1, "Expected exactly one diagnostic");
 
     let diag = &diagnostics[0];

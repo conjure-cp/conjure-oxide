@@ -97,37 +97,3 @@ macro_rules! child {
         }
     }};
 }
-
-/// Get the named field of a node, or return a syntax error with a message if it doesn't exist.
-#[macro_export]
-macro_rules! field {
-    ($node:expr, $name:expr) => {
-        $node
-            .child_by_field_name($name)
-            .ok_or(FatalParseError::internal_error(
-                format!(
-                    "Missing field '{}' in expression of kind '{}'",
-                    $name,
-                    $node.kind()
-                ),
-                Some($node.range()),
-            ))?
-    };
-    // recoverable version
-    (recover, $ctx:expr, $node:expr, $name:expr) => {{
-        match $node.child_by_field_name($name) {
-            Some(child) => Some(child),
-            None => {
-                $ctx.record_error($crate::errors::RecoverableParseError::new(
-                    format!(
-                        "Missing field '{}' in expression of kind '{}'",
-                        $name,
-                        $node.kind()
-                    ),
-                    Some($node.range()),
-                ));
-                None
-            }
-        }
-    }};
-}

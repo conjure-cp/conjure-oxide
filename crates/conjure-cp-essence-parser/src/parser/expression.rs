@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use crate::errors::{FatalParseError, RecoverableParseError};
-use crate::field;
+use crate::errors::{FatalParseError, ParseError, RecoverableParseError};
 use crate::parser::atom::parse_constant;
 use crate::parser::domain::parse_domain;
 use crate::parser::{ParseContext, parse_ident, parse_name};
+use crate::util::{collect, field, map_children_by_field, map_named_children};
 
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
 use conjure_cp_core::ast::{
@@ -15,11 +15,11 @@ use conjure_cp_core::{domain_int, matrix_expr, range};
 use tree_sitter::Node;
 
 enum Builtin {
-    Unary(fn(Expression) -> Expression),
-    Binary(fn(Expression, Expression) -> Expression),
-    Ternary(fn(Expression, Expression, Expression) -> Expression),
+    Unary(fn(Metadata, Expression) -> Expression),
+    Binary(fn(Metadata, Expression, Expression) -> Expression),
+    Ternary(fn(Metadata, Expression, Expression, Expression) -> Expression),
     // Quaternary(fn(Expression, Expression, Expression, Expression) -> Expression),
-    OptBinary(fn(Option<Expression>, Expression) -> Expression),
+    OptBinary(fn(Metadata, Option<Expression>, Expression) -> Expression),
 }
 
 fn moo<T>(a: T) -> Moo<T> {
@@ -30,238 +30,198 @@ fn moo<T>(a: T) -> Moo<T> {
 static BUILTIN_TABLE: LazyLock<HashMap<&'static str, Builtin>> = LazyLock::new(|| {
     use Builtin as B;
     use Expression as E;
-    use Metadata as M;
 
     HashMap::from([
-        ("sum",                B::Unary(|a| E::Sum          (M::new(), moo(a)))),
-        ("product",            B::Unary(|a| E::Product      (M::new(), moo(a)))),
-        ("min",                B::Unary(|a| E::Min          (M::new(), moo(a)))),
-        ("max",                B::Unary(|a| E::Max          (M::new(), moo(a)))),
-        ("and",                B::Unary(|a| E::And          (M::new(), moo(a)))),
-        ("or",                 B::Unary(|a| E::Or           (M::new(), moo(a)))),
-        ("allDifferent",       B::Unary(|a| E::AllDiff      (M::new(), moo(a)))),
-        ("factorial",          B::Unary(|a| E::Factorial    (M::new(), moo(a)))),
-        ("parts",              B::Unary(|a| E::Parts        (M::new(), moo(a)))),
-        ("participants",       B::Unary(|a| E::Participants (M::new(), moo(a)))),
-        ("defined",            B::Unary(|a| E::Defined      (M::new(), moo(a)))),
-        ("range",              B::Unary(|a| E::Range        (M::new(), moo(a)))),
-        ("permInverse",        B::Unary(|a| E::PermInverse  (M::new(), moo(a)))),
-        ("toInt",              B::Unary(|a| E::ToInt        (M::new(), moo(a)))),
-        ("toSet",              B::Unary(|a| E::ToSet        (M::new(), moo(a)))),
-        ("toMSet",             B::Unary(|a| E::ToMSet       (M::new(), moo(a)))),
-        ("toRelation",         B::Unary(|a| E::ToRelation   (M::new(), moo(a)))),
+        ("sum",                B::Unary(|m, a| E::Sum          (m, moo(a)))),
+        ("product",            B::Unary(|m, a| E::Product      (m, moo(a)))),
+        ("min",                B::Unary(|m, a| E::Min          (m, moo(a)))),
+        ("max",                B::Unary(|m, a| E::Max          (m, moo(a)))),
+        ("and",                B::Unary(|m, a| E::And          (m, moo(a)))),
+        ("or",                 B::Unary(|m, a| E::Or           (m, moo(a)))),
+        ("allDifferent",       B::Unary(|m, a| E::AllDiff      (m, moo(a)))),
+        ("factorial",          B::Unary(|m, a| E::Factorial    (m, moo(a)))),
+        ("parts",              B::Unary(|m, a| E::Parts        (m, moo(a)))),
+        ("participants",       B::Unary(|m, a| E::Participants (m, moo(a)))),
+        ("defined",            B::Unary(|m, a| E::Defined      (m, moo(a)))),
+        ("range",              B::Unary(|m, a| E::Range        (m, moo(a)))),
+        ("permInverse",        B::Unary(|m, a| E::PermInverse  (m, moo(a)))),
+        ("toInt",              B::Unary(|m, a| E::ToInt        (m, moo(a)))),
+        ("toSet",              B::Unary(|m, a| E::ToSet        (m, moo(a)))),
+        ("toMSet",             B::Unary(|m, a| E::ToMSet       (m, moo(a)))),
+        ("toRelation",         B::Unary(|m, a| E::ToRelation   (m, moo(a)))),
+        ("pred",               B::Unary(|m, a| E::Pred         (m, moo(a)))),
+        ("succ",               B::Unary(|m, a| E::Succ         (m, moo(a)))),
 
-        ("allDifferentExcept", B::Binary(|a, b| E::AllDifferentExcept (M::new(), moo(a), moo(b)))),
-        ("catchUndef",         B::Binary(|a, b| E::CatchUndef         (M::new(), moo(a), moo(b)))),
-        ("together",           B::Binary(|a, b| E::Together           (M::new(), moo(a), moo(b)))),
-        ("apart",              B::Binary(|a, b| E::Apart              (M::new(), moo(a), moo(b)))),
-        ("party",              B::Binary(|a, b| E::Party              (M::new(), moo(a), moo(b)))),
-        ("image",              B::Binary(|a, b| E::Image              (M::new(), moo(a), moo(b)))),
-        ("imageSet",           B::Binary(|a, b| E::ImageSet           (M::new(), moo(a), moo(b)))),
-        ("preImage",           B::Binary(|a, b| E::PreImage           (M::new(), moo(a), moo(b)))),
-        ("inverse",            B::Binary(|a, b| E::Inverse            (M::new(), moo(a), moo(b)))),
-        ("restrict",           B::Binary(|a, b| E::Restrict           (M::new(), moo(a), moo(b)))),
-        ("compose",            B::Binary(|a, b| E::Compose            (M::new(), moo(a), moo(b)))),
-        ("table",              B::Binary(|a, b| E::Table              (M::new(), moo(a), moo(b)))),
-        ("negativeTable",      B::Binary(|a, b| E::NegativeTable      (M::new(), moo(a), moo(b)))),
+        ("allDifferentExcept", B::Binary(|m, a, b| E::AllDifferentExcept (m, moo(a), moo(b)))),
+        ("catchUndef",         B::Binary(|m, a, b| E::CatchUndef         (m, moo(a), moo(b)))),
+        ("together",           B::Binary(|m, a, b| E::Together           (m, moo(a), moo(b)))),
+        ("apart",              B::Binary(|m, a, b| E::Apart              (m, moo(a), moo(b)))),
+        ("party",              B::Binary(|m, a, b| E::Party              (m, moo(a), moo(b)))),
+        ("image",              B::Binary(|m, a, b| E::Image              (m, moo(a), moo(b)))),
+        ("imageSet",           B::Binary(|m, a, b| E::ImageSet           (m, moo(a), moo(b)))),
+        ("preImage",           B::Binary(|m, a, b| E::PreImage           (m, moo(a), moo(b)))),
+        ("inverse",            B::Binary(|m, a, b| E::Inverse            (m, moo(a), moo(b)))),
+        ("restrict",           B::Binary(|m, a, b| E::Restrict           (m, moo(a), moo(b)))),
+        ("compose",            B::Binary(|m, a, b| E::Compose            (m, moo(a), moo(b)))),
+        ("table",              B::Binary(|m, a, b| E::Table              (m, moo(a), moo(b)))),
+        ("negativeTable",      B::Binary(|m, a, b| E::NegativeTable      (m, moo(a), moo(b)))),
 
-        ("flatten",            B::OptBinary(|a, b| E::Flatten (M::new(), a.map(moo), moo(b)))),
+        ("flatten",            B::OptBinary(|m, a, b| E::Flatten (m, a.map(moo), moo(b)))),
 
-        ("gcc",                B::Ternary(|a, b, c| E::Gcc     (M::new(), moo(a), moo(b), moo(c)))),
-        ("atLeast",            B::Ternary(|a, b, c| E::AtLeast (M::new(), moo(a), moo(b), moo(c)))),
-        ("atMost",             B::Ternary(|a, b, c| E::AtMost  (M::new(), moo(a), moo(b), moo(c)))),
+        ("gcc",                B::Ternary(|m, a, b, c| E::Gcc     (m, moo(a), moo(b), moo(c)))),
+        ("atLeast",            B::Ternary(|m, a, b, c| E::AtLeast (m, moo(a), moo(b), moo(c)))),
+        ("atMost",             B::Ternary(|m, a, b, c| E::AtMost  (m, moo(a), moo(b), moo(c)))),
 
-        // ("pred",       B::Unary(|a|     E::Pred(      m(), moo(a)))),
-        // ("succ",       B::Unary(|a|     E::Succ(      m(), moo(a)))),
     ])
 });
 
-pub fn parse_expression(ctx: &mut ParseContext, node: Node) -> Result<Expression, FatalParseError> {
-    let m = Metadata::new();
+pub fn parse_expression(ctx: &mut ParseContext, node: &Node) -> Result<Expression, ParseError> {
+    let span = ctx.add_span(&node);
+    let m = Metadata::with_span_id(span);
+
     let expr = match node.kind() {
         // basics
         "identifier" => {
-            let name = parse_name(ctx, &node)?;
-            let symbols = ctx.symbols.write();
-            let Some(decl) = symbols.lookup(&name) else {
-                todo!();
-            };
-            Expression::Atomic(m, Atom::Reference(Reference::new(decl)))
+            let reference = parse_reference(ctx, &node)?;
+            Expression::Atomic(m, Atom::Reference(reference))
         }
-        "sub_expr" => parse_expression(ctx, field!(node, "expression"))?,
+        "sub_expr" => {
+            let inner = field(node, "expression")?;
+            parse_expression(ctx, &inner)?
+        }
         // literals
         "constant" => {
             let lit = parse_constant(ctx, &node)?;
             Expression::Atomic(m, Atom::Literal(lit))
         }
         "tuple_literal" => {
-            let elems: Vec<_> = node
-                .named_children(&mut node.walk())
-                .map(|n| parse_expression(ctx, n))
-                .collect::<Result<_, _>>()?;
-
+            let elems = parse_child_expressions(ctx, &node)?;
             Expression::AbstractLiteral(m, AbstractLiteral::Tuple(elems))
         }
         "matrix_literal" => {
-            let elems = node
-                .children_by_field_name("elements", &mut node.walk())
-                .filter(Node::is_named)
-                .map(|n| parse_expression(ctx, n))
-                .collect::<Result<_, _>>()?;
-
+            let elems = map_children_by_field(node, "elements", |n| parse_expression(ctx, &n));
             let index_domain = node
                 .child_by_field_name("domain")
-                .map(|n| parse_domain(ctx, n))
-                .transpose()?
-                .unwrap_or_else(|| Domain::int(Vec::<Range<IntVal>>::new()));
-
-            Expression::AbstractLiteral(m, AbstractLiteral::Matrix(elems, index_domain))
+                .map_or(Ok(Domain::int_ground(vec![])), |n| parse_domain(ctx, &n));
+            Expression::AbstractLiteral(m, AbstractLiteral::Matrix(elems?, index_domain?))
         }
         "set_literal" => {
-            let elems = node
-                .named_children(&mut node.walk())
-                .map(|n| parse_expression(ctx, n))
-                .collect::<Result<_, _>>()?;
+            let elems = parse_child_expressions(ctx, &node)?;
             Expression::AbstractLiteral(m, AbstractLiteral::Set(elems))
         }
         "mset_literal" => {
-            let elems = node
-                .named_children(&mut node.walk())
-                .map(|n| parse_expression(ctx, n))
-                .collect::<Result<_, _>>()?;
+            let elems = parse_child_expressions(ctx, &node)?;
             Expression::AbstractLiteral(m, AbstractLiteral::MSet(elems))
         }
         "sequence_literal" => {
-            let elems = node
-                .named_children(&mut node.walk())
-                .map(|n| dbg!(parse_expression(ctx, dbg!(n))))
-                .collect::<Result<_, _>>()?;
+            let elems = parse_child_expressions(ctx, &node)?;
             Expression::AbstractLiteral(m, AbstractLiteral::Sequence(elems))
         }
         "function_literal" => {
-            let pairs = node
-                .named_children(&mut node.walk())
-                .map(|n| {
-                    Ok::<(_, _), FatalParseError>((
-                        parse_expression(ctx, field!(n, "key"))?,
-                        parse_expression(ctx, field!(n, "value"))?,
-                    ))
-                })
-                .collect::<Result<_, _>>()?;
+            let pairs = map_named_children(node, |n| {
+                let key = field(&n, "key").and_then(|key| parse_expression(ctx, &key));
+                let val = field(&n, "value").and_then(|val| parse_expression(ctx, &val));
+                Ok((key?, val?))
+            })?;
             Expression::AbstractLiteral(m, AbstractLiteral::Function(pairs))
         }
         "record_literal" => {
-            let pairs = node
-                .children_by_field_name("name_value_pair", &mut node.walk())
-                .map(|n| {
-                    Ok::<_, FatalParseError>(Field {
-                        name: parse_name(ctx, &field!(n, "name"))?,
-                        value: parse_expression(ctx, field!(n, "value"))?,
-                    })
+            let pairs = map_named_children(node, |n| {
+                let name = field(&n, "name").map(|name| parse_name(ctx, &name));
+                let val = field(&n, "value").and_then(|val| parse_expression(ctx, &val));
+                Ok(Field {
+                    name: name?,
+                    value: val?,
                 })
-                .collect::<Result<_, _>>()?;
+            })?;
             Expression::AbstractLiteral(m, AbstractLiteral::Record(pairs))
         }
         "variant_literal" => {
-            let nvp = field!(node, "name_value_pair");
+            let nvp = field(node, "name_value_pair")?;
+            let name = field(&nvp, "name").map(|n| parse_name(ctx, &n));
+            let value = field(&nvp, "value").and_then(|v| parse_expression(ctx, &v));
+
             let pair = Field {
-                name: parse_name(ctx, &field!(nvp, "name"))?,
-                value: parse_expression(ctx, field!(nvp, "value"))?,
+                name: name?,
+                value: value?,
             };
             Expression::AbstractLiteral(m, AbstractLiteral::Variant(moo(pair)))
         }
         "relation_literal" => {
-            let relations = node
-                .children_by_field_name("tuple", &mut node.walk())
-                .map(|n| {
-                    n.children_by_field_name("element", &mut n.walk())
-                        .map(|c| parse_expression(ctx, c))
-                        .collect::<Result<_, _>>()
-                })
-                .collect::<Result<_, _>>()?;
+            let relations = map_children_by_field(node, "tuple", |t| {
+                map_children_by_field(&t, "element", |e| parse_expression(ctx, &e))
+            })?;
             Expression::AbstractLiteral(m, AbstractLiteral::Relation(relations))
         }
         "partition_literal" => {
-            let parts = node
-                .children_by_field_name("part", &mut node.walk())
-                .map(|n| {
-                    n.children_by_field_name("element", &mut n.walk())
-                        .map(|c| parse_expression(ctx, c))
-                        .collect::<Result<_, _>>()
-                })
-                .collect::<Result<_, _>>()?;
+            let parts = map_children_by_field(node, "part", |n| {
+                map_children_by_field(&n, "element", |e| parse_expression(ctx, &e))
+            })?;
+
             Expression::AbstractLiteral(m, AbstractLiteral::Partition(parts))
         }
         "permutation_literal" => {
-            let cycles = node
-                .children_by_field_name("cycle", &mut node.walk())
-                .map(|n| {
-                    n.children_by_field_name("element", &mut n.walk())
-                        .map(|c| parse_expression(ctx, c))
-                        .collect::<Result<_, _>>()
-                })
-                .collect::<Result<_, _>>()?;
+            let cycles = map_children_by_field(node, "cycle", |n| {
+                map_children_by_field(&n, "element", |e| parse_expression(ctx, &e))
+            })?;
+
             Expression::AbstractLiteral(m, AbstractLiteral::Permutation(cycles))
         }
         // binary operations
-        "binary_expr" => parse_binary_expression(ctx, &node)?,
+        "binary_expr" => parse_binary_expression(ctx, &node, m)?,
         // unary operations
         "not_expr" => {
-            let inner = parse_expression(ctx, field!(node, "expression"))?;
+            let inner = field(node, "expression").and_then(|n| parse_expression(ctx, &n))?;
             Expression::Not(m, moo(inner))
         }
         "negative_expr" => {
-            let inner = parse_expression(ctx, field!(node, "expression"))?;
+            let inner = field(node, "expression").and_then(|n| parse_expression(ctx, &n))?;
             Expression::Neg(m, moo(inner))
         }
         "abs_value_expr" => {
-            let inner = parse_expression(ctx, field!(node, "expression"))?;
+            let inner = field(node, "expression").and_then(|n| parse_expression(ctx, &n))?;
             Expression::Abs(m, moo(inner))
         }
         "factorial_expr" => {
-            let inner = parse_expression(ctx, field!(node, "expression"))?;
+            let inner = field(node, "expression").and_then(|n| parse_expression(ctx, &n))?;
             Expression::Factorial(m, moo(inner))
         }
         // other expressions
-        "apply_expr" => parse_function_application(ctx, node)?,
+        "apply_expr" => parse_function_application(ctx, node, m)?,
         "index_or_slice" => {
-            let collection = parse_expression(ctx, field!(node, "collection"))?;
-            let indices = node
-                .children_by_field_name("indices", &mut node.walk())
-                .map(|n| {
-                    // TODO: null index
-                    parse_expression(ctx, field!(n, "index"))
-                })
-                .collect::<result<_, _>>()?;
+            let collection = field(node, "collection").and_then(|n| parse_expression(ctx, &n));
+            let indices = map_children_by_field(node, "indices", |n| {
+                // TODO: null index
+                field(&n, "index").and_then(|e| parse_expression(ctx, &e))
+            });
 
-            expression::unsafeindex(m, moo(collection), indices)
+            Expression::UnsafeIndex(m, moo(collection?), indices?)
         }
         "from_solution" => {
-            let _variable = parse_name(ctx, &field!(node, "variable"))?;
-            // Some(Expression::FromSolution(m, Atom::Reference(variable))
-            todo!("unresolved refs")
+            let reference = field(node, "variable").and_then(|n| parse_reference(ctx, &n))?;
+            Expression::FromSolution(m, Moo::new(Atom::Reference(reference)))
         }
         "quantifier_expr" => {
-            let (_operator, _skip_operator): (fn(_, _) -> Expression, ACOperatorKind) =
-                match parse_ident(ctx, &field!(node, "operator")).as_ref() {
-                    "forAll" => (Expression::And, ACOperatorKind::And),
-                    "exists" => (Expression::Or, ACOperatorKind::Or),
-                    "sum" => (Expression::Sum, ACOperatorKind::Sum),
-                    "min" => (Expression::Min, ACOperatorKind::Min),
-                    "max" => (Expression::Max, ACOperatorKind::Max),
-                    _ => unreachable!(),
-                };
-
-            let _domain_node = node.child_by_field_name("domain");
-            let _collection_node = node.child_by_field_name("collection");
-            let _return_expression = parse_expression(ctx, field!(node, "expression"))?;
-
-            // let mut builder = ComprehensionBuilder::new(ctx.symbols.unwrap()); // TODO: symbol table
-
-            let _bindings = node
-                .children_by_field_name("variables", &mut node.walk())
-                .map(|n| parse_pattern_bindings(ctx, &n))
-                .collect::<Result<Vec<_>, _>>()?;
+            // let (_operator, _skip_operator): (fn(_, _) -> Expression, ACOperatorKind) =
+            //     match parse_ident(ctx, field!(node, "operator")).as_ref() {
+            //         "forAll" => (Expression::And, ACOperatorKind::And),
+            //         "exists" => (Expression::Or, ACOperatorKind::Or),
+            //         "sum" => (Expression::Sum, ACOperatorKind::Sum),
+            //         "min" => (Expression::Min, ACOperatorKind::Min),
+            //         "max" => (Expression::Max, ACOperatorKind::Max),
+            //         _ => unreachable!(),
+            //     };
+            //
+            // let _domain_node = node.child_by_field_name("domain");
+            // let _collection_node = node.child_by_field_name("collection");
+            // let _return_expression = parse_expression(ctx, field!(node, "expression"))?;
+            //
+            // // let mut builder = ComprehensionBuilder::new(ctx.symbols.unwrap()); // TODO: symbol table
+            //
+            // let _bindings = node
+            //     .children_by_field_name("variables", &mut node.walk())
+            //     .map(|n| parse_pattern_bindings(ctx, &n))
+            //     .collect::<Result<Vec<_>, _>>()?;
 
             // builder.expression_generator()
             // for guard_node in node.children_by_field_name("guard", &mut node.walk()) {}
@@ -302,14 +262,17 @@ pub fn parse_expression(ctx: &mut ParseContext, node: Node) -> Result<Expression
             // )
             todo!()
         }
-        _ => {
-            dbg!(node.kind());
-            ctx.record_error(RecoverableParseError::new(
-                format!("Unexpected expression type: '{}'", node.kind()),
-                Some(node.range()),
-            ));
-            todo!()
+        "type_annotation" => {
+            let expr = field(node, "left").and_then(|n| parse_expression(ctx, &n));
+            let domain = field(node, "type").and_then(|n| parse_domain(ctx, &n));
+            Expression::TypeAnnotation(m, moo(expr?), domain?)
         }
+        "domain_annotation" => {
+            let expr = field(node, "left").and_then(|n| parse_expression(ctx, &n));
+            let domain = field(node, "domain").and_then(|n| parse_domain(ctx, &n));
+            Expression::DomainAnnotation(m, moo(expr?), domain?)
+        }
+        _ => unreachable!(),
     };
     Ok(expr)
 }
@@ -352,6 +315,23 @@ pub fn parse_expression(ctx: &mut ParseContext, node: Node) -> Result<Expression
 //     true
 // }
 
+fn parse_child_expressions(
+    ctx: &mut ParseContext,
+    node: &Node,
+) -> Result<Vec<Expression>, ParseError> {
+    map_named_children(node, |n| parse_expression(ctx, &n))
+}
+
+fn parse_reference(ctx: &mut ParseContext, node: &Node) -> Result<Reference, ParseError> {
+    let name = parse_name(ctx, &node);
+    let symbols = ctx.symbols.write();
+    let Some(decl) = symbols.lookup(&name) else {
+        ctx.record_error(RecoverableParseError::new(todo!(), Some(node.range())));
+        return Err(ParseError);
+    };
+    Ok(Reference::new(decl))
+}
+
 fn parse_pattern_bindings(
     ctx: &mut ParseContext,
     node: &Node,
@@ -360,6 +340,7 @@ fn parse_pattern_bindings(
     collect_pattern_bindings(ctx, node, vec![], &mut bindings)?;
     Ok(bindings)
 }
+
 /// Collects the names a generator pattern binds, each with its index path into the generator
 /// variable: `(i, _)` binds `i` at path `[1]`, and `(i, (j, k))` binds `k` at path `[2, 2]`.
 ///
@@ -372,10 +353,10 @@ fn collect_pattern_bindings(
     node: &Node,
     path: Vec<i32>,
     bindings: &mut Vec<(Name, Vec<i32>)>,
-) -> Result<(), FatalParseError> {
+) -> Result<Option<()>, FatalParseError> {
     for (i, child) in node.named_children(&mut node.walk()).enumerate() {
         match child.kind() {
-            "identifier" => bindings.push((parse_name(ctx, &child)?, path.clone())),
+            "identifier" => bindings.push((parse_name(ctx, &child), path.clone())),
             "placeholder" => {}
             "tuple" => {
                 let mut new_path = path.clone();
@@ -386,104 +367,143 @@ fn collect_pattern_bindings(
         }
     }
 
-    Ok(())
+    Ok(Some(()))
 }
 
 fn parse_function_application(
     ctx: &mut ParseContext,
-    node: Node,
-) -> Result<Expression, FatalParseError> {
-    let args: Vec<Expression> = node
-        .children_by_field_name("argument", &mut node.walk())
-        .map(|n| parse_expression(ctx, n))
-        .collect::<Result<_, _>>()?;
+    node: &Node,
+    meta: Metadata,
+) -> Result<Expression, ParseError> {
+    let args = map_children_by_field(&node, "argument", |n| parse_expression(ctx, &n));
+    let fn_node = field(&node, "function");
 
-    let fn_node = field!(node, "function");
+    let (args, fn_node) = (args?, fn_node?);
+    let n_args = args.len() as u32;
 
-    if fn_node.kind() == "builtin_function" {
-        let name = parse_ident(ctx, &fn_node);
-        if let Some(builtin) = BUILTIN_TABLE.get(name.as_str()) {
-            return Ok(match builtin {
+    let func = match fn_node.kind() {
+        "builtin_function" => {
+            let name = parse_ident(ctx, &fn_node);
+            let Some(builtin) = BUILTIN_TABLE.get(name.as_str()) else {
+                unreachable!();
+            };
+            match builtin {
                 Builtin::Unary(f) => match <[_; 1]>::try_from(args) {
-                    Ok([a]) => f(a),
-                    Err(v) => todo!(),
+                    Ok([a]) => f(meta, a),
+                    Err(_) => {
+                        ctx.record_error(RecoverableParseError::wrong_arity(
+                            name,
+                            1,
+                            n_args,
+                            Some(node.range()),
+                        ));
+                        return Err(ParseError);
+                    }
                 },
                 Builtin::Binary(f) => match <[_; 2]>::try_from(args) {
-                    Ok([a, b]) => f(a, b),
-                    Err(v) => todo!(),
+                    Ok([a, b]) => f(meta, a, b),
+                    Err(_) => {
+                        ctx.record_error(RecoverableParseError::wrong_arity(
+                            name,
+                            2,
+                            n_args,
+                            Some(node.range()),
+                        ));
+                        return Err(ParseError);
+                    }
                 },
                 Builtin::Ternary(f) => match <[_; 3]>::try_from(args) {
-                    Ok([a, b, c]) => f(a, b, c),
-                    Err(v) => todo!(),
+                    Ok([a, b, c]) => f(meta, a, b, c),
+                    Err(_) => {
+                        ctx.record_error(RecoverableParseError::wrong_arity(
+                            name,
+                            3,
+                            n_args,
+                            Some(node.range()),
+                        ));
+                        return Err(ParseError);
+                    }
                 },
                 // Builtin::Quaternary(f) => todo!(),
                 Builtin::OptBinary(f) => {
                     if let Ok([a]) = <[_; 1]>::try_from(args.clone()) {
-                        f(None, a)
+                        f(meta, None, a)
                     } else if let Ok([a, b]) = <[_; 2]>::try_from(args) {
-                        f(Some(a), b)
+                        f(meta, Some(a), b)
                     } else {
-                        todo!()
+                        // TODO: 1 or 2 args accepted
+                        ctx.record_error(RecoverableParseError::wrong_arity(
+                            name,
+                            2,
+                            n_args,
+                            Some(node.range()),
+                        ));
+                        return Err(ParseError);
                     }
                 }
-            });
-        } else {
-            todo!();
+            }
         }
-    }
+        "expression" => {
+            let function = parse_expression(ctx, &fn_node);
 
-    let function = parse_expression(ctx, fn_node)?;
+            let [arg] = <[_; 1]>::try_from(args).map_err(|_| {
+                ctx.record_error(RecoverableParseError::new(todo!(), Some(node.range())));
+                ParseError
+            })?;
 
-    let Ok([arg]) = <[_; 1]>::try_from(args) else {
-        todo!("error");
+            Expression::Image(meta, moo(function?), moo(arg))
+        }
+        _ => unreachable!(),
     };
 
-    Ok(Expression::Image(Metadata::new(), moo(function), moo(arg)))
+    Ok(func)
 }
 
+#[rustfmt::skip]
 pub fn parse_binary_expression(
     ctx: &mut ParseContext,
     node: &Node,
-) -> Result<Expression, FatalParseError> {
-    let left_node = field!(node, "left");
-    let left = parse_expression(ctx, left_node)?;
+    meta: Metadata,
+) -> Result<Expression, ParseError> {
+    let left = field(node, "left").and_then(|n| parse_expression(ctx, &n));
+    let right = field(node, "right").and_then(|n| parse_expression(ctx, &n));
+    let op = field(node, "operator").map(|n| parse_ident(ctx, &n));
 
-    let right_node = field!(node, "right");
-    let right = parse_expression(ctx, right_node)?;
+    let (left, right, op) = (left?, right?, op?);
 
-    let m = Metadata::new();
-    let op_token_node = field!(node, "operator");
-    let operator_token = &ctx.source_code[op_token_node.start_byte()..op_token_node.end_byte()];
-    Ok(match operator_token {
-        "+" => Expression::Sum(m, moo(matrix_expr![left, right; domain_int!(1..)])),
-        "-" => Expression::Difference(m, moo(left), moo(right)),
-        "*" => Expression::Product(m, moo(matrix_expr![left, right; domain_int!(1..)])),
-        "/" => Expression::UnsafeDiv(m, moo(left), moo(right)),
-        "%" => Expression::UnsafeMod(m, moo(left), moo(right)),
-        "**" => Expression::UnsafePow(m, moo(left), moo(right)),
-        "/\\" => Expression::And(m, moo(matrix_expr![left, right; domain_int!(1..)])),
-        "\\/" => Expression::Or(m, moo(matrix_expr![left, right; domain_int!(1..)])),
-        "->" => Expression::Imply(m, moo(left), moo(right)),
-        "<->" => Expression::Iff(m, moo(left), moo(right)),
-        "==" => Expression::Eq(m, moo(left), moo(right)),
-        "!=" => Expression::Neq(m, moo(left), moo(right)),
-        "<" => Expression::Lt(m, moo(left), moo(right)),
-        "<=" => Expression::Leq(m, moo(left), moo(right)),
-        ">" => Expression::Gt(m, moo(left), moo(right)),
-        ">=" => Expression::Geq(m, moo(left), moo(right)),
-        "<lex" => Expression::LexLt(m, moo(left), moo(right)),
-        "<=lex" => Expression::LexLeq(m, moo(left), moo(right)),
-        ">lex" => Expression::LexGt(m, moo(left), moo(right)),
-        ">=lex" => Expression::LexGeq(m, moo(left), moo(right)),
-        "in" => Expression::In(m, moo(left), moo(right)),
-        "subset" => Expression::Subset(m, moo(left), moo(right)),
-        "subsetEq" => Expression::SubsetEq(m, moo(left), moo(right)),
-        "supset" => Expression::Supset(m, moo(left), moo(right)),
-        "supsetEq" => Expression::SupsetEq(m, moo(left), moo(right)),
-        "substring" => Expression::Substring(m, moo(left), moo(right)),
-        "subsequence" => Expression::Subsequence(m, moo(left), moo(right)),
-        "union" => Expression::Union(m, moo(left), moo(right)),
-        "intersect" => Expression::Intersect(m, moo(left), moo(right)),
-        _ => todo!(),
-    })
+    let expr = match op.as_ref() {
+        "+"           => Expression::Sum         (meta, moo(matrix_expr![left, right; domain_int!(1..)])),
+        "*"           => Expression::Product     (meta, moo(matrix_expr![left, right; domain_int!(1..)])),
+        "/\\"         => Expression::And         (meta, moo(matrix_expr![left, right; domain_int!(1..)])),
+        "\\/"         => Expression::Or          (meta, moo(matrix_expr![left, right; domain_int!(1..)])),
+
+        "-"           => Expression::Difference  (meta, moo(left), moo(right)),
+        "/"           => Expression::UnsafeDiv   (meta, moo(left), moo(right)),
+        "%"           => Expression::UnsafeMod   (meta, moo(left), moo(right)),
+        "**"          => Expression::UnsafePow   (meta, moo(left), moo(right)),
+        "->"          => Expression::Imply       (meta, moo(left), moo(right)),
+        "<->"         => Expression::Iff         (meta, moo(left), moo(right)),
+        "=="          => Expression::Eq          (meta, moo(left), moo(right)),
+        "!="          => Expression::Neq         (meta, moo(left), moo(right)),
+        "<"           => Expression::Lt          (meta, moo(left), moo(right)),
+        "<="          => Expression::Leq         (meta, moo(left), moo(right)),
+        ">"           => Expression::Gt          (meta, moo(left), moo(right)),
+        ">="          => Expression::Geq         (meta, moo(left), moo(right)),
+        "<lex"        => Expression::LexLt       (meta, moo(left), moo(right)),
+        "<=lex"       => Expression::LexLeq      (meta, moo(left), moo(right)),
+        ">lex"        => Expression::LexGt       (meta, moo(left), moo(right)),
+        ">=lex"       => Expression::LexGeq      (meta, moo(left), moo(right)),
+        "in"          => Expression::In          (meta, moo(left), moo(right)),
+        "subset"      => Expression::Subset      (meta, moo(left), moo(right)),
+        "subsetEq"    => Expression::SubsetEq    (meta, moo(left), moo(right)),
+        "supset"      => Expression::Supset      (meta, moo(left), moo(right)),
+        "supsetEq"    => Expression::SupsetEq    (meta, moo(left), moo(right)),
+        "substring"   => Expression::Substring   (meta, moo(left), moo(right)),
+        "subsequence" => Expression::Subsequence (meta, moo(left), moo(right)),
+        "union"       => Expression::Union       (meta, moo(left), moo(right)),
+        "intersect"   => Expression::Intersect   (meta, moo(left), moo(right)),
+
+        _ => unreachable!(),
+    };
+    Ok(expr)
 }

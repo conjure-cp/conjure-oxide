@@ -7,8 +7,8 @@ use tree_sitter_essence::LANGUAGE;
 use super::traversal::WalkDFS;
 use crate::FatalParseError;
 use crate::diagnostics::diagnostics_api::SymbolKind;
-use crate::diagnostics::source_map::{HoverInfo, SourceMap, SpanId, span_with_hover};
-use crate::errors::RecoverableParseError;
+use crate::diagnostics::source_map::{HoverInfo, SourceMap, SpanId, alloc_span, span_with_hover};
+use crate::errors::{ParseError, RecoverableParseError};
 use conjure_cp_core::ast::{Name, SymbolTablePtr};
 
 /// Context for parsing, containing shared state passed through parser functions.
@@ -70,6 +70,11 @@ impl<'a> ParseContext<'a> {
         Some(span.start_point.line + 1)
     }
 
+    /// Helper to add to span to the source map
+    pub fn add_span(&mut self, node: &tree_sitter::Node) -> SpanId {
+        alloc_span(node.range(), self.source_map, None)
+    }
+
     /// Helper to add to span and documentation hover info into the source map
     pub fn add_span_and_doc_hover(
         &mut self,
@@ -125,6 +130,37 @@ pub fn get_expr_tree(src: &str) -> Result<(Tree, String), FatalParseError> {
 pub fn named_children<'a>(node: &'a Node<'a>) -> impl Iterator<Item = Node<'a>> + 'a {
     (0..node.named_child_count())
         .filter_map(|i| u32::try_from(i).ok().and_then(|i| node.named_child(i)))
+}
+
+pub fn field<'a>(node: &Node<'a>, field: &'static str) -> Result<Node<'a>, ParseError> {
+    node.child_by_field_name(field).ok_or(ParseError)
+}
+
+pub fn collect<T>(iter: impl Iterator<Item = Result<T, ParseError>>) -> Result<Vec<T>, ParseError> {
+    let results: Vec<Result<T, ParseError>> = iter.collect();
+    results.into_iter().collect()
+}
+
+pub fn map_children_by_field<T>(
+    node: &Node,
+    field: &str,
+    closure: impl FnMut(Node) -> Result<T, ParseError>,
+) -> Result<Vec<T>, ParseError> {
+    collect(
+        node.children_by_field_name(field, &mut node.walk())
+            .map(closure),
+    )
+}
+
+pub fn map_named_children<'a, T>(
+    node: &Node<'a>,
+    closure: impl FnMut(Node<'a>) -> Result<T, ParseError>,
+) -> Result<Vec<T>, ParseError> {
+    collect(
+        node.named_children(&mut node.walk())
+            .filter(|n| !n.is_error())
+            .map(closure),
+    )
 }
 
 pub fn node_is_expression(node: &Node) -> bool {

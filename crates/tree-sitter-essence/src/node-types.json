@@ -82,6 +82,10 @@
         "named": true
       },
       {
+        "type": "domain_annotation",
+        "named": true
+      },
+      {
         "type": "factorial_expr",
         "named": true
       },
@@ -154,7 +158,49 @@
         "named": true
       },
       {
+        "type": "type_annotation",
+        "named": true
+      },
+      {
         "type": "variant_literal",
+        "named": true
+      }
+    ]
+  },
+  {
+    "type": "statement",
+    "named": true,
+    "subtypes": [
+      {
+        "type": "dominance_relation",
+        "named": true
+      },
+      {
+        "type": "find_statement",
+        "named": true
+      },
+      {
+        "type": "given_statement",
+        "named": true
+      },
+      {
+        "type": "language_statement",
+        "named": true
+      },
+      {
+        "type": "letting_statement",
+        "named": true
+      },
+      {
+        "type": "objective_statement",
+        "named": true
+      },
+      {
+        "type": "such_that_statement",
+        "named": true
+      },
+      {
+        "type": "where_statement",
         "named": true
       }
     ]
@@ -280,7 +326,7 @@
             "named": false
           },
           {
-            "type": "==",
+            "type": "=",
             "named": false
           },
           {
@@ -379,6 +425,32 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "domain_annotation",
+    "named": true,
+    "fields": {
+      "domain": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "domain",
+            "named": true
+          }
+        ]
+      },
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "expression",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -719,7 +791,7 @@
     "type": "letting_statement",
     "named": true,
     "fields": {
-      "letting_variable_declaration": {
+      "declaration": {
         "multiple": true,
         "required": true,
         "types": [
@@ -1148,35 +1220,7 @@
       "required": false,
       "types": [
         {
-          "type": "dominance_relation",
-          "named": true
-        },
-        {
-          "type": "find_statement",
-          "named": true
-        },
-        {
-          "type": "given_statement",
-          "named": true
-        },
-        {
-          "type": "language_statement",
-          "named": true
-        },
-        {
-          "type": "letting_statement",
-          "named": true
-        },
-        {
-          "type": "objective_statement",
-          "named": true
-        },
-        {
-          "type": "such_that_statement",
-          "named": true
-        },
-        {
-          "type": "where_statement",
+          "type": "statement",
           "named": true
         }
       ]
@@ -1609,6 +1653,32 @@
     }
   },
   {
+    "type": "type_annotation",
+    "named": true,
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "expression",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "domain",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "variable_declaration",
     "named": true,
     "fields": {
@@ -1763,6 +1833,10 @@
     "named": false
   },
   {
+    "type": "::",
+    "named": false
+  },
+  {
     "type": ";",
     "named": false
   },
@@ -1788,10 +1862,6 @@
   },
   {
     "type": "=",
-    "named": false
-  },
-  {
-    "type": "==",
     "named": false
   },
   {
@@ -2157,11 +2227,6 @@
   {
     "type": "set",
     "named": false
-  },
-  {
-    "type": "single_line_comment",
-    "named": true,
-    "extra": true
   },
   {
     "type": "size",

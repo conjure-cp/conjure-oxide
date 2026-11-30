@@ -4,7 +4,8 @@ use std::{fs, vec};
 
 use conjure_cp_core::Model;
 use conjure_cp_core::ast::assertions::debug_assert_model_well_formed;
-use conjure_cp_core::ast::{DeclarationPtr, SymbolTablePtr};
+use conjure_cp_core::ast::enumerated::EnumeratedType;
+use conjure_cp_core::ast::{DeclarationPtr, Moo, SymbolTablePtr};
 use conjure_cp_core::context::Context;
 #[allow(unused)]
 use uniplate::Uniplate;
@@ -12,16 +13,17 @@ use uniplate::Uniplate;
 use super::ParseContext;
 use super::util::get_tree;
 use crate::diagnostics::source_map::SourceMap;
-use crate::errors::{FatalParseError, ParseErrorCollection, RecoverableParseError};
+use crate::errors::{FatalParseError, ParseError, ParseErrorCollection, RecoverableParseError};
 use crate::statement::{
     self, FindKind, LettingDeclarationValue, Statement, VariableDeclarationDomain, parse_statement,
 };
+use crate::syntax_errors::detect_syntactic_errors;
 use tree_sitter::Tree;
 
 pub fn parse_program(
     src: &str,
     symbols_ptr: SymbolTablePtr,
-) -> Result<Vec<Statement>, FatalParseError> {
+) -> Result<Option<Vec<Statement>>, FatalParseError> {
     let tree = get_tree(src)?;
     let root = tree.root_node();
     let mut source_map = SourceMap::default();
@@ -35,7 +37,7 @@ pub fn parse_program(
         &mut source_map,
         &mut decl_spans,
     );
-    statement::parse_program(&mut ctx, &root)
+    Ok(statement::parse_program(&mut ctx, &root).ok())
 }
 
 /// Parse an Essence file into a Model using the tree-sitter parser.
@@ -95,7 +97,7 @@ pub fn parse_essence_with_context_and_map(
     tree: Option<&Tree>,
 ) -> Result<(Model, SourceMap), FatalParseError> {
     let tree = if let Some(tree) = tree {
-        *tree
+        tree.clone()
     } else {
         match get_tree(src) {
             Ok(tree) => tree,
@@ -107,10 +109,11 @@ pub fn parse_essence_with_context_and_map(
         }
     };
 
+    let mut semantic_errors = Vec::new();
     let has_syntax_errors = tree.root_node().has_error();
-    // if has_syntax_errors {
-    //     detect_syntactic_errors(src, &tree, errors);
-    // }
+    if has_syntax_errors {
+        detect_syntactic_errors(src, &tree, errors);
+    }
 
     let mut model = Model::new(context);
     let mut source_map = SourceMap::default();
@@ -122,29 +125,35 @@ pub fn parse_essence_with_context_and_map(
         src,
         &root_node,
         model.symbols_ptr_unchecked().clone(),
-        semantic_errors,
+        &mut semantic_errors,
         &mut source_map,
         &mut declaration_spans,
     );
 
     let mut cursor = root_node.walk();
     for statement in root_node.children(&mut cursor) {
-        match parse_statement(&mut ctx, &statement)? {
+        // TODO: hack
+        match parse_statement(&mut ctx, &statement).unwrap() {
             Statement::Language(_) => todo!(),
             Statement::Letting(decls) => {
                 for decl in decls {
-                    for ident in decl.idents {
-                        let decl_ptr = match decl.value {
+                    for name in decl.idents {
+                        let decl_ptr = match decl.value.clone() {
                             LettingDeclarationValue::Expr(expression) => {
-                                DeclarationPtr::new_value_letting(ident, expression)
+                                DeclarationPtr::new_value_letting(name, expression)
                             }
                             LettingDeclarationValue::Domain(domain) => {
-                                DeclarationPtr::new_domain_letting(ident, domain)
+                                DeclarationPtr::new_domain_letting(name, domain)
                             }
                             LettingDeclarationValue::Enum { variants } => {
-                                todo!()
+                                let enumerated = EnumeratedType {
+                                    name: name.clone(),
+                                    variants,
+                                };
+                                DeclarationPtr::new_enumerated(name, Moo::new(enumerated))
                             }
                             LettingDeclarationValue::Unnamed { size } => {
+                                // DeclarationPtr::new_unnamed(name, size)
                                 todo!()
                             }
                         };
@@ -162,7 +171,7 @@ pub fn parse_essence_with_context_and_map(
                     for ident in decl.idents {
                         model
                             .symbols_mut()
-                            .insert(DeclarationPtr::new_given(ident, domain));
+                            .insert(DeclarationPtr::new_given(ident, domain.clone()));
                     }
                 }
             }
@@ -186,7 +195,7 @@ pub fn parse_essence_with_context_and_map(
                     };
 
                     for ident in decl.idents {
-                        model.symbols_mut().insert(decl_ty(ident, domain));
+                        model.symbols_mut().insert(decl_ty(ident, domain.clone()));
                     }
                 }
             }

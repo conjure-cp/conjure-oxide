@@ -1,10 +1,8 @@
 use super::ParseContext;
-use super::util::{get_expr_tree, query_toplevel};
+use super::util::get_expr_tree;
 use crate::diagnostics::source_map::SourceMap;
 use crate::errors::FatalParseError;
 use crate::expression::parse_expression;
-use crate::util::TypecheckingContext;
-use crate::util::node_is_expression;
 use conjure_cp_core::ast::{Expression, SymbolTablePtr};
 use std::collections::BTreeMap;
 #[allow(unused)]
@@ -33,7 +31,7 @@ pub fn parse_exprs(
     let mut ctx = ParseContext::new(
         program_src.as_ref(),
         &root,
-        Some(symbols_ptr),
+        symbols_ptr,
         &mut errors,
         &mut source_map,
         &mut decl_spans,
@@ -41,8 +39,9 @@ pub fn parse_exprs(
     let mut ans = Vec::new();
 
     for expr in root.named_children(&mut root.walk()) {
-        let expression = parse_expression(&mut ctx, expr)?;
-        ans.push(expression);
+        if let Ok(expression) = parse_expression(&mut ctx, &expr) {
+            ans.push(expression);
+        }
     }
     Ok(ans)
 }

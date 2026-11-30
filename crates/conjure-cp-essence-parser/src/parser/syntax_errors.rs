@@ -123,7 +123,7 @@ pub fn detect_syntactic_errors(
                 let end_byte = node.end_byte();
 
                 let last_char = source.lines().nth(line).map_or(0, |l| l.len());
-                errors.push(RecoverableParseError::new(
+                errors.push(RecoverableParseError::custom(
                     generate_malformed_line_message(line, source),
                     Some(tree_sitter::Range {
                         start_byte,
@@ -169,7 +169,7 @@ fn classify_int_domain_missing_rparen(
         return None;
     }
     let insertion_col = line.trim_end().len();
-    Some(RecoverableParseError::new(
+    Some(RecoverableParseError::custom(
         "Missing )".to_string(),
         Some(point_range_at(source, start.row, insertion_col)),
     ))
@@ -183,7 +183,7 @@ fn classify_such_that_missing_expression(
     if source[node.start_byte()..node.end_byte()].trim() != "such that" {
         return None;
     }
-    Some(RecoverableParseError::new(
+    Some(RecoverableParseError::custom(
         "Missing Expression".to_string(),
         Some(point_range_at(
             source,
@@ -212,7 +212,7 @@ fn classify_missing_token(node: Node, source: &str) -> RecoverableParseError {
         format!("Missing {}", user_friendly_token_name(node.kind(), false))
     };
 
-    RecoverableParseError::new(message, Some(range))
+    RecoverableParseError::custom(message, Some(range))
 }
 
 /// Classifies an unexpected token error node and generates a diagnostic.
@@ -248,7 +248,7 @@ fn classify_unexpected_token_error(node: Node, source_code: &str) -> Recoverable
         "Unexpected token".to_string()
     };
 
-    RecoverableParseError::new(message, Some(range))
+    RecoverableParseError::custom(message, Some(range))
 }
 
 /// Determines if an error node represents a malformed line error.
@@ -410,7 +410,7 @@ mod test {
 
     /// Helper function for tests to compare the actual error with the expected one.
     fn assert_essence_parse_error_eq(a: &RecoverableParseError, b: &RecoverableParseError) {
-        assert_eq!(a.msg, b.msg, "error messages differ");
+        assert_eq!(a.kind, b.kind, "error messages differ");
         assert_eq!(a.range, b.range, "error ranges differ");
     }
 
@@ -533,7 +533,7 @@ mod test {
 
         assert_essence_parse_error_eq(
             error,
-            &RecoverableParseError::new(
+            &RecoverableParseError::custom(
                 "Missing Domain".to_string(),
                 Some(tree_sitter::Range {
                     start_byte: 7,

@@ -1,14 +1,13 @@
-use crate::errors::FatalParseError;
-use crate::named_child;
+use crate::RecoverableParseError;
+use crate::errors::ParseError;
 use crate::parser::ParseContext;
 
 use conjure_cp_core::ast::Literal;
 
-use conjure_cp_core::error::Error;
 use tree_sitter::Node;
 
-pub fn parse_constant(ctx: &mut ParseContext, node: &Node) -> Result<Literal, FatalParseError> {
-    let inner = named_child!(node);
+pub fn parse_constant(ctx: &mut ParseContext, node: &Node) -> Result<Literal, ParseError> {
+    let inner = node.named_child(0).ok_or(ParseError)?;
     let lit = match inner.kind() {
         "integer" => Literal::Int(parse_int(ctx, &inner)?),
         "true" => Literal::Bool(true),
@@ -18,10 +17,11 @@ pub fn parse_constant(ctx: &mut ParseContext, node: &Node) -> Result<Literal, Fa
     Ok(lit)
 }
 
-pub(crate) fn parse_int(ctx: &mut ParseContext, node: &Node) -> Result<i32, FatalParseError> {
+pub(crate) fn parse_int(ctx: &mut ParseContext, node: &Node) -> Result<i32, ParseError> {
     dbg!(ctx.source_code, node.start_byte(), node.end_byte());
     let raw_value = &ctx.source_code[node.start_byte()..node.end_byte()];
-    raw_value
-        .parse::<i32>()
-        .map_err(|_| FatalParseError::Other(Error::Parse(raw_value.to_owned())))
+    raw_value.parse::<i32>().map_err(|_| {
+        ctx.record_error(RecoverableParseError::custom(todo!(), Some(node.range())));
+        ParseError
+    })
 }

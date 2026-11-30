@@ -1,72 +1,72 @@
 module.exports = grammar({
   name: "essence",
 
-  extras: ($) => [$.single_line_comment, /\s/],
+  extras: ($) => [$._single_line_comment, /\s/],
 
   word: ($) => $.identifier,
 
-  supertypes: ($) => [$.expression, $.domain],
+  supertypes: ($) => [$.statement, $.expression, $.domain],
 
   rules: {
-    // Top-level statements
     program: ($) =>
       choice(
         seq("_FRAGMENT_EXPRESSION", field("fragment", $.expression)), // HACK
-        repeat(
-          choice(
-            $.language_statement,
-            $.find_statement,
-            $.given_statement,
-            $.such_that_statement,
-            $.where_statement,
-            $.letting_statement,
-            $.objective_statement,
-            $.dominance_relation,
-          ),
-        ),
+        repeat($.statement),
       ),
 
-    single_line_comment: ($) => token(seq("$", /.*/)),
+    _single_line_comment: (_) => token(seq("$", /.*/)),
 
-    language_statement: ($) => token(seq("language", field("language", /.*/))),
+    // Statements
+
+    statement: ($) =>
+      choice(
+        $.language_statement,
+        $.find_statement,
+        $.given_statement,
+        $.such_that_statement,
+        $.where_statement,
+        $.letting_statement,
+        $.objective_statement,
+        $.dominance_relation,
+      ),
+
+    language_statement: (_) => token(seq("language", field("language", /.*/))),
 
     where_statement: ($) => seq("where", commaSep1($.expression)),
 
     such_that_statement: ($) => seq("such that", commaSep1($.expression)),
 
-    //general
-    constant: ($) => choice($.integer, $.true, $.false),
+    letting_statement: ($) =>
+      seq(
+        "letting",
+        field("declaration", commaSep1($.letting_variable_declaration)),
+      ),
 
-    integer: ($) => /-?[0-9]+/,
+    letting_variable_declaration: ($) =>
+      seq(
+        field("variables", commaSep1($.identifier)),
+        "be",
+        choice(
+          field("expression", $.expression),
+          seq("domain", field("domain", $.domain)),
+          seq("new type enum", field("enum", $.enum_variants)),
+          seq("unnamed type of size", field("unnamed", $.expression)),
+        ),
+      ),
 
-    true: ($) => "true",
+    enum_variants: ($) => seq("{", commaSep1($.identifier), "}"),
 
-    false: ($) => "false",
-
-    identifier: ($) => {
-      const emoji =
-        "\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?(\\u200D\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?)*";
-      return new RegExp(`([a-zA-Z_]|${emoji})([a-zA-Z0-9_]|${emoji})*'*`, "u");
-    },
-
-    //meta-variable (aka template argument)
-    metavar: ($) => seq("&", field("identifier", $.identifier)),
-
-    //find / findAux statements (findAux before find so the longer keyword wins)
     find_statement: ($) =>
       seq(
         field("find_keyword", choice("findAux", "find")),
         field("variable_declaration", commaSep1($.variable_declaration)),
       ),
 
-    //given statements
     given_statement: ($) =>
       seq(
         "given",
         field("variable_declaration", commaSep1($.variable_declaration)),
       ),
-
-    COLON: ($) => ":",
 
     variable_declaration: ($) =>
       seq(
@@ -75,13 +75,49 @@ module.exports = grammar({
         choice(field("domain", $.domain), field("enum", "new type enum")),
       ),
 
+    // General
+
+    constant: ($) => choice($.integer, $.true, $.false),
+    integer: (_) => /-?[0-9]+/,
+    true: (_) => "true",
+    false: (_) => "false",
+
+    identifier: (_) => {
+      const emoji =
+        "\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?(\\u200D\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?)*";
+      return new RegExp(`(_*[a-zA-Z]|${emoji})([a-zA-Z0-9_]|${emoji})*'*`, "u");
+    },
+
+    // Meta-variable (aka. template argument)
+    metavar: ($) => seq("&", field("identifier", $.identifier)),
+
+    // Domains
+
+    domain: ($) =>
+      choice(
+        $.identifier,
+        $.bool_domain,
+        $.int_domain,
+        $.tuple_domain,
+        $.matrix_domain,
+        $.record_domain,
+        $.variant_domain,
+        $.set_domain,
+        $.mset_domain,
+        $.sequence_domain,
+        $.function_domain,
+        $.relation_domain,
+        $.partition_domain,
+        $.permutation_domain,
+      ),
+
     domain_attribute: ($) =>
       seq(
         field("attribute", $.domain_attribute_identifier),
         optional(field("value", $.expression)),
       ),
 
-    domain_attribute_identifier: ($) =>
+    domain_attribute_identifier: (_) =>
       choice(
         "size",
         "minSize",
@@ -116,30 +152,14 @@ module.exports = grammar({
 
     domain_attribute_list: ($) => seq("(", commaSep1($.domain_attribute), ")"),
 
-    domain: ($) =>
-      choice(
-        $.identifier,
-        $.bool_domain,
-        $.int_domain,
-        $.tuple_domain,
-        $.matrix_domain,
-        $.record_domain,
-        $.variant_domain,
-        $.set_domain,
-        $.mset_domain,
-        $.sequence_domain,
-        $.function_domain,
-        $.relation_domain,
-        $.partition_domain,
-        $.permutation_domain,
-      ),
-
-    bool_domain: ($) => "bool",
+    bool_domain: (_) => "bool",
 
     int_domain: ($) =>
-      seq(
-        "int",
-        optional(seq("(", optional(field("ranges", $.range_list)), ")")),
+      prec.right(
+        seq(
+          "int",
+          optional(seq("(", optional(field("ranges", $.range_list)), ")")),
+        ),
       ),
 
     range_list: ($) => prec(2, commaSep1($.range_or_value)),
@@ -261,6 +281,50 @@ module.exports = grammar({
         field("value_domain", $.domain),
       ),
 
+    // Expressions
+
+    expression: ($) =>
+      choice(
+        // basics
+        $.identifier,
+        $.sub_expr,
+
+        // literals
+        $.constant,
+        $.tuple_literal,
+        $.matrix_literal,
+        $.record_literal,
+        $.variant_literal,
+        $.set_literal,
+        $.mset_literal,
+        $.sequence_literal,
+        $.function_literal,
+        $.relation_literal,
+        $.partition_literal,
+        $.permutation_literal,
+
+        // operations
+        $.binary_expr,
+        $.not_expr,
+        $.negative_expr,
+        $.abs_value_expr,
+        $.factorial_expr,
+
+        // other expressions
+        $.index_or_slice,
+        $.apply_expr,
+        $.quantifier_expr,
+        $.from_solution,
+
+        // annotations
+        $.domain_annotation,
+        $.type_annotation,
+      ),
+
+    sub_expr: ($) => seq("(", field("expression", $.expression), ")"),
+
+    // Literals
+
     set_literal: ($) => seq("{", commaSep1($.expression), "}"),
 
     mset_literal: ($) =>
@@ -312,7 +376,7 @@ module.exports = grammar({
     permutation_literal_cycle: ($) =>
       seq("(", field("element", commaSep1($.expression)), ")"),
 
-    builtin_function: ($) =>
+    builtin_function: (_) =>
       choice(
         "allDifferent",
         "allDifferentExcept",
@@ -362,30 +426,6 @@ module.exports = grammar({
           ")",
         ),
       ),
-
-    //letting statements
-    letting_statement: ($) =>
-      seq(
-        "letting",
-        field(
-          "letting_variable_declaration",
-          commaSep1($.letting_variable_declaration),
-        ),
-      ),
-
-    letting_variable_declaration: ($) =>
-      seq(
-        field("variables", commaSep1($.identifier)),
-        "be",
-        choice(
-          field("expression", $.expression),
-          seq("domain", field("domain", $.domain)),
-          seq("new type enum", field("enum", $.enum_variants)),
-          seq("unnamed type of size", field("unnamed", $.expression)),
-        ),
-      ),
-
-    enum_variants: ($) => seq("{", commaSep1($.identifier), "}"),
 
     // Unary boolean operations (just not)
     not_expr: ($) => prec(20, seq("!", field("expression", $.expression))),
@@ -442,7 +482,7 @@ module.exports = grammar({
           ["->", -4], // implication expr
           ["<->", -4], // iff expr
           // Equality comparison
-          [choice("==", "!="), 10],
+          [choice("=", "!="), 10],
           // Arithmetic comparison
           [choice("<", "<=", ">", ">="), 10],
           // Lexicographic comparison
@@ -561,27 +601,13 @@ module.exports = grammar({
         ),
       ),
 
-    annotation_expr: ($) =>
-      prec(25, choice($.type_annotation, $.domain_annotation)),
-
     type_annotation: ($) =>
-      prec(
-        25,
-        seq(
-          field("left", $.expression),
-          field("operator", token("::")),
-          field("type", $.domain),
-        ),
-      ),
+      prec(25, seq(field("left", $.expression), "::", field("type", $.domain))),
 
     domain_annotation: ($) =>
       prec(
         25,
-        seq(
-          field("left", $.expression),
-          field("operator", token(":")),
-          field("domain", $.domain),
-        ),
+        seq(field("left", $.expression), ":", field("domain", $.domain)),
       ),
 
     indices: ($) =>
@@ -589,9 +615,7 @@ module.exports = grammar({
         choice(field("index", $.expression), field("null_index", $.null_index)),
       ),
 
-    null_index: ($) => "..",
-
-    sub_expr: ($) => seq("(", field("expression", $.expression), ")"),
+    null_index: (_) => "..",
 
     pareto_expression: ($) =>
       seq("pareto", "(", field("components", $.pareto_items), ")"),
@@ -612,40 +636,6 @@ module.exports = grammar({
 
     dominance_relation: ($) =>
       seq("dominance relation", field("expression", $.expression)),
-
-    expression: ($) =>
-      choice(
-        // basics
-        $.identifier,
-        $.sub_expr,
-
-        // literals
-        $.constant,
-        $.tuple_literal,
-        $.matrix_literal,
-        $.record_literal,
-        $.variant_literal,
-        $.set_literal,
-        $.mset_literal,
-        $.sequence_literal,
-        $.function_literal,
-        $.relation_literal,
-        $.partition_literal,
-        $.permutation_literal,
-
-        // operations
-        $.binary_expr,
-        $.not_expr,
-        $.negative_expr,
-        $.abs_value_expr,
-        $.factorial_expr,
-
-        // other expressions
-        $.index_or_slice,
-        $.apply_expr,
-        $.quantifier_expr,
-        $.from_solution,
-      ),
   },
 });
 

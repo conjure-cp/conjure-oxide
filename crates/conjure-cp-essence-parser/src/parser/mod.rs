@@ -13,6 +13,8 @@ pub mod syntax_errors;
 pub mod traversal;
 pub mod util;
 
+use std::convert::Infallible;
+
 use conjure_cp_core::ast::Name;
 pub use parse_exprs::*;
 pub use parse_literal::*;
@@ -27,6 +29,6 @@ fn parse_ident(ctx: &mut ParseContext, node: &Node<'_>) -> String {
     ctx.source_code[node.start_byte()..node.end_byte()].into()
 }
 
-fn parse_name(ctx: &mut ParseContext, node: &Node) -> Result<Name, FatalParseError> {
-    Ok(Name::User(parse_ident(ctx, &node).into()))
+fn parse_name(ctx: &mut ParseContext, node: &Node) -> Name {
+    Name::User(parse_ident(ctx, &node).into())
 }
