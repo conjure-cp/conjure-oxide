@@ -7,7 +7,7 @@
     rust-overlay.url = "github:oxalica/rust-overlay";
     # Conjure built from source, with Savile Row, Minion and Chuffed on its PATH.
     # It keeps its own nixpkgs, so it is built against the one it is tested with.
-    conjure.url = "github:fmckeogh/conjure/nix";
+    conjure.url = "github:conjure-cp/conjure";
   };
 
   outputs = { self, nixpkgs, utils, rust-overlay, ... }@inputs:
