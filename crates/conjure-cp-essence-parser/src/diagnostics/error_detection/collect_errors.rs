@@ -4,6 +4,7 @@ use crate::diagnostics::diagnostics_api::{Diagnostic, Position, Range, Severity}
 use crate::errors::RecoverableParseError;
 use crate::parse_essence_with_context_and_map;
 use conjure_cp_core::context::Context;
+use std::fmt::Display;
 use std::sync::{Arc, RwLock};
 use tree_sitter::Tree;
 
@@ -25,7 +26,7 @@ pub fn error_to_diagnostic(err: &RecoverableParseError) -> Diagnostic {
         range: Range { start, end },
         severity: Severity::Error,
         source: "semantic error detection",
-        message: err.msg.clone(),
+        message: format!("{}", err.kind),
     }
 }
 

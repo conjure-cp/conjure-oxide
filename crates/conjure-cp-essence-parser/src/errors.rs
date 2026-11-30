@@ -4,6 +4,10 @@ use serde_json::Error as JsonError;
 use thiserror::Error as ThisError;
 
 #[derive(Debug, ThisError)]
+#[error("Unable to generate valid AST")]
+pub struct ParseError;
+
+#[derive(Debug, ThisError)]
 pub enum FatalParseError {
     #[error("Failed to read Essence file `{path}`: {source}")]
     FileRead {
@@ -50,22 +54,81 @@ impl From<ConjureParseError> for FatalParseError {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecoverableParseErrorKind {
+    Expected {
+        expected: String,
+        got: String,
+    },
+    WrongArity {
+        function: String,
+        expected: u32,
+        got: u32,
+    },
+    Custom(String),
+}
+
+impl std::fmt::Display for RecoverableParseErrorKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RecoverableParseErrorKind::Expected { expected, got } => {
+                write!(f, "expected {expected}, got {got}")
+            }
+            RecoverableParseErrorKind::WrongArity {
+                function,
+                expected,
+                got,
+            } => {
+                write!(
+                    f,
+                    "function `{function}` takes {expected} arguments, but {got} were provided"
+                )
+            }
+            RecoverableParseErrorKind::Custom(msg) => write!(f, "{msg}"),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct RecoverableParseError {
-    pub msg: String,
+    pub kind: RecoverableParseErrorKind,
     pub range: Option<tree_sitter::Range>,
     pub file_name: Option<String>,
     pub source_code: Option<String>,
 }
 
 impl RecoverableParseError {
-    pub fn new(msg: String, range: Option<tree_sitter::Range>) -> Self {
+    pub fn new(kind: RecoverableParseErrorKind, range: Option<tree_sitter::Range>) -> Self {
         Self {
-            msg,
+            kind,
             range,
             file_name: None,
             source_code: None,
         }
+    }
+
+    pub fn expected(expected: String, got: String, range: Option<tree_sitter::Range>) -> Self {
+        Self::new(RecoverableParseErrorKind::Expected { expected, got }, range)
+    }
+
+    pub fn wrong_arity(
+        function: String,
+        expected: u32,
+        got: u32,
+        range: Option<tree_sitter::Range>,
+    ) -> Self {
+        Self::new(
+            RecoverableParseErrorKind::WrongArity {
+                function,
+                expected,
+                got,
+            },
+            range,
+        )
+    }
+
+    pub fn custom(message: String, range: Option<tree_sitter::Range>) -> Self {
+        Self::new(RecoverableParseErrorKind::Custom(message), range)
     }
 
     pub fn enrich(mut self, file_name: Option<String>, source_code: Option<String>) -> Self {
@@ -94,11 +157,11 @@ impl std::fmt::Display for RecoverableParseError {
             write!(
                 f,
                 "{}:{}:{}:\n  |\n{} | {}\n  | {}\n{}",
-                file_name, line_num, col_num, line_num, line_content, pointer, self.msg
+                file_name, line_num, col_num, line_num, line_content, pointer, self.kind
             )
         } else {
             // Fall back to simple format without context
-            write!(f, "Essence syntax error: {}", self.msg)?;
+            write!(f, "Essence syntax error: {}", self.kind)?;
             if let Some(range) = &self.range {
                 write!(f, " at {}-{}", range.start_point, range.end_point)?;
             }
@@ -233,7 +296,7 @@ mod tests {
     #[test]
     fn parse_error_collection_multiple_constructor_works() {
         let err = ParseErrorCollection::multiple(
-            vec![RecoverableParseError::new("bad token".to_string(), None)],
+            vec![RecoverableParseError::custom("bad token".to_string(), None)],
             None,
             None,
         );

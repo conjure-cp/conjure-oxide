@@ -1,1234 +1,509 @@
-use crate::diagnostics::diagnostics_api::SymbolKind;
-use crate::errors::{FatalParseError, RecoverableParseError};
-use crate::parser::ParseContext;
-use crate::parser::atom::{parse_atom, parse_table_operand};
-use crate::parser::comprehension::parse_quantifier_or_aggregate_expr;
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
+use crate::errors::{FatalParseError, ParseError, RecoverableParseError};
+use crate::parser::atom::parse_constant;
 use crate::parser::domain::parse_domain;
-use crate::parser::global_constraints::{
-    ALL_DIFFERENT, ALL_DIFFERENT_EXCEPT, AT_LEAST, AT_MOST, GLOBAL_CARDINALITY,
-    is_all_different_except_operator, is_all_different_operator, is_at_least_operator,
-    is_at_most_operator, is_global_cardinality_operator,
-};
-use crate::util::TypecheckingContext;
-use crate::{child, field, named_child};
+use crate::parser::{ParseContext, parse_ident, parse_name};
+use crate::util::{collect, field, map_children_by_field, map_named_children};
+
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
 use conjure_cp_core::ast::{
-    Atom, Expression, GroundDomain, Literal, Metadata, Moo, ReturnType, Typeable,
+    AbstractLiteral, Atom, Domain, Expression, Field, IntVal, Metadata, Moo, Name, Range, Reference,
 };
 use conjure_cp_core::{domain_int, matrix_expr, range};
 use tree_sitter::Node;
 
-pub fn parse_expression(
-    ctx: &mut ParseContext,
-    node: Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    match node.kind() {
-        "atom"
-        | "primary_atom"
-        | "constant"
-        | "identifier"
-        | "metavar"
-        | "matrix"
-        | "record"
-        | "variant"
-        | "tuple"
-        | "set_literal"
-        | "mset_literal"
-        | "sequence_literal"
-        | "function_literal"
-        | "relation_literal"
-        | "partition_literal"
-        | "comprehension"
-        | "index_or_slice"
-        | "flatten"
-        | "element_id"
-        | "table"
-        | "negative_table"
-        | "short_table"
-        | "enum_operator"
-        | "apply_expr"
-        | "image_expr"
-        | "image_set_expr"
-        | "pre_image_expr"
-        | "inverse_expr"
-        | "restrict_expr"
-        | "defined_expr"
-        | "range_expr"
-        | "to_set_expr"
-        | "to_mset_expr"
-        | "to_relation_expr"
-        | "attribute_as_constraint_expr"
-        | "together_expr"
-        | "apart_expr"
-        | "party_expr"
-        | "parts_expr"
-        | "participants_expr" => parse_atom(ctx, &node),
-        "bool_expr" => {
-            if ctx.typechecking_context == TypecheckingContext::Arithmetic {
-                ctx.record_error(RecoverableParseError::new(
-                    format!(
-                        "Type error: {}\n\tExpected: int\n\tGot: boolean expression",
-                        &ctx.source_code[node.start_byte()..node.end_byte()]
-                    ),
-                    Some(node.range()),
-                ));
-                return Ok(None);
-            }
-            parse_boolean_expression(ctx, &node)
-        }
-        "arithmetic_expr" => {
-            if ctx.typechecking_context == TypecheckingContext::Boolean {
-                ctx.record_error(RecoverableParseError::new(
-                    format!(
-                        "Type error: {}\n\tExpected: bool\n\tGot: int",
-                        &ctx.source_code[node.start_byte()..node.end_byte()]
-                    ),
-                    Some(node.range()),
-                ));
-                return Ok(None);
-            }
-            parse_arithmetic_expression(ctx, &node)
-        }
-        "negative_expr" | "abs_value" | "sub_arith_expr" | "factorial_expr" | "toInt_expr" => {
-            parse_unary_expression(ctx, &node)
-        }
-        "product_expr" | "sum_expr" | "exponent" => parse_binary_expression(ctx, &node),
-        "comparison_expr" => {
-            if ctx.typechecking_context == TypecheckingContext::Arithmetic {
-                ctx.record_error(RecoverableParseError::new(
-                    format!(
-                        "Type error: {}\n\tExpected: int\n\tGot: comparison expression",
-                        &ctx.source_code[node.start_byte()..node.end_byte()]
-                    ),
-                    Some(node.range()),
-                ));
-                return Ok(None);
-            }
-            parse_comparison_expression(ctx, &node)
-        }
-        "all_diff_comparison" => {
-            if ctx.typechecking_context == TypecheckingContext::Arithmetic {
-                ctx.record_error(RecoverableParseError::new(
-                    format!("Type error: {}\n\tExpected: arithmetic expression\n\tGot: comparison expression", &ctx.source_code[node.start_byte()..node.end_byte()]),
-                    Some(node.range()),
-                ));
-                return Ok(None);
-            }
-            ctx.typechecking_context = TypecheckingContext::Matrix;
-            parse_all_diff_comparison(ctx, &node)
-        }
-        "all_different_except_comparison" => {
-            if ctx.typechecking_context == TypecheckingContext::Arithmetic {
-                ctx.record_error(RecoverableParseError::new(
-                    format!("Type error: {}\n\tExpected: arithmetic expression\n\tGot: comparison expression", &ctx.source_code[node.start_byte()..node.end_byte()]),
-                    Some(node.range()),
-                ));
-                return Ok(None);
-            }
-            ctx.typechecking_context = TypecheckingContext::Matrix;
-            parse_all_different_except_comparison(ctx, &node)
-        }
-        "global_cardinality_comparison" => {
-            if ctx.typechecking_context == TypecheckingContext::Arithmetic {
-                ctx.record_error(RecoverableParseError::new(
-                    format!("Type error: {}\n\tExpected: arithmetic expression\n\tGot: comparison expression", &ctx.source_code[node.start_byte()..node.end_byte()]),
-                    Some(node.range()),
-                ));
-                return Ok(None);
-            }
-            parse_global_cardinality_comparison(ctx, &node)
-        }
-        "annotation_expr" | "type_annotation" | "domain_annotation" => {
-            parse_annotation_expression(ctx, &node)
-        }
-        _ => {
-            ctx.record_error(RecoverableParseError::new(
-                format!("Unexpected expression type: '{}'", node.kind()),
-                Some(node.range()),
-            ));
-            Ok(None)
-        }
-    }
+enum Builtin {
+    Unary(fn(Metadata, Expression) -> Expression),
+    Binary(fn(Metadata, Expression, Expression) -> Expression),
+    Ternary(fn(Metadata, Expression, Expression, Expression) -> Expression),
+    // Quaternary(fn(Expression, Expression, Expression, Expression) -> Expression),
+    OptBinary(fn(Metadata, Option<Expression>, Expression) -> Expression),
 }
 
-fn parse_arithmetic_expression(
-    ctx: &mut ParseContext,
-    node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    ctx.typechecking_context = TypecheckingContext::Arithmetic;
-    ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-    let Some(inner) = named_child!(recover, ctx, node) else {
-        return Ok(None);
-    };
-    match inner.kind() {
-        "atom" => parse_atom(ctx, &inner),
-        "negative_expr" | "abs_value" | "sub_arith_expr" | "factorial_expr" => {
-            parse_unary_expression(ctx, &inner)
-        }
-        "toInt_expr" => {
-            // add special handling for toInt, as it is arithmetic but takes a non-arithmetic operand
-            ctx.typechecking_context = TypecheckingContext::Unknown;
-            parse_unary_expression(ctx, &inner)
-        }
-        "catch_undef_expr" => parse_catch_undef_expression(ctx, &inner),
-        "exponent" | "product_expr" | "sum_expr" => parse_binary_expression(ctx, &inner),
-        "list_combining_expr_arith" => {
-            // list-combining arithmetic operators accept either set or matrix operands
-            ctx.typechecking_context = TypecheckingContext::SetOrMatrix;
-
-            // set inner context to arithmetic to ensure elements of list are arithmetic expressions
-            ctx.inner_typechecking_context = TypecheckingContext::Arithmetic;
-            parse_list_combining_expression(ctx, &inner)
-        }
-        "aggregate_expr" => {
-            ctx.inner_typechecking_context = TypecheckingContext::Arithmetic;
-            parse_quantifier_or_aggregate_expr(ctx, &inner)
-        }
-        _ => {
-            ctx.record_error(RecoverableParseError::new(
-                format!("Expected arithmetic expression, found: {}", inner.kind()),
-                Some(inner.range()),
-            ));
-            Ok(None)
-        }
-    }
+fn moo<T>(a: T) -> Moo<T> {
+    Moo::new(a)
 }
 
-fn parse_comparison_expression(
-    ctx: &mut ParseContext,
-    node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    let Some(inner) = named_child!(recover, ctx, node) else {
-        return Ok(None);
-    };
-    match inner.kind() {
-        "arithmetic_comparison" => {
-            // <, <=, >, >= work on any orderable type (everything except unnamed types, which
-            // don't support ordering); typechecking of operands is handled within
-            // parse_binary_expression, same as equality.
-            ctx.typechecking_context = TypecheckingContext::Unknown;
-            parse_binary_expression(ctx, &inner)
+#[rustfmt::skip]
+static BUILTIN_TABLE: LazyLock<HashMap<&'static str, Builtin>> = LazyLock::new(|| {
+    use Builtin as B;
+    use Expression as E;
+
+    HashMap::from([
+        ("sum",                B::Unary(|m, a| E::Sum          (m, moo(a)))),
+        ("product",            B::Unary(|m, a| E::Product      (m, moo(a)))),
+        ("min",                B::Unary(|m, a| E::Min          (m, moo(a)))),
+        ("max",                B::Unary(|m, a| E::Max          (m, moo(a)))),
+        ("and",                B::Unary(|m, a| E::And          (m, moo(a)))),
+        ("or",                 B::Unary(|m, a| E::Or           (m, moo(a)))),
+        ("allDifferent",       B::Unary(|m, a| E::AllDiff      (m, moo(a)))),
+        ("factorial",          B::Unary(|m, a| E::Factorial    (m, moo(a)))),
+        ("parts",              B::Unary(|m, a| E::Parts        (m, moo(a)))),
+        ("participants",       B::Unary(|m, a| E::Participants (m, moo(a)))),
+        ("defined",            B::Unary(|m, a| E::Defined      (m, moo(a)))),
+        ("range",              B::Unary(|m, a| E::Range        (m, moo(a)))),
+        ("permInverse",        B::Unary(|m, a| E::PermInverse  (m, moo(a)))),
+        ("toInt",              B::Unary(|m, a| E::ToInt        (m, moo(a)))),
+        ("toSet",              B::Unary(|m, a| E::ToSet        (m, moo(a)))),
+        ("toMSet",             B::Unary(|m, a| E::ToMSet       (m, moo(a)))),
+        ("toRelation",         B::Unary(|m, a| E::ToRelation   (m, moo(a)))),
+        ("pred",               B::Unary(|m, a| E::Pred         (m, moo(a)))),
+        ("succ",               B::Unary(|m, a| E::Succ         (m, moo(a)))),
+
+        ("allDifferentExcept", B::Binary(|m, a, b| E::AllDifferentExcept (m, moo(a), moo(b)))),
+        ("catchUndef",         B::Binary(|m, a, b| E::CatchUndef         (m, moo(a), moo(b)))),
+        ("together",           B::Binary(|m, a, b| E::Together           (m, moo(a), moo(b)))),
+        ("apart",              B::Binary(|m, a, b| E::Apart              (m, moo(a), moo(b)))),
+        ("party",              B::Binary(|m, a, b| E::Party              (m, moo(a), moo(b)))),
+        ("image",              B::Binary(|m, a, b| E::Image              (m, moo(a), moo(b)))),
+        ("imageSet",           B::Binary(|m, a, b| E::ImageSet           (m, moo(a), moo(b)))),
+        ("preImage",           B::Binary(|m, a, b| E::PreImage           (m, moo(a), moo(b)))),
+        ("inverse",            B::Binary(|m, a, b| E::Inverse            (m, moo(a), moo(b)))),
+        ("restrict",           B::Binary(|m, a, b| E::Restrict           (m, moo(a), moo(b)))),
+        ("compose",            B::Binary(|m, a, b| E::Compose            (m, moo(a), moo(b)))),
+        ("table",              B::Binary(|m, a, b| E::Table              (m, moo(a), moo(b)))),
+        ("negativeTable",      B::Binary(|m, a, b| E::NegativeTable      (m, moo(a), moo(b)))),
+
+        ("flatten",            B::OptBinary(|m, a, b| E::Flatten (m, a.map(moo), moo(b)))),
+
+        ("gcc",                B::Ternary(|m, a, b, c| E::Gcc     (m, moo(a), moo(b), moo(c)))),
+        ("atLeast",            B::Ternary(|m, a, b, c| E::AtLeast (m, moo(a), moo(b), moo(c)))),
+        ("atMost",             B::Ternary(|m, a, b, c| E::AtMost  (m, moo(a), moo(b), moo(c)))),
+
+    ])
+});
+
+pub fn parse_expression(ctx: &mut ParseContext, node: &Node) -> Result<Expression, ParseError> {
+    let span = ctx.add_span(&node);
+    let m = Metadata::with_span_id(span);
+
+    let expr = match node.kind() {
+        // basics
+        "identifier" => {
+            let reference = parse_reference(ctx, &node)?;
+            Expression::Atomic(m, Atom::Reference(reference))
         }
-        "lex_comparison" => {
-            // <lex, <=lex, >lex, >=lex are specialised to matrices; other types use the plain
-            // ordering operators above instead.
-            ctx.typechecking_context = TypecheckingContext::Matrix;
-            parse_binary_expression(ctx, &inner)
+        "sub_expr" => {
+            let inner = field(node, "expression")?;
+            parse_expression(ctx, &inner)?
         }
-        "equality_comparison" => {
-            // Equality works on any type, typechecking of operands will be handled within parse_binary_expression
-            ctx.typechecking_context = TypecheckingContext::Unknown;
-            parse_binary_expression(ctx, &inner)
+        // literals
+        "constant" => {
+            let lit = parse_constant(ctx, &node)?;
+            Expression::Atomic(m, Atom::Literal(lit))
         }
-        "set_comparison" => {
-            // Set comparisons require set operands (except 'in', which is hadled later)
-            ctx.typechecking_context = TypecheckingContext::Set;
-            parse_binary_expression(ctx, &inner)
+        "tuple_literal" => {
+            let elems = parse_child_expressions(ctx, &node)?;
+            Expression::AbstractLiteral(m, AbstractLiteral::Tuple(elems))
         }
-        "sequence_comparison" => {
-            // Sequence comparisons (substring/subsequence) require sequence operands
-            ctx.typechecking_context = TypecheckingContext::Sequence;
-            parse_binary_expression(ctx, &inner)
+        "matrix_literal" => {
+            let elems = map_children_by_field(node, "elements", |n| parse_expression(ctx, &n));
+            let index_domain = node
+                .child_by_field_name("domain")
+                .map_or(Ok(Domain::int_ground(vec![])), |n| parse_domain(ctx, &n));
+            Expression::AbstractLiteral(m, AbstractLiteral::Matrix(elems?, index_domain?))
         }
-        "all_diff_comparison" => {
-            ctx.typechecking_context = TypecheckingContext::Matrix;
-            parse_all_diff_comparison(ctx, &inner)
+        "set_literal" => {
+            let elems = parse_child_expressions(ctx, &node)?;
+            Expression::AbstractLiteral(m, AbstractLiteral::Set(elems))
         }
-        "all_different_except_comparison" => {
-            ctx.typechecking_context = TypecheckingContext::Matrix;
-            parse_all_different_except_comparison(ctx, &inner)
+        "mset_literal" => {
+            let elems = parse_child_expressions(ctx, &node)?;
+            Expression::AbstractLiteral(m, AbstractLiteral::MSet(elems))
         }
-        "global_cardinality_comparison" => parse_global_cardinality_comparison(ctx, &inner),
-        _ => {
-            ctx.record_error(RecoverableParseError::new(
-                format!("Expected comparison expression, found '{}'", inner.kind()),
-                Some(inner.range()),
-            ));
-            Ok(None)
+        "sequence_literal" => {
+            let elems = parse_child_expressions(ctx, &node)?;
+            Expression::AbstractLiteral(m, AbstractLiteral::Sequence(elems))
         }
-    }
-}
-
-fn parse_boolean_expression(
-    ctx: &mut ParseContext,
-    node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    ctx.typechecking_context = TypecheckingContext::Boolean;
-    ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-    let Some(inner) = named_child!(recover, ctx, node) else {
-        return Ok(None);
-    };
-    match inner.kind() {
-        "atom" | "table" | "negative_table" | "short_table" => parse_atom(ctx, &inner),
-        "active_expr" => parse_active_expression(ctx, &inner),
-        "not_expr" | "sub_bool_expr" => parse_unary_expression(ctx, &inner),
-        "and_expr" | "or_expr" | "implication" | "iff_expr" => parse_binary_expression(ctx, &inner),
-        "list_combining_expr_bool" => {
-            // list-combining boolean operators accept either set or matrix operands
-            ctx.typechecking_context = TypecheckingContext::SetOrMatrix;
-
-            // set inner context to boolean to ensure elements of list are boolean expressions
-            ctx.inner_typechecking_context = TypecheckingContext::Boolean;
-            parse_list_combining_expression(ctx, &inner)
+        "function_literal" => {
+            let pairs = map_named_children(node, |n| {
+                let key = field(&n, "key").and_then(|key| parse_expression(ctx, &key));
+                let val = field(&n, "value").and_then(|val| parse_expression(ctx, &val));
+                Ok((key?, val?))
+            })?;
+            Expression::AbstractLiteral(m, AbstractLiteral::Function(pairs))
         }
-        "quantifier_expr" => parse_quantifier_or_aggregate_expr(ctx, &inner),
-        _ => {
-            ctx.record_error(RecoverableParseError::new(
-                format!("Expected boolean expression, found '{}'", inner.kind()),
-                Some(inner.range()),
-            ));
-            Ok(None)
+        "record_literal" => {
+            let pairs = map_named_children(node, |n| {
+                let name = field(&n, "name").map(|name| parse_name(ctx, &name));
+                let val = field(&n, "value").and_then(|val| parse_expression(ctx, &val));
+                Ok(Field {
+                    name: name?,
+                    value: val?,
+                })
+            })?;
+            Expression::AbstractLiteral(m, AbstractLiteral::Record(pairs))
         }
-    }
-}
+        "variant_literal" => {
+            let nvp = field(node, "name_value_pair")?;
+            let name = field(&nvp, "name").map(|n| parse_name(ctx, &n));
+            let value = field(&nvp, "value").and_then(|v| parse_expression(ctx, &v));
 
-fn parse_active_expression(
-    ctx: &mut ParseContext,
-    node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    let Some(variant_node) = field!(recover, ctx, node, "variant") else {
-        return Ok(None);
-    };
-    let saved_context = ctx.typechecking_context;
-    ctx.typechecking_context = TypecheckingContext::Unknown;
-    let variant = parse_expression(ctx, variant_node)?;
-    ctx.typechecking_context = saved_context;
-    let Some(variant) = variant else {
-        return Ok(None);
-    };
-    let Some(name_node) = field!(recover, ctx, node, "name") else {
-        return Ok(None);
-    };
-    let name = conjure_cp_core::ast::Name::user(
-        &ctx.source_code[name_node.start_byte()..name_node.end_byte()],
-    );
-    let ReturnType::Variant(entries) = variant.return_type() else {
-        ctx.record_error(RecoverableParseError::new(
-            format!("active expects a variant, got {variant}"),
-            Some(node.range()),
-        ));
-        return Ok(None);
-    };
-    if !entries.iter().any(|entry| entry.name == name) {
-        ctx.record_error(RecoverableParseError::new(
-            format!("unknown variant field `{name}`"),
-            Some(name_node.range()),
-        ));
-        return Ok(None);
-    }
-    Ok(Some(Expression::Active(
-        Metadata::new(),
-        Moo::new(variant),
-        name,
-    )))
-}
-
-fn parse_list_combining_expression(
-    ctx: &mut ParseContext,
-    node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    let Some(operator_node) = field!(recover, ctx, node, "operator") else {
-        return Ok(None);
-    };
-    let operator_str = &ctx.source_code[operator_node.start_byte()..operator_node.end_byte()];
-
-    let Some(arg_node) = field!(recover, ctx, node, "arg") else {
-        return Ok(None);
-    };
-    // While parsing inner, the typechecking context is SetOrMatrix
-    // The inner context is either Boolean or Arithmetic so the elements of the set/matrix are typechecked correctly.
-    let Some(inner) = parse_expression(ctx, arg_node)? else {
-        return Ok(None);
-    };
-
-    let skip_operator = list_combining_skip_operator(operator_str);
-    let inner = set_comprehension_skip_operator(inner, skip_operator);
-
-    let expr = match operator_str {
-        "and" => Ok(Some(Expression::And(Metadata::new(), Moo::new(inner)))),
-        "or" => Ok(Some(Expression::Or(Metadata::new(), Moo::new(inner)))),
-        "sum" => Ok(Some(Expression::Sum(Metadata::new(), Moo::new(inner)))),
-        "product" => Ok(Some(Expression::Product(Metadata::new(), Moo::new(inner)))),
-        "min" => Ok(Some(Expression::Min(Metadata::new(), Moo::new(inner)))),
-        "max" => Ok(Some(Expression::Max(Metadata::new(), Moo::new(inner)))),
-        _ => {
-            ctx.record_error(RecoverableParseError::new(
-                format!("Invalid operator: '{operator_str}'"),
-                Some(operator_node.range()),
-            ));
-            Ok(None)
-        }
-    };
-
-    if expr.is_ok() {
-        ctx.add_span_and_doc_hover(
-            &operator_node,
-            operator_str,
-            SymbolKind::Function,
-            None,
-            None,
-        );
-    }
-
-    expr
-}
-
-fn parse_all_diff_comparison(
-    ctx: &mut ParseContext,
-    node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    let Some(arg_node) = field!(recover, ctx, node, "arg") else {
-        return Ok(None);
-    };
-    let Some(inner) = parse_expression(ctx, arg_node)? else {
-        return Ok(None);
-    };
-
-    let operator_node = node
-        .child_by_field_name("operator")
-        .unwrap_or_else(|| node.child(0).unwrap());
-    let operator_str =
-        ctx.source_code[operator_node.start_byte()..operator_node.end_byte()].to_string();
-    if !is_all_different_operator(&operator_str) {
-        ctx.record_error(RecoverableParseError::new(
-            format!("Invalid operator: '{operator_str}'"),
-            Some(operator_node.range()),
-        ));
-        return Ok(None);
-    }
-
-    ctx.add_span_and_doc_hover(
-        &operator_node,
-        ALL_DIFFERENT,
-        SymbolKind::Function,
-        None,
-        None,
-    );
-    Ok(Some(Expression::AllDiff(Metadata::new(), Moo::new(inner))))
-}
-
-fn parse_all_different_except_comparison(
-    ctx: &mut ParseContext,
-    node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    let operator_node = node
-        .child_by_field_name("operator")
-        .unwrap_or_else(|| node.child(0).unwrap());
-    let operator_str =
-        ctx.source_code[operator_node.start_byte()..operator_node.end_byte()].to_string();
-    if !is_all_different_except_operator(&operator_str) {
-        ctx.record_error(RecoverableParseError::new(
-            format!("Invalid operator: '{operator_str}'"),
-            Some(operator_node.range()),
-        ));
-        return Ok(None);
-    }
-
-    let Some(matrix_node) = field!(recover, ctx, node, "matrix") else {
-        return Ok(None);
-    };
-    let Some(except_node) = field!(recover, ctx, node, "except") else {
-        return Ok(None);
-    };
-
-    let saved_context = ctx.typechecking_context;
-    ctx.typechecking_context = TypecheckingContext::Unknown;
-    let Some(matrix) = parse_table_operand(ctx, &matrix_node)? else {
-        ctx.typechecking_context = saved_context;
-        return Ok(None);
-    };
-    let Some(except) = parse_table_operand(ctx, &except_node)? else {
-        ctx.typechecking_context = saved_context;
-        return Ok(None);
-    };
-    ctx.typechecking_context = saved_context;
-
-    ctx.add_span_and_doc_hover(
-        &operator_node,
-        ALL_DIFFERENT_EXCEPT,
-        SymbolKind::Function,
-        None,
-        None,
-    );
-    Ok(Some(Expression::AllDifferentExcept(
-        Metadata::new(),
-        Moo::new(matrix),
-        Moo::new(except),
-    )))
-}
-
-fn parse_global_cardinality_comparison(
-    ctx: &mut ParseContext,
-    node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    let Some(operator_node) = field!(recover, ctx, node, "operator") else {
-        return Ok(None);
-    };
-    let operator_str =
-        ctx.source_code[operator_node.start_byte()..operator_node.end_byte()].to_string();
-
-    let Some(variables_node) = field!(recover, ctx, node, "variables") else {
-        return Ok(None);
-    };
-    let Some(arg2_node) = field!(recover, ctx, node, "arg2") else {
-        return Ok(None);
-    };
-    let Some(arg3_node) = field!(recover, ctx, node, "arg3") else {
-        return Ok(None);
-    };
-
-    let saved_context = ctx.typechecking_context;
-    ctx.typechecking_context = TypecheckingContext::Unknown;
-    let Some(variables) = parse_expression(ctx, variables_node)? else {
-        ctx.typechecking_context = saved_context;
-        return Ok(None);
-    };
-    let Some(arg2) = parse_expression(ctx, arg2_node)? else {
-        ctx.typechecking_context = saved_context;
-        return Ok(None);
-    };
-    let Some(arg3) = parse_expression(ctx, arg3_node)? else {
-        ctx.typechecking_context = saved_context;
-        return Ok(None);
-    };
-    ctx.typechecking_context = saved_context;
-
-    ctx.add_span_and_doc_hover(
-        &operator_node,
-        match operator_str.as_str() {
-            op if is_at_least_operator(op) => AT_LEAST,
-            op if is_at_most_operator(op) => AT_MOST,
-            _ => GLOBAL_CARDINALITY,
-        },
-        SymbolKind::Function,
-        None,
-        None,
-    );
-
-    match operator_str.as_str() {
-        op if is_at_least_operator(op) => Ok(Some(Expression::AtLeast(
-            Metadata::new(),
-            Moo::new(variables),
-            Moo::new(arg2),
-            Moo::new(arg3),
-        ))),
-        op if is_at_most_operator(op) => Ok(Some(Expression::AtMost(
-            Metadata::new(),
-            Moo::new(variables),
-            Moo::new(arg2),
-            Moo::new(arg3),
-        ))),
-        op if is_global_cardinality_operator(op) => Ok(Some(Expression::Gcc(
-            Metadata::new(),
-            Moo::new(variables),
-            Moo::new(arg2),
-            Moo::new(arg3),
-        ))),
-        _ => {
-            ctx.record_error(RecoverableParseError::new(
-                format!("Invalid operator: '{operator_str}'"),
-                Some(operator_node.range()),
-            ));
-            Ok(None)
-        }
-    }
-}
-
-fn parse_unary_expression(
-    ctx: &mut ParseContext,
-    node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    let saved_context = ctx.typechecking_context;
-    if node.kind() == "abs_value" {
-        // Bars are overloaded for numeric absolute value and collection cardinality.
-        ctx.typechecking_context = TypecheckingContext::Unknown;
-    }
-    let Some(expr_node) = field!(recover, ctx, node, "expression") else {
-        ctx.typechecking_context = saved_context;
-        return Ok(None);
-    };
-    let Some(inner) = parse_expression(ctx, expr_node)? else {
-        ctx.typechecking_context = saved_context;
-        return Ok(None);
-    };
-    ctx.typechecking_context = saved_context;
-
-    match node.kind() {
-        "negative_expr" => {
-            if let Expression::Atomic(_, Atom::Literal(Literal::Int(value))) = inner {
-                Ok(Some(Expression::Atomic(
-                    Metadata::new(),
-                    Atom::Literal(Literal::Int(-value)),
-                )))
-            } else {
-                Ok(Some(Expression::Neg(Metadata::new(), Moo::new(inner))))
-            }
-        }
-        "abs_value" => {
-            let constructor = match inner.return_type() {
-                ReturnType::Matrix(_)
-                | ReturnType::Set(_)
-                | ReturnType::MSet(_)
-                | ReturnType::Sequence(_)
-                | ReturnType::Function(_, _)
-                | ReturnType::Relation(_)
-                | ReturnType::Partition(_)
-                | ReturnType::Permutation(_) => Expression::Card,
-                _ => Expression::Abs,
+            let pair = Field {
+                name: name?,
+                value: value?,
             };
-            Ok(Some(constructor(Metadata::new(), Moo::new(inner))))
+            Expression::AbstractLiteral(m, AbstractLiteral::Variant(moo(pair)))
         }
-        "not_expr" => Ok(Some(Expression::Not(Metadata::new(), Moo::new(inner)))),
-        "toInt_expr" => {
-            let to_int_keyword_node = child!(node, 0, "toInt");
-            ctx.add_span_and_doc_hover(
-                &to_int_keyword_node,
-                "toInt",
-                SymbolKind::Function,
-                None,
-                None,
-            );
-            Ok(Some(Expression::ToInt(Metadata::new(), Moo::new(inner))))
+        "relation_literal" => {
+            let relations = map_children_by_field(node, "tuple", |t| {
+                map_children_by_field(&t, "element", |e| parse_expression(ctx, &e))
+            })?;
+            Expression::AbstractLiteral(m, AbstractLiteral::Relation(relations))
+        }
+        "partition_literal" => {
+            let parts = map_children_by_field(node, "part", |n| {
+                map_children_by_field(&n, "element", |e| parse_expression(ctx, &e))
+            })?;
+
+            Expression::AbstractLiteral(m, AbstractLiteral::Partition(parts))
+        }
+        "permutation_literal" => {
+            let cycles = map_children_by_field(node, "cycle", |n| {
+                map_children_by_field(&n, "element", |e| parse_expression(ctx, &e))
+            })?;
+
+            Expression::AbstractLiteral(m, AbstractLiteral::Permutation(cycles))
+        }
+        // binary operations
+        "binary_expr" => parse_binary_expression(ctx, &node, m)?,
+        // unary operations
+        "not_expr" => {
+            let inner = field(node, "expression").and_then(|n| parse_expression(ctx, &n))?;
+            Expression::Not(m, moo(inner))
+        }
+        "negative_expr" => {
+            let inner = field(node, "expression").and_then(|n| parse_expression(ctx, &n))?;
+            Expression::Neg(m, moo(inner))
+        }
+        "abs_value_expr" => {
+            let inner = field(node, "expression").and_then(|n| parse_expression(ctx, &n))?;
+            Expression::Abs(m, moo(inner))
         }
         "factorial_expr" => {
-            // looking for the operator node (either '!' at the end or 'factorial' at the start) to add hover info
-            if let Some(op_node) = (0..node.child_count())
-                .filter_map(|i| node.child(i))
-                .find(|c| matches!(c.kind(), "!" | "factorial"))
-            {
-                ctx.add_span_and_doc_hover(
-                    &op_node,
-                    "post_factorial",
-                    SymbolKind::Function,
-                    None,
-                    None,
-                );
-            }
+            let inner = field(node, "expression").and_then(|n| parse_expression(ctx, &n))?;
+            Expression::Factorial(m, moo(inner))
+        }
+        // other expressions
+        "apply_expr" => parse_function_application(ctx, node, m)?,
+        "index_or_slice" => {
+            let collection = field(node, "collection").and_then(|n| parse_expression(ctx, &n));
+            let indices = map_children_by_field(node, "indices", |n| {
+                // TODO: null index
+                field(&n, "index").and_then(|e| parse_expression(ctx, &e))
+            });
 
-            Ok(Some(Expression::Factorial(
-                Metadata::new(),
-                Moo::new(inner),
-            )))
+            Expression::UnsafeIndex(m, moo(collection?), indices?)
         }
-        "sub_bool_expr" | "sub_arith_expr" => Ok(Some(inner)),
-        _ => {
-            ctx.record_error(RecoverableParseError::new(
-                format!("Unrecognised unary operation: '{}'", node.kind()),
-                Some(node.range()),
-            ));
-            Ok(None)
+        "from_solution" => {
+            let reference = field(node, "variable").and_then(|n| parse_reference(ctx, &n))?;
+            Expression::FromSolution(m, Moo::new(Atom::Reference(reference)))
         }
-    }
+        "quantifier_expr" => {
+            // let (_operator, _skip_operator): (fn(_, _) -> Expression, ACOperatorKind) =
+            //     match parse_ident(ctx, field!(node, "operator")).as_ref() {
+            //         "forAll" => (Expression::And, ACOperatorKind::And),
+            //         "exists" => (Expression::Or, ACOperatorKind::Or),
+            //         "sum" => (Expression::Sum, ACOperatorKind::Sum),
+            //         "min" => (Expression::Min, ACOperatorKind::Min),
+            //         "max" => (Expression::Max, ACOperatorKind::Max),
+            //         _ => unreachable!(),
+            //     };
+            //
+            // let _domain_node = node.child_by_field_name("domain");
+            // let _collection_node = node.child_by_field_name("collection");
+            // let _return_expression = parse_expression(ctx, field!(node, "expression"))?;
+            //
+            // // let mut builder = ComprehensionBuilder::new(ctx.symbols.unwrap()); // TODO: symbol table
+            //
+            // let _bindings = node
+            //     .children_by_field_name("variables", &mut node.walk())
+            //     .map(|n| parse_pattern_bindings(ctx, &n))
+            //     .collect::<Result<Vec<_>, _>>()?;
+
+            // builder.expression_generator()
+            // for guard_node in node.children_by_field_name("guard", &mut node.walk()) {}
+            // let comprehension = builder.with_return_value(return_expression);
+
+            // let wrapped_comprehension =
+            //     Expression::Comprehension(Metadata::new(), comprehension.into());
+
+            // operator(m, moo(wrapped_comprehension))
+            todo!()
+        }
+        "comprehension_expr" => {
+            // let return_expression = parse_expression(ctx, field!(node, "expression"))?;
+            // let cursor = &mut node.walk();
+            // let qualifiers = node.children_by_field_name("generator", cursor).map(|n| {
+            //     let variables = parse_pattern_bindings(ctx, &field!(n, "variable"))?;
+            //     if let Some(domain_node) = node.child_by_field_name("domain") {
+            //         let domain = parse_domain(ctx, domain_node)?;
+            //         // let decl = DeclarationPtr::new_domain_letting(domain)
+            //         // ComprehensionQualifier::Generator { ptr: domain }
+            //         todo!()
+            //     } else if let Some(collection_node) = node.child_by_field_name("collection") {
+            //         todo!()
+            //     } else {
+            //         unreachable!();
+            //     }
+            //     Ok::<_, FatalParseError>(())
+            // });
+            //
+            // Expression::Comprehension(
+            //     m,
+            //     moo(Comprehension {
+            //         return_expression,
+            //         qualifiers: todo!(),
+            //         skip_operator: todo!(),
+            //         symbols: todo!(),
+            //     }),
+            // )
+            todo!()
+        }
+        "type_annotation" => {
+            let expr = field(node, "left").and_then(|n| parse_expression(ctx, &n));
+            let domain = field(node, "type").and_then(|n| parse_domain(ctx, &n));
+            Expression::TypeAnnotation(m, moo(expr?), domain?)
+        }
+        "domain_annotation" => {
+            let expr = field(node, "left").and_then(|n| parse_expression(ctx, &n));
+            let domain = field(node, "domain").and_then(|n| parse_domain(ctx, &n));
+            Expression::DomainAnnotation(m, moo(expr?), domain?)
+        }
+        _ => unreachable!(),
+    };
+    Ok(expr)
 }
 
+// fn bind_generator_pattern(
+//     ctx: &mut ParseContext,
+//     // builder: &mut ComprehensionBuilder,
+//     var_node: &Node,
+//     var_name: &Name,
+//     lettings: &mut Vec<(DeclarationPtr, Expression)>,
+// ) -> bool {
+//     let mut bindings = Vec::new();
+//     if !collect_pattern_bindings(ctx, var_node, &mut Vec::new(), &mut bindings) {
+//         return false;
+//     }
+//
+//     let symbols = builder.generator_symboltable();
+//     let Some(generator_decl) = symbols.read().lookup_local(var_name) else {
+//         ctx.record_error(RecoverableParseError::new(
+//             format!("Generator pattern variable {var_name} is not in scope"),
+//             Some(var_node.range()),
+//         ));
+//         return false;
+//     };
+//
+//     for (name, path) in bindings {
+//         let mut value = Expression::from(Reference::new(generator_decl.clone()));
+//         for index in path {
+//             value = Expression::SafeIndex(
+//                 Metadata::new(),
+//                 moo(value),
+//                 vec![Expression::from(Literal::Int(index))],
+//             );
+//         }
+//         let decl = DeclarationPtr::new_value_letting(name, value.clone());
+//         symbols.write().insert(decl.clone());
+//         lettings.push((decl, value));
+//     }
+//
+//     true
+// }
+
+fn parse_child_expressions(
+    ctx: &mut ParseContext,
+    node: &Node,
+) -> Result<Vec<Expression>, ParseError> {
+    map_named_children(node, |n| parse_expression(ctx, &n))
+}
+
+fn parse_reference(ctx: &mut ParseContext, node: &Node) -> Result<Reference, ParseError> {
+    let name = parse_name(ctx, &node);
+    let symbols = ctx.symbols.write();
+    let Some(decl) = symbols.lookup(&name) else {
+        ctx.record_error(RecoverableParseError::new(todo!(), Some(node.range())));
+        return Err(ParseError);
+    };
+    Ok(Reference::new(decl))
+}
+
+fn parse_pattern_bindings(
+    ctx: &mut ParseContext,
+    node: &Node,
+) -> Result<Vec<(Name, Vec<i32>)>, FatalParseError> {
+    let mut bindings = vec![];
+    collect_pattern_bindings(ctx, node, vec![], &mut bindings)?;
+    Ok(bindings)
+}
+
+/// Collects the names a generator pattern binds, each with its index path into the generator
+/// variable: `(i, _)` binds `i` at path `[1]`, and `(i, (j, k))` binds `k` at path `[2, 2]`.
+///
+/// Patterns are written as tuples, so an element arrives wrapped in whatever expression nodes a
+/// tuple element goes through; only the identifiers at the bottom matter here.
+///
+/// Returns false for a pattern this cannot read, having recorded an error.
+fn collect_pattern_bindings(
+    ctx: &mut ParseContext,
+    node: &Node,
+    path: Vec<i32>,
+    bindings: &mut Vec<(Name, Vec<i32>)>,
+) -> Result<Option<()>, FatalParseError> {
+    for (i, child) in node.named_children(&mut node.walk()).enumerate() {
+        match child.kind() {
+            "identifier" => bindings.push((parse_name(ctx, &child), path.clone())),
+            "placeholder" => {}
+            "tuple" => {
+                let mut new_path = path.clone();
+                new_path.push(i as i32);
+                collect_pattern_bindings(ctx, &child, new_path, bindings)?;
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    Ok(Some(()))
+}
+
+fn parse_function_application(
+    ctx: &mut ParseContext,
+    node: &Node,
+    meta: Metadata,
+) -> Result<Expression, ParseError> {
+    let args = map_children_by_field(&node, "argument", |n| parse_expression(ctx, &n));
+    let fn_node = field(&node, "function");
+
+    let (args, fn_node) = (args?, fn_node?);
+    let n_args = args.len() as u32;
+
+    let func = match fn_node.kind() {
+        "builtin_function" => {
+            let name = parse_ident(ctx, &fn_node);
+            let Some(builtin) = BUILTIN_TABLE.get(name.as_str()) else {
+                unreachable!();
+            };
+            match builtin {
+                Builtin::Unary(f) => match <[_; 1]>::try_from(args) {
+                    Ok([a]) => f(meta, a),
+                    Err(_) => {
+                        ctx.record_error(RecoverableParseError::wrong_arity(
+                            name,
+                            1,
+                            n_args,
+                            Some(node.range()),
+                        ));
+                        return Err(ParseError);
+                    }
+                },
+                Builtin::Binary(f) => match <[_; 2]>::try_from(args) {
+                    Ok([a, b]) => f(meta, a, b),
+                    Err(_) => {
+                        ctx.record_error(RecoverableParseError::wrong_arity(
+                            name,
+                            2,
+                            n_args,
+                            Some(node.range()),
+                        ));
+                        return Err(ParseError);
+                    }
+                },
+                Builtin::Ternary(f) => match <[_; 3]>::try_from(args) {
+                    Ok([a, b, c]) => f(meta, a, b, c),
+                    Err(_) => {
+                        ctx.record_error(RecoverableParseError::wrong_arity(
+                            name,
+                            3,
+                            n_args,
+                            Some(node.range()),
+                        ));
+                        return Err(ParseError);
+                    }
+                },
+                // Builtin::Quaternary(f) => todo!(),
+                Builtin::OptBinary(f) => {
+                    if let Ok([a]) = <[_; 1]>::try_from(args.clone()) {
+                        f(meta, None, a)
+                    } else if let Ok([a, b]) = <[_; 2]>::try_from(args) {
+                        f(meta, Some(a), b)
+                    } else {
+                        // TODO: 1 or 2 args accepted
+                        ctx.record_error(RecoverableParseError::wrong_arity(
+                            name,
+                            2,
+                            n_args,
+                            Some(node.range()),
+                        ));
+                        return Err(ParseError);
+                    }
+                }
+            }
+        }
+        "expression" => {
+            let function = parse_expression(ctx, &fn_node);
+
+            let [arg] = <[_; 1]>::try_from(args).map_err(|_| {
+                ctx.record_error(RecoverableParseError::new(todo!(), Some(node.range())));
+                ParseError
+            })?;
+
+            Expression::Image(meta, moo(function?), moo(arg))
+        }
+        _ => unreachable!(),
+    };
+
+    Ok(func)
+}
+
+#[rustfmt::skip]
 pub fn parse_binary_expression(
     ctx: &mut ParseContext,
     node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    let Some(op_node) = field!(recover, ctx, node, "operator") else {
-        return Ok(None);
+    meta: Metadata,
+) -> Result<Expression, ParseError> {
+    let left = field(node, "left").and_then(|n| parse_expression(ctx, &n));
+    let right = field(node, "right").and_then(|n| parse_expression(ctx, &n));
+    let op = field(node, "operator").map(|n| parse_ident(ctx, &n));
+
+    let (left, right, op) = (left?, right?, op?);
+
+    let expr = match op.as_ref() {
+        "+"           => Expression::Sum         (meta, moo(matrix_expr![left, right; domain_int!(1..)])),
+        "*"           => Expression::Product     (meta, moo(matrix_expr![left, right; domain_int!(1..)])),
+        "/\\"         => Expression::And         (meta, moo(matrix_expr![left, right; domain_int!(1..)])),
+        "\\/"         => Expression::Or          (meta, moo(matrix_expr![left, right; domain_int!(1..)])),
+
+        "-"           => Expression::Difference  (meta, moo(left), moo(right)),
+        "/"           => Expression::UnsafeDiv   (meta, moo(left), moo(right)),
+        "%"           => Expression::UnsafeMod   (meta, moo(left), moo(right)),
+        "**"          => Expression::UnsafePow   (meta, moo(left), moo(right)),
+        "->"          => Expression::Imply       (meta, moo(left), moo(right)),
+        "<->"         => Expression::Iff         (meta, moo(left), moo(right)),
+        "=="          => Expression::Eq          (meta, moo(left), moo(right)),
+        "!="          => Expression::Neq         (meta, moo(left), moo(right)),
+        "<"           => Expression::Lt          (meta, moo(left), moo(right)),
+        "<="          => Expression::Leq         (meta, moo(left), moo(right)),
+        ">"           => Expression::Gt          (meta, moo(left), moo(right)),
+        ">="          => Expression::Geq         (meta, moo(left), moo(right)),
+        "<lex"        => Expression::LexLt       (meta, moo(left), moo(right)),
+        "<=lex"       => Expression::LexLeq      (meta, moo(left), moo(right)),
+        ">lex"        => Expression::LexGt       (meta, moo(left), moo(right)),
+        ">=lex"       => Expression::LexGeq      (meta, moo(left), moo(right)),
+        "in"          => Expression::In          (meta, moo(left), moo(right)),
+        "subset"      => Expression::Subset      (meta, moo(left), moo(right)),
+        "subsetEq"    => Expression::SubsetEq    (meta, moo(left), moo(right)),
+        "supset"      => Expression::Supset      (meta, moo(left), moo(right)),
+        "supsetEq"    => Expression::SupsetEq    (meta, moo(left), moo(right)),
+        "substring"   => Expression::Substring   (meta, moo(left), moo(right)),
+        "subsequence" => Expression::Subsequence (meta, moo(left), moo(right)),
+        "union"       => Expression::Union       (meta, moo(left), moo(right)),
+        "intersect"   => Expression::Intersect   (meta, moo(left), moo(right)),
+
+        _ => unreachable!(),
     };
-    let op_str = &ctx.source_code[op_node.start_byte()..op_node.end_byte()];
-
-    let saved_ctx = ctx.typechecking_context;
-
-    // Special handling for 'in' operator, as the left operand doesn't have to be a set
-    if op_str == "in" {
-        ctx.typechecking_context = TypecheckingContext::Unknown
-    }
-
-    // Minus spells both arithmetic subtraction and set difference, so neither operand can be held
-    // to the arithmetic context until the operand types say which one this is.
-    if op_str == "-" {
-        ctx.typechecking_context = TypecheckingContext::Unknown;
-    }
-
-    // parse left operand
-    let Some(left_node) = field!(recover, ctx, node, "left") else {
-        return Ok(None);
-    };
-    let Some(left) = parse_expression(ctx, left_node)? else {
-        return Ok(None);
-    };
-
-    // reset context, if needed
-    ctx.typechecking_context = saved_ctx;
-
-    // Equality/inequality/ordering: enforce right operand to match left operand type when
-    // inferable. Ordering (<, <=, >, >=) works on any orderable type now, the same as equality,
-    // so it needs the same operand-matching check.
-    if matches!(op_str, "=" | "!=" | "<" | "<=" | ">" | ">=") {
-        ctx.typechecking_context = inferred_context_from_expression(&left);
-    }
-
-    // 'in's right operand is the container, which need not be a set (mset/sequence-via-toSet/
-    // relation/etc all support membership too); the grammar's "set_comparison" node kind sets
-    // `saved_ctx` to `Set` unconditionally, which only the left operand's override above escapes.
-    if op_str == "in" {
-        ctx.typechecking_context = TypecheckingContext::Unknown;
-    }
-
-    if op_str == "-" {
-        ctx.typechecking_context = TypecheckingContext::Unknown;
-    }
-
-    // parse right operand
-    let Some(right_node) = field!(recover, ctx, node, "right") else {
-        return Ok(None);
-    };
-    let Some(right) = parse_expression(ctx, right_node)? else {
-        return Ok(None);
-    };
-
-    // restore original contexts for parent expression parsing
-    ctx.typechecking_context = saved_ctx;
-
-    if matches!(op_str, "=" | "!=" | "<" | "<=" | ">" | ">=") {
-        // Parameter-dependent local lettings may not have a domain yet. Only check types
-        // that can already be inferred, without requiring their domains to resolve.
-        let left_type = left.try_return_type().unwrap_or(ReturnType::Unknown);
-        let right_type = right.try_return_type().unwrap_or(ReturnType::Unknown);
-        if matches!(left_type, ReturnType::UnnamedType(_))
-            || matches!(right_type, ReturnType::UnnamedType(_))
-        {
-            if matches!(op_str, "<" | "<=" | ">" | ">=") {
-                ctx.record_error(RecoverableParseError::new(
-                    "Unnamed types do not support ordering".to_string(),
-                    Some(node.range()),
-                ));
-                return Ok(None);
-            }
-            if matches!(op_str, "=" | "!=") && left_type != right_type {
-                ctx.record_error(RecoverableParseError::new(
-                    format!("Cannot compare different types: {left_type} and {right_type}"),
-                    Some(node.range()),
-                ));
-                return Ok(None);
-            }
-        }
-    }
-
-    let mut doc_name = "";
-    let expr = match op_str {
-        // NB: We are deliberately setting the index domain to 1.., not 1..2.
-        // Semantically, this means "a list that can grow/shrink arbitrarily".
-        // This is expected by rules which will modify the terms of the sum expression
-        // (e.g. by partially evaluating them).
-        "+" => {
-            doc_name = "L_Plus";
-            Ok(Some(Expression::Sum(
-                Metadata::new(),
-                Moo::new(matrix_expr![left, right; domain_int!(1..)]),
-            )))
-        }
-        "-" => {
-            doc_name = "L_Minus";
-            if is_set_valued(&left) || is_set_valued(&right) {
-                Ok(Some(Expression::Difference(
-                    Metadata::new(),
-                    Moo::new(left),
-                    Moo::new(right),
-                )))
-            } else {
-                // Subtraction, so the operands do have to be integers. The arithmetic context
-                // could not be imposed while parsing them, since it would have rejected the set
-                // operands that make this a difference instead.
-                if !require_int_operand(ctx, &left_node, &left)
-                    || !require_int_operand(ctx, &right_node, &right)
-                {
-                    return Ok(None);
-                }
-                Ok(Some(Expression::Minus(
-                    Metadata::new(),
-                    Moo::new(left),
-                    Moo::new(right),
-                )))
-            }
-        }
-        "*" => {
-            doc_name = "L_Times";
-            Ok(Some(Expression::Product(
-                Metadata::new(),
-                Moo::new(matrix_expr![left, right; domain_int!(1..)]),
-            )))
-        }
-        "/\\" => {
-            doc_name = "and";
-            Ok(Some(Expression::And(
-                Metadata::new(),
-                Moo::new(matrix_expr![left, right; domain_int!(1..)]),
-            )))
-        }
-        "\\/" => {
-            // No documentation for or in Bits yet
-            doc_name = "or";
-            Ok(Some(Expression::Or(
-                Metadata::new(),
-                Moo::new(matrix_expr![left, right; domain_int!(1..)]),
-            )))
-        }
-        "**" => {
-            doc_name = "L_Pow";
-            Ok(Some(Expression::UnsafePow(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "/" => {
-            //TODO: add checks for if division is safe or not
-            doc_name = "L_Div";
-            Ok(Some(Expression::UnsafeDiv(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "%" => {
-            //TODO: add checks for if mod is safe or not
-            doc_name = "L_Mod";
-            Ok(Some(Expression::UnsafeMod(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-
-        "=" => {
-            doc_name = "L_Eq"; //no docs yet
-            Ok(Some(Expression::Eq(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "!=" => {
-            doc_name = "L_Neq"; //no docs yet
-            Ok(Some(Expression::Neq(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "<=" => {
-            doc_name = "L_Leq"; //no docs yet
-            Ok(Some(Expression::Leq(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        ">=" => {
-            doc_name = "L_Geq"; //no docs yet
-            Ok(Some(Expression::Geq(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "<" => {
-            doc_name = "L_Lt"; //no docs yet
-            Ok(Some(Expression::Lt(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        ">" => {
-            doc_name = "L_Gt"; //no docs yet
-            Ok(Some(Expression::Gt(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-
-        "->" => {
-            doc_name = "L_Imply"; //no docs yet
-            Ok(Some(Expression::Imply(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "<->" => {
-            doc_name = "L_Iff"; //no docs yet
-            Ok(Some(Expression::Iff(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "<lex" => {
-            doc_name = "L_LexLt"; //no docs yet
-            Ok(Some(Expression::LexLt(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        ">lex" => {
-            doc_name = "L_LexGt"; //no docs yet
-            Ok(Some(Expression::LexGt(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "<=lex" => {
-            doc_name = "L_LexLeq"; //no docs yet
-            Ok(Some(Expression::LexLeq(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        ">=lex" => {
-            doc_name = "L_LexGeq"; //no docs yet
-            Ok(Some(Expression::LexGeq(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "in" => {
-            doc_name = "L_in";
-            Ok(Some(Expression::In(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "subset" => {
-            doc_name = "L_subset";
-            Ok(Some(Expression::Subset(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "subsetEq" => {
-            doc_name = "L_subsetEq";
-            Ok(Some(Expression::SubsetEq(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "supset" => {
-            doc_name = "L_supset";
-            Ok(Some(Expression::Supset(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "supsetEq" => {
-            doc_name = "L_supsetEq";
-            Ok(Some(Expression::SupsetEq(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "substring" => {
-            doc_name = "L_substring";
-            Ok(Some(Expression::Substring(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "subsequence" => {
-            doc_name = "L_subsequence";
-            Ok(Some(Expression::Subsequence(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "union" => {
-            doc_name = "L_union";
-            Ok(Some(Expression::Union(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "intersect" => {
-            doc_name = "L_intersect";
-            Ok(Some(Expression::Intersect(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        _ => {
-            ctx.record_error(RecoverableParseError::new(
-                format!("Invalid operator: '{op_str}'"),
-                Some(op_node.range()),
-            ));
-            Ok(None)
-        }
-    };
-
-    if expr.is_ok() {
-        ctx.add_span_and_doc_hover(&op_node, doc_name, SymbolKind::Function, None, None);
-    }
-
-    expr
-}
-
-pub fn parse_annotation_expression(
-    ctx: &mut ParseContext,
-    node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    let annotation_node = if node.kind() == "annotation_expr" {
-        let Some(inner) = named_child!(recover, ctx, node) else {
-            return Ok(None);
-        };
-        inner
-    } else {
-        *node
-    };
-
-    let Some(left_node) = field!(recover, ctx, &annotation_node, "left") else {
-        return Ok(None);
-    };
-    let left_node = if left_node.kind() == "annotation_subject" {
-        let Some(inner) = named_child!(recover, ctx, &left_node) else {
-            return Ok(None);
-        };
-        inner
-    } else {
-        left_node
-    };
-    let left_node = match left_node.kind() {
-        "sub_arith_expr" | "sub_bool_expr" | "sub_atom_expr" => {
-            let Some(inner) = field!(recover, ctx, &left_node, "expression") else {
-                return Ok(None);
-            };
-            inner
-        }
-        _ => left_node,
-    };
-    let saved_context = ctx.typechecking_context;
-    ctx.typechecking_context = TypecheckingContext::Unknown;
-    let left = match left_node.kind() {
-        "constant" | "identifier" | "metavar" => parse_atom(ctx, &left_node)?,
-        _ => parse_expression(ctx, left_node)?,
-    };
-    let Some(left) = left else {
-        ctx.typechecking_context = saved_context;
-        return Ok(None);
-    };
-    ctx.typechecking_context = saved_context;
-
-    let Some(operator_node) = field!(recover, ctx, &annotation_node, "operator") else {
-        return Ok(None);
-    };
-    let operator_str = &ctx.source_code[operator_node.start_byte()..operator_node.end_byte()];
-
-    match annotation_node.kind() {
-        "type_annotation" => {
-            let Some(type_node) = field!(recover, ctx, &annotation_node, "type") else {
-                return Ok(None);
-            };
-            let Some(domain) = parse_domain(ctx, type_node)? else {
-                return Ok(None);
-            };
-            ctx.add_span_and_doc_hover(
-                &operator_node,
-                operator_str,
-                SymbolKind::Function,
-                None,
-                None,
-            );
-            Ok(Some(Expression::TypeAnnotation(
-                Metadata::new(),
-                Moo::new(left),
-                domain,
-            )))
-        }
-        "domain_annotation" => {
-            let Some(domain_node) = field!(recover, ctx, &annotation_node, "domain") else {
-                return Ok(None);
-            };
-            let Some(domain) = parse_domain(ctx, domain_node)? else {
-                return Ok(None);
-            };
-            ctx.add_span_and_doc_hover(
-                &operator_node,
-                operator_str,
-                SymbolKind::Function,
-                None,
-                None,
-            );
-            Ok(Some(Expression::DomainAnnotation(
-                Metadata::new(),
-                Moo::new(left),
-                domain,
-            )))
-        }
-        _ => {
-            ctx.record_error(RecoverableParseError::new(
-                format!(
-                    "Unrecognised annotation expression: '{}'",
-                    annotation_node.kind()
-                ),
-                Some(annotation_node.range()),
-            ));
-            Ok(None)
-        }
-    }
-}
-
-fn inferred_context_from_expression(expr: &Expression) -> TypecheckingContext {
-    // TODO: typechecking for index/slice expressions
-    if matches!(
-        expr,
-        Expression::UnsafeIndex(_, _, _) | Expression::UnsafeSlice(_, _, _)
-    ) {
-        return TypecheckingContext::Unknown;
-    }
-
-    let Some(domain) = expr.domain_of() else {
-        return TypecheckingContext::Unknown;
-    };
-    let Ok(ground) = domain.resolve() else {
-        return TypecheckingContext::Unknown;
-    };
-
-    match ground.as_ref() {
-        GroundDomain::Empty(_) => TypecheckingContext::Unknown,
-        GroundDomain::Bool => TypecheckingContext::Boolean,
-        GroundDomain::Int(_, _) => TypecheckingContext::Arithmetic,
-        GroundDomain::Tuple(_, _) => TypecheckingContext::Tuple,
-        GroundDomain::Record(_, _) => TypecheckingContext::Record,
-        GroundDomain::Variant(_, _) => TypecheckingContext::Unknown,
-        GroundDomain::Matrix(_, _, _) => TypecheckingContext::Matrix,
-        GroundDomain::Sequence(_, _) => TypecheckingContext::Sequence,
-        GroundDomain::Set(_, _) => TypecheckingContext::Set,
-        GroundDomain::MSet(_, _) => TypecheckingContext::MSet,
-        GroundDomain::EnumeratedType(_, _) | GroundDomain::UnnamedType(_) => {
-            TypecheckingContext::Unknown
-        }
-        GroundDomain::Function(_, _, _) => TypecheckingContext::Function,
-        GroundDomain::Relation(_, _) => TypecheckingContext::Relation,
-        GroundDomain::Partition(_, _) => TypecheckingContext::Partition,
-        GroundDomain::Permutation(_, _) => TypecheckingContext::Permutation,
-    }
-}
-
-fn list_combining_skip_operator(operator_str: &str) -> Option<ACOperatorKind> {
-    match operator_str {
-        "and" => Some(ACOperatorKind::And),
-        "or" => Some(ACOperatorKind::Or),
-        "sum" => Some(ACOperatorKind::Sum),
-        "product" => Some(ACOperatorKind::Product),
-        // min/max are not true AC operators (no universal identity element), but still need
-        // their own skip-operator tag so a symbolic guard inside `min([... | ...])` lowers
-        // correctly (previously mapped to Sum, which silently substituted 0 for guarded-out
-        // elements -- wrong for anything but a min/max whose correct answer happens to be <=/>= 0).
-        "min" => Some(ACOperatorKind::Min),
-        "max" => Some(ACOperatorKind::Max),
-        _ => None,
-    }
-}
-
-fn set_comprehension_skip_operator(
-    inner: Expression,
-    skip_operator: Option<ACOperatorKind>,
-) -> Expression {
-    let Expression::Comprehension(meta, comprehension) = inner else {
-        return inner;
-    };
-    if let Some(skip_operator) = skip_operator {
-        let mut comprehension = Moo::unwrap_or_clone(comprehension);
-        comprehension.skip_operator = Some(skip_operator);
-        Expression::Comprehension(meta, Moo::new(comprehension))
-    } else {
-        Expression::Comprehension(meta, comprehension)
-    }
-}
-
-/// Parses `catchUndef(expression, default)`.
-fn parse_catch_undef_expression(
-    ctx: &mut ParseContext,
-    node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    let saved_context = ctx.typechecking_context;
-    ctx.typechecking_context = TypecheckingContext::Unknown;
-
-    let Some(expression_node) = field!(recover, ctx, node, "expression") else {
-        return Ok(None);
-    };
-    let Some(default_node) = field!(recover, ctx, node, "default") else {
-        return Ok(None);
-    };
-
-    let Some(expression) = parse_expression(ctx, expression_node)? else {
-        return Ok(None);
-    };
-    ctx.typechecking_context = TypecheckingContext::Unknown;
-    let Some(default) = parse_expression(ctx, default_node)? else {
-        return Ok(None);
-    };
-
-    ctx.typechecking_context = saved_context;
-    Ok(Some(Expression::CatchUndef(
-        Metadata::new(),
-        Moo::new(expression),
-        Moo::new(default),
-    )))
-}
-
-/// Whether `expr` is known to be set-valued, used to read `-` as set difference.
-fn is_set_valued(expr: &Expression) -> bool {
-    matches!(expr.try_return_type(), Some(ReturnType::Set(_)))
-}
-
-/// Reports a type error when an arithmetic operand is not an integer.
-///
-/// Returns whether the operand is acceptable.
-fn require_int_operand(ctx: &mut ParseContext, node: &Node, expr: &Expression) -> bool {
-    // An operand whose type cannot be worked out yet gets the benefit of the doubt.
-    let Some(actual) = expr.try_return_type() else {
-        return true;
-    };
-    if matches!(actual, ReturnType::Int | ReturnType::Unknown) {
-        return true;
-    }
-
-    ctx.record_error(RecoverableParseError::new(
-        format!(
-            "Type error: {}\n\tExpected: int\n\tGot: {}",
-            ctx.source_code[node.start_byte()..node.end_byte()].trim(),
-            type_name(&actual)
-        ),
-        Some(node.range()),
-    ));
-    false
-}
-
-/// The bare name of a type, as type errors spell it: `partition`, not `partition of int`.
-fn type_name(return_type: &ReturnType) -> &'static str {
-    match return_type {
-        ReturnType::Unknown => "unknown",
-        ReturnType::Bool => "bool",
-        ReturnType::Int => "int",
-        ReturnType::Tuple(_) => "tuple",
-        ReturnType::Record(_) => "record",
-        ReturnType::Variant(_) => "variant",
-        ReturnType::Matrix(_) => "matrix",
-        ReturnType::Sequence(_) => "sequence",
-        ReturnType::Set(_) => "set",
-        ReturnType::MSet(_) => "mset",
-        ReturnType::Function(_, _) => "function",
-        ReturnType::Relation(_) => "relation",
-        ReturnType::Partition(_) => "partition",
-        ReturnType::Permutation(_) => "permutation",
-        ReturnType::EnumeratedType(_) => "enum",
-        ReturnType::UnnamedType(_) => "unnamed",
-    }
+    Ok(expr)
 }

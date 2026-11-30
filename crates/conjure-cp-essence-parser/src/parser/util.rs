@@ -5,30 +5,27 @@ use tree_sitter::{Node, Parser, Tree};
 use tree_sitter_essence::LANGUAGE;
 
 use super::traversal::WalkDFS;
+use crate::FatalParseError;
 use crate::diagnostics::diagnostics_api::SymbolKind;
-use crate::diagnostics::source_map::{HoverInfo, SourceMap, SpanId, span_with_hover};
-use crate::errors::RecoverableParseError;
+use crate::diagnostics::source_map::{HoverInfo, SourceMap, SpanId, alloc_span, span_with_hover};
+use crate::errors::{ParseError, RecoverableParseError};
 use conjure_cp_core::ast::{Name, SymbolTablePtr};
 
 /// Context for parsing, containing shared state passed through parser functions.
 pub struct ParseContext<'a> {
     pub source_code: &'a str,
     pub root: &'a Node<'a>,
-    pub symbols: Option<SymbolTablePtr>,
+    pub symbols: SymbolTablePtr,
     pub errors: &'a mut Vec<RecoverableParseError>,
     pub source_map: &'a mut SourceMap,
     pub decl_spans: &'a mut BTreeMap<Name, SpanId>,
-    /// What type the current expression/literal itself should be
-    pub typechecking_context: TypecheckingContext,
-    /// What type the elements within a collection should be
-    pub inner_typechecking_context: TypecheckingContext,
 }
 
 impl<'a> ParseContext<'a> {
     pub fn new(
         source_code: &'a str,
         root: &'a Node<'a>,
-        symbols: Option<SymbolTablePtr>,
+        symbols: SymbolTablePtr,
         errors: &'a mut Vec<RecoverableParseError>,
         source_map: &'a mut SourceMap,
         decl_spans: &'a mut BTreeMap<Name, SpanId>,
@@ -40,8 +37,6 @@ impl<'a> ParseContext<'a> {
             errors,
             source_map,
             decl_spans,
-            typechecking_context: TypecheckingContext::Unknown,
-            inner_typechecking_context: TypecheckingContext::Unknown,
         }
     }
 
@@ -50,7 +45,7 @@ impl<'a> ParseContext<'a> {
     }
 
     /// Create a new ParseContext with different symbols but sharing source_code, root, errors, and source_map.
-    pub fn with_new_symbols(&mut self, symbols: Option<SymbolTablePtr>) -> ParseContext<'_> {
+    pub fn with_new_symbols(&mut self, symbols: SymbolTablePtr) -> ParseContext<'_> {
         ParseContext {
             source_code: self.source_code,
             root: self.root,
@@ -58,8 +53,6 @@ impl<'a> ParseContext<'a> {
             errors: self.errors,
             source_map: self.source_map,
             decl_spans: self.decl_spans,
-            typechecking_context: self.typechecking_context,
-            inner_typechecking_context: self.inner_typechecking_context,
         }
     }
 
@@ -75,6 +68,11 @@ impl<'a> ParseContext<'a> {
         let span_id = self.lookup_decl_span(name)?;
         let span = self.source_map.spans.get(span_id as usize)?;
         Some(span.start_point.line + 1)
+    }
+
+    /// Helper to add to span to the source map
+    pub fn add_span(&mut self, node: &tree_sitter::Node) -> SpanId {
+        alloc_span(node.range(), self.source_map, None)
     }
 
     /// Helper to add to span and documentation hover info into the source map
@@ -97,75 +95,35 @@ impl<'a> ParseContext<'a> {
     }
 }
 
-// Used to detect type mismatches during parsing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TypecheckingContext {
-    Boolean,
-    Arithmetic,
-    Set,
-    SetOrMatrix,
-    MSet,
-    Matrix,
-    Tuple,
-    Record,
-    Partition,
-    Permutation,
-    Sequence,
-    Function,
-    Relation,
-    /// Context is unknown or flexible
-    Unknown,
-}
-
 /// Parse the given source code into a syntax tree using tree-sitter.
 ///
 /// If successful, returns a tuple containing the syntax tree and the raw source code.
 /// If the source code is not valid Essence, returns None.
-pub fn get_tree(src: &str) -> Option<(Tree, String)> {
+pub fn get_tree(src: &str) -> Result<Tree, FatalParseError> {
     let mut parser = Parser::new();
     parser.set_language(&LANGUAGE.into()).unwrap();
-
-    parser.parse(src, None).and_then(|tree| {
-        let root = tree.root_node();
-        if root.is_error() {
-            return None;
-        }
-        Some((tree, src.to_string()))
-    })
+    parser
+        .parse(src, None)
+        .ok_or(FatalParseError::TreeSitterError("TODO".into()))
 }
 
-/// Parse an expression fragment, allowing a dummy prefix for error recovery.
-///
-/// NOTE: The new source code may be different from the original source code.
-///       See implementation for details.
-pub fn get_expr_tree(src: &str) -> Option<(Tree, String)> {
+/// Parse an expression fragment, using a dummy prefix.
+pub fn get_expr_tree(src: &str) -> Result<(Tree, String), FatalParseError> {
+    // HACK: Tree-sitter can only parse a complete program from top to bottom, not an individual bit of syntax.
+    // See: https://github.com/tree-sitter/tree-sitter/issues/711 and linked issues.
+    // However, we can use a dummy _FRAGMENT_EXPRESSION prefix (which we insert as necessary)
+    // to trick the parser into accepting an isolated expression.
+    // This way we can parse an isolated expression and it is only slightly cursed :)
+
     let mut parser = Parser::new();
     parser.set_language(&LANGUAGE.into()).unwrap();
 
-    parser.parse(src, None).and_then(|tree| {
-        let root = tree.root_node();
-        if root.is_error() {
-            return None;
-        }
+    let input = format!("_FRAGMENT_EXPRESSION {src}");
+    let tree = parser
+        .parse(&input, None)
+        .ok_or(FatalParseError::TreeSitterError("TODO".into()))?;
 
-        let children: Vec<_> = named_children(&root).collect();
-        let first_child = children.first()?;
-
-        // HACK: Tree-sitter can only parse a complete program from top to bottom, not an individual bit of syntax.
-        // See: https://github.com/tree-sitter/tree-sitter/issues/711 and linked issues.
-        // However, we can use a dummy _FRAGMENT_EXPRESSION prefix (which we insert as necessary)
-        // to trick the parser into accepting an isolated expression.
-        // This way we can parse an isolated expression and it is only slightly cursed :)
-        if first_child.is_error() {
-            if src.starts_with("_FRAGMENT_EXPRESSION") {
-                None
-            } else {
-                get_expr_tree(&format!("_FRAGMENT_EXPRESSION {src}"))
-            }
-        } else {
-            Some((tree, src.to_string()))
-        }
-    })
+    Ok((tree, input))
 }
 
 /// Get the named children of a node
@@ -174,11 +132,39 @@ pub fn named_children<'a>(node: &'a Node<'a>) -> impl Iterator<Item = Node<'a>> 
         .filter_map(|i| u32::try_from(i).ok().and_then(|i| node.named_child(i)))
 }
 
-pub fn node_is_expression(node: &Node) -> bool {
-    matches!(
-        node.kind(),
-        "bool_expr" | "arithmetic_expr" | "comparison_expr" | "annotation_expr" | "atom"
+pub fn field<'a>(node: &Node<'a>, field: &'static str) -> Result<Node<'a>, ParseError> {
+    node.child_by_field_name(field).ok_or(ParseError)
+}
+
+pub fn collect<T>(iter: impl Iterator<Item = Result<T, ParseError>>) -> Result<Vec<T>, ParseError> {
+    let results: Vec<Result<T, ParseError>> = iter.collect();
+    results.into_iter().collect()
+}
+
+pub fn map_children_by_field<T>(
+    node: &Node,
+    field: &str,
+    closure: impl FnMut(Node) -> Result<T, ParseError>,
+) -> Result<Vec<T>, ParseError> {
+    collect(
+        node.children_by_field_name(field, &mut node.walk())
+            .map(closure),
     )
+}
+
+pub fn map_named_children<'a, T>(
+    node: &Node<'a>,
+    closure: impl FnMut(Node<'a>) -> Result<T, ParseError>,
+) -> Result<Vec<T>, ParseError> {
+    collect(
+        node.named_children(&mut node.walk())
+            .filter(|n| !n.is_error())
+            .map(closure),
+    )
+}
+
+pub fn node_is_expression(node: &Node) -> bool {
+    node.kind() == "expression"
 }
 
 /// Get all top-level nodes that match the given predicate
@@ -242,7 +228,7 @@ mod test {
     #[test]
     fn test_get_metavars() {
         let src = "such that &x = y";
-        let (tree, _) = get_tree(src).unwrap();
+        let tree = get_tree(src).unwrap();
         let root = tree.root_node();
         let metavars = get_metavars(&root, src).collect::<Vec<_>>();
         assert_eq!(metavars, vec!["x"]);

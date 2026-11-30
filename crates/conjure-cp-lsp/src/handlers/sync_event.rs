@@ -177,7 +177,7 @@ impl Backend {
         };
 
         if new_tree.is_none() {
-            new_tree = get_tree(&new_text).map(|(tree, _)| tree);
+            new_tree = get_tree(&new_text);
         }
 
         // store updated text/tree IMMEDIATELY so subsequent incremental edits are based on

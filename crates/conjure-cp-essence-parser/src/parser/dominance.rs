@@ -1,8 +1,7 @@
-use crate::errors::{FatalParseError, RecoverableParseError};
+use crate::errors::{FatalParseError, ParseError, RecoverableParseError};
 use crate::expression::parse_expression;
-use crate::field;
 use crate::parser::ParseContext;
-use crate::util::{TypecheckingContext, named_children};
+use crate::util::{field, named_children};
 use conjure_cp_core::ast::{
     Atom, DeclarationKind, Expression, Metadata, Moo, ReturnType, Typeable,
 };
@@ -26,18 +25,16 @@ enum ReferenceRewriteAction {
 pub fn parse_dominance_relation(
     ctx: &mut ParseContext,
     node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
+) -> Result<Expression, ParseError> {
     if ctx.root.kind() == "dominance_relation" {
-        ctx.record_error(RecoverableParseError::new(
+        ctx.record_error(RecoverableParseError::custom(
             "Nested dominance relations are not allowed".to_string(),
             Some(node.range()),
         ));
-        return Ok(None);
+        return Err(ParseError);
     }
 
-    let Some(inner_node) = field!(recover, ctx, node, "expression") else {
-        return Ok(None);
-    };
+    let inner_node = field(node, "expression")?;
 
     // Create a nested context so downstream parsing knows it is inside a dominance relation.
     let mut inner_ctx = ParseContext {
@@ -47,26 +44,22 @@ pub fn parse_dominance_relation(
         errors: ctx.errors,
         source_map: &mut *ctx.source_map,
         decl_spans: ctx.decl_spans,
-        typechecking_context: TypecheckingContext::Unknown,
-        inner_typechecking_context: TypecheckingContext::Unknown,
     };
 
-    let Some(inner) = parse_expression(&mut inner_ctx, inner_node)? else {
-        return Ok(None);
-    };
+    let inner = parse_expression(&mut inner_ctx, &inner_node)?;
 
-    Ok(Some(Expression::DominanceRelation(
+    Ok(Expression::DominanceRelation(
         Metadata::new(),
         Moo::new(inner),
-    )))
+    ))
 }
 
 pub fn parse_pareto_expression(
     ctx: &mut ParseContext,
     node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
+) -> Result<Option<Expression>, ParseError> {
     if ctx.root.kind() != "dominance_relation" {
-        ctx.record_error(RecoverableParseError::new(
+        ctx.record_error(RecoverableParseError::custom(
             "pareto(...) only allowed inside dominance relations".to_string(),
             Some(node.range()),
         ));
@@ -75,34 +68,34 @@ pub fn parse_pareto_expression(
 
     let mut non_worsening = Vec::new();
     let mut strict_improvements = Vec::new();
-    let components = field!(node, "components");
+    let components = field(node, "components")?;
 
     if components.kind() != "pareto_items" {
-        return Err(FatalParseError::internal_error(
-            format!("Unexpected pareto component list: '{}'", components.kind()),
-            Some(components.range()),
-        ));
+        return Err(ParseError);
+        // FatalParseError::internal_error(
+        //     format!("Unexpected pareto component list: '{}'", components.kind()),
+        //     Some(components.range()),
+        // ));
     }
 
     for item_node in named_children(&components) {
-        let direction_node = field!(item_node, "direction");
+        let direction_node = field(&item_node, "direction")?;
         let direction_str =
             &ctx.source_code[direction_node.start_byte()..direction_node.end_byte()];
         let direction = match direction_str {
             "minimising" => ParetoDirection::Minimising,
             "maximising" => ParetoDirection::Maximising,
             _ => {
-                return Err(FatalParseError::internal_error(
-                    format!("Unexpected pareto direction: '{direction_str}'"),
-                    Some(direction_node.range()),
-                ));
+                return Err(ParseError);
+                // return Err(FatalParseError::internal_error(
+                //     format!("Unexpected pareto direction: '{direction_str}'"),
+                //     Some(direction_node.range()),
+                // ));
             }
         };
 
-        let component_node = field!(item_node, "expression");
-        let Some(component_expr) = parse_pareto_component(ctx, &component_node)? else {
-            return Ok(None);
-        };
+        let component_node = field(&item_node, "expression")?;
+        let component_expr = parse_expression(ctx, &component_node)?;
         let Some((non_worse, strict)) =
             build_pareto_constraints(ctx, &component_node, component_expr, direction)
         else {
@@ -118,22 +111,6 @@ pub fn parse_pareto_expression(
     Ok(Some(combine_with_and_or(conjuncts, false)))
 }
 
-fn parse_pareto_component(
-    ctx: &mut ParseContext,
-    node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    let saved_context = ctx.typechecking_context;
-    let saved_inner_context = ctx.inner_typechecking_context;
-    ctx.typechecking_context = TypecheckingContext::Unknown;
-    ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-
-    let parsed = parse_expression(ctx, *node);
-
-    ctx.typechecking_context = saved_context;
-    ctx.inner_typechecking_context = saved_inner_context;
-    parsed
-}
-
 fn build_pareto_constraints(
     ctx: &mut ParseContext,
     node: &Node,
@@ -145,7 +122,7 @@ fn build_pareto_constraints(
         .iter()
         .any(|expr| matches!(expr, Expression::FromSolution(_, _)))
     {
-        ctx.record_error(RecoverableParseError::new(
+        ctx.record_error(RecoverableParseError::custom(
             "pareto(...) components cannot contain fromSolution(...) explicitly".to_string(),
             Some(node.range()),
         ));
@@ -205,7 +182,7 @@ fn build_pareto_constraints(
             ),
         }),
         found => {
-            ctx.record_error(RecoverableParseError::new(
+            ctx.record_error(RecoverableParseError::custom(
                 format!(
                     "pareto(...) only supports int or bool components, found '{}'",
                     found

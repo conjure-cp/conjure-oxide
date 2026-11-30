@@ -3,23 +3,42 @@ use std::sync::{Arc, RwLock};
 use std::{fs, vec};
 
 use conjure_cp_core::Model;
-use conjure_cp_core::ast::DeclarationPtr;
 use conjure_cp_core::ast::assertions::debug_assert_model_well_formed;
+use conjure_cp_core::ast::enumerated::EnumeratedType;
+use conjure_cp_core::ast::{DeclarationPtr, Moo, SymbolTablePtr};
 use conjure_cp_core::context::Context;
 #[allow(unused)]
 use uniplate::Uniplate;
 
 use super::ParseContext;
-use super::dominance::parse_dominance_relation;
-use super::find::{parse_find_statement, parse_given_statement};
-use super::letting::parse_letting_statement;
-use super::objective::parse_objective_statement;
-use super::util::{TypecheckingContext, get_tree};
+use super::util::get_tree;
 use crate::diagnostics::source_map::SourceMap;
-use crate::errors::{FatalParseError, ParseErrorCollection, RecoverableParseError};
-use crate::expression::parse_expression;
+use crate::errors::{FatalParseError, ParseError, ParseErrorCollection, RecoverableParseError};
+use crate::statement::{
+    self, FindKind, LettingDeclarationValue, Statement, VariableDeclarationDomain, parse_statement,
+};
 use crate::syntax_errors::detect_syntactic_errors;
 use tree_sitter::Tree;
+
+pub fn parse_program(
+    src: &str,
+    symbols_ptr: SymbolTablePtr,
+) -> Result<Option<Vec<Statement>>, FatalParseError> {
+    let tree = get_tree(src)?;
+    let root = tree.root_node();
+    let mut source_map = SourceMap::default();
+    let mut decl_spans = BTreeMap::new();
+    let mut errors = Vec::new();
+    let mut ctx = ParseContext::new(
+        src,
+        &root,
+        symbols_ptr,
+        &mut errors,
+        &mut source_map,
+        &mut decl_spans,
+    );
+    Ok(statement::parse_program(&mut ctx, &root).ok())
+}
 
 /// Parse an Essence file into a Model using the tree-sitter parser.
 pub fn parse_essence_file_native(
@@ -37,18 +56,18 @@ pub fn parse_essence_file_native(
     let model = parse_essence_with_context(&source_code, context, &mut errors);
 
     match model {
-        Ok(Some(m)) => {
+        Ok(m) => {
             debug_assert_model_well_formed(&m, "tree-sitter");
             Ok(m)
         }
-        Ok(None) => {
-            // Recoverable errors were found, return them as a ParseErrorCollection
-            Err(Box::new(ParseErrorCollection::multiple(
-                errors,
-                Some(source_code),
-                Some(path.to_string()),
-            )))
-        }
+        // Ok(None) => {
+        //     // Recoverable errors were found, return them as a ParseErrorCollection
+        //     Err(Box::new(ParseErrorCollection::multiple(
+        //         errors,
+        //         Some(source_code),
+        //         Some(path.to_string()),
+        //     )))
+        // }
         Err(fatal) => {
             // Fatal error - wrap in ParseErrorCollection::Fatal
             Err(Box::new(ParseErrorCollection::fatal(fatal)))
@@ -60,11 +79,8 @@ pub fn parse_essence_with_context(
     src: &str,
     context: Arc<RwLock<Context<'static>>>,
     errors: &mut Vec<RecoverableParseError>,
-) -> Result<Option<Model>, FatalParseError> {
-    match parse_essence_with_context_and_map(src, context, errors, None)? {
-        (Some(model), _source_map) => Ok(Some(model)),
-        (None, _source_map) => Ok(None),
-    }
+) -> Result<Model, FatalParseError> {
+    parse_essence_with_context_and_map(src, context, errors, None).map(|(m, _)| m)
 }
 
 /*
@@ -79,32 +95,25 @@ pub fn parse_essence_with_context_and_map(
     context: Arc<RwLock<Context<'static>>>,
     errors: &mut Vec<RecoverableParseError>,
     tree: Option<&Tree>,
-) -> Result<(Option<Model>, SourceMap), FatalParseError> {
-    let (tree, source_code) = if let Some(tree) = tree {
-        (tree.clone(), src.to_string())
+) -> Result<(Model, SourceMap), FatalParseError> {
+    let tree = if let Some(tree) = tree {
+        tree.clone()
     } else {
         match get_tree(src) {
-            Some(tree) => tree,
-            None => {
-                return Err(FatalParseError::TreeSitterError(
-                    "Failed to parse source code".to_string(),
-                ));
+            Ok(tree) => tree,
+            Err(e) => {
+                return Err(FatalParseError::TreeSitterError(format!(
+                    "Failed to parse source code: {e}"
+                )));
             }
         }
     };
 
+    let mut semantic_errors = Vec::new();
     let has_syntax_errors = tree.root_node().has_error();
     if has_syntax_errors {
         detect_syntactic_errors(src, &tree, errors);
     }
-
-    // don't detect semantic errors if there are syntactic errors, but still parse for source map.
-    let mut suppressed_semantic_errors = Vec::new();
-    let semantic_errors: &mut Vec<RecoverableParseError> = if has_syntax_errors {
-        &mut suppressed_semantic_errors
-    } else {
-        errors
-    };
 
     let mut model = Model::new(context);
     let mut source_map = SourceMap::default();
@@ -113,132 +122,112 @@ pub fn parse_essence_with_context_and_map(
 
     // Create a ParseContext
     let mut ctx = ParseContext::new(
-        &source_code,
+        src,
         &root_node,
-        Some(model.symbols_ptr_unchecked().clone()),
-        semantic_errors,
+        model.symbols_ptr_unchecked().clone(),
+        &mut semantic_errors,
         &mut source_map,
         &mut declaration_spans,
     );
 
     let mut cursor = root_node.walk();
     for statement in root_node.children(&mut cursor) {
-        if !statement.is_named() || statement.is_error() || statement.kind() == "ERROR" {
-            continue;
-        }
+        // TODO: hack
+        match parse_statement(&mut ctx, &statement).unwrap() {
+            Statement::Language(_) => todo!(),
+            Statement::Letting(decls) => {
+                for decl in decls {
+                    for name in decl.idents {
+                        let decl_ptr = match decl.value.clone() {
+                            LettingDeclarationValue::Expr(expression) => {
+                                DeclarationPtr::new_value_letting(name, expression)
+                            }
+                            LettingDeclarationValue::Domain(domain) => {
+                                DeclarationPtr::new_domain_letting(name, domain)
+                            }
+                            LettingDeclarationValue::Enum { variants } => {
+                                let enumerated = EnumeratedType {
+                                    name: name.clone(),
+                                    variants,
+                                };
+                                DeclarationPtr::new_enumerated(name, Moo::new(enumerated))
+                            }
+                            LettingDeclarationValue::Unnamed { size } => {
+                                // DeclarationPtr::new_unnamed(name, size)
+                                todo!()
+                            }
+                        };
 
-        ctx.typechecking_context = TypecheckingContext::Unknown;
-        ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-
-        match statement.kind() {
-            "single_line_comment" => {}
-            "language_declaration" => {}
-            "find_statement" => {
-                let parsed = parse_find_statement(&mut ctx, statement)?;
-                for (name, domain) in parsed.declarations {
-                    let decl = if parsed.auxiliary {
-                        DeclarationPtr::new_find_auxiliary(name, domain)
-                    } else {
-                        DeclarationPtr::new_find(name, domain)
-                    };
-                    model.symbols_mut().insert(decl);
+                        model.symbols_mut().insert(decl_ptr);
+                    }
                 }
             }
-            "given_statement" => {
-                let var_hashmap = parse_given_statement(&mut ctx, statement)?;
-                for (name, domain) in var_hashmap {
-                    model
-                        .symbols_mut()
-                        .insert(DeclarationPtr::new_given(name, domain));
+            Statement::Given(decls) => {
+                for decl in decls {
+                    let VariableDeclarationDomain::Domain(domain) = decl.value else {
+                        todo!()
+                    };
+
+                    for ident in decl.idents {
+                        model
+                            .symbols_mut()
+                            .insert(DeclarationPtr::new_given(ident, domain.clone()));
+                    }
                 }
             }
-            // `arithmetic_expr` is not a valid constraint, but the grammar accepts it here so
-            // that the type checker can report "expected bool, got int" against the expression
-            // itself rather than the parser rejecting the whole line as malformed.
-            "bool_expr" | "atom" | "comparison_expr" | "arithmetic_expr" => {
-                ctx.typechecking_context = TypecheckingContext::Boolean;
-                let Some(expr) = parse_expression(&mut ctx, statement)? else {
-                    continue;
-                };
-                model.add_constraint(expr);
-            }
-            "where_statement" => {
-                ctx.typechecking_context = TypecheckingContext::Boolean;
-                let mut cursor = statement.walk();
-                for condition in statement.named_children(&mut cursor) {
-                    let Some(expr) = parse_expression(&mut ctx, condition)? else {
-                        continue;
-                    };
+            Statement::Where(expressions) => {
+                for expr in expressions {
                     model.add_instantiation_condition(expr);
                 }
             }
-            "language_label" => {}
-            "letting_statement" => {
-                let Some(letting_vars) = parse_letting_statement(&mut ctx, statement)? else {
-                    continue;
-                };
-                model.symbols_mut().extend(letting_vars);
+            Statement::SuchThat(expressions) => {
+                model.add_constraints(expressions);
             }
-            "dominance_relation" => {
-                let Some(dominance) = parse_dominance_relation(&mut ctx, &statement)? else {
-                    continue;
+            Statement::Find(kind, decls) => {
+                let decl_ty = match kind {
+                    FindKind::Find => DeclarationPtr::new_find,
+                    FindKind::FindAux => DeclarationPtr::new_find,
                 };
-                if model.dominance.is_some() {
-                    ctx.record_error(RecoverableParseError::new(
-                        "Duplicate dominance relation".to_string(),
-                        None,
-                    ));
-                    continue;
+
+                for decl in decls {
+                    let VariableDeclarationDomain::Domain(domain) = decl.value else {
+                        todo!()
+                    };
+
+                    for ident in decl.idents {
+                        model.symbols_mut().insert(decl_ty(ident, domain.clone()));
+                    }
                 }
-                model.dominance = Some(dominance);
             }
-            "objective_statement" => {
-                let Some(objective) = parse_objective_statement(&mut ctx, &statement)? else {
-                    continue;
-                };
-                if model.objective.is_some() {
-                    ctx.record_error(RecoverableParseError::new(
-                        "Duplicate objective statement".to_string(),
-                        None,
-                    ));
-                    continue;
-                }
-                model.objective = Some(objective);
-            }
-            _ => {
-                ctx.record_error(RecoverableParseError::new(
-                    format!("Unexpected top-level statement: {}", statement.kind()),
-                    Some(statement.range()),
-                ));
-                continue;
-            }
+            Statement::Objective() => todo!(),
+            Statement::Dominance() => todo!(),
         }
     }
 
-    // Check if there were any recoverable errors
-    if !errors.is_empty() {
-        return Ok((None, source_map));
-    }
-    // otherwise return the model
-    Ok((Some(model), source_map))
+    // // Check if there were any recoverable errors
+    // if !errors.is_empty() {
+    //     return Ok((None, source_map));
+    // }
+
+    Ok((model, source_map))
 }
 
 pub fn parse_essence(src: &str) -> Result<(Model, SourceMap), Box<ParseErrorCollection>> {
     let context = Arc::new(RwLock::new(Context::default()));
     let mut errors = vec![];
     match parse_essence_with_context_and_map(src, context, &mut errors, None) {
-        Ok((Some(model), source_map)) => {
+        Ok((model, source_map)) => {
             debug_assert_model_well_formed(&model, "tree-sitter");
             Ok((model, source_map))
         }
-        Ok((None, _source_map)) => {
-            // Recoverable errors were found, return them as a ParseErrorCollection
-            Err(Box::new(ParseErrorCollection::multiple(
-                errors,
-                Some(src.to_string()),
-                None,
-            )))
-        }
+        // Ok((None, _source_map)) => {
+        //     // Recoverable errors were found, return them as a ParseErrorCollection
+        //     Err(Box::new(ParseErrorCollection::multiple(
+        //         errors,
+        //         Some(src.to_string()),
+        //         None,
+        //     )))
+        // }
         Err(fatal) => Err(Box::new(ParseErrorCollection::fatal(fatal))),
     }
 }
@@ -258,7 +247,7 @@ mod test {
     #[test]
     pub fn test_parse_xyz() {
         let src = "
-        find x, y, z : int(1..4)
+        find x, y, z : int(..4)
         such that x + y + z = 4
         such that x >= y
         ";

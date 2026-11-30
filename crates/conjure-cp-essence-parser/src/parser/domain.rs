@@ -1,1178 +1,487 @@
-use super::util::named_children;
-use crate::diagnostics::diagnostics_api::SymbolKind;
-use crate::diagnostics::source_map::{HoverInfo, span_with_hover};
-use crate::errors::FatalParseError;
+use std::collections::HashSet;
+use std::hash::Hash;
+
+use crate::RecoverableParseError;
+use crate::errors::ParseError;
 use crate::expression::parse_expression;
 use crate::parser::ParseContext;
-use crate::util::TypecheckingContext;
-use crate::{RecoverableParseError, child};
-use conjure_cp_core::ast::Typeable;
+use crate::parser::parse_ident;
+use crate::parser::parse_name;
+use crate::util::collect;
+use crate::util::field;
+use crate::util::map_children_by_field;
+use crate::util::map_named_children;
+use conjure_cp_core::ast::Metadata;
 use conjure_cp_core::ast::{
-    Atom, BinaryAttr, DeclarationPtr, Domain, DomainPtr, EnumVariantVal, Expression, Field,
-    FuncAttr, IntVal, JectivityAttr, Literal, MSetAttr, Moo, Name, PartialityAttr, PartitionAttr,
-    PermutationAttr, Range, Reference, RelAttr, SequenceAttr, SetAttr,
+    BinaryAttr, Domain, DomainPtr, Field, FuncAttr, IntVal, JectivityAttr, MSetAttr, Moo, Name,
+    PartialityAttr, PartitionAttr, PermutationAttr, Range, RelAttr, SequenceAttr, SetAttr,
 };
 use tree_sitter::Node;
 
-use crate::field;
-
 /// Parse an Essence variable domain into its Conjure AST representation.
-pub fn parse_domain(
-    ctx: &mut ParseContext,
-    domain: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    match domain.kind() {
-        "domain" | "annotation_domain" => {
-            let inner = match domain.child(0) {
-                Some(node) => node,
-                None => {
-                    ctx.record_error(RecoverableParseError::new(
-                        format!("{} in expression of kind '{}'", "domain", domain.kind()),
-                        Some(domain.range()),
-                    ));
-                    return Ok(None);
-                }
-            };
-            parse_domain(ctx, inner)
-        }
-        "enum_domain" => parse_enum_domain(ctx, domain),
-        "bool_domain" => {
-            ctx.add_span_and_doc_hover(&domain, "L_bool", SymbolKind::Domain, None, None);
-            Ok(Some(Domain::bool()))
-        }
-        "int_domain" | "annotation_int_domain" => parse_int_domain(ctx, domain),
-        "identifier" => {
-            let Some(decl) = get_declaration_ptr_from_identifier(ctx, domain)? else {
-                return Ok(None);
-            };
-            let is_unnamed = decl.as_unnamed_type().is_some();
-            let type_domain = if is_unnamed {
-                decl.domain()
-            } else {
-                decl.as_enumerated_type().map(|ty| ty.to_domain())
-            };
-            let Some(dom) = type_domain.or_else(|| Domain::reference(decl)) else {
-                ctx.record_error(crate::errors::RecoverableParseError::new(
-                    format!(
-                        "The identifier '{}' is not a valid domain",
-                        &ctx.source_code[domain.start_byte()..domain.end_byte()]
-                    ),
-                    Some(domain.range()),
-                ));
-                return Ok(None);
-            };
-            let name = &ctx.source_code[domain.start_byte()..domain.end_byte()];
+pub fn parse_domain(ctx: &mut ParseContext, node: &Node) -> Result<DomainPtr, ParseError> {
+    let span = ctx.add_span(&node);
+    let m = Metadata::with_span_id(span);
 
-            // Not form docs, because we need context specific hover info
-            span_with_hover(
-                &domain,
-                ctx.source_code,
-                ctx.source_map,
-                HoverInfo {
-                    description: format!("Domain reference: {name}"),
-                    doc_key: None,
-                    kind: Some(SymbolKind::Variable),
-                    ty: None,
-                    decl_span: None, // could link to the declaration span if we wanted
-                },
-            );
-            Ok(Some(dom))
+    let domain = match node.kind() {
+        "bool_domain" => Domain::bool(),
+        "int_domain" => {
+            let ranges = node
+                .child_by_field_name("ranges")
+                .map_or(Ok(Vec::new()), |n| parse_ranges(ctx, &n))?;
+
+            Domain::int(ranges)
         }
-        "tuple_domain" | "annotation_tuple_domain" => parse_tuple_domain(ctx, domain),
-        "matrix_domain" | "annotation_matrix_domain" => parse_matrix_domain(ctx, domain),
-        "record_domain" | "annotation_record_domain" => parse_record_domain(ctx, domain),
-        "variant_domain" | "annotation_variant_domain" => parse_variant_domain(ctx, domain),
-        "set_domain" | "annotation_set_domain" => parse_set_domain(ctx, domain),
-        "mset_domain" | "annotation_mset_domain" => parse_mset_domain(ctx, domain),
-        "sequence_domain" | "annotation_sequence_domain" => parse_sequence_domain(ctx, domain),
-        "function_domain" | "annotation_function_domain" => parse_function_domain(ctx, domain),
-        "relation_domain" => parse_relation_domain(ctx, domain),
-        "partition_domain" => parse_partition_domain(ctx, domain),
-        "permutation_domain" => parse_permutation_domain(ctx, domain),
-        _ => {
-            ctx.record_error(RecoverableParseError::new(
-                format!("{} is not a supported domain type", domain.kind()),
-                Some(domain.range()),
-            ));
-            Ok(None)
+        "tuple_domain" => {
+            let domains = map_named_children(node, |n| parse_domain(ctx, &n))?;
+            Domain::tuple(domains)
         }
-    }
+        "matrix_domain" => {
+            let index_domains =
+                map_children_by_field(node, "index_domain_list", |n| parse_domain(ctx, &n));
+            let value_domain = field(node, "value_domain").and_then(|n| parse_domain(ctx, &n));
+
+            Domain::matrix(value_domain?, index_domains?)
+        }
+        #[rustfmt::skip]
+        "set_domain" => {
+            let mut size = Range::Unbounded;
+            let mut representation = None;
+
+            let attr_res = walk_domain_attributes(ctx, node, |ctx, attr, value| match attr {
+                "size" => set_range_attr(&mut size, ctx, value, RangeValue::Exact),
+                "minSize" => set_range_attr(&mut size, ctx, value, RangeValue::Min),
+                "maxSize" => set_range_attr(&mut size, ctx, value, RangeValue::Max),
+                "representation" => set_repr_attr(&mut representation, ctx, value),
+                _ => todo!(),
+            });
+
+            let value_domain = field(node, "value_domain").and_then(|n| parse_domain(ctx, &n))?;
+
+            attr_res?;
+            let attrs = SetAttr {
+                size,
+                representation,
+            };
+
+            Domain::set(attrs, value_domain)
+        }
+        "mset_domain" => {
+            let mut size = Range::Unbounded;
+            let mut occur = Range::Unbounded;
+            let mut representation = None;
+
+            let attr_res = walk_domain_attributes(ctx, node, |ctx, attr, value| match attr {
+                "size" => set_range_attr(&mut size, ctx, value, RangeValue::Exact),
+                "minSize" => set_range_attr(&mut size, ctx, value, RangeValue::Min),
+                "maxSize" => set_range_attr(&mut size, ctx, value, RangeValue::Max),
+                "minOccur" => set_range_attr(&mut occur, ctx, value, RangeValue::Min),
+                "maxOccur" => set_range_attr(&mut occur, ctx, value, RangeValue::Max),
+                "representation" => set_repr_attr(&mut representation, ctx, value),
+                _ => todo!(),
+            });
+
+            let value_domain = field(node, "value_domain").and_then(|n| parse_domain(ctx, &n))?;
+
+            attr_res?;
+            let attrs = MSetAttr::new(size, occur);
+            Domain::mset(attrs, value_domain)
+        }
+        "sequence_domain" => {
+            let mut size = Range::Unbounded;
+            let mut jectivity = JectivityAttr::None;
+            let mut representation = None;
+
+            let attr_res = walk_domain_attributes(ctx, node, |ctx, attr, value| match attr {
+                "size" => set_range_attr(&mut size, ctx, value, RangeValue::Exact),
+                "minSize" => set_range_attr(&mut size, ctx, value, RangeValue::Min),
+                "maxSize" => set_range_attr(&mut size, ctx, value, RangeValue::Max),
+                "bijective" => set_jectivity_attr(&mut jectivity, ctx, JectivityAttr::Bijective),
+                "surjective" => set_jectivity_attr(&mut jectivity, ctx, JectivityAttr::Surjective),
+                "injective" => set_jectivity_attr(&mut jectivity, ctx, JectivityAttr::Injective),
+                "representation" => set_repr_attr(&mut representation, ctx, value),
+                _ => todo!(),
+            });
+
+            let value_domain = field(node, "value_domain").and_then(|n| parse_domain(ctx, &n));
+
+            attr_res?;
+            let attrs = SequenceAttr {
+                size,
+                jectivity,
+                representation,
+            };
+            Domain::sequence(attrs, value_domain?)
+        }
+        "function_domain" => {
+            let mut size = Range::Unbounded;
+            let mut jectivity = JectivityAttr::None;
+            let mut partiality = PartialityAttr::Partial;
+            let mut representation = None;
+
+            let attr_res = walk_domain_attributes(ctx, node, |ctx, attr, value| match attr {
+                "size" => set_range_attr(&mut size, ctx, value, RangeValue::Exact),
+                "minSize" => set_range_attr(&mut size, ctx, value, RangeValue::Min),
+                "maxSize" => set_range_attr(&mut size, ctx, value, RangeValue::Max),
+                "bijective" => set_jectivity_attr(&mut jectivity, ctx, JectivityAttr::Bijective),
+                "surjective" => set_jectivity_attr(&mut jectivity, ctx, JectivityAttr::Surjective),
+                "injective" => set_jectivity_attr(&mut jectivity, ctx, JectivityAttr::Injective),
+                "representation" => set_repr_attr(&mut representation, ctx, value),
+                "total" => {
+                    partiality = PartialityAttr::Total;
+                    Ok(())
+                }
+                _ => todo!(),
+            });
+
+            let input_domain = field(node, "domain_from").and_then(|n| parse_domain(ctx, &n));
+            let output_domain = field(node, "domain_to").and_then(|n| parse_domain(ctx, &n));
+
+            attr_res?;
+            let attrs = FuncAttr {
+                size,
+                jectivity,
+                partiality,
+                representation,
+            };
+
+            Domain::function(attrs, input_domain?, output_domain?)
+        }
+        "relation_domain" => {
+            let mut size = Range::Unbounded;
+            let mut binary = HashSet::new();
+            let mut representation = None;
+
+            let attr_res = walk_domain_attributes(ctx, node, |ctx, attr, value| match attr {
+                "size" => set_range_attr(&mut size, ctx, value, RangeValue::Exact),
+                "minSize" => set_range_attr(&mut size, ctx, value, RangeValue::Min),
+                "maxSize" => set_range_attr(&mut size, ctx, value, RangeValue::Max),
+                "reflexive" => update_attr_set(&mut binary, ctx, BinaryAttr::Reflexive),
+                "irreflexive" => update_attr_set(&mut binary, ctx, BinaryAttr::Irreflexive),
+                "coreflexive" => update_attr_set(&mut binary, ctx, BinaryAttr::Coreflexive),
+                "symmetric" => update_attr_set(&mut binary, ctx, BinaryAttr::Symmetric),
+                "antiSymmetric" => update_attr_set(&mut binary, ctx, BinaryAttr::AntiSymmetric),
+                "aSymmetric" => update_attr_set(&mut binary, ctx, BinaryAttr::ASymmetric),
+                "transitive" => update_attr_set(&mut binary, ctx, BinaryAttr::Transitive),
+                "total" => update_attr_set(&mut binary, ctx, BinaryAttr::Total),
+                "connex" => update_attr_set(&mut binary, ctx, BinaryAttr::Connex),
+                "Euclidean" => update_attr_set(&mut binary, ctx, BinaryAttr::Euclidean),
+                "serial" => update_attr_set(&mut binary, ctx, BinaryAttr::Serial),
+                "equivalence" => update_attr_set(&mut binary, ctx, BinaryAttr::Equivalence),
+                "partialOrder" => update_attr_set(&mut binary, ctx, BinaryAttr::PartialOrder),
+                "leftTotal" => update_attr_set(&mut binary, ctx, BinaryAttr::LeftTotal),
+                "rightTotal" => update_attr_set(&mut binary, ctx, BinaryAttr::RightTotal),
+                "linearOrder" => update_attr_set(&mut binary, ctx, BinaryAttr::LinearOrder),
+                "weakOrder" => update_attr_set(&mut binary, ctx, BinaryAttr::WeakOrder),
+                "preOrder" => update_attr_set(&mut binary, ctx, BinaryAttr::PreOrder),
+                "strictPartialOrder" => update_attr_set(&mut binary, ctx, BinaryAttr::Reflexive),
+                "representation" => set_repr_attr(&mut representation, ctx, value),
+                _ => todo!(),
+            });
+
+            let domains =
+                map_children_by_field(node, "relation_domain_list", |n| parse_domain(ctx, &n));
+
+            attr_res?;
+            let attrs = RelAttr {
+                size,
+                binary: binary.into_iter().collect(),
+                representation,
+            };
+
+            Domain::relation(attrs, domains?)
+        }
+        // #[rustfmt::skip]
+        "partition_domain" => {
+            let mut num_parts = Range::Unbounded;
+            let mut part_len = Range::Unbounded;
+            let mut is_regular = false;
+            let mut representation = None;
+
+            let attr_res = walk_domain_attributes(ctx, node, |ctx, attr, value| match attr {
+                "numParts" => set_range_attr(&mut num_parts, ctx, value, RangeValue::Exact),
+                "minNumParts" => set_range_attr(&mut num_parts, ctx, value, RangeValue::Min),
+                "maxNumParts" => set_range_attr(&mut num_parts, ctx, value, RangeValue::Max),
+                "partSize" => set_range_attr(&mut part_len, ctx, value, RangeValue::Exact),
+                "minPartSize" => set_range_attr(&mut part_len, ctx, value, RangeValue::Min),
+                "maxPartSize" => set_range_attr(&mut part_len, ctx, value, RangeValue::Max),
+                "representation" => set_repr_attr(&mut representation, ctx, value),
+                "regular" => {
+                    is_regular = true;
+                    Ok(())
+                }
+                _ => todo!(),
+            });
+
+            let value_domain = field(node, "value_domain").and_then(|n| parse_domain(ctx, &n));
+
+            attr_res?;
+            let attrs = PartitionAttr {
+                num_parts,
+                part_len,
+                is_regular,
+                representation,
+            };
+            Domain::partition(attrs, value_domain?)
+        }
+        #[rustfmt::skip]
+        "permutation_domain" => {
+            let mut num_moved = Range::Unbounded;
+            let mut representation = None;
+
+            let attr_res = walk_domain_attributes(ctx, node, |ctx, attr, value| match attr {
+                "numMoved" => set_range_attr(&mut num_moved, ctx, value, RangeValue::Exact),
+                "minNumMoved" => set_range_attr(&mut num_moved, ctx, value, RangeValue::Min),
+                "maxNumMoved" => set_range_attr(&mut num_moved, ctx, value, RangeValue::Max),
+                "representation" => set_repr_attr(&mut representation, ctx, value),
+                _ => todo!(),
+            });
+
+            let value_domain = field(node, "value_domain").and_then(|n| parse_domain(ctx, &n));
+
+            attr_res?;
+            let attrs = PermutationAttr { num_moved, representation };
+            Domain::permutation(attrs, value_domain?)
+        }
+        "record_domain" => {
+            let entries = parse_fields(ctx, node)?;
+            Domain::record(entries)
+        }
+        "variant_domain" => {
+            let entries = parse_fields(ctx, node)?;
+            Domain::variant(entries)
+        }
+        _ => todo!(),
+    };
+
+    Ok(domain)
 }
 
-fn parse_mset_domain(
-    ctx: &mut ParseContext,
-    mset_domain: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut representation = None;
-    let mut size = Range::Unbounded;
-    let mut occurrence = Range::Unbounded;
-    let mut min_size = None;
-    let mut max_size = None;
-    let mut min_occurrence = None;
-    let mut max_occurrence = None;
-    let mut value_domain = None;
+fn parse_intval(ctx: &mut ParseContext, node: &Node) -> Result<IntVal, ParseError> {
+    let expr = parse_expression(ctx, node)?;
+    Ok(IntVal::Expr(Moo::new(expr)))
+}
 
-    for child in named_children(&mset_domain) {
-        match child.kind() {
-            "identifier" => {}
-            "mset_attributes" => {
-                for attribute in named_children(&child) {
-                    let Some(value_node) = attribute.child_by_field_name("value") else {
-                        return Ok(None);
-                    };
-                    let name = attribute
-                        .child_by_field_name("attribute")
-                        .map(|node| &ctx.source_code[node.start_byte()..node.end_byte()])
-                        .unwrap_or_default();
-                    if name == "representation" {
-                        representation = Some(
-                            ctx.source_code[value_node.start_byte()..value_node.end_byte()]
-                                .to_string(),
-                        );
-                        continue;
-                    }
-                    // Attribute values may be expressions over givens, e.g. `maxSize |nums|`,
-                    // which only become ground once the parameters are instantiated.
-                    let Some(value) = parse_int_val(ctx, value_node)? else {
-                        return Ok(None);
-                    };
-                    match name {
-                        "size" => size = Range::Single(value),
-                        "minSize" => min_size = Some(value),
-                        "maxSize" => max_size = Some(value),
-                        "minOccur" => min_occurrence = Some(value),
-                        "maxOccur" => max_occurrence = Some(value),
-                        _ => return Ok(None),
-                    }
-                }
-            }
-            "domain" | "annotation_domain" => value_domain = parse_domain(ctx, child)?,
-            _ => {}
-        }
-    }
-
-    if !matches!(size, Range::Single(_)) {
-        size = match (min_size, max_size) {
-            (Some(min), Some(max)) => Range::Bounded(min, max),
-            (Some(min), None) => Range::UnboundedR(min),
-            (None, Some(max)) => Range::UnboundedL(max),
-            (None, None) => Range::Unbounded,
+pub fn parse_ranges(ctx: &mut ParseContext, node: &Node) -> Result<Vec<Range<IntVal>>, ParseError> {
+    collect(node.named_children(&mut node.walk()).map(|n| {
+        let val = if let Some(range_node) = n.child_by_field_name("range") {
+            let lower = range_node
+                .child_by_field_name("lower")
+                .map(|n| parse_intval(ctx, &n))
+                .transpose();
+            let upper = range_node
+                .child_by_field_name("upper")
+                .map(|n| parse_intval(ctx, &n))
+                .transpose();
+            Range::new(lower?, upper?)
+        } else if let Some(value_node) = n.child_by_field_name("value") {
+            let val = parse_intval(ctx, &value_node)?;
+            Range::Single(val)
+        } else {
+            unreachable!()
         };
-    }
-    occurrence = match (min_occurrence, max_occurrence) {
-        (Some(min), Some(max)) => Range::Bounded(min, max),
-        (Some(min), None) => Range::UnboundedR(min),
-        (None, Some(max)) => Range::UnboundedL(max),
-        (None, None) => occurrence,
-    };
-
-    let Some(value_domain) = value_domain else {
-        ctx.record_error(RecoverableParseError::new(
-            "Multiset domain must have a value domain".to_string(),
-            Some(mset_domain.range()),
-        ));
-        return Ok(None);
-    };
-    let mut attrs = MSetAttr::new(size, occurrence);
-    if let Some(representation) = representation {
-        attrs = attrs.with_representation(representation);
-    }
-    Ok(Some(Domain::mset(attrs, value_domain)))
-}
-
-fn get_declaration_ptr_from_identifier(
-    ctx: &mut ParseContext,
-    identifier: Node,
-) -> Result<Option<DeclarationPtr>, FatalParseError> {
-    let name = Name::user(&ctx.source_code[identifier.start_byte()..identifier.end_byte()]);
-    let decl = ctx.symbols.as_ref().unwrap().read().lookup(&name);
-
-    if decl.is_none() {
-        ctx.record_error(crate::errors::RecoverableParseError::new(
-            format!("The identifier '{}' is not defined", name),
-            Some(identifier.range()),
-        ));
-        return Ok(None);
-    }
-    match decl {
-        Some(decl) => Ok(Some(decl)),
-        None => {
-            ctx.record_error(crate::errors::RecoverableParseError::new(
-                format!("The identifier '{}' is not defined", name),
-                Some(identifier.range()),
-            ));
-            Ok(None)
-        }
-    }
-}
-
-/// The representation named by a domain's `representation` attribute node, as in
-/// `int(representation order, 1..4)` or `matrix (representation packed) indexed by ...`.
-fn representation_field(ctx: &ParseContext, domain: Node) -> Option<String> {
-    let value = domain
-        .child_by_field_name("representation")?
-        .child_by_field_name("value")?;
-    Some(ctx.source_code[value.start_byte()..value.end_byte()].to_string())
-}
-
-/// The value of an attribute node in an attribute list, e.g. `packed` in `representation packed`.
-fn attribute_value_text(ctx: &ParseContext, attribute: Node) -> Option<String> {
-    let value = attribute.child_by_field_name("value")?;
-    Some(ctx.source_code[value.start_byte()..value.end_byte()].to_string())
-}
-
-/// Apply the preference written on a domain, if any, to the domain just built from it.
-fn with_representation(domain: DomainPtr, representation: Option<String>) -> DomainPtr {
-    match representation {
-        Some(representation) => domain.with_representation_preference(&representation),
-        None => domain,
-    }
-}
-
-/// Parse an integer domain. Can be a single integer or a range, optionally preceded by a
-/// representation preference: `int(representation order, 1..4)`.
-fn parse_int_domain(
-    ctx: &mut ParseContext,
-    int_domain: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let representation = representation_field(ctx, int_domain);
-    let Some(domain) = parse_int_domain_ranges(ctx, int_domain, representation.is_some())? else {
-        return Ok(None);
-    };
-    Ok(Some(match representation {
-        Some(representation) => domain.with_representation_preference(&representation),
-        None => domain,
+        Ok(val)
     }))
 }
 
-fn parse_int_domain_ranges(
+fn parse_fields(ctx: &mut ParseContext, node: &Node) -> Result<Vec<Field<DomainPtr>>, ParseError> {
+    map_named_children(node, |n| {
+        let name = field(&n, "name").map(|name| parse_name(ctx, &name));
+        let value = field(&n, "domain").and_then(|domain| parse_domain(ctx, &domain));
+        Ok(Field {
+            name: name?,
+            value: value?,
+        })
+    })
+}
+
+enum RangeValue {
+    Exact,
+    Min,
+    Max,
+}
+
+fn update_attr_set<T: Eq + Hash>(
+    set: &mut HashSet<T>,
     ctx: &mut ParseContext,
-    int_domain: Node,
-    has_representation: bool,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let int_keyword_node = child!(int_domain, 0, "int");
-
-    let Some(range_list) = int_domain.child_by_field_name("ranges") else {
-        ctx.add_span_and_doc_hover(&int_keyword_node, "L_int", SymbolKind::Domain, None, None);
-        let int_text = ctx.source_code[int_domain.start_byte()..int_domain.end_byte()].trim();
-        return if int_text == "int" || has_representation {
-            Ok(Some(Domain::int_ground(vec![Range::Unbounded])))
-        } else {
-            Ok(Some(Domain::int_ground(vec![])))
-        };
-    };
-    // `int(<collection>)` takes its values from the collection rather than listing ranges, as in
-    // `int([i | i <- nums])`. One component that is collection-valued means this form.
-    let components: Vec<_> = named_children(&range_list).collect();
-    if let [only] = components.as_slice()
-        && matches!(only.kind(), "atom" | "arithmetic_expr")
-        && let Some(expr) = parse_collection_valued_expression(ctx, *only)?
-    {
-        ctx.add_span_and_doc_hover(&int_keyword_node, "int", SymbolKind::Domain, None, None);
-        return Ok(Some(Domain::int_from_values(expr)));
+    value: T,
+) -> Result<(), ParseError> {
+    match set.insert(value) {
+        true => Ok(()),
+        false => {
+            ctx.record_error(RecoverableParseError::new(todo!(), todo!()));
+            Err(ParseError)
+        }
     }
+}
 
-    let mut ranges_unresolved: Vec<Range<IntVal>> = Vec::new();
-    let mut all_resolved = true;
+fn set_range_attr(
+    range: &mut Range<IntVal>,
+    ctx: &mut ParseContext,
+    node: Option<Node>,
+    kind: RangeValue,
+) -> Result<(), ParseError> {
+    let Some(node) = node else {
+        todo!();
+        return Err(ParseError);
+    };
 
-    for domain_component in named_children(&range_list) {
-        match domain_component.kind() {
-            "atom" | "arithmetic_expr" | "integer" | "identifier" => {
-                let Some(int_val) = parse_int_val(ctx, domain_component)? else {
-                    return Ok(None);
-                };
+    let value = parse_intval(ctx, &node)?;
 
-                if !matches!(int_val, IntVal::Const(_)) {
-                    all_resolved = false;
-                }
-                ranges_unresolved.push(Range::Single(int_val));
+    *range = match kind {
+        RangeValue::Exact => {
+            if range.is_lower_or_upper_bounded() {
+                ctx.record_error(RecoverableParseError::new(todo!(), todo!()));
+                return Err(ParseError);
             }
-            "int_range" | "annotation_int_range" => {
-                let lower_bound = match domain_component.child_by_field_name("lower") {
-                    Some(node) => {
-                        match parse_int_val(ctx, node)? {
-                            Some(val) => Some(val),
-                            None => return Ok(None), // semantic error occurred
-                        }
-                    }
-                    None => None,
-                };
-                let upper_bound = match domain_component.child_by_field_name("upper") {
-                    Some(node) => {
-                        match parse_int_val(ctx, node)? {
-                            Some(val) => Some(val),
-                            None => return Ok(None), // semantic error occurred
-                        }
-                    }
-                    None => None,
-                };
-
-                match (lower_bound, upper_bound) {
-                    (Some(lower), Some(upper)) => {
-                        if !matches!((&lower, &upper), (IntVal::Const(_), IntVal::Const(_))) {
-                            all_resolved = false;
-                        }
-                        ranges_unresolved.push(Range::Bounded(lower, upper));
-                    }
-                    (Some(lower), None) => {
-                        if !matches!(lower, IntVal::Const(_)) {
-                            all_resolved = false;
-                        }
-                        ranges_unresolved.push(Range::UnboundedR(lower));
-                    }
-                    (None, Some(upper)) => {
-                        if !matches!(upper, IntVal::Const(_)) {
-                            all_resolved = false;
-                        }
-                        ranges_unresolved.push(Range::UnboundedL(upper));
-                    }
-                    _ => {
-                        ctx.record_error(RecoverableParseError::new(
-                            "Invalid int range: must have at least a lower or upper bound"
-                                .to_string(),
-                            Some(domain_component.range()),
-                        ));
-                        return Ok(None);
-                    }
-                }
-            }
+            Range::Single(value)
+        }
+        RangeValue::Min => match range {
+            Range::UnboundedL(ub) => Range::Bounded(value, ub.clone()),
+            Range::Unbounded => Range::UnboundedL(value),
             _ => {
-                ctx.record_error(RecoverableParseError::new(
-                    format!(
-                        "Unexpected int domain component: {}",
-                        domain_component.kind()
-                    ),
-                    Some(domain_component.range()),
-                ));
-                return Ok(None);
+                ctx.record_error(RecoverableParseError::new(todo!(), todo!()));
+                return Err(ParseError);
             }
-        }
-    }
-
-    // If all values are resolved constants, convert IntVals to raw integers
-    if all_resolved {
-        let ranges: Vec<Range<i32>> = ranges_unresolved
-            .into_iter()
-            .map(|r| r.resolve())
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| {
-                FatalParseError::internal_error(
-                    format!("could not resolve range: {e}"),
-                    Some(int_domain.range()),
-                )
-            })?
-            .into_iter()
-            .filter(|range| !matches!(range, Range::Bounded(lower, upper) if lower > upper))
-            .collect();
-
-        ctx.add_span_and_doc_hover(&int_keyword_node, "L_int", SymbolKind::Domain, None, None);
-        Ok(Some(Domain::int(ranges)))
-    } else {
-        // Otherwise, keep as an expression-based domain
-
-        // Adding int keyword to the source map with hover info from documentation
-        ctx.add_span_and_doc_hover(&int_keyword_node, "L_int", SymbolKind::Domain, None, None);
-        Ok(Some(Domain::int(ranges_unresolved)))
-    }
-}
-
-// Helper function to parse a node into an IntVal
-// Handles constants, references, and arbitrary expressions
-fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, FatalParseError> {
-    if matches!(node.kind(), "atom" | "integer") {
-        let text = &ctx.source_code[node.start_byte()..node.end_byte()];
-        if let Ok(integer) = text.parse::<i32>() {
-            return Ok(Some(IntVal::new_const(integer)));
-        }
-    }
-
-    if node.kind() == "identifier" {
-        let Some(decl) = get_declaration_ptr_from_identifier(ctx, node)? else {
-            // If identifier isn't defined, it's a semantic error.
-            return Ok(None);
-        };
-        return Ok(Some(IntVal::Reference(Reference::new(decl))));
-    }
-
-    let saved_context = ctx.typechecking_context;
-    let saved_inner_context = ctx.inner_typechecking_context;
-    ctx.typechecking_context = TypecheckingContext::Arithmetic;
-    ctx.inner_typechecking_context = TypecheckingContext::Arithmetic;
-    let expr = parse_expression(ctx, node)?;
-    ctx.typechecking_context = saved_context;
-    ctx.inner_typechecking_context = saved_inner_context;
-
-    let Some(expr) = expr else {
-        return Ok(None);
-    };
-
-    if let Expression::Atomic(_, Atom::Reference(reference)) = &expr
-        && let Ok(reference_val) = IntVal::new_ref(reference)
-    {
-        return Ok(Some(reference_val));
-    }
-
-    if let Expression::Atomic(_, Atom::Literal(Literal::Int(value))) = expr {
-        return Ok(Some(IntVal::new_const(value)));
-    }
-
-    Ok(IntVal::new_expr(Moo::new(expr)).ok())
-}
-
-fn parse_tuple_domain(
-    ctx: &mut ParseContext,
-    tuple_domain: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut domains: Vec<DomainPtr> = Vec::new();
-    let representation = representation_field(ctx, tuple_domain);
-    for domain in named_children(&tuple_domain) {
-        if domain.kind() == "representation_attribute" {
-            continue;
-        }
-        let Some(parsed_domain) = parse_domain(ctx, domain)? else {
-            return Ok(None);
-        };
-        domains.push(parsed_domain);
-    }
-
-    // extract the first child node which should be the 'tuple' keyword for hover info
-    if let Some(first) = tuple_domain.child(0)
-        && first.kind() == "tuple"
-    {
-        // Adding tuple to the source map with hover info from documentation
-        ctx.add_span_and_doc_hover(&first, "L_tuple", SymbolKind::Domain, None, None);
-    }
-
-    Ok(Some(with_representation(
-        Domain::tuple(domains),
-        representation,
-    )))
-}
-
-fn parse_matrix_domain(
-    ctx: &mut ParseContext,
-    matrix_domain: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut domains: Vec<DomainPtr> = Vec::new();
-    let representation = representation_field(ctx, matrix_domain);
-    let Some(index_domain_list) = field!(recover, ctx, matrix_domain, "index_domain_list") else {
-        return Ok(None);
-    };
-    for domain in named_children(&index_domain_list) {
-        let Some(parsed_domain) = parse_domain(ctx, domain)? else {
-            return Ok(None);
-        };
-        domains.push(parsed_domain);
-    }
-    let Some(value_domain_node) = field!(recover, ctx, matrix_domain, "value_domain") else {
-        return Ok(None);
-    };
-    let Some(value_domain) = parse_domain(ctx, value_domain_node)? else {
-        return Ok(None);
-    };
-
-    // Adding matrix to the source map with hover info from documentation
-    let matrix_keyword_node = child!(matrix_domain, 0, "matrix");
-    ctx.add_span_and_doc_hover(
-        &matrix_keyword_node,
-        "matrix",
-        SymbolKind::Domain,
-        None,
-        None,
-    );
-    Ok(Some(with_representation(
-        Domain::matrix(value_domain, domains),
-        representation,
-    )))
-}
-
-fn parse_record_domain(
-    ctx: &mut ParseContext,
-    record_domain: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut record_entries: Vec<Field<DomainPtr>> = Vec::new();
-    let representation = representation_field(ctx, record_domain);
-    for record_entry in named_children(&record_domain) {
-        if record_entry.kind() == "representation_attribute" {
-            continue;
-        }
-        let Some(name_node) = field!(recover, ctx, record_entry, "name") else {
-            return Ok(None);
-        };
-        let name = Name::user(&ctx.source_code[name_node.start_byte()..name_node.end_byte()]);
-        let Some(domain_node) = field!(recover, ctx, record_entry, "domain") else {
-            return Ok(None);
-        };
-        let Some(value) = parse_domain(ctx, domain_node)? else {
-            return Ok(None);
-        };
-        record_entries.push(Field { name, value });
-    }
-
-    // Adding record keyword to the source map with hover info from documentation
-    let record_keyword_node = child!(record_domain, 0, "record");
-    ctx.add_span_and_doc_hover(
-        &record_keyword_node,
-        "L_record",
-        SymbolKind::Domain,
-        None,
-        None,
-    );
-    Ok(Some(with_representation(
-        Domain::record(record_entries),
-        representation,
-    )))
-}
-
-fn parse_variant_domain(
-    ctx: &mut ParseContext,
-    variant_domain: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut entries = Vec::new();
-    let representation = representation_field(ctx, variant_domain);
-    for entry in named_children(&variant_domain) {
-        if entry.kind() == "representation_attribute" {
-            continue;
-        }
-        let Some(name_node) = field!(recover, ctx, entry, "name") else {
-            return Ok(None);
-        };
-        let name = Name::user(&ctx.source_code[name_node.start_byte()..name_node.end_byte()]);
-        let Some(domain_node) = field!(recover, ctx, entry, "domain") else {
-            return Ok(None);
-        };
-        let Some(value) = parse_domain(ctx, domain_node)? else {
-            return Ok(None);
-        };
-        entries.push(Field { name, value });
-    }
-
-    let keyword = child!(variant_domain, 0, "variant");
-    ctx.add_span_and_doc_hover(&keyword, "variant", SymbolKind::Domain, None, None);
-    Ok(Some(with_representation(
-        Domain::variant(entries),
-        representation,
-    )))
-}
-
-fn parse_sequence_domain(
-    ctx: &mut ParseContext,
-    sequence_domain: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut size = Range::Unbounded;
-    let mut min_size = None;
-    let mut max_size = None;
-    let mut jectivity = JectivityAttr::None;
-    let mut representation = None;
-    let mut value_domain: Option<DomainPtr> = None;
-
-    for child in named_children(&sequence_domain) {
-        match child.kind() {
-            "sequence_attributes" => {
-                for attribute in named_children(&child) {
-                    let name = attribute
-                        .child_by_field_name("attribute")
-                        .map(|node| &ctx.source_code[node.start_byte()..node.end_byte()])
-                        .unwrap_or_default();
-                    match name {
-                        "size" | "minSize" | "maxSize" => {
-                            let Some(value_node) = attribute.child_by_field_name("value") else {
-                                return Ok(None);
-                            };
-                            // Attribute values may be expressions over givens, e.g.
-                            // `maxSize n`, which only become ground once the parameters are
-                            // instantiated.
-                            let Some(value) = parse_int_val(ctx, value_node)? else {
-                                return Ok(None);
-                            };
-                            match name {
-                                "size" => size = Range::Single(value),
-                                "minSize" => min_size = Some(value),
-                                "maxSize" => max_size = Some(value),
-                                _ => unreachable!(),
-                            }
-                        }
-                        "injective" => jectivity = JectivityAttr::Injective,
-                        "surjective" => jectivity = JectivityAttr::Surjective,
-                        "bijective" => jectivity = JectivityAttr::Bijective,
-                        "representation" => representation = attribute_value_text(ctx, attribute),
-                        _ => return Ok(None),
-                    }
-                }
-            }
-            "domain" | "annotation_domain" => value_domain = parse_domain(ctx, child)?,
-            _ => {}
-        }
-    }
-
-    if !matches!(size, Range::Single(_)) {
-        size = match (min_size, max_size) {
-            (Some(min), Some(max)) => Range::Bounded(min, max),
-            (Some(min), None) => Range::UnboundedR(min),
-            (None, Some(max)) => Range::UnboundedL(max),
-            (None, None) => Range::Unbounded,
-        };
-    }
-
-    let Some(value_domain) = value_domain else {
-        ctx.record_error(RecoverableParseError::new(
-            "Sequence domain must have a value domain".to_string(),
-            Some(sequence_domain.range()),
-        ));
-        return Ok(None);
-    };
-
-    // Adding sequence keyword to the source map with hover info from documentation
-    let sequence_keyword_node = child!(sequence_domain, 0, "sequence");
-    ctx.add_span_and_doc_hover(
-        &sequence_keyword_node,
-        "sequence",
-        SymbolKind::Domain,
-        None,
-        None,
-    );
-
-    let attrs = SequenceAttr {
-        size,
-        jectivity,
-        representation,
-    };
-    Ok(Some(Domain::sequence(attrs, value_domain)))
-}
-
-// e.g. function int(1..3) --> int(1..3), function (total) bool --> int(13,17),
-// function (minSize 1) int(1..2) --> set (size 1) of int(1..2). Mirrors
-// parse_sequence_domain, plus the extra `partiality` field FuncAttr has.
-fn parse_function_domain(
-    ctx: &mut ParseContext,
-    function_domain: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut size = Range::Unbounded;
-    let mut min_size = None;
-    let mut max_size = None;
-    let mut partiality = PartialityAttr::Partial;
-    let mut jectivity = JectivityAttr::None;
-    let mut representation = None;
-
-    for child in named_children(&function_domain) {
-        if child.kind() == "function_attributes" {
-            for attribute in named_children(&child) {
-                let name = attribute
-                    .child_by_field_name("attribute")
-                    .map(|node| &ctx.source_code[node.start_byte()..node.end_byte()])
-                    .unwrap_or_default();
-                match name {
-                    "size" | "minSize" | "maxSize" => {
-                        let Some(value_node) = attribute.child_by_field_name("value") else {
-                            return Ok(None);
-                        };
-                        let Some(value) = parse_int_val(ctx, value_node)? else {
-                            return Ok(None);
-                        };
-                        match name {
-                            "size" => size = Range::Single(value),
-                            "minSize" => min_size = Some(value),
-                            "maxSize" => max_size = Some(value),
-                            _ => unreachable!(),
-                        }
-                    }
-                    "total" => partiality = PartialityAttr::Total,
-                    "injective" => jectivity = JectivityAttr::Injective,
-                    "surjective" => jectivity = JectivityAttr::Surjective,
-                    "bijective" => jectivity = JectivityAttr::Bijective,
-                    "representation" => representation = attribute_value_text(ctx, attribute),
-                    _ => return Ok(None),
-                }
-            }
-        }
-    }
-
-    if !matches!(size, Range::Single(_)) {
-        size = match (min_size, max_size) {
-            (Some(min), Some(max)) => Range::Bounded(min, max),
-            (Some(min), None) => Range::UnboundedR(min),
-            (None, Some(max)) => Range::UnboundedL(max),
-            (None, None) => Range::Unbounded,
-        };
-    }
-
-    let Some(domain_from_node) = function_domain.child_by_field_name("domain_from") else {
-        ctx.record_error(RecoverableParseError::new(
-            "Function domain must have a domain".to_string(),
-            Some(function_domain.range()),
-        ));
-        return Ok(None);
-    };
-    let Some(domain_from) = parse_domain(ctx, domain_from_node)? else {
-        return Ok(None);
-    };
-
-    let Some(domain_to_node) = function_domain.child_by_field_name("domain_to") else {
-        ctx.record_error(RecoverableParseError::new(
-            "Function domain must have a codomain".to_string(),
-            Some(function_domain.range()),
-        ));
-        return Ok(None);
-    };
-    let Some(domain_to) = parse_domain(ctx, domain_to_node)? else {
-        return Ok(None);
-    };
-
-    // Adding function keyword to the source map with hover info from documentation
-    let function_keyword_node = child!(function_domain, 0, "function");
-    ctx.add_span_and_doc_hover(
-        &function_keyword_node,
-        "function",
-        SymbolKind::Domain,
-        None,
-        None,
-    );
-
-    let attrs = FuncAttr {
-        size,
-        partiality,
-        jectivity,
-        representation,
-    };
-    Ok(Some(Domain::function(attrs, domain_from, domain_to)))
-}
-
-// e.g. relation of (int(1..3) * bool), relation (size 2, irreflexive) of (int(0..5) * int(0..5)).
-// Binary relation attributes only make sense for a binary relation whose two columns share a
-// domain; that constraint is enforced by the representations (`init`), not the parser.
-fn parse_relation_domain(
-    ctx: &mut ParseContext,
-    relation_domain: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut size = Range::Unbounded;
-    let mut min_size = None;
-    let mut max_size = None;
-    let mut binary = Vec::new();
-    let mut representation = None;
-
-    for child in named_children(&relation_domain) {
-        if child.kind() == "relation_attributes" {
-            for attribute in named_children(&child) {
-                let name = attribute
-                    .child_by_field_name("attribute")
-                    .map(|node| &ctx.source_code[node.start_byte()..node.end_byte()])
-                    .unwrap_or_default();
-                match name {
-                    "size" | "minSize" | "maxSize" => {
-                        let Some(value_node) = attribute.child_by_field_name("value") else {
-                            return Ok(None);
-                        };
-                        let Some(value) = parse_int_val(ctx, value_node)? else {
-                            return Ok(None);
-                        };
-                        match name {
-                            "size" => size = Range::Single(value),
-                            "minSize" => min_size = Some(value),
-                            "maxSize" => max_size = Some(value),
-                            _ => unreachable!(),
-                        }
-                    }
-                    "representation" => representation = attribute_value_text(ctx, attribute),
-                    _ => {
-                        let Some(bin_attr) = BinaryAttr::from_keyword(name) else {
-                            return Ok(None);
-                        };
-                        binary.push(bin_attr);
-                    }
-                }
-            }
-        }
-    }
-
-    if !matches!(size, Range::Single(_)) {
-        size = match (min_size, max_size) {
-            (Some(min), Some(max)) => Range::Bounded(min, max),
-            (Some(min), None) => Range::UnboundedR(min),
-            (None, Some(max)) => Range::UnboundedL(max),
-            (None, None) => Range::Unbounded,
-        };
-    }
-
-    let Some(column_list) = field!(recover, ctx, relation_domain, "relation_domain_list") else {
-        return Ok(None);
-    };
-    let mut columns: Vec<DomainPtr> = Vec::new();
-    for column in named_children(&column_list) {
-        let Some(parsed) = parse_domain(ctx, column)? else {
-            return Ok(None);
-        };
-        columns.push(parsed);
-    }
-
-    // Adding relation keyword to the source map with hover info from documentation
-    let relation_keyword_node = child!(relation_domain, 0, "relation");
-    ctx.add_span_and_doc_hover(
-        &relation_keyword_node,
-        "relation",
-        SymbolKind::Domain,
-        None,
-        None,
-    );
-
-    let attrs = RelAttr {
-        size,
-        binary,
-        representation,
-    };
-    Ok(Some(Domain::relation(attrs, columns)))
-}
-
-fn parse_partition_domain(
-    ctx: &mut ParseContext,
-    partition_domain: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut num_parts = Range::Unbounded;
-    let mut min_num_parts = None;
-    let mut max_num_parts = None;
-    let mut part_len = Range::Unbounded;
-    let mut min_part_len = None;
-    let mut max_part_len = None;
-    let mut is_regular = false;
-    let mut representation = None;
-
-    for child in named_children(&partition_domain) {
-        if child.kind() == "partition_attributes" {
-            for attribute in named_children(&child) {
-                let name = attribute
-                    .child_by_field_name("attribute")
-                    .map(|node| &ctx.source_code[node.start_byte()..node.end_byte()])
-                    .unwrap_or_default();
-                match name {
-                    "numParts" | "minNumParts" | "maxNumParts" | "partSize" | "minPartSize"
-                    | "maxPartSize" => {
-                        let Some(value_node) = attribute.child_by_field_name("value") else {
-                            return Ok(None);
-                        };
-                        let Some(value) = parse_int_val(ctx, value_node)? else {
-                            return Ok(None);
-                        };
-                        match name {
-                            "numParts" => num_parts = Range::Single(value),
-                            "minNumParts" => min_num_parts = Some(value),
-                            "maxNumParts" => max_num_parts = Some(value),
-                            "partSize" => part_len = Range::Single(value),
-                            "minPartSize" => min_part_len = Some(value),
-                            "maxPartSize" => max_part_len = Some(value),
-                            _ => unreachable!(),
-                        }
-                    }
-                    "regular" => is_regular = true,
-                    "representation" => representation = attribute_value_text(ctx, attribute),
-                    _ => return Ok(None),
-                }
-            }
-        }
-    }
-
-    if !matches!(num_parts, Range::Single(_)) {
-        num_parts = match (min_num_parts, max_num_parts) {
-            (Some(min), Some(max)) => Range::Bounded(min, max),
-            (Some(min), None) => Range::UnboundedR(min),
-            (None, Some(max)) => Range::UnboundedL(max),
-            (None, None) => Range::Unbounded,
-        };
-    }
-    if !matches!(part_len, Range::Single(_)) {
-        part_len = match (min_part_len, max_part_len) {
-            (Some(min), Some(max)) => Range::Bounded(min, max),
-            (Some(min), None) => Range::UnboundedR(min),
-            (None, Some(max)) => Range::UnboundedL(max),
-            (None, None) => Range::Unbounded,
-        };
-    }
-
-    let Some(value_domain) = field!(recover, ctx, partition_domain, "value_domain") else {
-        return Ok(None);
-    };
-    let Some(inner) = parse_domain(ctx, value_domain)? else {
-        return Ok(None);
-    };
-
-    let partition_keyword_node = child!(partition_domain, 0, "partition");
-    ctx.add_span_and_doc_hover(
-        &partition_keyword_node,
-        "partition",
-        SymbolKind::Domain,
-        None,
-        None,
-    );
-
-    let attrs = PartitionAttr {
-        num_parts,
-        part_len,
-        is_regular,
-        representation,
-    };
-    Ok(Some(Domain::partition(attrs, inner)))
-}
-
-fn parse_permutation_domain(
-    ctx: &mut ParseContext,
-    permutation_domain: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut num_moved = Range::Unbounded;
-    let mut min_num_moved = None;
-    let mut max_num_moved = None;
-    let mut representation = None;
-
-    for child in named_children(&permutation_domain) {
-        if child.kind() == "permutation_attributes" {
-            for attribute in named_children(&child) {
-                let name = attribute
-                    .child_by_field_name("attribute")
-                    .map(|node| &ctx.source_code[node.start_byte()..node.end_byte()])
-                    .unwrap_or_default();
-                if name == "representation" {
-                    representation = attribute_value_text(ctx, attribute);
-                    continue;
-                }
-                let Some(value_node) = attribute.child_by_field_name("value") else {
-                    return Ok(None);
-                };
-                let Some(value) = parse_int_val(ctx, value_node)? else {
-                    return Ok(None);
-                };
-                match name {
-                    "numMoved" => num_moved = Range::Single(value),
-                    "minNumMoved" => min_num_moved = Some(value),
-                    "maxNumMoved" => max_num_moved = Some(value),
-                    _ => return Ok(None),
-                }
-            }
-        }
-    }
-
-    if !matches!(num_moved, Range::Single(_)) {
-        num_moved = match (min_num_moved, max_num_moved) {
-            (Some(min), Some(max)) => Range::Bounded(min, max),
-            (Some(min), None) => Range::UnboundedR(min),
-            (None, Some(max)) => Range::UnboundedL(max),
-            (None, None) => Range::Unbounded,
-        };
-    }
-
-    let Some(value_domain) = field!(recover, ctx, permutation_domain, "value_domain") else {
-        return Ok(None);
-    };
-    let Some(inner) = parse_domain(ctx, value_domain)? else {
-        return Ok(None);
-    };
-
-    let permutation_keyword_node = child!(permutation_domain, 0, "permutation");
-    ctx.add_span_and_doc_hover(
-        &permutation_keyword_node,
-        "permutation",
-        SymbolKind::Domain,
-        None,
-        None,
-    );
-
-    let attrs = PermutationAttr {
-        num_moved,
-        representation,
-    };
-    Ok(Some(Domain::permutation(attrs, inner)))
-}
-
-pub fn parse_set_domain(
-    ctx: &mut ParseContext,
-    set_domain: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut size = Range::Unbounded;
-    let mut min_size = None;
-    let mut max_size = None;
-    let mut representation = None;
-    let mut value_domain: Option<DomainPtr> = None;
-
-    for child in named_children(&set_domain) {
-        match child.kind() {
-            "set_attributes" => {
-                for attribute in named_children(&child) {
-                    let Some(value_node) = attribute.child_by_field_name("value") else {
-                        return Ok(None);
-                    };
-                    let name = attribute
-                        .child_by_field_name("attribute")
-                        .map(|node| &ctx.source_code[node.start_byte()..node.end_byte()])
-                        .unwrap_or_default();
-                    if name == "representation" {
-                        representation = Some(
-                            ctx.source_code[value_node.start_byte()..value_node.end_byte()]
-                                .to_string(),
-                        );
-                        continue;
-                    }
-                    // Attribute values may be expressions over givens, e.g. `maxSize |nums|`,
-                    // which only become ground once the parameters are instantiated.
-                    let Some(value) = parse_int_val(ctx, value_node)? else {
-                        return Ok(None);
-                    };
-                    match name {
-                        "size" => size = Range::Single(value),
-                        "minSize" => min_size = Some(value),
-                        "maxSize" => max_size = Some(value),
-                        _ => return Ok(None),
-                    }
-                }
-            }
-            "domain" | "annotation_domain" => {
-                let Some(parsed_domain) = parse_domain(ctx, child)? else {
-                    return Ok(None);
-                };
-                value_domain = Some(parsed_domain);
-            }
+        },
+        RangeValue::Max => match range {
+            Range::UnboundedR(lb) => Range::Bounded(lb.clone(), value),
+            Range::Unbounded => Range::UnboundedL(value),
             _ => {
-                ctx.record_error(RecoverableParseError::new(
-                    format!("Unrecognized set domain child kind: {}", child.kind()),
-                    Some(child.range()),
-                ));
-                return Ok(None);
+                ctx.record_error(RecoverableParseError::new(todo!(), todo!()));
+                return Err(ParseError);
             }
-        }
-    }
+        },
+    };
 
-    if let Some(domain) = value_domain {
-        // Adding set to the source map with hover info from documentation
-        let set_keyword_node = child!(set_domain, 0, "set");
-        // No documentation available for set domain, using fallback description
-        ctx.add_span_and_doc_hover(&set_keyword_node, "set", SymbolKind::Domain, None, None);
-        if !matches!(size, Range::Single(_)) {
-            size = match (min_size, max_size) {
-                (Some(min), Some(max)) => Range::Bounded(min, max),
-                (Some(min), None) => Range::UnboundedR(min),
-                (None, Some(max)) => Range::UnboundedL(max),
-                (None, None) => Range::Unbounded,
-            };
-        }
-        let mut attr = SetAttr::new(size);
-        if let Some(repr) = representation {
-            attr = attr.with_representation(repr);
-        }
-        Ok(Some(Domain::set(attr, domain)))
-    } else {
-        ctx.record_error(RecoverableParseError::new(
-            "Set domain must have a value domain".to_string(),
-            Some(set_domain.range()),
-        ));
-        Ok(None)
-    }
+    Ok(())
 }
 
-/// Parses `node` when it denotes a collection of integers, for `int(<collection>)`.
-///
-/// Returns `None` without recording an error when it is something else, so the caller can carry on
-/// reading the node as an ordinary range bound.
-fn parse_collection_valued_expression(
+fn set_repr_attr(
+    repr: &mut Option<String>,
     ctx: &mut ParseContext,
-    node: Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    let saved_context = ctx.typechecking_context;
-    let saved_inner_context = ctx.inner_typechecking_context;
-    ctx.typechecking_context = TypecheckingContext::Unknown;
-    ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-    let parsed = parse_expression(ctx, node);
-    ctx.typechecking_context = saved_context;
-    ctx.inner_typechecking_context = saved_inner_context;
-
-    let Some(expr) = parsed? else {
-        return Ok(None);
-    };
-    use conjure_cp_core::ast::Typeable;
-
-    // A comprehension's return type is its *element* type, so the variant has to be recognised
-    // directly rather than asked for its type.
-    if matches!(expr, Expression::Comprehension(_, _)) {
-        return Ok(Some(expr));
+    node: Option<Node>,
+) -> Result<(), ParseError> {
+    if repr.is_some() {
+        ctx.record_error(RecoverableParseError::new(todo!(), todo!()));
+        return Err(ParseError);
     }
-
-    Ok(matches!(
-        expr.return_type(),
-        conjure_cp_core::ast::ReturnType::Set(_)
-            | conjure_cp_core::ast::ReturnType::MSet(_)
-            | conjure_cp_core::ast::ReturnType::Matrix(_)
-            | conjure_cp_core::ast::ReturnType::Sequence(_)
-    )
-    .then_some(expr))
+    let Some(node) = node else {
+        ctx.record_error(RecoverableParseError::new(todo!(), todo!()));
+        return Err(ParseError);
+    };
+    *repr = Some(parse_ident(ctx, &node));
+    Ok(())
 }
 
-fn parse_enum_domain(
+fn set_jectivity_attr(
+    value: &mut JectivityAttr,
     ctx: &mut ParseContext,
-    node: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let Some(name) = field!(recover, ctx, node, "name") else {
-        return Ok(None);
-    };
-    let Some(declaration) = get_declaration_ptr_from_identifier(ctx, name)? else {
-        return Ok(None);
-    };
-    let Some(ty) = declaration.as_enumerated_type().map(|ty| ty.clone()) else {
-        ctx.record_error(RecoverableParseError::new(
-            "Expected an enumerated type".to_owned(),
-            Some(name.range()),
-        ));
-        return Ok(None);
-    };
-    let Some(ranges_node) = field!(recover, ctx, node, "ranges") else {
-        return Ok(None);
-    };
-    let mut ranges = Vec::new();
-    for range in named_children(&ranges_node) {
-        let mut parse_bound = |bound| -> Result<Option<EnumVariantVal>, FatalParseError> {
-            let saved = ctx.typechecking_context;
-            ctx.typechecking_context = TypecheckingContext::Unknown;
-            let result = parse_expression(ctx, bound);
-            ctx.typechecking_context = saved;
-            let Some(expression) = result? else {
-                return Ok(None);
-            };
-            if let Expression::Atomic(_, Atom::Reference(reference)) = expression
-                && reference.return_type()
-                    == conjure_cp_core::ast::ReturnType::EnumeratedType(ty.clone())
-            {
-                return Ok(Some(EnumVariantVal(reference)));
-            }
-            ctx.record_error(RecoverableParseError::new(
-                "Expected a member of this enumerated type".to_owned(),
-                Some(bound.range()),
-            ));
-            Ok(None)
-        };
-        if range.kind() == "int_range" {
-            let lower = match range.child_by_field_name("lower") {
-                Some(bound) => {
-                    let Some(value) = parse_bound(bound)? else {
-                        return Ok(None);
-                    };
-                    Some(value)
-                }
-                None => None,
-            };
-            let upper = match range.child_by_field_name("upper") {
-                Some(bound) => {
-                    let Some(value) = parse_bound(bound)? else {
-                        return Ok(None);
-                    };
-                    Some(value)
-                }
-                None => None,
-            };
-            ranges.push(match (lower, upper) {
-                (Some(a), Some(b)) => Range::Bounded(a, b),
-                (Some(a), None) => Range::UnboundedR(a),
-                (None, Some(b)) => Range::UnboundedL(b),
-                (None, None) => Range::Unbounded,
-            });
-        } else {
-            let Some(value) = parse_bound(range)? else {
-                return Ok(None);
-            };
-            ranges.push(Range::Single(value));
+    new_value: JectivityAttr,
+) -> Result<(), ParseError> {
+    *value = match (&value, new_value) {
+        (JectivityAttr::None, j) => j,
+        (JectivityAttr::Surjective, JectivityAttr::Injective)
+        | (JectivityAttr::Injective, JectivityAttr::Surjective) => JectivityAttr::Bijective,
+        (_v, _nv) => {
+            ctx.record_error(RecoverableParseError::new(todo!(), todo!()));
+            return Err(ParseError);
         }
-    }
-    Ok(Some(Domain::enumerated(ty, ranges)))
+    };
+
+    Ok(())
 }
+
+fn walk_domain_attributes<'a>(
+    ctx: &mut ParseContext,
+    node: &Node<'a>,
+    mut closure: impl FnMut(&mut ParseContext, &str, Option<Node<'a>>) -> Result<(), ParseError>,
+) -> Result<(), ParseError> {
+    let Some(attributes) = node.child_by_field_name("attrs") else {
+        return Ok(());
+    };
+
+    map_named_children(&attributes, |attr| {
+        let name_node = field(&attr, "attribute")?;
+        let attr_name = parse_ident(ctx, &name_node);
+        let value_node = attr.child_by_field_name("value");
+
+        closure(ctx, attr_name.as_ref(), value_node)
+    })?;
+
+    Ok(())
+}
+
+// fn parse_enum_domain(
+//     ctx: &mut ParseContext,
+//     node: Node,
+// ) -> Result<Option<DomainPtr>, FatalParseError> {
+//     let Some(name) = field!(recover, ctx, node, "name") else {
+//         return Ok(None);
+//     };
+//     let Some(declaration) = get_declaration_ptr_from_identifier(ctx, name)? else {
+//         return Ok(None);
+//     };
+//     let Some(ty) = declaration.as_enumerated_type().map(|ty| ty.clone()) else {
+//         ctx.record_error(RecoverableParseError::new(
+//             "Expected an enumerated type".to_owned(),
+//             Some(name.range()),
+//         ));
+//         return Ok(None);
+//     };
+//     let Some(ranges_node) = field!(recover, ctx, node, "ranges") else {
+//         return Ok(None);
+//     };
+//     let mut ranges = Vec::new();
+//     for range in named_children(&ranges_node) {
+//         let mut parse_bound = |bound| -> Result<Option<EnumVariantVal>, FatalParseError> {
+//             let result = parse_expression(ctx, bound);
+//             let Some(expression) = result? else {
+//                 return Ok(None);
+//             };
+//             if let Expression::Atomic(_, Atom::Reference(reference)) = expression
+//                 && reference.return_type()
+//                     == conjure_cp_core::ast::ReturnType::EnumeratedType(ty.clone())
+//             {
+//                 return Ok(Some(EnumVariantVal(reference)));
+//             }
+//             ctx.record_error(RecoverableParseError::new(
+//                 "Expected a member of this enumerated type".to_owned(),
+//                 Some(bound.range()),
+//             ));
+//             Ok(None)
+//         };
+//         if range.kind() == "int_range" {
+//             let lower = match range.child_by_field_name("lower") {
+//                 Some(bound) => {
+//                     let Some(value) = parse_bound(bound)? else {
+//                         return Ok(None);
+//                     };
+//                     Some(value)
+//                 }
+//                 None => None,
+//             };
+//             let upper = match range.child_by_field_name("upper") {
+//                 Some(bound) => {
+//                     let Some(value) = parse_bound(bound)? else {
+//                         return Ok(None);
+//                     };
+//                     Some(value)
+//                 }
+//                 None => None,
+//             };
+//             ranges.push(match (lower, upper) {
+//                 (Some(a), Some(b)) => Range::Bounded(a, b),
+//                 (Some(a), None) => Range::UnboundedR(a),
+//                 (None, Some(b)) => Range::UnboundedL(b),
+//                 (None, None) => Range::Unbounded,
+//             });
+//         } else {
+//             let Some(value) = parse_bound(range)? else {
+//                 return Ok(None);
+//             };
+//             ranges.push(Range::Single(value));
+//         }
+//     }
+//     Ok(Some(Domain::enumerated(ty, ranges)))
+// }

@@ -1,13 +1,13 @@
 /// Get the i-th named child of a node, or return a syntax error with a message if it doesn't exist.
 #[macro_export]
 macro_rules! named_child {
-    ($node:ident) => {
+    ($node:expr) => {
         named_child!($node, 0, "Missing sub-expression")
     };
-    ($node:ident, $i:literal) => {
+    ($node:expr, $i:literal) => {
         named_child!($node, $i, format!("Missing sub-expression #{}", $i + 1))
     };
-    ($node:ident, $i:literal, $msg:expr) => {
+    ($node:expr, $i:literal, $msg:expr) => {
         $node
             .named_child($i)
             .ok_or(FatalParseError::internal_error(
@@ -88,40 +88,6 @@ macro_rules! child {
                     format!(
                         "Missing sub-expression #{} in expression of kind '{}'",
                         $i + 1,
-                        $node.kind()
-                    ),
-                    Some($node.range()),
-                ));
-                None
-            }
-        }
-    }};
-}
-
-/// Get the named field of a node, or return a syntax error with a message if it doesn't exist.
-#[macro_export]
-macro_rules! field {
-    ($node:ident, $name:expr) => {
-        $node
-            .child_by_field_name($name)
-            .ok_or(FatalParseError::internal_error(
-                format!(
-                    "Missing field '{}' in expression of kind '{}'",
-                    $name,
-                    $node.kind()
-                ),
-                Some($node.range()),
-            ))?
-    };
-    // recoverable version
-    (recover, $ctx:expr, $node:expr, $name:expr) => {{
-        match $node.child_by_field_name($name) {
-            Some(child) => Some(child),
-            None => {
-                $ctx.record_error($crate::errors::RecoverableParseError::new(
-                    format!(
-                        "Missing field '{}' in expression of kind '{}'",
-                        $name,
                         $node.kind()
                     ),
                     Some($node.range()),
