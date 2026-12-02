@@ -27,9 +27,10 @@ The second phase tests that the structure of the input does not change during pa
 - This new Essence file is then compared with the previously generated one and asserted equal.
 
 ## Testing Parser Errors
-Error output tests are located in `./test-suite/tests/roundtrip/invalid`, split into semantic and syntactic subdirectories.
 
-Test directories may contain a `notes.txt` file documenting known differences between error outputs, or noting missing error detection functionality. Essence files that currently produce incorrect error outputs are labelled `generated-error.txt` and compared against `expected-error.txt`.
+If parsing an input .essence file produces errors, then the runner will write the diagnostics to `generated-error.txt` and compare its contents with `expected-error.txt`. The test passes when the two files match exactly, or fails otherwise. 
+
+These error output files are located in `./test-suite/tests/roundtrip/invalid/`, and their directory may contain a `notes.txt` file that documents known differences between error outputs, or may note missing error detection functionality.
 
 ## Parameter Files Handling
 Roundtrip tests treat `.param` files as an optional “instantiate” step that runs after the main model parses. For each test directory, the program looks for a `.param` file and, if present, parses it with the same parser + shared `Context` as the `.essence` input. If both parses succeed, it instantiates the problem model with the parameter model with [`instantiate_model`](https://github.com/conjure-cp/conjure-oxide/blob/main/crates/conjure-cp-core/src/instantiate.rs). 
