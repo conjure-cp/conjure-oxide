@@ -8,6 +8,7 @@ use conjure_cp::{
     rule_engine::rewrite_model,
     solver::states::ExecutionSuccess,
 };
+use conjure_cp_rules as _;
 use itertools::Itertools;
 use std::collections::HashMap;
 
