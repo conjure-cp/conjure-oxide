@@ -268,6 +268,28 @@ fn union_sequence_sizes(left: &Range<i32>, right: &Range<i32>) -> Range<i32> {
     }
 }
 
+/// Count functions from a fixed set of inputs to a set of outputs.
+fn mapping_count(
+    inputs: u64,
+    outputs: u64,
+    jectivity: &JectivityAttr,
+) -> Result<u64, DomainOpError> {
+    match jectivity {
+        JectivityAttr::None => outputs
+            .checked_pow(inputs.try_into()?)
+            .ok_or(DomainOpError::TooLarge),
+        JectivityAttr::Injective if inputs <= outputs => Ok(count_permutations(outputs, inputs)?),
+        JectivityAttr::Bijective if inputs == outputs => Ok(count_permutations(outputs, inputs)?),
+        JectivityAttr::Surjective if outputs <= inputs => {
+            let partitions = stirling_second_kind(inputs, outputs)?;
+            partitions
+                .checked_mul(count_permutations(outputs, outputs)?)
+                .ok_or(DomainOpError::TooLarge)
+        }
+        _ => Ok(0),
+    }
+}
+
 impl GroundDomain {
     pub fn union(&self, other: &GroundDomain) -> Result<GroundDomain, DomainOpError> {
         // Keep implemented variants before `todo!` variants so mixed-domain unions report a type
@@ -741,21 +763,9 @@ impl GroundDomain {
         match self {
             GroundDomain::Empty(_) => Ok(0),
             GroundDomain::Bool => Ok(2),
-            GroundDomain::Int(ranges, _) => {
-                if ranges.is_empty() {
-                    return Ok(0);
-                }
-
-                let mut length = 0u64;
-                for range in ranges {
-                    if let Some(range_length) = range.length() {
-                        length += range_length as u64;
-                    } else {
-                        return Err(DomainOpError::Unbounded);
-                    }
-                }
-                Ok(length)
-            }
+            GroundDomain::Int(_, _) => crate::ast::collection_domains::ground_capacity(self)
+                .map(|count| count as u64)
+                .ok_or(DomainOpError::Unbounded),
             GroundDomain::Tuple(domains, _) => {
                 let mut ans = 1u64;
                 for domain in domains {
@@ -792,18 +802,15 @@ impl GroundDomain {
                 inner_sz.checked_pow(exp).ok_or(DomainOpError::TooLarge)
             }
             GroundDomain::Sequence(seq_attr, inner_domain) => {
-                if seq_attr.jectivity != JectivityAttr::None {
-                    // See the matching note on `values()` above: not yet needed by any in-scope case.
-                    todo!("Length bound of jective sequences is not yet supported");
-                }
-
                 let inner_len = inner_domain.length()?;
                 let min_sz = seq_attr.size.low().copied().unwrap_or(0).max(0) as u64;
-                let max_sz = seq_attr
-                    .size
-                    .high()
-                    .copied()
-                    .ok_or(DomainOpError::Unbounded)? as u64;
+                let size_bound = seq_attr.size.high().map(|n| (*n).max(0) as u64);
+                let max_sz = match seq_attr.jectivity {
+                    JectivityAttr::Injective | JectivityAttr::Bijective => {
+                        size_bound.unwrap_or(inner_len).min(inner_len)
+                    }
+                    _ => size_bound.ok_or(DomainOpError::Unbounded)?,
+                };
 
                 if min_sz > max_sz {
                     return Ok(0);
@@ -811,8 +818,7 @@ impl GroundDomain {
 
                 let mut ans = 0u64;
                 for sz in min_sz..=max_sz {
-                    let sz: u32 = sz.try_into().map_err(|_| DomainOpError::TooLarge)?;
-                    let c = inner_len.checked_pow(sz).ok_or(DomainOpError::TooLarge)?;
+                    let c = mapping_count(sz, inner_len, &seq_attr.jectivity)?;
                     ans = ans.checked_add(c).ok_or(DomainOpError::TooLarge)?;
                 }
                 Ok(ans)
@@ -861,31 +867,11 @@ impl GroundDomain {
                 let domain_len = domain.length()?;
                 let codomain_len = codomain.length()?;
 
-                match (attr.partiality.clone(), attr.jectivity.clone()) {
-                    (PartialityAttr::Total, JectivityAttr::None) => {
-                        let exp: u32 = domain_len.try_into()?;
-                        codomain_len.checked_pow(exp).ok_or(DomainOpError::TooLarge)
+                match attr.partiality {
+                    PartialityAttr::Total => {
+                        mapping_count(domain_len, codomain_len, &attr.jectivity)
                     }
-                    (PartialityAttr::Total, JectivityAttr::Injective) => {
-                        if domain_len > codomain_len {
-                            return Ok(0);
-                        }
-                        Ok(count_permutations(codomain_len, domain_len)?)
-                    }
-                    (PartialityAttr::Total, JectivityAttr::Bijective) => {
-                        if domain_len != codomain_len {
-                            return Ok(0);
-                        }
-                        Ok(count_permutations(domain_len, domain_len)?)
-                    }
-                    (PartialityAttr::Total, JectivityAttr::Surjective) => {
-                        let partitions = stirling_second_kind(domain_len, codomain_len)?;
-                        let arrangements = count_permutations(codomain_len, codomain_len)?;
-                        partitions
-                            .checked_mul(arrangements)
-                            .ok_or(DomainOpError::TooLarge)
-                    }
-                    (PartialityAttr::Partial, jectivity) => {
+                    PartialityAttr::Partial => {
                         let (min_sz, max_sz) = match attr.size {
                             Range::Unbounded => (0, domain_len),
                             Range::Single(n) => (n as u64, n as u64),
@@ -903,33 +889,7 @@ impl GroundDomain {
                             // Choose which `sz` domain elements are defined, then count the ways
                             // to map exactly those `sz` elements per the jectivity requirement.
                             let choose = count_combinations(domain_len, sz)?;
-                            let assign = match jectivity {
-                                JectivityAttr::None => codomain_len
-                                    .checked_pow(sz.try_into()?)
-                                    .ok_or(DomainOpError::TooLarge)?,
-                                JectivityAttr::Injective => {
-                                    if sz > codomain_len {
-                                        0
-                                    } else {
-                                        count_permutations(codomain_len, sz)?
-                                    }
-                                }
-                                JectivityAttr::Bijective => {
-                                    if sz != codomain_len {
-                                        0
-                                    } else {
-                                        count_permutations(codomain_len, codomain_len)?
-                                    }
-                                }
-                                JectivityAttr::Surjective => {
-                                    let partitions = stirling_second_kind(sz, codomain_len)?;
-                                    let arrangements =
-                                        count_permutations(codomain_len, codomain_len)?;
-                                    partitions
-                                        .checked_mul(arrangements)
-                                        .ok_or(DomainOpError::TooLarge)?
-                                }
-                            };
+                            let assign = mapping_count(sz, codomain_len, &attr.jectivity)?;
                             let term = choose.checked_mul(assign).ok_or(DomainOpError::TooLarge)?;
                             ans = ans.checked_add(term).ok_or(DomainOpError::TooLarge)?;
                         }
@@ -1209,15 +1169,39 @@ impl GroundDomain {
                             return Ok(false);
                         }
                     }
+                    if mset_attr.occurrence != Range::Unbounded {
+                        let elements = lit_elems.iter().sorted_unstable_by(|a, b| a.essence_cmp(b));
+                        for group in elements
+                            .as_slice()
+                            .chunk_by(|a, b| a.essence_cmp(b).is_eq())
+                        {
+                            if !mset_attr.occurrence.contains(&Int::try_from(group.len())?) {
+                                return Ok(false);
+                            }
+                        }
+                    }
                     Ok(true)
                 }
                 _ => Ok(false),
             },
             GroundDomain::Function(func_attr, domain, codomain) => match lit {
                 Literal::AbstractLiteral(AbstractLiteral::Function(lit_elems)) => {
-                    let sz = Int::try_from(lit_elems.len()).expect("Should convert");
+                    let sz = Int::try_from(lit_elems.len())?;
                     if !func_attr.size.contains(&sz) {
                         return Ok(false);
+                    }
+                    if func_attr.partiality == PartialityAttr::Total {
+                        match domain.length() {
+                            Ok(n) if n == sz as u64 => {}
+                            Ok(_) | Err(DomainOpError::Unbounded | DomainOpError::TooLarge) => {
+                                return Ok(false);
+                            }
+                            Err(error) => return Err(error),
+                        }
+                        let keys = lit_elems.iter().map(|(key, _)| key);
+                        if crate::ast::literals::distinct_literal_count(keys) != lit_elems.len() {
+                            return Ok(false);
+                        }
                     }
                     for lit in lit_elems {
                         let domain_element = &lit.0;

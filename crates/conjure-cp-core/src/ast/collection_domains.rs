@@ -136,7 +136,7 @@ pub(super) fn capacity(domain: &DomainPtr) -> Option<i64> {
     ground_capacity(domain.resolve().ok()?.as_ref())
 }
 
-fn ground_capacity(ground: &GroundDomain) -> Option<i64> {
+pub(super) fn ground_capacity(ground: &GroundDomain) -> Option<i64> {
     if let GroundDomain::Int(ranges, _) = ground {
         let mut intervals = ranges
             .iter()

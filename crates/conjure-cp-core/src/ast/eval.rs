@@ -55,7 +55,7 @@ fn equal_constant_literals(lhs: &Lit, rhs: &Lit) -> Option<bool> {
 /// Preserve already-distinct literal order; constant duplicates denote the same set member.
 fn normalise_constant_set(mut literal: Lit) -> Lit {
     if let Lit::AbstractLiteral(AbstractLiteral::Set(items)) = &mut literal
-        && super::literals::distinct_literal_count(items) != items.len()
+        && super::literals::distinct_literal_count(items.iter()) != items.len()
     {
         items.sort_by(Lit::essence_cmp);
         items.dedup_by(|a, b| a.essence_cmp(b).is_eq());
