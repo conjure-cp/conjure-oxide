@@ -23,6 +23,9 @@ on:
     - .github/workflows/test.yml
   workflow_dispatch:
 
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # we define the following 2 values as the defaults here, matrix jobs may overwrite their values.
@@ -46,19 +49,10 @@ jobs:
       # run all combinations of the matrix even if one combination fails.
       fail-fast: false
       matrix:
-        rust_release:
-        - stable
-        - nightly
+        rust_release: ${{ fromJSON(github.event_name == 'pull_request' && '["stable"]' || '["stable","nightly"]') }}
         conjure_version:
         - nightly
-        os:
-        - ubuntu-latest
-        - macos-latest
-        include:
-        - os: ubuntu-latest
-          release_suffix: linux
-        - os: macos-latest
-          release_suffix: macos
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest"]') }}
 
     runs-on: ${{ matrix.os }}
 
@@ -72,7 +66,7 @@ jobs:
 
     - name: Restore cache
       id: restore_cache
-      if: ${{ matrix.os == 'ubuntu-latest' }}
+      if: ${{ matrix.os == 'ubuntu-latest' && matrix.rust_release == 'stable' }}
       uses: actions/cache/restore@v6
       with:
         path: |
@@ -96,7 +90,7 @@ jobs:
 
     - uses: ./.github/actions/install-conjure
       with:
-        os_arch: ${{ matrix.release_suffix }}
+        os_arch: ${{ matrix.os == 'ubuntu-latest' && 'linux' || 'macos' }}
         version: ${{ matrix.conjure_version }}
 
     - name: Install z3 (Ubuntu)
@@ -118,7 +112,7 @@ jobs:
       run: make test CARGO_FEATURES="--features z3-bundled"
 
     - name: Save cache
-      if: ${{ always() && github.event_name == 'push' && matrix.os == 'ubuntu-latest' && steps.restore_cache.outputs.cache-hit != 'true' }}
+      if: ${{ github.event_name == 'push' && matrix.os == 'ubuntu-latest' && matrix.rust_release == 'stable' && steps.restore_cache.outputs.cache-hit != 'true' }}
       uses: actions/cache/save@v6
       with:
         path: |
