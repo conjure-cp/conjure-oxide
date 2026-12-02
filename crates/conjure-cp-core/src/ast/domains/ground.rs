@@ -1209,6 +1209,17 @@ impl GroundDomain {
                             return Ok(false);
                         }
                     }
+                    if mset_attr.occurrence != Range::Unbounded {
+                        let elements = lit_elems.iter().sorted_unstable_by(|a, b| a.essence_cmp(b));
+                        for group in elements
+                            .as_slice()
+                            .chunk_by(|a, b| a.essence_cmp(b).is_eq())
+                        {
+                            if !mset_attr.occurrence.contains(&Int::try_from(group.len())?) {
+                                return Ok(false);
+                            }
+                        }
+                    }
                     Ok(true)
                 }
                 _ => Ok(false),
