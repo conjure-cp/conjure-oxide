@@ -173,7 +173,9 @@ pub fn parse_letting_statement(
                 .collect::<Vec<_>>();
             for name in temp_symbols {
                 let ty = Moo::new(EnumeratedType::new(Name::user(name), variants.clone()));
-                for (index, variant) in variants.iter().enumerate() {
+                for (index, (variant, node)) in
+                    variants.iter().zip(named_children(&members)).enumerate()
+                {
                     if symbol_table.lookup(variant).is_some()
                         || ctx
                             .symbols
@@ -183,7 +185,7 @@ pub fn parse_letting_statement(
                     {
                         ctx.record_error(RecoverableParseError::new(
                             format!("Enum member '{variant}' is already declared"),
-                            Some(members.range()),
+                            Some(node.range()),
                         ));
                         continue;
                     }
