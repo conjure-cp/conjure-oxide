@@ -483,8 +483,8 @@ impl AbstractLiteral<Expression> {
     }
 }
 
-pub(super) fn distinct_literal_count(items: &[Literal]) -> usize {
-    let mut sorted = items.iter().collect::<Vec<_>>();
+pub(super) fn distinct_literal_count<'a>(items: impl IntoIterator<Item = &'a Literal>) -> usize {
+    let mut sorted = items.into_iter().collect::<Vec<_>>();
     sorted.sort_by(|a, b| a.essence_cmp(b));
     sorted.dedup_by(|a, b| a.essence_cmp(b).is_eq());
     sorted.len()
