@@ -21,8 +21,8 @@ sum([q,-(q);int(1..)])
 --
 
 sum([q,-1;int(1..)]) = sum([q,-(q);int(1..)])
-   ~~> sum_comparison_to_zero ([("Base", 8800)])
-sum([q,-1,-(q),-(-(q));int(1..)]) = 0
+   ~~> sum_comparison_to_constant ([("Minion", 8800)])
+sum([q,-(q),-(-(q));int(1..)]) = 1
 
 --
 
@@ -32,9 +32,9 @@ q
 
 --
 
-sum([q,-1,-(q),q;int(1..)]) = 0
+sum([q,-(q),q;int(1..)]) = 1
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([-1, q], 0),SumGeq([-1, q], 0);int(1..)])
+and([SumLeq([q], 1),SumGeq([q], 1);int(1..)])
 
 --
 
@@ -44,5 +44,5 @@ find q: int(1..5)
 
 such that
 
-and([SumLeq([-1, q], 0),SumGeq([-1, q], 0);int(1..)])
+and([SumLeq([q], 1),SumGeq([q], 1);int(1..)])
 

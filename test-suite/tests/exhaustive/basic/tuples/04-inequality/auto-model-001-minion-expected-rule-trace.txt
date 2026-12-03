@@ -32,14 +32,14 @@ or([sum([(x#packed_1 / 5),1;int(1..)]) != sum([(y#packed_1 / 5),2;int(1..)]),sum
 --
 
 sum([(x#packed_1 / 5),1;int(1..)]) != sum([(y#packed_1 / 5),2;int(1..)])
-   ~~> sum_comparison_to_zero ([("Base", 8800)])
-sum([(x#packed_1 / 5),1,-((y#packed_1 / 5)),-(2);int(1..)]) != 0
+   ~~> sum_comparison_to_constant ([("Minion", 8800)])
+sum([(x#packed_1 / 5),-((y#packed_1 / 5));int(1..)]) != 1
 
 --
 
 sum([x#packed_1 % 5,1;int(1..)]) != sum([y#packed_1 % 5,1;int(1..)])
-   ~~> sum_comparison_to_zero ([("Base", 8800)])
-sum([x#packed_1 % 5,1,-(y#packed_1 % 5),-(1);int(1..)]) != 0
+   ~~> sum_comparison_to_constant ([("Minion", 8800)])
+sum([x#packed_1 % 5,-(y#packed_1 % 5);int(1..)]) != 0
 
 --
 
@@ -101,19 +101,19 @@ ModEq(x#packed_1, 5, __1)
 
 --
 
-sum([SafeDiv(x#packed_1, 5),-(SafeDiv(y#packed_1, 5)),-1;int(1..)]) != 0
+sum([SafeDiv(x#packed_1, 5),-(SafeDiv(y#packed_1, 5));int(1..)]) != 1
    ~~> flatten_generic ([("Minion", 4200)])
-__3 != 0
+__3 != 1
 new variables:
-  findAux __3: int(-4..0)
+  findAux __3: int(-3..1)
 new constraints:
-  __3 =aux sum([SafeDiv(x#packed_1, 5),-(SafeDiv(y#packed_1, 5)),-1;int(1..)])
+  __3 =aux sum([SafeDiv(x#packed_1, 5),-(SafeDiv(y#packed_1, 5));int(1..)])
 
 --
 
-__3 =aux sum([SafeDiv(x#packed_1, 5),-(SafeDiv(y#packed_1, 5)),-1;int(1..)])
+__3 =aux sum([SafeDiv(x#packed_1, 5),-(SafeDiv(y#packed_1, 5));int(1..)])
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([FlatWeightedSumLeq([1, 1, -1],[-1, __4, __5],__3),FlatWeightedSumGeq([1, 1, -1],[-1, __4, __5],__3);int(1..)])
+and([FlatWeightedSumLeq([1, -1],[__4, __5],__3),FlatWeightedSumGeq([1, -1],[__4, __5],__3);int(1..)])
 new variables:
   findAux __4: int(0..1)
   findAux __5: int(0..3)
@@ -144,17 +144,17 @@ find y#packed_1: int(0..19)
 findAux __0: int(-4..4)
 findAux __1: int(0..4)
 findAux __2: int(0..4)
-findAux __3: int(-4..0)
+findAux __3: int(-3..1)
 findAux __4: int(0..1)
 findAux __5: int(0..3)
 
 such that
 
-or([__3 != 0,__0 != 0;int(1..)]),
+or([__3 != 1,__0 != 0;int(1..)]),
 and([FlatWeightedSumLeq([1, -1],[__1, __2],__0),FlatWeightedSumGeq([1, -1],[__1, __2],__0);int(1..)]),
 ModEq(x#packed_1, 5, __1),
 ModEq(y#packed_1, 5, __2),
-and([FlatWeightedSumLeq([1, 1, -1],[-1, __4, __5],__3),FlatWeightedSumGeq([1, 1, -1],[-1, __4, __5],__3);int(1..)]),
+and([FlatWeightedSumLeq([1, -1],[__4, __5],__3),FlatWeightedSumGeq([1, -1],[__4, __5],__3);int(1..)]),
 DivEq(x#packed_1, 5, __4),
 DivEq(y#packed_1, 5, __5)
 
