@@ -1,0 +1,66 @@
+Model before rewriting:
+
+find x: int(0..1)
+find y: int(0..1)
+
+such that
+
+sum([x,1500000000;int(1..)]) > sum([y,-1500000000;int(1..)])
+
+--
+
+sum([x,1500000000;int(1..)]) > sum([y,-1500000000;int(1..)])
+   ~~> gt_to_geq ([("Minion", 8400)])
+sum([sum([x,1500000000;int(1..)]),-1;int(1..)]) >= sum([y,-1500000000;int(1..)])
+
+--
+
+sum([sum([x,1500000000;int(1..)]),-1;int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+sum([x,1500000000,-1;int(1..)])
+
+--
+
+sum([x,1499999999;int(1..)]) >= sum([y,-1500000000;int(1..)])
+   ~~> flatten_generic ([("Minion", 4200)])
+__0 >= __1
+new variables:
+  findAux __0: int(1499999999..1500000000)
+  findAux __1: int(-1500000000..-1499999999)
+new constraints:
+  __0 =aux sum([x,1499999999;int(1..)])
+  __1 =aux sum([y,-1500000000;int(1..)])
+
+--
+
+__0 =aux sum([x,1499999999;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([1499999999, x], __0),SumGeq([1499999999, x], __0);int(1..)])
+
+--
+
+__1 =aux sum([y,-1500000000;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([-1500000000, y], __1),SumGeq([-1500000000, y], __1);int(1..)])
+
+--
+
+__0 >= __1
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(__1, __0, 0)
+
+--
+
+Final model:
+
+find x: int(0..1)
+find y: int(0..1)
+findAux __0: int(1499999999..1500000000)
+findAux __1: int(-1500000000..-1499999999)
+
+such that
+
+Ineq(__1, __0, 0),
+and([SumLeq([1499999999, x], __0),SumGeq([1499999999, x], __0);int(1..)]),
+and([SumLeq([-1500000000, y], __1),SumGeq([-1500000000, y], __1);int(1..)])
+
