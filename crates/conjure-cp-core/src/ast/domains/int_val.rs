@@ -139,8 +139,10 @@ impl IntVal {
                 | DeclarationKind::TemporaryValueLetting(expr) => {
                     eval_expr_to_int(expr).ok_or(DomainOpError::NotGround)
                 }
-                // If this is an int given we will be able to resolve it eventually, but not yet
-                DeclarationKind::Given(_) => Err(DomainOpError::NotGround),
+                // Givens and collection elements have no value until instantiated.
+                DeclarationKind::Given(_) | DeclarationKind::QuantifiedExpr(_) => {
+                    Err(DomainOpError::NotGround)
+                }
                 DeclarationKind::Quantified(inner) => {
                     if let Some(generator) = inner.generator()
                         && let Some(expr) = generator.as_value_letting()
@@ -156,8 +158,7 @@ impl IntVal {
                 }
                 DeclarationKind::DomainLetting(_)
                 | DeclarationKind::EnumeratedType(_)
-                | DeclarationKind::UnnamedType(_)
-                | DeclarationKind::QuantifiedExpr(_) => bug!(
+                | DeclarationKind::UnnamedType(_) => bug!(
                     "Expected integer expression, given, or letting inside int domain; Got: {re}"
                 ),
             },
