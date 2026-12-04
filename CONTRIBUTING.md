@@ -73,6 +73,14 @@ These project conventions are more specific than the general guidance above.
   such as lengths, predicates, lookups, and traversal; clone only data that must escape.
 - Put representation-dependent rules under `types/<type>/<representation>/vertical`; reserve `types/<type>/horizontal` for representation-independent rules.
 
+### Adding Tests
+
+Prefer tests in `test-suite` over Rust `#[test]` functions.
+
+- Use an exhaustive test when an Essence model and its expected solutions capture the behaviour.
+- Use a roundtrip test to check parsing and pretty-printing, including whether the printed model parses again.
+- Use a custom test when you need to run a particular command and check its output or error message.
+
 ### Test Runs
 
 - Use `MAX_EXPECTED_TIME=N` to only run test cases that are expected to take up to `N` seconds. Omit or use `MAX_EXPECTED_TIME=0` to run all tests.
