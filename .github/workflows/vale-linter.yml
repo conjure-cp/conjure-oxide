@@ -3,16 +3,15 @@
 
 name: Vale Linter
 on:
-    pull_request_target:
-        branches:
-          - main
-        paths:
-          - "**/*.md"
+  pull_request:
+    branches:
+    - main
+    paths:
+    - "**/*.md"
 
 permissions:
-    pull-requests: write
+    pull-requests: read
     contents: read
-    checks: write
 jobs:
     vale:
         name: Vale Runner
@@ -25,7 +24,7 @@ jobs:
             with:
                 repository: ${{ github.event.pull_request.head.repo.full_name }}
                 ref: ${{ github.event.pull_request.head.sha }}
-                allow-unsafe-pr-checkout: true
+                persist-credentials: false
 
           - uses: errata-ai/vale-action@v3.0.0
             with:
@@ -35,7 +34,7 @@ jobs:
                 fail_on_error: true
                 # Reporter is the way in which the CI shows you the errors in documentation.
                 # For more information, check https://github.com/reviewdog/reviewdog?tab=readme-ov-file#reporters
-                reporter: github-check
+                reporter: github-pr-annotations
                 # Keep reports focused on changed content in the PR diff.
                 filter_mode: added
                 # Vale CLI flags: set minimum alert level and scope to Markdown.

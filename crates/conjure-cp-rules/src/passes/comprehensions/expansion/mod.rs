@@ -640,7 +640,7 @@ fn replace_declaration_ptrs_in_expr(
     })
 }
 
-fn replace_declaration_ptrs_in_domain(
+pub(crate) fn replace_declaration_ptrs_in_domain(
     domain: DomainPtr,
     replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
     replacements_by_name: &HashMap<Name, DeclarationPtr>,
