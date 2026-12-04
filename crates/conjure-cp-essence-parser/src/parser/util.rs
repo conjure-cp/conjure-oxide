@@ -8,13 +8,15 @@ use super::traversal::WalkDFS;
 use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::diagnostics::source_map::{HoverInfo, SourceMap, SpanId, span_with_hover};
 use crate::errors::RecoverableParseError;
-use conjure_cp_core::ast::{Name, SymbolTablePtr};
+use conjure_cp_core::ast::{DeclarationPtr, Expression, Name, SymbolTablePtr};
 
 /// Context for parsing, containing shared state passed through parser functions.
 pub struct ParseContext<'a> {
     pub source_code: &'a str,
     pub root: &'a Node<'a>,
     pub symbols: Option<SymbolTablePtr>,
+    /// Comprehension-local values that must also be substituted in domain bounds.
+    pub(crate) comprehension_lettings: &'a [(DeclarationPtr, Expression)],
     pub errors: &'a mut Vec<RecoverableParseError>,
     pub source_map: &'a mut SourceMap,
     pub decl_spans: &'a mut BTreeMap<Name, SpanId>,
@@ -37,6 +39,7 @@ impl<'a> ParseContext<'a> {
             source_code,
             root,
             symbols,
+            comprehension_lettings: &[],
             errors,
             source_map,
             decl_spans,
@@ -55,6 +58,7 @@ impl<'a> ParseContext<'a> {
             source_code: self.source_code,
             root: self.root,
             symbols,
+            comprehension_lettings: self.comprehension_lettings,
             errors: self.errors,
             source_map: self.source_map,
             decl_spans: self.decl_spans,
