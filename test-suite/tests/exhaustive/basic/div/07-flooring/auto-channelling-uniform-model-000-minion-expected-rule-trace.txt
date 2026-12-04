@@ -5,8 +5,8 @@ find x: int(3..3)
 such that
 
 (x / 2) = 1,
-(x / -2) = -1,
-(-(x) / 2) = -1,
+(x / -2) = -2,
+(-(x) / 2) = -2,
 (-(x) / -2) = 1
 
 --
@@ -41,9 +41,9 @@ DivEq(x, 2, 1)
 
 --
 
-SafeDiv(x, -2) = -1
+SafeDiv(x, -2) = -2
    ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(x, -2, -1)
+DivEq(x, -2, -2)
 
 --
 
@@ -63,9 +63,9 @@ MinusEq(__0,x)
 
 --
 
-SafeDiv(__0, 2) = -1
+SafeDiv(__0, 2) = -2
    ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(__0, 2, -1)
+DivEq(__0, 2, -2)
 
 --
 
@@ -100,8 +100,8 @@ findAux __1: int(-3..-3)
 such that
 
 DivEq(x, 2, 1),
-DivEq(x, -2, -1),
-DivEq(__0, 2, -1),
+DivEq(x, -2, -2),
+DivEq(__0, 2, -2),
 DivEq(__1, -2, 1),
 MinusEq(__0,x),
 MinusEq(__1,x)

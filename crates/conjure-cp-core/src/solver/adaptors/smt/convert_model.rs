@@ -186,35 +186,34 @@ where
             a.ite(&Int::from(1), &Int::from(0))
         }),
 
-        // Essence division floors, whereas Z3's integer `div` and `mod` perform Euclidean
-        // division while bit-vector theory offers truncating division (`bvsdiv` rounds toward zero,
-        // and `bvsrem` takes the dividend's sign). So we build the floored forms explicitly as
-        // otherwise these theories would disagree on negative operands unless .
+        // Z3 rounds division down for positive divisors. Negating both operands
+        // preserves the quotient and gives the same rounding for negative divisors.
         Expression::SafeDiv(_, a, b) => int_binary_op(
             store,
             lettings,
             a,
             b,
             |a: Int, b: Int| {
-                // Always keep the divisor positive so the Euclidean divison rounds down.
-                b.ge(0)
-                    .ite(&a.div(&b), &a.unary_minus().div(b.unary_minus()))
+                let negative = b.lt(0);
+                let numerator = negative.ite(&a.unary_minus(), &a);
+                let denominator = negative.ite(&b.unary_minus(), &b);
+                numerator.div(denominator)
             },
             bv_floor_div,
         ),
-        Expression::SafeMod(_, a, b) => {
-            int_binary_op(
-                store,
-                lettings,
-                a,
-                b,
-                // SMT modulo will always produce a positive number so we must make it negative if
-                // the divisor is.
-                |a: Int, b: Int| b.ge(0).ite(&a.modulo(&b), &a.modulo(b).unary_minus()),
-                // `bvsmod` already takes the divisor's sign, which is the floored remainder.
-                |a: BV, b: BV| a.bvsmod(b),
-            )
-        }
+        Expression::SafeMod(_, a, b) => int_binary_op(
+            store,
+            lettings,
+            a,
+            b,
+            |a: Int, b: Int| {
+                // A nonzero Euclidean remainder lies in (0, |b|). For b < 0,
+                // adding b gives the congruent remainder in (b, 0).
+                let r = a.modulo(&b);
+                Bool::and(&[b.lt(0), r.ne(0)]).ite(&Int::add(&[&r, &b]), &r)
+            },
+            |a: BV, b: BV| a.bvsmod(b),
+        ),
         Expression::Gt(_, a, b) => int_binary_op(
             store,
             lettings,
@@ -386,11 +385,10 @@ fn matrix_literal_to_array(
     Ok(array.into())
 }
 
-/// Floored bit-vector division, matching Essence's `/` and Z3's integer `div`.
+/// Floored bit-vector division, matching Essence's `/`.
 ///
 /// `bvsdiv` truncates toward zero, so it is one too high whenever the operands have opposite signs
-/// and the division is inexact; `bvsmod` takes the divisor's sign, so a non-zero remainder is
-/// exactly the case needing the correction.
+/// and the division has a nonzero remainder.
 fn bv_floor_div(a: BV, b: BV) -> BV {
     let zero = BV::from_i64(0, BV_SIZE);
     let one = BV::from_i64(1, BV_SIZE);
