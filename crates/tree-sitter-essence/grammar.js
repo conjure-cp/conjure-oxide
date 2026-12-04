@@ -949,6 +949,7 @@ module.exports = grammar ({
     // `[ x[i] | i : int(1..3), letting j be i + 1, x[j] > 0 ]`. Pure sugar: the parser
     // substitutes the bound expression wherever the name is used.
     comprehension_letting: $ => seq(
+      repeat($._qualifier_prefix),
       "letting",
       field("name", $.identifier),
       "be",
@@ -959,30 +960,38 @@ module.exports = grammar ({
       "[",
       field("expression", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom)),
       "|",
-      field("generator_or_condition", commaSep1(choice(
-        $.generator,
-        $.condition,
-        $.comprehension_letting,
-      ))),
+      field("generator_or_condition", seq(
+        repeat(seq($._comprehension_qualifier, ",")),
+        choice(
+          seq($._comprehension_qualifier, optional(",")),
+          alias($._trailing_guards, $.condition)
+        )
+      )),
       "]"
     )),
 
-    generator: $ => prec(30, choice(
-      // i : int(1..5)
-      seq(
-        field("variable", commaSep1(choice($.identifier, $.tuple))),
-        ":",
-        field("domain", $.domain)
+    _comprehension_qualifier: $ => choice($.generator, $.condition, $.comprehension_letting),
+    _trailing_guards: $ => prec(-1, repeat1($._qualifier_prefix)),
+
+    // Consume the full run of bare patterns before deciding whether they are
+    // generator variables or Boolean guards, according to the qualifier that follows.
+    _qualifier_prefix: $ => seq(field("prefix", choice($.identifier, $.tuple)), ","),
+
+    generator: $ => prec(30, seq(
+      choice(
+        seq(repeat($._qualifier_prefix), field("variable", choice($.identifier, $.tuple))),
+        repeat1($._qualifier_prefix)
       ),
-      // The source is any expression; whether it is iterable is a semantic concern.
-      seq(
-        field("variable", commaSep1(choice($.identifier, $.tuple))),
-        "<-",
-        field("collection", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom, $.annotation_expr))
+      choice(
+        seq(":", field("domain", $.domain)),
+        seq("<-", field("collection", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom, $.annotation_expr)))
       )
     )),
 
-    condition: $ => field("expression", choice($.bool_expr, $.comparison_expr, $.atom)),
+    condition: $ => seq(
+      repeat($._qualifier_prefix),
+      field("expression", choice($.bool_expr, $.comparison_expr, $.atom))
+    ),
 
     record: $ => seq(
       "record",

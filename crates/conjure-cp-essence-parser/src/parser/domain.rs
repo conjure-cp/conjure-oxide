@@ -386,7 +386,7 @@ fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, F
         }
     }
 
-    if node.kind() == "identifier" {
+    if node.kind() == "identifier" && ctx.comprehension_lettings.is_empty() {
         let Some(decl) = get_declaration_ptr_from_identifier(ctx, node)? else {
             // If identifier isn't defined, it's a semantic error.
             return Ok(None);
@@ -406,6 +406,7 @@ fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, F
         return Ok(None);
     };
 
+    let expr = super::comprehension::substitute_lettings(expr, ctx.comprehension_lettings);
     if let Expression::Atomic(_, Atom::Reference(reference)) = &expr
         && let Ok(reference_val) = IntVal::new_ref(reference)
     {
