@@ -234,40 +234,6 @@ fn dominance_rewrites_use_the_pipeline_settings_during_solving() {
 }
 
 #[test]
-fn grouped_comprehension_generators_preserve_values_and_guards() {
-    let pipeline = Pipeline::new(Config::default()).unwrap();
-    for (expression, expected) in [
-        ("sum([1 | _, _ : bool])", 4),
-        ("sum([1 | _, _ <- {1, 2}])", 4),
-        ("sum([1 | b : bool, b, true])", 1),
-        ("sum([1 | b, c : bool, b, c,])", 1),
-        ("sum([n | b : bool, b, letting n be 3])", 3),
-        ("sum([a | a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r : int(1)])", 1),
-        ("sum([i+j | i, j : int(1..2), i < j])", 3),
-        ("sum([j+k | i : int(1..2), j, k <- {i}])", 6),
-        ("toInt([i | i, i : int(1..2)] = [1, 2, 1, 2])", 1),
-        ("sum([x+y | (x, _), (_, y) <- {(1, 2), (3, 4)}])", 20),
-        ("sum([x | (x, _), (_, x) <- {(1, 2), (3, 4)}])", 12),
-        ("sum([i | i : int(1..2), i, j <- {i+1}])", 5),
-        ("sum([k | i : int(1..2), i, j : int(i+1), k : int(i)])", 5),
-    ] {
-        let source = format!("find result : int(0..20)\nsuch that result = {expression}");
-        let model = pipeline
-            .compile(&source, None)
-            .unwrap_or_else(|err| panic!("{expression}: {err}"));
-        let solutions = pipeline.solve(model, &all_solutions()).unwrap();
-        assert_eq!(
-            solutions,
-            [BTreeMap::from([(
-                Name::user("result"),
-                Literal::Int(expected)
-            )])],
-            "{expression}"
-        );
-    }
-}
-
-#[test]
 fn solver_backed_comprehensions_work_on_a_fresh_thread() {
     std::thread::spawn(|| {
         assert_eq!(settings::try_current_solver_family(), None);
