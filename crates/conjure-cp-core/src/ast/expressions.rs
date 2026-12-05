@@ -2652,8 +2652,9 @@ impl Typeable for Expression {
                 let subject = function.return_type();
                 match subject {
                     ReturnType::Function(domain, _) => ReturnType::Set(Box::new(*domain)),
+                    ReturnType::Sequence(_) => ReturnType::Set(Box::new(ReturnType::Int)),
                     _ => bug!(
-                        "Invalid preImage operation: expected the operand to be a function, got {self}: {subject}"
+                        "Invalid preImage operation: expected the operand to be a function or sequence, got {self}: {subject}"
                     ),
                 }
             }

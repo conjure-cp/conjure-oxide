@@ -3,7 +3,7 @@
 use super::collection_domains::{SizeBounds, bounded_set, capacity, min_known, overlap_domain};
 use super::{
     Domain, DomainPtr, Expression, FuncAttr, GroundDomain, IntVal, JectivityAttr, PartialityAttr,
-    ReturnType, Typeable, eval_constant,
+    Range, ReturnType, Typeable, eval_constant,
 };
 
 pub(super) fn function_size(
@@ -93,7 +93,35 @@ fn within(a: &DomainPtr, b: &DomainPtr) -> bool {
 }
 
 pub(super) fn pre_image_domain(function: &Expression, image: &Expression) -> Option<DomainPtr> {
-    let (attrs, domain, codomain) = function.domain_of()?.as_function()?;
+    let function_domain = function.domain_of()?;
+    let (attrs, domain, codomain) = if let Some(function) = function_domain.as_function() {
+        function
+    } else {
+        // Possible positions start at 1. Bound them by the declared maximum, since the
+        // actual length of a decision sequence is unknown during domain inference.
+        let (sequence_attrs, codomain) = function_domain.as_sequence()?;
+        let first = IntVal::Const(1);
+        let domain = match &sequence_attrs.size {
+            Range::Single(last) | Range::Bounded(_, last) | Range::UnboundedL(last) => {
+                if last.resolve().is_ok_and(|n| n < 1) {
+                    Domain::empty(ReturnType::Int)
+                } else {
+                    Domain::int(vec![Range::Bounded(first, last.clone())])
+                }
+            }
+            Range::UnboundedR(_) | Range::Unbounded => Domain::int(vec![Range::UnboundedR(first)]),
+        };
+        (
+            FuncAttr {
+                size: sequence_attrs.size,
+                partiality: PartialityAttr::Partial,
+                jectivity: sequence_attrs.jectivity,
+                representation: sequence_attrs.representation,
+            },
+            domain,
+            codomain,
+        )
+    };
     let size = function_size(&attrs, &domain, &codomain);
     let image_domain = image.domain_of()?;
     if size.range().is_none() || capacity(&image_domain) == Some(0) {
