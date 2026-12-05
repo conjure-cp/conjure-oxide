@@ -25,10 +25,11 @@ $                                       > there is a minPartSize of 2, and one p
 ```
 
 ## Operators
-* `apart`: test if a list of elements are not all contained in one part of the partition
+* `apart(S, P)` holds when every element of `S` belongs to `P` and no single part contains all of `S`.
 * `participants`: union of all parts of a partition
 * `party`: part of partition that contains specified element
 * `parts`: partition to its set of parts
-* `together`: test if a list of elements are all in the same part of the partition
+* `together(S, P)` holds when some part of `P` contains all of `S`.
 
-> As of writing (26/04/2026): none of these Operators are implemented in conjure-oxide, partitions cannot be parsed using the native parser, and there is no support for rewriting or solving with partitions.
+For `P = partition({1,2},{3})`, `apart({1,2,3}, P)` is true even though `1` and `2` share a part.
+Both predicates are false for `{1,4}` because `4` is outside the partition.

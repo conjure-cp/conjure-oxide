@@ -7,8 +7,11 @@
 //! only usable as a comprehension generator's source.
 
 use conjure_cp::ast::{
-    Atom, DeclarationPtr, Expression as Expr, Metadata, Moo, Name, Reference, ReturnType,
-    SymbolTable, Typeable, comprehension::ComprehensionQualifier,
+    AbstractLiteral, Atom, DeclarationPtr, Expression as Expr, Literal, Metadata, Moo, Name,
+    Reference, ReturnType, SymbolTable, SymbolTablePtr, Typeable,
+    ac_operators::ACOperatorKind,
+    comprehension::{ComprehensionBuilder, ComprehensionQualifier},
+    eval_constant,
 };
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
@@ -84,35 +87,75 @@ fn partition_in(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     )))
 }
 
-/// `together`/`apart` are deliberately **not** implemented yet.
-///
-/// The natural formula (`exists`/`forAll i <- parts(p) . elements subsetEq i`, built the same way
-/// as this file's other comprehension-based rules) type-checks and looks correct in the rule
-/// trace, but produces wrong solutions once solved: after `i <- parts(p)` is lowered to a
-/// domain-based generator and native comprehension expansion substitutes each candidate part into
-/// the *return expression* (`elements subsetEq i`, e.g. `1 in i /\ 2 in i`), that per-branch
-/// membership check is silently dropped from the final constraint -- every candidate part survives
-/// in the expanded disjunction/conjunction, not just the ones actually satisfying the check
-/// (confirmed empirically: solving `together({1,2}, x)` for `x : partition (numParts 2, partSize
-/// 3) from int(1..6)` returns all 10 unconstrained partitions instead of the 4 where 1 and 2 share
-/// a part). This looks like a real gap in how `expand_native`'s per-substitution return-expression
-/// simplification interacts with a *lowered* expression generator's guard/return-expression split
-/// specifically (Conjure's own `forall_exists`-shaped nested comprehensions, which use a
-/// *domain-based* inner generator instead, don't hit it) -- root-causing and fixing it properly
-/// needs more investigation than this campaign step's scope. Declining outright here means using
-/// `together`/`apart` fails loudly ("model feature not supported") rather than silently
-/// mistranslating, matching this codebase's established precedent for known gaps (e.g.
-/// `AttributeAsConstraint`'s Function jectivity/totality fallback).
-#[register_rule("Base", 8700, [Together])]
-fn partition_together(_expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    Err(RuleNotApplicable)
+/// Test whether some member of a collection satisfies the guard.
+fn any_member(scope: &SymbolTable, collection: Expr, guard: impl FnOnce(Expr) -> Expr) -> Expr {
+    let mut parent = scope.clone();
+    let name = parent.gen_sym();
+    let symbols = SymbolTablePtr::new();
+    *symbols.write() = parent;
+    let mut builder =
+        ComprehensionBuilder::new(symbols).expression_generator(name.clone(), collection);
+    let member = super::common::quantified_ref(&builder.generator_symboltable(), &name);
+    let mut comp = builder.guard(guard(member)).with_return_value(true.into());
+    comp.skip_operator = Some(ACOperatorKind::Or);
+    ACOperatorKind::Or.as_expression(Expr::Comprehension(Metadata::new(), Moo::new(comp)))
 }
 
-/// See [`partition_together`]'s doc comment: `apart` shares the same not-yet-implemented status
-/// and the same underlying gap.
-#[register_rule("Base", 8700, [Apart])]
-fn partition_apart(_expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    Err(RuleNotApplicable)
+/// Check for a part containing every selected element. Both predicates require all elements to participate.
+#[register_rule("Base", 8700, [Together, Apart])]
+fn partition_grouping(expr: &Expr, scope: &SymbolTable) -> ApplicationResult {
+    let (Expr::Together(_, elements, partition) | Expr::Apart(_, elements, partition)) = expr
+    else {
+        return Err(RuleNotApplicable);
+    };
+    let apart = matches!(expr, Expr::Apart(..));
+    let set = |values| Literal::AbstractLiteral(AbstractLiteral::Set(values));
+    let (parts, covered) =
+        if let Some(Literal::AbstractLiteral(AbstractLiteral::Partition(parts))) =
+            eval_constant(partition)
+        {
+            let participants = parts.iter().flatten().cloned().collect();
+            let parts = set(parts.into_iter().map(set).collect()).into();
+            (
+                parts,
+                Expr::SubsetEq(
+                    Metadata::new(),
+                    elements.clone(),
+                    Moo::new(Expr::from(set(participants))),
+                ),
+            )
+        } else {
+            let (_, inner) = partition
+                .domain_of()
+                .and_then(|domain| domain.as_partition())
+                .ok_or(RuleNotApplicable)?;
+            let outside = |element| {
+                Expr::Not(
+                    Metadata::new(),
+                    Moo::new(Expr::InDomain(Metadata::new(), Moo::new(element), inner)),
+                )
+            };
+            let covered = Expr::Not(
+                Metadata::new(),
+                Moo::new(any_member(scope, elements.as_ref().clone(), outside)),
+            );
+            (Expr::Parts(Metadata::new(), partition.clone()), covered)
+        };
+    let same_part = any_member(scope, parts, |part| {
+        Expr::SubsetEq(Metadata::new(), elements.clone(), Moo::new(part))
+    });
+    let test = if apart {
+        Expr::And(
+            Metadata::new(),
+            Moo::new(conjure_cp::matrix_expr![
+                covered,
+                Expr::Not(Metadata::new(), Moo::new(same_part))
+            ]),
+        )
+    } else {
+        same_part
+    };
+    Ok(RuleEffect::pure(test))
 }
 
 /// `j <- participants(p)` ⟺ `i <- parts(p), j <- i`: flatten every part's elements. `participants`
