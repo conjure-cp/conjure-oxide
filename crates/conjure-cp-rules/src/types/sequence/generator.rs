@@ -1,7 +1,7 @@
 use conjure_cp::ast::serde::HasId as _;
 use conjure_cp::ast::{
-    AbstractLiteral, Atom, DeclarationPtr, Expression as Expr, Metadata, Moo, ReturnType,
-    SymbolTable, Typeable, comprehension::ComprehensionQualifier,
+    AbstractLiteral, Atom, DeclarationPtr, Domain, Expression as Expr, Literal, Metadata, Moo,
+    Range, ReturnType, SymbolTable, Typeable, comprehension::ComprehensionQualifier, eval_constant,
 };
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
@@ -42,21 +42,32 @@ fn lower_sequence_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicat
         return Err(RuleNotApplicable);
     };
 
-    // The element domain of a sequence is the (position, value) pair; its first component is the
-    // range of positions to iterate over.
-    let element_domain = source
-        .domain_of()
-        .and_then(|domain| domain.element_domain())
-        .ok_or(RuleNotApplicable)?;
-    let position_domain = element_domain
-        .as_ground()
-        .and_then(|ground| match ground {
-            conjure_cp::ast::GroundDomain::Tuple(components, _) => components.first().cloned(),
-            _ => None,
-        })
-        .ok_or(RuleNotApplicable)?;
+    // A given may retain an unbounded declared sequence domain after its concrete value is
+    // supplied. Its literal length gives the exact position range, including an empty sequence.
+    let position_domain = if let Some(Literal::AbstractLiteral(AbstractLiteral::Sequence(values))) =
+        eval_constant(&source)
+    {
+        let last = values.len().try_into().map_err(|_| RuleNotApplicable)?;
+        Range::Bounded(1, last)
+    } else {
+        let (attrs, _) = source
+            .domain_of()
+            .and_then(|d| d.as_sequence())
+            .ok_or(RuleNotApplicable)?;
+        let positions = attrs
+            .position_range()
+            .resolve()
+            .map_err(|_| RuleNotApplicable)?;
+        if !positions.is_finite() {
+            return Err(RuleNotApplicable);
+        }
+        positions
+    };
 
-    let position = DeclarationPtr::new_quantified(old_ptr.name().clone(), position_domain.into());
+    let position = DeclarationPtr::new_quantified(
+        old_ptr.name().clone(),
+        Domain::int_ground(vec![position_domain]),
+    );
     let position_ref = Expr::from(conjure_cp::ast::Reference::new(position.clone()));
     let pair = Expr::AbstractLiteral(
         Metadata::new(),

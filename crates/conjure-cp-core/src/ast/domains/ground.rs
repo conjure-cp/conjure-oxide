@@ -1915,21 +1915,19 @@ impl GroundDomain {
             GroundDomain::Relation(_, inner_doms) => {
                 Some(Moo::new(GroundDomain::Tuple(inner_doms.clone(), None)))
             }
+            GroundDomain::Function(_, from, to) => Some(Moo::new(GroundDomain::Tuple(
+                vec![from.clone(), to.clone()],
+                None,
+            ))),
             // A sequence is a function from int(1..|s|), and iterating a function yields its
             // pairs, so iterating a sequence yields (position, value).
-            GroundDomain::Sequence(attr, inner) => {
-                let max = match attr.size {
-                    Range::Single(max) | Range::UnboundedL(max) | Range::Bounded(_, max) => max,
-                    Range::UnboundedR(_) | Range::Unbounded => return None,
-                };
-                Some(Moo::new(GroundDomain::Tuple(
-                    vec![
-                        Moo::new(GroundDomain::Int(vec![Range::Bounded(1, max)], None)),
-                        inner.clone(),
-                    ],
-                    None,
-                )))
-            }
+            GroundDomain::Sequence(attr, inner) => Some(Moo::new(GroundDomain::Tuple(
+                vec![
+                    Moo::new(GroundDomain::Int(vec![attr.position_range()], None)),
+                    inner.clone(),
+                ],
+                None,
+            ))),
             _ => None,
         }
     }

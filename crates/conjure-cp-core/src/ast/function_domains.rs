@@ -100,16 +100,12 @@ pub(super) fn pre_image_domain(function: &Expression, image: &Expression) -> Opt
         // Possible positions start at 1. Bound them by the declared maximum, since the
         // actual length of a decision sequence is unknown during domain inference.
         let (sequence_attrs, codomain) = function_domain.as_sequence()?;
-        let first = IntVal::Const(1);
-        let domain = match &sequence_attrs.size {
-            Range::Single(last) | Range::Bounded(_, last) | Range::UnboundedL(last) => {
-                if last.resolve().is_ok_and(|n| n < 1) {
-                    Domain::empty(ReturnType::Int)
-                } else {
-                    Domain::int(vec![Range::Bounded(first, last.clone())])
-                }
+        let positions = sequence_attrs.position_range();
+        let domain = match &positions {
+            Range::Bounded(_, last) if last.resolve().is_ok_and(|n| n < 1) => {
+                Domain::empty(ReturnType::Int)
             }
-            Range::UnboundedR(_) | Range::Unbounded => Domain::int(vec![Range::UnboundedR(first)]),
+            _ => Domain::int(vec![positions]),
         };
         (
             FuncAttr {

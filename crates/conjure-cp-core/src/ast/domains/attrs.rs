@@ -233,6 +233,18 @@ impl<A> SequenceAttr<A> {
     }
 }
 
+impl<A: Clone + From<i32>> SequenceAttr<A> {
+    /// Possible positions start at one and extend to the declared maximum length, if any.
+    pub fn position_range(&self) -> Range<A> {
+        match &self.size {
+            Range::Single(max) | Range::UnboundedL(max) | Range::Bounded(_, max) => {
+                Range::Bounded(1.into(), max.clone())
+            }
+            Range::UnboundedR(_) | Range::Unbounded => Range::UnboundedR(1.into()),
+        }
+    }
+}
+
 impl<A> Default for SequenceAttr<A> {
     fn default() -> Self {
         SequenceAttr {
