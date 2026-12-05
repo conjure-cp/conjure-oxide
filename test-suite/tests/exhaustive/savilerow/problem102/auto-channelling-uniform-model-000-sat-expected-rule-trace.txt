@@ -4,30 +4,30 @@ find unused: bool
 
 such that
 
-[false,false;int(1..2)][5 % 1 % 0]
+[false,false;int(1..2)][5 % (1 % 0)]
 
 --
 
-[false,false;int(1..2)][5 % 1 % 0]
+[false,false;int(1..2)][5 % (1 % 0)]
    ~~> index_to_bubble ([("Bubble", 6000)])
-SafeIndex([false,false;int(1..2)],[5 % 1 % 0])
+SafeIndex([false,false;int(1..2)],[5 % (1 % 0)])
 
 --
 
-SafeIndex([false,false;int(1..2)],[5 % 1 % 0])
+SafeIndex([false,false;int(1..2)],[5 % (1 % 0)])
    ~~> introduce_element ([("SAT", 18400)])
 __0
 new variables:
   findAux __0: bool
 new constraints:
-  satElement([false,false;int(1..2)], 5 % 1 % 0, __0)
+  satElement([false,false;int(1..2)], 5 % (1 % 0), __0)
 
 --
 
 __0,
-satElement([false,false;int(1..2)], 5 % 1 % 0, __0)
+satElement([false,false;int(1..2)], 5 % (1 % 0), __0)
    ~~> select_asserted_boolean ([("SAT", 18000)])
-satElement([false,false;int(1..2)], 5 % 1 % 0, __0)
+satElement([false,false;int(1..2)], 5 % (1 % 0), __0)
 new SAT encoding decisions:
   assert(__0) using tseitin
 

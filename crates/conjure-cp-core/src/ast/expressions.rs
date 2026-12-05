@@ -48,7 +48,10 @@ use super::function_domains::{
     defined_domain, function_size, image_set_domain, pre_image_domain, range_domain,
     restricted_domain,
 };
-use super::pretty::{pretty_expression_domain_annotation, pretty_expression_type_annotation};
+use super::pretty::{
+    Fixity, Operand, Precedence, pretty_expression_domain_annotation,
+    pretty_expression_type_annotation,
+};
 use super::pretty::{pretty_expressions_as_top_level, pretty_vec};
 use super::records::Field;
 use super::sat_encoding::SATIntEncoding;
@@ -2002,32 +2005,39 @@ impl CategoryOf for Expression {
 
 impl Display for Expression {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        match &self {
-            Expression::Union(_, box1, box2) => {
-                write!(f, "({} union {})", box1.clone(), box2.clone())
-            }
-            Expression::Difference(_, box1, box2) => {
-                write!(f, "({} - {})", box1.clone(), box2.clone())
-            }
-            Expression::In(_, e1, e2) => {
-                write!(f, "{e1} in {e2}")
-            }
-            Expression::Intersect(_, box1, box2) => {
-                write!(f, "({} intersect {})", box1.clone(), box2.clone())
-            }
-            Expression::Supset(_, box1, box2) => {
-                write!(f, "({} supset {})", box1.clone(), box2.clone())
-            }
-            Expression::SupsetEq(_, box1, box2) => {
-                write!(f, "({} supsetEq {})", box1.clone(), box2.clone())
-            }
-            Expression::Subset(_, box1, box2) => {
-                write!(f, "({} subset {})", box1.clone(), box2.clone())
-            }
-            Expression::SubsetEq(_, box1, box2) => {
-                write!(f, "({} subsetEq {})", box1.clone(), box2.clone())
-            }
+        self.fmt_operand(f, Operand::AtLeast(Precedence::Top))
+    }
+}
 
+impl Expression {
+    pub(super) fn fmt_operand(&self, f: &mut Formatter<'_>, parent: Operand) -> std::fmt::Result {
+        use Operand::Parenthesised;
+        use Precedence::{Annotation, Postfix, Unary};
+        match &self {
+            Expression::Union(_, left, right) => {
+                Fixity::SET.write(f, Parenthesised, left, "union", right)
+            }
+            Expression::Difference(_, left, right) => {
+                Fixity::ADDITIVE.write(f, Parenthesised, left, "-", right)
+            }
+            Expression::In(_, left, right) => {
+                Fixity::COLLECTION_COMPARISON.write(f, parent, left, "in", right)
+            }
+            Expression::Intersect(_, left, right) => {
+                Fixity::SET.write(f, Parenthesised, left, "intersect", right)
+            }
+            Expression::Supset(_, left, right) => {
+                Fixity::COLLECTION_COMPARISON.write(f, Parenthesised, left, "supset", right)
+            }
+            Expression::SupsetEq(_, left, right) => {
+                Fixity::COLLECTION_COMPARISON.write(f, Parenthesised, left, "supsetEq", right)
+            }
+            Expression::Subset(_, left, right) => {
+                Fixity::COLLECTION_COMPARISON.write(f, Parenthesised, left, "subset", right)
+            }
+            Expression::SubsetEq(_, left, right) => {
+                Fixity::COLLECTION_COMPARISON.write(f, Parenthesised, left, "subsetEq", right)
+            }
             Expression::AbstractLiteral(_, l) => l.fmt(f),
             Expression::Comprehension(_, c) => c.fmt(f),
             Expression::UnsafeIndex(_, e1, e2) => write!(f, "{e1}{}", pretty_vec(e2)),
@@ -2066,17 +2076,20 @@ impl Display for Expression {
             Expression::DominanceRelation(_, expr) => write!(f, "DominanceRelation({expr})"),
             Expression::FromSolution(_, expr) => write!(f, "FromSolution({expr})"),
             Expression::Metavar(_, name) => write!(f, "&{name}"),
+            Expression::Atomic(_, atom @ Atom::Literal(Literal::Int(i))) if *i < 0 => {
+                parent.write(f, Unary, atom)
+            }
             Expression::Atomic(_, atom) => atom.fmt(f),
-            Expression::TypeAnnotation(_, expr, domain) => {
-                write!(
-                    f,
-                    "{}",
-                    pretty_expression_type_annotation(expr, domain.as_type_string())
-                )
-            }
-            Expression::DomainAnnotation(_, expr, domain) => {
-                write!(f, "{}", pretty_expression_domain_annotation(expr, domain))
-            }
+            Expression::TypeAnnotation(_, expr, domain) => parent.write(
+                f,
+                Annotation,
+                pretty_expression_type_annotation(expr, domain.as_type_string()),
+            ),
+            Expression::DomainAnnotation(_, expr, domain) => parent.write(
+                f,
+                Annotation,
+                pretty_expression_domain_annotation(expr, domain),
+            ),
             Expression::Abs(_, a) | Expression::Card(_, a) => write!(f, "|{a}|"),
             Expression::Sum(_, e) => {
                 write!(f, "sum({e})")
@@ -2099,30 +2112,24 @@ impl Display for Expression {
             Expression::And(_, e) => {
                 write!(f, "and({e})")
             }
-            Expression::Imply(_, box1, box2) => {
-                write!(f, "({box1}) -> ({box2})")
+            Expression::Imply(_, left, right) => {
+                Fixity::IMPLICATION.write(f, parent, left, "->", right)
             }
-            Expression::Iff(_, box1, box2) => {
-                write!(f, "({box1}) <-> ({box2})")
+            Expression::Iff(_, left, right) => {
+                Fixity::IMPLICATION.write(f, parent, left, "<->", right)
             }
-            Expression::Eq(_, box1, box2) => {
-                write!(f, "{box1} = {box2}")
+            Expression::Eq(_, left, right) => Fixity::COMPARISON.write(f, parent, left, "=", right),
+            Expression::Neq(_, left, right) => {
+                Fixity::COMPARISON.write(f, parent, left, "!=", right)
             }
-            Expression::Neq(_, box1, box2) => {
-                write!(f, "{box1} != {box2}")
+            Expression::Geq(_, left, right) => {
+                Fixity::COMPARISON.write(f, parent, left, ">=", right)
             }
-            Expression::Geq(_, box1, box2) => {
-                write!(f, "{box1} >= {box2}")
+            Expression::Leq(_, left, right) => {
+                Fixity::COMPARISON.write(f, parent, left, "<=", right)
             }
-            Expression::Leq(_, box1, box2) => {
-                write!(f, "{box1} <= {box2}")
-            }
-            Expression::Gt(_, box1, box2) => {
-                write!(f, "{box1} > {box2}")
-            }
-            Expression::Lt(_, box1, box2) => {
-                write!(f, "{box1} < {box2}")
-            }
+            Expression::Gt(_, left, right) => Fixity::COMPARISON.write(f, parent, left, ">", right),
+            Expression::Lt(_, left, right) => Fixity::COMPARISON.write(f, parent, left, "<", right),
             Expression::Apart(_, list, partition) => {
                 write!(f, "apart({list}, {partition})")
             }
@@ -2223,20 +2230,20 @@ impl Display for Expression {
             Expression::SafeDiv(_, box1, box2) => {
                 write!(f, "SafeDiv({}, {})", box1.clone(), box2.clone())
             }
-            Expression::UnsafeDiv(_, box1, box2) => {
-                write!(f, "({} / {})", box1.clone(), box2.clone())
+            Expression::UnsafeDiv(_, left, right) => {
+                Fixity::MULTIPLICATIVE.write(f, Parenthesised, left, "/", right)
             }
-            Expression::UnsafePow(_, box1, box2) => {
-                write!(f, "({} ** {})", box1.clone(), box2.clone())
+            Expression::UnsafePow(_, left, right) => {
+                Fixity::POWER.write(f, Parenthesised, left, "**", right)
             }
             Expression::SafePow(_, box1, box2) => {
                 write!(f, "SafePow({}, {})", box1.clone(), box2.clone())
             }
-            Expression::Subsequence(_, s, t) => {
-                write!(f, "{} subsequence {}", s.clone(), t.clone())
+            Expression::Subsequence(_, left, right) => {
+                Fixity::COLLECTION_COMPARISON.write(f, parent, left, "subsequence", right)
             }
-            Expression::Substring(_, s, t) => {
-                write!(f, "{} substring {}", s.clone(), t.clone())
+            Expression::Substring(_, left, right) => {
+                Fixity::COLLECTION_COMPARISON.write(f, parent, left, "substring", right)
             }
             Expression::MinionDivEqUndefZero(_, box1, box2, box3) => {
                 write!(
@@ -2276,20 +2283,16 @@ impl Display for Expression {
             Expression::AuxDeclaration(_, reference, e) => {
                 write!(f, "{} =aux {}", reference, e.clone())
             }
-            Expression::UnsafeMod(_, a, b) => {
-                write!(f, "{} % {}", a.clone(), b.clone())
+            Expression::UnsafeMod(_, left, right) => {
+                Fixity::MULTIPLICATIVE.write(f, parent, left, "%", right)
             }
             Expression::SafeMod(_, a, b) => {
                 write!(f, "SafeMod({},{})", a.clone(), b.clone())
             }
-            Expression::Neg(_, a) => {
-                write!(f, "-({})", a.clone())
-            }
-            Expression::Factorial(_, a) => {
-                write!(f, "({})!", a.clone())
-            }
-            Expression::Minus(_, a, b) => {
-                write!(f, "({} - {})", a.clone(), b.clone())
+            Expression::Neg(_, a) => parent.write(f, Unary, format_args!("-({a})")),
+            Expression::Factorial(_, a) => parent.write(f, Postfix, format_args!("({a})!")),
+            Expression::Minus(_, left, right) => {
+                Fixity::ADDITIVE.write(f, Parenthesised, left, "-", right)
             }
             Expression::FlatAllDiff(_, es) => {
                 write!(f, "__flat_alldiff({})", pretty_vec(es))
@@ -2359,10 +2362,18 @@ impl Display for Expression {
             Expression::Compose(_, g, h) => write!(f, "compose({g},{h})"),
             Expression::Restrict(_, function, domain) => write!(f, "restrict({function},{domain})"),
 
-            Expression::LexLt(_, a, b) => write!(f, "({a} <lex {b})"),
-            Expression::LexLeq(_, a, b) => write!(f, "({a} <=lex {b})"),
-            Expression::LexGt(_, a, b) => write!(f, "({a} >lex {b})"),
-            Expression::LexGeq(_, a, b) => write!(f, "({a} >=lex {b})"),
+            Expression::LexLt(_, left, right) => {
+                Fixity::LEX.write(f, Parenthesised, left, "<lex", right)
+            }
+            Expression::LexLeq(_, left, right) => {
+                Fixity::LEX.write(f, Parenthesised, left, "<=lex", right)
+            }
+            Expression::LexGt(_, left, right) => {
+                Fixity::LEX.write(f, Parenthesised, left, ">lex", right)
+            }
+            Expression::LexGeq(_, left, right) => {
+                Fixity::LEX.write(f, Parenthesised, left, ">=lex", right)
+            }
             Expression::FlatLexLt(_, a, b) => {
                 write!(f, "FlatLexLt({}, {})", pretty_vec(a), pretty_vec(b))
             }

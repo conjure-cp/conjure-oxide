@@ -40,7 +40,9 @@ pub fn parse_find_statement(
     ctx.add_span_and_doc_hover(&keyword, doc_key, symbol_kind, None, None);
 
     let mut declarations = BTreeMap::new();
-    for var_decl in named_children(&find_statement) {
+    for var_decl in
+        named_children(&find_statement).filter(|node| node.kind() == "variable_declaration")
+    {
         if let Ok(mut decls) = parse_declaration_statement(ctx, var_decl, var_kind, auxiliary) {
             declarations.append(&mut decls);
         }
@@ -72,7 +74,9 @@ pub fn parse_given_statement(
     );
 
     let mut var_hashmap = BTreeMap::new();
-    for var_decl in named_children(&given_statement) {
+    for var_decl in
+        named_children(&given_statement).filter(|node| node.kind() == "variable_declaration")
+    {
         if let Ok(mut decls) =
             parse_declaration_statement(ctx, var_decl, SymbolKind::GivenVar, false)
         {
@@ -101,7 +105,7 @@ pub fn parse_declaration_statement(
     let Some(variable_list) = field!(recover, ctx, statement_node, "variables") else {
         return Ok(vars);
     };
-    for variable in named_children(&variable_list) {
+    for variable in named_children(&variable_list).filter(|node| node.kind() == "identifier") {
         // avoid the _FRAGMENT_EXPRESSION panic by checking range before slicing the source code
         let start = variable.start_byte();
         let end = variable.end_byte();

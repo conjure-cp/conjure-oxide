@@ -66,7 +66,7 @@ install: build
 ## Builds and runs the workspace examples
 test-examples: SHELL := /bin/bash
 test-examples:
-	set -eo pipefail; \
+	@set -eo pipefail; \
 	cargo build --release $(CARGO_LOCKED) $(CARGO_FEATURES) --workspace --examples --message-format=json-render-diagnostics | \
 		jq -r 'select(.target.kind == ["example"]) | .executable // empty' | \
 		while IFS= read -r example; do \
@@ -123,7 +123,7 @@ install-cargo-extensions: .installed-cargo-extensions.checkpoint
 
 .installed-cargo-nextest.checkpoint: Makefile
 	@if ! command -v cargo-nextest >/dev/null 2>&1; then cargo install cargo-nextest --locked; fi
-	touch .installed-cargo-nextest.checkpoint
+	@touch .installed-cargo-nextest.checkpoint
 
 test-clean:
 	cd test-suite/tests/exhaustive/; find -type f -path '**generated**' -delete

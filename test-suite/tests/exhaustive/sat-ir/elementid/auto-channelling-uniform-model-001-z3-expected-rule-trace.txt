@@ -10,7 +10,7 @@ find b: int(0..4)
 such that
 
 y = elementId(m, i),
-r = elementId([3,1,2;int(1..3)], j) = 3,
+r = (elementId([3,1,2;int(1..3)], j) = 3),
 b = elementId([toInt(false),toInt(true);int(1..2)], j),
 elementId([10,20;int(-2, 3)], -2) = 10
 
@@ -106,12 +106,12 @@ j
 --
 
 y = catchUndef(m[i], i),
-r = catchUndef([3,1,2;int(1..3)][j], j) = 3,
+r = (catchUndef([3,1,2;int(1..3)][j], j) = 3),
 b = catchUndef([0,1;int(1..2)][j], j),
 true
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 y = catchUndef(m[i], i),
-r = catchUndef([3,1,2;int(1..3)][j], j) = 3,
+r = (catchUndef([3,1,2;int(1..3)][j], j) = 3),
 b = catchUndef([0,1;int(1..2)][j], j),
 true
 new variables:
@@ -412,7 +412,7 @@ findAux __0#bv_1: int(0..1)
 such that
 
 y#bv_1 = SafeIndex([i#bv_1,SafeIndex([m#components_1#bv_1,m#components_2#bv_1;int(1..)],[sum([__0#bv_1,1;int(1..)])]);int(1..)],[sum([toInt(or([i#bv_1 = -2,i#bv_1 = 3;int(1..)])),1;int(1..)])]),
-r = SafeIndex([j#bv_1,SafeIndex([3,1,2;int(1..)],[j#bv_1]);int(1..)],[sum([toInt(and([j#bv_1 >= 1,j#bv_1 <= 3;int(1..)])),1;int(1..)])]) = 3,
+r = (SafeIndex([j#bv_1,SafeIndex([3,1,2;int(1..)],[j#bv_1]);int(1..)],[sum([toInt(and([j#bv_1 >= 1,j#bv_1 <= 3;int(1..)])),1;int(1..)])]) = 3),
 b#bv_1 = SafeIndex([j#bv_1,SafeIndex([0,1;int(1..)],[j#bv_1]);int(1..)],[sum([toInt(and([j#bv_1 >= 1,j#bv_1 <= 2;int(1..)])),1;int(1..)])]),
 true,
 or([and([i#bv_1 = -2,__0#bv_1 = 0;int(1..)]),and([i#bv_1 = 3,__0#bv_1 = 1;int(1..)]),and([i#bv_1 != -2,i#bv_1 != 3;int(1..)]);int(1..)])
