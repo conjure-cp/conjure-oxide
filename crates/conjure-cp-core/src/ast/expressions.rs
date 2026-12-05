@@ -2000,6 +2000,38 @@ impl CategoryOf for Expression {
     }
 }
 
+/// Group an infix operand whose printed operator would otherwise become part of the outer comparison.
+fn comparison_operand(expr: &Expression) -> impl Display + '_ {
+    std::fmt::from_fn(move |f| match expr {
+        Expression::Eq(..)
+        | Expression::Neq(..)
+        | Expression::Lt(..)
+        | Expression::Leq(..)
+        | Expression::Gt(..)
+        | Expression::Geq(..)
+        | Expression::In(..)
+        | Expression::Subsequence(..)
+        | Expression::Substring(..)
+        | Expression::Imply(..)
+        | Expression::Iff(..) => write!(f, "({expr})"),
+        _ => Display::fmt(expr, f),
+    })
+}
+
+fn fmt_comparison(
+    f: &mut Formatter<'_>,
+    left: &Expression,
+    operator: &str,
+    right: &Expression,
+) -> std::fmt::Result {
+    write!(
+        f,
+        "{} {operator} {}",
+        comparison_operand(left),
+        comparison_operand(right)
+    )
+}
+
 impl Display for Expression {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match &self {
@@ -2009,9 +2041,7 @@ impl Display for Expression {
             Expression::Difference(_, box1, box2) => {
                 write!(f, "({} - {})", box1.clone(), box2.clone())
             }
-            Expression::In(_, e1, e2) => {
-                write!(f, "{e1} in {e2}")
-            }
+            Expression::In(_, left, right) => fmt_comparison(f, left, "in", right),
             Expression::Intersect(_, box1, box2) => {
                 write!(f, "({} intersect {})", box1.clone(), box2.clone())
             }
@@ -2105,24 +2135,12 @@ impl Display for Expression {
             Expression::Iff(_, box1, box2) => {
                 write!(f, "({box1}) <-> ({box2})")
             }
-            Expression::Eq(_, box1, box2) => {
-                write!(f, "{box1} = {box2}")
-            }
-            Expression::Neq(_, box1, box2) => {
-                write!(f, "{box1} != {box2}")
-            }
-            Expression::Geq(_, box1, box2) => {
-                write!(f, "{box1} >= {box2}")
-            }
-            Expression::Leq(_, box1, box2) => {
-                write!(f, "{box1} <= {box2}")
-            }
-            Expression::Gt(_, box1, box2) => {
-                write!(f, "{box1} > {box2}")
-            }
-            Expression::Lt(_, box1, box2) => {
-                write!(f, "{box1} < {box2}")
-            }
+            Expression::Eq(_, left, right) => fmt_comparison(f, left, "=", right),
+            Expression::Neq(_, left, right) => fmt_comparison(f, left, "!=", right),
+            Expression::Geq(_, left, right) => fmt_comparison(f, left, ">=", right),
+            Expression::Leq(_, left, right) => fmt_comparison(f, left, "<=", right),
+            Expression::Gt(_, left, right) => fmt_comparison(f, left, ">", right),
+            Expression::Lt(_, left, right) => fmt_comparison(f, left, "<", right),
             Expression::Apart(_, list, partition) => {
                 write!(f, "apart({list}, {partition})")
             }
