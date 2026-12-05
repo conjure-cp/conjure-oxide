@@ -1,0 +1,29 @@
+(c in {Red,Green}) : bool
+ c : Colour
+ {Red,Green} : set (size 2) of Colour(Red, Green)
+  Red : Colour(Red)
+  Green : Colour(Green)
+(pair in {(Red,Green),(Green,Red)}) : bool
+ pair : tuple (Colour, Colour)
+ {(Red,Green),(Green,Red)} : set (minSize 1, maxSize 2) of tuple (Colour(Red, Green), Colour(Green, Red))
+  (Red,Green) : tuple (Colour(Red), Colour(Green))
+   Red : Colour(Red)
+   Green : Colour(Green)
+  (Green,Red) : tuple (Colour(Green), Colour(Red))
+   Green : Colour(Green)
+   Red : Colour(Red)
+(colours in {{Red,Green},{Red,Yellow}}) : bool
+ colours : set (size 2) of Colour
+ {{Red,Green},{Red,Yellow}} : set (minSize 1, maxSize 2) of set of Colour(Red..Green)
+  {Red,Green} : set (size 2) of Colour(Red, Green)
+   Red : Colour(Red)
+   Green : Colour(Green)
+  {Red,Yellow} : set (size 2) of Colour(Red..Yellow)
+   Red : Colour(Red)
+   Yellow : Colour(Yellow)
+(|{c,Green}| >= 1) : bool
+ |{c,Green}| : int(1..2)
+  {c,Green} : set (minSize 1, maxSize 2) of Colour
+   c : Colour
+   Green : Colour(Green)
+ 1 : int(1)
