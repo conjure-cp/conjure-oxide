@@ -100,15 +100,16 @@ pub(super) fn split_symbolic_guards(
     (stripped, symbolic_guards)
 }
 
-/// The domain bound to substitute for a guarded-out element in a min/max skip operation: the
-/// return expression's own upper bound (for `min`) or lower bound (for `max`). Minion requires
-/// every decision variable to have a finite, bounded domain, so this is always expected to
-/// resolve; if it somehow doesn't, that's a genuine "can't expand this comprehension" failure
-/// (not a bug to hide), surfaced as a model-feature error rather than a panic.
+/// A guarded-out element must not decrease a minimum or increase a maximum.
 pub(super) fn min_max_skip_value(
     return_expression: &Expression,
-    want_max: bool,
-) -> Result<Literal, SolverError> {
+    operator: Option<ACOperatorKind>,
+) -> Result<Option<Literal>, SolverError> {
+    let bound = match operator {
+        Some(ACOperatorKind::Min) => Range::high,
+        Some(ACOperatorKind::Max) => Range::low,
+        _ => return Ok(None),
+    };
     let not_supported = || {
         SolverError::ModelFeatureNotSupported(format!(
             "min/max comprehension with a symbolic guard: could not determine a bounded domain \
@@ -124,12 +125,9 @@ pub(super) fn min_max_skip_value(
         })
         .ok_or_else(not_supported)?;
     let spanning = Range::spanning(&ranges);
-    let bound = if want_max {
-        spanning.high()
-    } else {
-        spanning.low()
-    };
-    Ok(Literal::Int(*bound.ok_or_else(not_supported)?))
+    Ok(Some(Literal::Int(
+        *bound(&spanning).ok_or_else(not_supported)?,
+    )))
 }
 
 /// Instantiates rewritten return expressions with quantified assignments.
@@ -152,15 +150,15 @@ pub(super) fn instantiate_return_expressions_from_values(
     // As in the native expander, the safe value to substitute for a guarded-out min/max element
     // must come from the return expression's *general* domain, computed once before any quantified
     // variable is bound to a concrete value.
-    let min_max_skip_value = match skip_operator {
-        Some(op @ (ACOperatorKind::Min | ACOperatorKind::Max)) if !symbolic_guards.is_empty() => {
-            let return_expression = return_expression_model.clone().into_single_expression();
-            Some(min_max_skip_value(
-                &return_expression,
-                op == ACOperatorKind::Max,
-            )?)
-        }
-        _ => None,
+    let min_max_skip_value = if symbolic_guards.is_empty()
+        || !matches!(
+            skip_operator,
+            Some(ACOperatorKind::Min | ACOperatorKind::Max)
+        ) {
+        None
+    } else {
+        let return_expression = return_expression_model.clone().into_single_expression();
+        min_max_skip_value(&return_expression, skip_operator)?
     };
 
     for value in values {
