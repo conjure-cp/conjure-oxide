@@ -32,13 +32,10 @@ pub fn expand_native(
     // to one concrete value per branch -- computing it later, from an already-narrowed branch's
     // own (possibly single-valued) result, would make the skip value equal to that one value
     // instead of a bound safe for every possible element, corrupting the guard.
-    let min_max_skip_value = match comprehension.skip_operator {
-        Some(op @ (ACOperatorKind::Min | ACOperatorKind::Max)) => Some(min_max_skip_value(
-            &comprehension.return_expression,
-            op == ACOperatorKind::Min,
-        )?),
-        _ => None,
-    };
+    let min_max_skip_value = min_max_skip_value(
+        &comprehension.return_expression,
+        comprehension.skip_operator,
+    )?;
     expand_qualifiers(
         &comprehension,
         0,
@@ -312,13 +309,13 @@ mod tests {
         let i_expr = atom_ref(i);
 
         assert_eq!(
-            min_max_skip_value(&i_expr, true).unwrap(),
-            Literal::Int(8),
+            min_max_skip_value(&i_expr, Some(ACOperatorKind::Min)).unwrap(),
+            Some(Literal::Int(8)),
             "min's skip value should be the upper bound"
         );
         assert_eq!(
-            min_max_skip_value(&i_expr, false).unwrap(),
-            Literal::Int(5),
+            min_max_skip_value(&i_expr, Some(ACOperatorKind::Max)).unwrap(),
+            Some(Literal::Int(5)),
             "max's skip value should be the lower bound"
         );
     }
