@@ -12,6 +12,7 @@ use conjure_cp::{
 use uniplate::Uniplate as _;
 
 use super::via_solver_common::{
+    concretise_resolved_reference_atoms, detach_comprehension_scopes,
     lift_machine_references_into_parent_scope, min_max_skip_value, simplify_expression,
     strip_guarded_safe_index_conditions,
 };
@@ -146,6 +147,15 @@ fn expand_nested_comprehensions(
     // -- `forAll blockLeft : int(1..exposedBlock-1)` inside `exists exposedBlock : ...`. Expanding
     // inside out would reach `blockLeft` while `exposedBlock` is still unbound.
     if let Expression::Comprehension(_, comprehension) = &expr {
+        // Expression generators are lowered by the collection rules.
+        if comprehension.qualifiers.iter().any(|qualifier| {
+            matches!(
+                qualifier,
+                ComprehensionQualifier::ExpressionGenerator { .. }
+            )
+        }) {
+            return Ok(expr);
+        }
         let results = expand_native(comprehension.as_ref().clone(), parent_symbols)?;
         return Ok(into_matrix_expr!(results));
     }
@@ -235,7 +245,7 @@ fn with_temporary_quantified_binding<T>(
 
 /// Returns `Ok(Some(bool))` for constant guards, `Ok(None)` for symbolic guards.
 fn evaluate_bool_guard(guard: &Expression) -> Result<Option<bool>, SolverError> {
-    let simplified = simplify_expression(guard.clone());
+    let simplified = simplify_expression(detach_comprehension_scopes(guard.clone()));
     match eval_constant(&simplified) {
         Some(Literal::Bool(value)) => Ok(Some(value)),
         Some(other) => Err(SolverError::ModelInvalid(format!(
@@ -243,16 +253,6 @@ fn evaluate_bool_guard(guard: &Expression) -> Result<Option<bool>, SolverError> 
         ))),
         None => Ok(None),
     }
-}
-
-fn concretise_resolved_reference_atoms(expr: Expression) -> Expression {
-    use uniplate::Biplate as _;
-    expr.transform_bi(&|atom: Atom| match atom {
-        Atom::Reference(reference) => reference
-            .resolve_constant()
-            .map_or_else(|| Atom::Reference(reference), Atom::Literal),
-        other => other,
-    })
 }
 
 #[cfg(test)]
