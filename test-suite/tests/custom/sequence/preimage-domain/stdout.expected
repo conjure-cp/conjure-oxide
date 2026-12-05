@@ -1,0 +1,30 @@
+(|preImage(sizedValues,target)| <= n) : bool
+ |preImage(sizedValues,target)| : int(0..)
+  preImage(sizedValues,target) : set (minSize 0) of int(1..n)
+   sizedValues : sequence (size n) of int(1..n)
+   target : int(1..n)
+ n : int(1..4)
+(|preImage(values,7)| >= 2) : bool
+ |preImage(values,7)| : int(2..4)
+  preImage(values,7) : set (minSize 2, maxSize 4) of int(1..4)
+   values : sequence (minSize 2, maxSize 4) of int(7)
+   7 : int(7)
+ 2 : int(2)
+(|preImage(distinctValues,2)| <= 1) : bool
+ |preImage(distinctValues,2)| : int(0..1)
+  preImage(distinctValues,2) : set (minSize 0, maxSize 1) of int(1..3)
+   distinctValues : sequence (maxSize 3, injective) of int(1..5)
+   2 : int(2)
+ 1 : int(1)
+(|preImage(emptyValues,7)| = 0) : bool
+ |preImage(emptyValues,7)| : int(0)
+  preImage(emptyValues,7) : set (size 0) of empty(int)
+   emptyValues : sequence (size 0) of int(7)
+   7 : int(7)
+ 0 : int(0)
+(|preImage(unboundedValues,2)| >= 0) : bool
+ |preImage(unboundedValues,2)| : int(0..)
+  preImage(unboundedValues,2) : set (minSize 0) of int(1..)
+   unboundedValues : sequence  of int(1..5)
+   2 : int(2)
+ 0 : int(0)
