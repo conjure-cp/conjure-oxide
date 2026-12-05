@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, hash_map::Entry},
     sync::{Arc, RwLock},
 };
 
@@ -7,7 +7,7 @@ use crate::types::matrix::try_lower_const_unsafe_index_matrix_components;
 use conjure_cp::{
     ast::{
         Atom, DecisionVariable, DeclarationKind, DeclarationPtr, Expression, GroundDomain, Literal,
-        Metadata, Model, Name, Range, Reference, SymbolTable,
+        Metadata, Model, Name, Range, Reference, SymbolTable, SymbolTablePtr,
         ac_operators::ACOperatorKind,
         comprehension::{Comprehension, ComprehensionQualifier},
         eval_constant, run_partial_evaluator,
@@ -24,7 +24,7 @@ use conjure_cp::{
     settings::{Rewriter, SolverFamily, with_compact_heuristic, with_solver_family},
     solver::SolverError,
 };
-use uniplate::{Biplate as _, Uniplate as _};
+use uniplate::{Biplate, Uniplate as _};
 
 use super::expand_via_solver;
 
@@ -419,8 +419,115 @@ fn guard_targets_safe_index_index(guard: &Expression, expr: &Expression) -> bool
     })
 }
 
-fn concretise_resolved_reference_atoms(expr: Expression) -> Expression {
-    expr.transform_bi(&|atom: Atom| match atom {
+/// Copies nested comprehension scopes before instantiating an enclosing assignment.
+///
+/// DeclarationPtr traversal reconstructs declarations in place. Without fresh local
+/// declarations, concretising a nested collection generator changes the template used
+/// for every subsequent outer assignment. Preserve aliases within this copy, while
+/// retaining references to decisions and other declarations outside these scopes.
+pub(super) fn detach_comprehension_scopes(expr: Expression) -> Expression {
+    if !expr.any_expression(|expression| matches!(expression, Expression::Comprehension(_, _))) {
+        return expr;
+    }
+
+    let mut tables: HashMap<ObjId, SymbolTablePtr> = HashMap::new();
+    let mut declarations = HashMap::new();
+    let mut original_declarations = Vec::new();
+    // Allocate every local copy before rebinding references between nested scopes.
+    let mut pending = Biplate::<Comprehension>::children_bi(&expr);
+    while let Some(comprehension) = pending.pop_front() {
+        pending.extend(Biplate::<Comprehension>::children_bi(
+            &comprehension.return_expression,
+        ));
+        for qualifier in &comprehension.qualifiers {
+            if let ComprehensionQualifier::Condition(condition) = qualifier {
+                pending.extend(Biplate::<Comprehension>::children_bi(condition));
+            }
+        }
+        let Entry::Vacant(entry) = tables.entry(comprehension.symbols.id()) else {
+            continue;
+        };
+        entry.insert(comprehension.symbols.detach());
+        for (_, original) in comprehension.symbols().iter_local() {
+            if let Entry::Vacant(entry) = declarations.entry(original.id()) {
+                entry.insert(original.clone().detach());
+                if let DeclarationKind::QuantifiedExpr(source) = &*original.kind() {
+                    pending.extend(Biplate::<Comprehension>::children_bi(source));
+                }
+                original_declarations.push(original.clone());
+            }
+        }
+    }
+    let rebind = |declaration: DeclarationPtr| {
+        declarations
+            .get(&declaration.id())
+            .cloned()
+            .unwrap_or(declaration)
+    };
+    for original in original_declarations {
+        let kind = match original.kind().clone() {
+            DeclarationKind::QuantifiedExpr(source) => DeclarationKind::QuantifiedExpr(
+                rebind_comprehension_references(source, &tables, &declarations),
+            ),
+            kind => kind.descend_bi(&rebind),
+        };
+        let mut detached = declarations[&original.id()].clone();
+        let _ = detached.replace_kind(kind);
+    }
+    for table in tables.values() {
+        let mut table = table.write();
+        for (_, declaration) in table.iter_local_mut() {
+            *declaration = rebind(declaration.clone());
+        }
+        let parent = table.parent_mut_unchecked();
+        if let Some(original) = parent
+            && let Some(detached) = tables.get(&original.id())
+        {
+            *parent = Some(detached.clone());
+        }
+    }
+    rebind_comprehension_references(expr, &tables, &declarations)
+}
+
+/// Expression's DeclarationPtr traversal treats a comprehension as opaque. Rebind
+/// its body and qualifier pointers explicitly, including conditions that open scopes.
+fn rebind_comprehension_references(
+    expr: Expression,
+    tables: &HashMap<ObjId, SymbolTablePtr>,
+    declarations: &HashMap<ObjId, DeclarationPtr>,
+) -> Expression {
+    let rebind = |declaration: DeclarationPtr| {
+        declarations
+            .get(&declaration.id())
+            .cloned()
+            .unwrap_or(declaration)
+    };
+    let expr = expr.descend_bi(&|mut comprehension: Comprehension| {
+        comprehension.symbols = tables[&comprehension.symbols.id()].clone();
+        comprehension.return_expression =
+            rebind_comprehension_references(comprehension.return_expression, tables, declarations);
+        comprehension.qualifiers = comprehension
+            .qualifiers
+            .into_iter()
+            .map(|qualifier| match qualifier {
+                ComprehensionQualifier::Generator { ptr } => {
+                    ComprehensionQualifier::Generator { ptr: rebind(ptr) }
+                }
+                ComprehensionQualifier::ExpressionGenerator { ptr } => {
+                    ComprehensionQualifier::ExpressionGenerator { ptr: rebind(ptr) }
+                }
+                ComprehensionQualifier::Condition(condition) => ComprehensionQualifier::Condition(
+                    rebind_comprehension_references(condition, tables, declarations),
+                ),
+            })
+            .collect();
+        comprehension
+    });
+    expr.descend_bi(&rebind)
+}
+
+pub(super) fn concretise_resolved_reference_atoms(expr: Expression) -> Expression {
+    detach_comprehension_scopes(expr).transform_bi(&|atom: Atom| match atom {
         Atom::Reference(reference) => reference
             .resolve_constant()
             .map_or_else(|| Atom::Reference(reference), Atom::Literal),
