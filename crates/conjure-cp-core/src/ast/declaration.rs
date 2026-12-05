@@ -280,10 +280,7 @@ impl DeclarationPtr {
     pub fn new_quantified(name: Name, domain: DomainPtr) -> DeclarationPtr {
         DeclarationPtr::new(
             name,
-            DeclarationKind::Quantified(Quantified {
-                domain,
-                generator: None,
-            }),
+            DeclarationKind::Quantified(Quantified::new(domain, None)),
         )
     }
 
@@ -291,10 +288,7 @@ impl DeclarationPtr {
     ///
     /// This is used in comprehensions to refer to a quantified variable that is already defined using a generator.
     pub fn new_quantified_from_generator(decl: &DeclarationPtr) -> Option<DeclarationPtr> {
-        let kind = DeclarationKind::Quantified(Quantified {
-            domain: decl.domain()?,
-            generator: Some(decl.clone()),
-        });
+        let kind = DeclarationKind::Quantified(Quantified::new(decl.domain()?, Some(decl.clone())));
         Some(DeclarationPtr::new(decl.name().clone(), kind))
     }
 
@@ -1219,6 +1213,11 @@ pub struct Quantified {
 }
 
 impl Quantified {
+    /// A quantified variable with its domain and optional backing generator.
+    pub fn new(domain: DomainPtr, generator: Option<DeclarationPtr>) -> Self {
+        Self { domain, generator }
+    }
+
     pub fn domain(&self) -> &DomainPtr {
         &self.domain
     }

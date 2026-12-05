@@ -466,6 +466,21 @@ pub(super) fn detach_comprehension_scopes(expr: Expression) -> Expression {
     };
     for original in original_declarations {
         let kind = match original.kind().clone() {
+            DeclarationKind::Quantified(q) => {
+                let domain = if q.domain().as_ground().is_some() {
+                    q.domain().clone()
+                } else {
+                    super::replace_declaration_ptrs_in_domain(
+                        q.domain().clone(),
+                        &declarations,
+                        &HashMap::new(),
+                    )
+                };
+                DeclarationKind::Quantified(conjure_cp::ast::declaration::Quantified::new(
+                    domain,
+                    q.generator().cloned().map(rebind),
+                ))
+            }
             DeclarationKind::QuantifiedExpr(source) => DeclarationKind::QuantifiedExpr(
                 rebind_comprehension_references(source, &tables, &declarations),
             ),
