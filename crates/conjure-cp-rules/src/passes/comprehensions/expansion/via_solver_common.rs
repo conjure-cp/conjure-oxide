@@ -531,6 +531,14 @@ fn temporarily_bind_quantified_vars_to_values(
         .iter()
         .flat_map(uniplate::Biplate::<DeclarationPtr>::universe_bi)
     {
+        // A spelling match is only a fallback for earlier quantified declarations.
+        // Decisions and lettings can have the same name in an enclosing scope.
+        if !matches!(
+            &*decl.kind(),
+            DeclarationKind::Quantified(_) | DeclarationKind::QuantifiedExpr(_)
+        ) {
+            continue;
+        }
         let name = decl.name().clone();
         let Some(lit) = values.get(&name) else {
             continue;

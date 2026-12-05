@@ -6,8 +6,8 @@ use std::{
 
 use conjure_cp::{
     ast::{
-        Atom, DeclarationPtr, Expression, Metadata, Model, Moo, Name, Reference, ReturnType,
-        SymbolTable, Typeable as _,
+        Atom, DeclarationKind, DeclarationPtr, Expression, Metadata, Model, Moo, Name, Reference,
+        ReturnType, SymbolTable, Typeable as _,
         ac_operators::ACOperatorKind,
         comprehension::{Comprehension, ComprehensionQualifier},
         serde::HasId as _,
@@ -131,18 +131,18 @@ fn prepare_ac_generator_model(
     let mut generator_model = comprehension.to_generator_model();
     detach_symbols(&mut generator_model);
 
-    let return_expression = comprehension.return_expression.clone();
-    if contains_comprehension(&return_expression) {
-        // A nested comprehension may have generator domains depending on variables this model is
-        // still solving for. It is expanded later, once those variables have concrete bindings.
+    let quantified_vars: BTreeSet<_> = comprehension.quantified_vars().into_iter().collect();
+    if requires_plain_expansion(
+        &comprehension.return_expression,
+        &generator_model.symbols(),
+        &quantified_vars,
+    ) {
         return (generator_model, false);
     }
-
-    let quantified_vars: BTreeSet<_> = comprehension.quantified_vars().into_iter().collect();
     let constraint = {
         let mut symtab = generator_model.symbols_mut();
         derive_return_expression_constraint(
-            return_expression,
+            comprehension.return_expression.clone(),
             &mut symtab,
             &quantified_vars,
             &ac_operator,
@@ -160,12 +160,50 @@ fn prepare_ac_generator_model(
     (generator_model, useful)
 }
 
-/// True iff `expr` contains a comprehension.
-///
-/// Comprehensions are leaves of the traversal, so this finds nested ones without descending into
-/// their own scopes.
-fn contains_comprehension(expr: &Expression) -> bool {
-    expr.any_expression(|subexpr| matches!(subexpr, Expression::Comprehension(_, _)))
+/// Skip return-value pruning for nested comprehensions or aliases to shadowed declarations.
+fn requires_plain_expansion(
+    expr: &Expression,
+    symbols: &SymbolTable,
+    quantified_vars: &BTreeSet<Name>,
+) -> bool {
+    let mut pending = Vec::new();
+    let mut visited = BTreeSet::new();
+    let mut inspect = |body: &Expression, pending: &mut Vec<Reference>| {
+        body.any_expression(|part| match part {
+            Expression::Comprehension(_, _) => true,
+            Expression::Atomic(_, Atom::Reference(reference)) => {
+                if !visited.insert(reference.id()) {
+                    return false;
+                }
+                let name = reference.name();
+                if quantified_vars.contains(&*name)
+                    && let Some(local) = symbols.lookup_local(&name)
+                    && !refers_to_local(reference, &local)
+                {
+                    return true;
+                }
+                pending.push(reference.clone());
+                false
+            }
+            _ => false,
+        })
+    };
+    if inspect(expr, &mut pending) {
+        return true;
+    }
+    while let Some(reference) = pending.pop() {
+        if reference.with_resolved_expression(|body| inspect(body, &mut pending)) == Some(true) {
+            return true;
+        }
+    }
+    false
+}
+
+/// A quantified declaration can also be referenced through its original generator.
+fn refers_to_local(reference: &Reference, local: &DeclarationPtr) -> bool {
+    local.id() == reference.id()
+        || matches!(&*local.kind(), DeclarationKind::Quantified(q)
+            if q.generator().is_some_and(|generator| generator.id() == reference.id()))
 }
 
 /// Eliminate all references to non-quantified variables by introducing dummy variables, then
@@ -381,8 +419,12 @@ fn localise_non_local_references_shallow(expr: Expression, symtab: &mut SymbolTa
 
         let reference_name = reference.name().clone();
 
-        // Already local to this temporary generator model.
-        if symtab.borrow().lookup_local(&reference_name).is_some() {
+        // A shadowed outer declaration is not local merely because its spelling matches.
+        if symtab
+            .borrow()
+            .lookup_local(&reference_name)
+            .is_some_and(|local| refers_to_local(&reference, &local))
+        {
             return Atom::Reference(reference);
         }
 
