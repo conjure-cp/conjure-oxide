@@ -298,7 +298,8 @@ impl SolverAdaptor for Smt {
         callback: SolverCallback,
         _: private::Internal,
     ) -> Result<SolveSuccess, SolverError> {
-        let solver_send = self.solver_inst.synchronized();
+        // Transfer only the model assertions. Translating the solver also copies its tactics.
+        let assertions_send = self.solver_inst.get_assertions().as_slice().synchronized();
         let store_send = self.store.synchronized();
         let dominance_expression = self.dominance_expression.clone();
         let dominance_model_template = self.dominance_model_template.clone();
@@ -309,7 +310,10 @@ impl SolverAdaptor for Smt {
         // Apply config when getting solutions
         let (search_status, final_z3_time) =
             with_z3_config(&self.solver_cfg, move || -> Result<_, SolverError> {
-                let solver = solver_send.recover();
+                let solver = Solver::new();
+                for assertion in assertions_send.recover() {
+                    solver.assert(assertion);
+                }
                 let mut solver_params = Params::new();
                 solver_params.set_u32("random_seed", solver_seed);
                 solver.set_params(&solver_params);
