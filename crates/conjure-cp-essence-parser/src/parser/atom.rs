@@ -14,8 +14,8 @@ use crate::util::{TypecheckingContext, named_children};
 use crate::{field, named_child};
 
 use conjure_cp_core::ast::{
-    Atom, DeclarationKind, DeclarationPtr, Expression, GroundDomain, Literal, Metadata, Moo, Name,
-    ReturnType, Typeable,
+    AbstractLiteral, Atom, DeclarationKind, DeclarationPtr, Expression, GroundDomain, Literal,
+    Metadata, Moo, Name, ReturnType, Typeable,
 };
 
 use tree_sitter::Node;
@@ -172,10 +172,27 @@ fn parse_flatten(
     let Some(expr_node) = field!(recover, ctx, node, "expression") else {
         return Ok(None);
     };
-    // TODO: verify the atom is a matrix
-    let Some(expr) = parse_atom(ctx, &expr_node)? else {
+    // For a full flatten, the enclosing operator constrains the leaves, not the rows.
+    let inner_context = ctx.inner_typechecking_context;
+    let expected_leaf =
+        expected_scalar_type(inner_context).filter(|_| node.child_by_field_name("depth").is_none());
+    if expected_leaf.is_some() {
+        ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+    }
+    let parsed = parse_atom(ctx, &expr_node);
+    ctx.inner_typechecking_context = inner_context;
+    let Some(expr) = parsed? else {
         return Ok(None);
     };
+    if let Some(expected) = expected_leaf
+        && let Some(actual) = mismatched_flatten_leaf(&expr, &expected)
+    {
+        ctx.record_error(RecoverableParseError::new(
+            format!("Expected {expected} elements in flatten, got {actual}"),
+            Some(expr_node.range()),
+        ));
+        return Ok(None);
+    }
 
     if let Some(depth_node) = node.child_by_field_name("depth") {
         let Some(depth) = parse_int(ctx, &depth_node) else {
@@ -195,6 +212,20 @@ fn parse_flatten(
             Moo::new(expr),
         )))
     }
+}
+
+/// Checks each literal row, including rows whose first element has the expected type.
+fn mismatched_flatten_leaf(expr: &Expression, expected: &ReturnType) -> Option<ReturnType> {
+    if let Expression::AbstractLiteral(_, AbstractLiteral::Matrix(elements, _)) = expr {
+        return elements
+            .iter()
+            .find_map(|element| mismatched_flatten_leaf(element, expected));
+    }
+    let mut actual = expr.return_type();
+    while let ReturnType::Matrix(inner) = actual {
+        actual = *inner;
+    }
+    (actual != *expected && actual != ReturnType::Unknown).then_some(actual)
 }
 
 fn parse_table(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>, FatalParseError> {

@@ -1,4 +1,6 @@
-use conjure_cp::ast::{Expression as Expr, ReturnType, SymbolTable, Typeable};
+use conjure_cp::ast::{
+    AbstractLiteral, Atom, Expression as Expr, Literal, ReturnType, SymbolTable, Typeable, matrix,
+};
 use conjure_cp::into_matrix_expr;
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
@@ -6,7 +8,8 @@ use conjure_cp::rule_engine::{
 
 /// `flatten([[a, b], [c, d]])` ~~> `[a, b, c, d]`.
 ///
-/// Handles a flatten whose argument is written out as a matrix literal.
+/// Handles a flatten whose argument is written out as a matrix literal. Constant-folded
+/// literal rows are included: their literal elements are materialised as expressions.
 /// [`flatten_matrix_components`](super::components) covers a reference carrying the
 /// `MatrixComponents` representation; without this rule a `sum(flatten(...))` over literal rows
 /// survives to the solver adaptor, which has no atomic expression to load.
@@ -17,42 +20,51 @@ fn flatten_matrix_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     };
 
-    let elements = matrix.unwrap_list_ref().ok_or(RuleNotApplicable)?;
-
-    // Only worth doing when there is a nested level to remove; a flat literal is already flat.
-    if !elements
-        .iter()
-        .any(|element| element.unwrap_list_ref().is_some())
-    {
+    let matrix = without_annotations(matrix);
+    let nested = match matrix {
+        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(rows, _)) => rows
+            .iter()
+            .any(|row| without_annotations(row).is_matrix_literal()),
+        Expr::Atomic(
+            _,
+            Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Matrix(rows, _))),
+        ) => rows
+            .iter()
+            .any(|row| matches!(row, Literal::AbstractLiteral(AbstractLiteral::Matrix(..)))),
+        _ => false,
+    };
+    if !nested {
         return Err(RuleNotApplicable);
     }
 
     let mut flat_values = Vec::new();
-    for element in elements {
-        collect_matrix_literal_leaves(element, &mut flat_values).ok_or(RuleNotApplicable)?;
-    }
-
+    collect_matrix_literal_leaves(matrix, &mut flat_values).ok_or(RuleNotApplicable)?;
     Ok(RuleEffect::pure(into_matrix_expr![flat_values]))
 }
 
-/// Appends the leaves of nested matrix literals to `leaves`, in index order.
-///
-/// Returns `None` if a leaf is itself matrix-valued without being written out as a literal, such
-/// as a reference to a matrix: there is nothing to flatten it into here, and treating it as a leaf
-/// would leave a nested matrix behind.
+fn without_annotations(mut expr: &Expr) -> &Expr {
+    while let Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) = expr {
+        expr = inner;
+    }
+    expr
+}
+
+/// Appends literal matrix leaves in row-major order. A matrix reference has no literal leaves.
 fn collect_matrix_literal_leaves(expr: &Expr, leaves: &mut Vec<Expr>) -> Option<()> {
-    match expr.unwrap_list_ref() {
-        Some(elements) => {
+    match without_annotations(expr) {
+        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(elements, _)) => {
             for element in elements {
                 collect_matrix_literal_leaves(element, leaves)?;
             }
         }
-        None => {
-            if matches!(expr.return_type(), ReturnType::Matrix(_)) {
-                return None;
-            }
-            leaves.push(expr.clone());
+        Expr::Atomic(
+            _,
+            Atom::Literal(Literal::AbstractLiteral(row @ AbstractLiteral::Matrix(..))),
+        ) => {
+            leaves.extend(matrix::flatten(row).cloned().map(Expr::from));
         }
+        _ if matches!(expr.return_type(), ReturnType::Matrix(_)) => return None,
+        _ => leaves.push(expr.clone()),
     }
     Some(())
 }
