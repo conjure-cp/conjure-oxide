@@ -426,10 +426,10 @@ impl AbstractLiteral<Expression> {
                     .collect::<Option<Vec<_>>>()?;
                 let item_domain = union_item_domains(item_domains, "matrix")?;
 
-                // A literal row already carries its inner indices, including after constant folding.
-                // A matrix-valued expression can itself be the element of a matrix.
+                // Combine the dimensions of literal rows, including constant-folded rows.
+                // A lookup over matrix-valued expressions selects a whole matrix element.
                 let mut indices = vec![index.clone()];
-                if items.first()?.is_matrix_literal() {
+                if items.iter().all(Expression::is_matrix_literal) {
                     let (element, row_indices) = item_domain.as_matrix()?;
                     indices.extend(row_indices);
                     Some(Domain::matrix(element, indices))
