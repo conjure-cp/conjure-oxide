@@ -1,0 +1,63 @@
+name: Prune expired PR reports
+
+on:
+  schedule:
+    - cron: '24 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  pull-requests: read
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: conjure-oxide-reports-deploy
+      queue: max
+    steps:
+    - name: Create reports app token
+      id: reports-token
+      uses: actions/create-github-app-token@v3
+      with:
+        client-id: ${{ secrets.CONJURE_BOT_ID }}
+        private-key: ${{ secrets.CONJURE_BOT_PRIVATE_KEY }}
+        owner: ${{ github.repository_owner }}
+        repositories: conjure-oxide-reports
+        permission-contents: write
+
+    - name: Remove previews 30 days after closure
+      uses: actions/github-script@v9
+      with:
+        github-token: ${{ steps.reports-token.outputs.token }}
+        script: |
+          const reports = {owner: context.repo.owner, repo: 'conjure-oxide-reports'};
+          const git = github.rest.git;
+          const {data: ref} = await git.getRef({...reports, ref: 'heads/main'});
+          const {data: head} = await git.getCommit({...reports, commit_sha: ref.object.sha});
+          const getTree = async sha => {
+            const {data} = await git.getTree({...reports, tree_sha: sha});
+            if (data.truncated) throw new Error('Incomplete Git tree');
+            return data.tree;
+          };
+          const root = await getTree(head.tree.sha);
+          const previews = root.find(entry => entry.path === 'pr' && entry.type === 'tree');
+          if (!previews) return;
+
+          const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+          const expired = [];
+          for (const entry of await getTree(previews.sha)) {
+            if (entry.type !== 'tree' || !/^[1-9][0-9]*$/.test(entry.path)) continue;
+            const {data: pr} = await github.rest.pulls.get({
+              ...context.repo, pull_number: Number(entry.path)
+            });
+            if (pr.state === 'closed' && Date.parse(pr.closed_at) <= cutoff) {
+              expired.push({path: 'pr/' + entry.path, type: 'tree', mode: '040000', sha: null});
+            }
+          }
+          if (!expired.length) return;
+          const {data: tree} = await git.createTree({...reports, base_tree: head.tree.sha, tree: expired});
+          const {data: commit} = await git.createCommit({
+            ...reports, message: 'Remove expired PR previews', tree: tree.sha, parents: [head.sha]
+          });
+          await git.updateRef({...reports, ref: 'heads/main', sha: commit.sha, force: false});
+          core.info('Removed ' + expired.map(entry => entry.path).join(', '));
