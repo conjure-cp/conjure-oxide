@@ -11,7 +11,7 @@ use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::diagnostics::source_map::{HoverInfo, span_with_hover};
 use crate::errors::{FatalParseError, RecoverableParseError};
 use crate::parser::keyword_checks::is_keyword_identifier;
-use conjure_cp_core::ast::{DomainPtr, Name, ReturnType, Typeable};
+use conjure_cp_core::ast::{DomainPtr, Name};
 
 /// Parsed find / findAux declarations and whether they are auxiliary.
 pub struct ParsedFindStatement {
@@ -101,19 +101,6 @@ pub fn parse_declaration_statement(
     let Some(domain) = parse_domain(ctx, domain_node)? else {
         return Ok(vars);
     };
-
-    if matches!(symbol_kind, SymbolKind::FindVar)
-        && matches!(domain.return_type(), ReturnType::MSet(_))
-        && !domain.has_finite_bounds()
-    {
-        ctx.record_error(RecoverableParseError::new(
-            format!(
-                "Multiset decision variable domain must be finite: {}",
-                &ctx.source_code[domain_node.byte_range()]
-            ),
-            Some(domain_node.range()),
-        ));
-    }
 
     let Some(variable_list) = field!(recover, ctx, statement_node, "variables") else {
         return Ok(vars);
