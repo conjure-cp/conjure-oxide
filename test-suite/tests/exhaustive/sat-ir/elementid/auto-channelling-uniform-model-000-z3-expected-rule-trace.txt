@@ -256,24 +256,6 @@ SafeIndex([j#bv_1,SafeIndex([3,1,2;int(1..3)],[j#bv_1]);int(1..)],[sum([toInt(__
 
 --
 
-SafeIndex([0,1;int(1..2)],[j#bv_1])
-   ~~> matrix_to_list ([("Base", 1998)])
-SafeIndex([0,1;int(1..)],[j#bv_1])
-
---
-
-SafeIndex([3,1,2;int(1..3)],[j#bv_1])
-   ~~> matrix_to_list ([("Base", 1998)])
-SafeIndex([3,1,2;int(1..)],[j#bv_1])
-
---
-
-__inDomain(i#bv_1,int(-2, 3))
-   ~~> flatten_indomain ([("Smt", 1000)])
-or([i#bv_1 = -2,i#bv_1 = 3;int(1..)])
-
---
-
 __inDomain(j#bv_1,int(1..2))
    ~~> flatten_indomain ([("Smt", 1000)])
 or([and([j#bv_1 >= 1,j#bv_1 <= 2;int(1..)]);int(1..)])
@@ -283,6 +265,12 @@ or([and([j#bv_1 >= 1,j#bv_1 <= 2;int(1..)]);int(1..)])
 or([and([j#bv_1 >= 1,j#bv_1 <= 2;int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
 and([j#bv_1 >= 1,j#bv_1 <= 2;int(1..)])
+
+--
+
+__inDomain(i#bv_1,int(-2, 3))
+   ~~> flatten_indomain ([("Smt", 1000)])
+or([i#bv_1 = -2,i#bv_1 = 3;int(1..)])
 
 --
 
@@ -316,7 +304,7 @@ find m#array_1#bv_1: matrix indexed by [int(-2, 3)] of int(10, 20)
 such that
 
 y#bv_1 = SafeIndex([i#bv_1,SafeIndex(m#array_1#bv_1,[i#bv_1]);int(1..)],[sum([toInt(or([i#bv_1 = -2,i#bv_1 = 3;int(1..)])),1;int(1..)])]),
-r = (SafeIndex([j#bv_1,SafeIndex([3,1,2;int(1..)],[j#bv_1]);int(1..)],[sum([toInt(and([j#bv_1 >= 1,j#bv_1 <= 3;int(1..)])),1;int(1..)])]) = 3),
-b#bv_1 = SafeIndex([j#bv_1,SafeIndex([0,1;int(1..)],[j#bv_1]);int(1..)],[sum([toInt(and([j#bv_1 >= 1,j#bv_1 <= 2;int(1..)])),1;int(1..)])]),
+r = (SafeIndex([j#bv_1,SafeIndex([3,1,2;int(1..3)],[j#bv_1]);int(1..)],[sum([toInt(and([j#bv_1 >= 1,j#bv_1 <= 3;int(1..)])),1;int(1..)])]) = 3),
+b#bv_1 = SafeIndex([j#bv_1,SafeIndex([0,1;int(1..2)],[j#bv_1]);int(1..)],[sum([toInt(and([j#bv_1 >= 1,j#bv_1 <= 2;int(1..)])),1;int(1..)])]),
 true
 

@@ -550,6 +550,15 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
         Expr::In(_, a, b) => {
             let member = eval_constant(a)?;
             let collection = eval_constant(b)?;
+            if let Lit::AbstractLiteral(AbstractLiteral::Relation(rows)) = &collection {
+                let Lit::AbstractLiteral(AbstractLiteral::Tuple(items)) = &member else {
+                    return None;
+                };
+                return Some(Lit::Bool(
+                    rows.iter()
+                        .any(|row| super::literals::literal_slice_cmp(row, items).is_eq()),
+                ));
+            }
             let values = generator_values_from_constant_collection(&collection)?;
             Some(Lit::Bool(values.iter().any(|value| {
                 value.essence_cmp(&member) == CmpOrdering::Equal
@@ -1658,6 +1667,37 @@ mod tests {
         );
 
         assert_eq!(eval_constant(&membership), Some(Lit::Bool(true)));
+    }
+
+    #[test]
+    fn function_equality_and_relation_membership_ignore_mapping_order() {
+        let function = |pairs: &[(i32, i32)]| {
+            Lit::AbstractLiteral(AbstractLiteral::Function(
+                pairs.iter().map(|&(k, v)| (k.into(), v.into())).collect(),
+            ))
+        };
+        let original = function(&[(1, 2), (3, 4)]);
+        let relation =
+            Lit::AbstractLiteral(AbstractLiteral::Relation(vec![vec![original.clone()]]));
+        for (candidate, expected) in [
+            (function(&[(3, 4), (1, 2)]), true),
+            (function(&[(3, 2), (1, 4)]), false),
+            (function(&[(1, 2)]), false),
+        ] {
+            let eq = Expr::Eq(
+                Metadata::new(),
+                Moo::new(original.clone().into()),
+                Moo::new(candidate.clone().into()),
+            );
+            let tuple = Lit::AbstractLiteral(AbstractLiteral::Tuple(vec![candidate]));
+            let membership = Expr::In(
+                Metadata::new(),
+                Moo::new(tuple.into()),
+                Moo::new(relation.clone().into()),
+            );
+            assert_eq!(eval_constant(&eq), Some(Lit::Bool(expected)));
+            assert_eq!(eval_constant(&membership), Some(Lit::Bool(expected)));
+        }
     }
 
     #[test]
