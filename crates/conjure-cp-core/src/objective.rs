@@ -1,16 +1,19 @@
 //! Normalisation of optimisation objectives before rewriting.
 
 use crate::ast::{Atom, Expression, Metadata, Model, Moo, Reference};
-use crate::bug;
+use crate::rule_engine::RewriteError;
 
 /// Introduces an auxiliary find variable for an objective that is not a find reference,
 /// and links it with an auxiliary declaration constraint.
 ///
 /// Objectives that already refer to find variables (for example `minimising z`) are unchanged.
 /// Only the objective's head alias chain is followed; its operands retain their references.
-pub fn introduce_objective_auxiliary(mut model: Model) -> Model {
+///
+/// # Errors
+/// Returns an error when the objective's domain cannot be inferred before lowering.
+pub fn introduce_objective_auxiliary(mut model: Model) -> Result<Model, RewriteError> {
     let Some(objective) = model.objective.as_ref() else {
-        return model;
+        return Ok(model);
     };
 
     let mut expr = objective.expression.clone();
@@ -28,14 +31,12 @@ pub fn introduce_objective_auxiliary(mut model: Model) -> Model {
             .as_mut()
             .expect("objective is present")
             .expression = expr;
-        return model;
+        return Ok(model);
     }
 
-    let Some(domain) = expr.domain_of() else {
-        bug!(
-            "objective expression has no domain and could not be introduced as an auxiliary variable: {expr}"
-        );
-    };
+    let domain = expr
+        .domain_of()
+        .ok_or_else(|| RewriteError::ObjectiveDomainUnavailable(expr.to_string()))?;
 
     let mut symbols = model.symbols().clone();
     let decl = symbols.gen_find_auxiliary(&domain);
@@ -51,5 +52,5 @@ pub fn introduce_objective_auxiliary(mut model: Model) -> Model {
         .expect("objective should still be present")
         .expression = aux_reference;
 
-    model
+    Ok(model)
 }

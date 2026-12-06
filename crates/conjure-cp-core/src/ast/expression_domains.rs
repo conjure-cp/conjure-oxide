@@ -402,26 +402,16 @@ fn sum_domain_for_comprehension(expr: &Expression) -> Option<DomainPtr> {
         return None;
     };
     let comp = comp.as_ref();
-    let resolved = comp.return_expression.domain_of()?.resolve().ok()?;
-    let GroundDomain::Int(return_ranges, _) = resolved.as_ref() else {
-        return None;
-    };
-    let (term_min, term_max) = range_vec_bounds_i32(return_ranges)?;
-
-    let mut term_count = 1i64;
+    let mut term_count = 1u64;
+    let mut guarded = false;
     for qual in &comp.qualifiers {
         match qual {
             ComprehensionQualifier::Generator { ptr } => {
                 let count = ptr.domain()?.resolve().ok()?.length().ok()?;
-                term_count = term_count.saturating_mul(count as i64);
-                if term_count > i32::MAX as i64 {
-                    return None;
-                }
+                term_count = term_count.saturating_mul(count);
             }
-            ComprehensionQualifier::Condition(_)
-            | ComprehensionQualifier::ExpressionGenerator { .. } => {
-                return None;
-            }
+            ComprehensionQualifier::Condition(_) => guarded = true,
+            ComprehensionQualifier::ExpressionGenerator { .. } => return None,
         }
     }
 
@@ -429,7 +419,17 @@ fn sum_domain_for_comprehension(expr: &Expression) -> Option<DomainPtr> {
         return Some(Domain::int(vec![Range::Single(0)]));
     }
 
-    let n = term_count as i32;
+    let resolved = comp.return_expression.domain_of()?.resolve().ok()?;
+    let GroundDomain::Int(return_ranges, _) = resolved.as_ref() else {
+        return None;
+    };
+    let (mut term_min, mut term_max) = range_vec_bounds_i32(return_ranges)?;
+    if guarded {
+        // A binding rejected by any guard contributes zero to the sum.
+        term_min = term_min.min(0);
+        term_max = term_max.max(0);
+    }
+    let n = i32::try_from(term_count).ok()?;
     let sum_min = n.saturating_mul(term_min);
     let sum_max = n.saturating_mul(term_max);
     if sum_min == sum_max {

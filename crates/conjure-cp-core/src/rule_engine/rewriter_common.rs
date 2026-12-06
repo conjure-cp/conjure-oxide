@@ -393,6 +393,8 @@ pub(crate) fn try_rewrite_value_letting_once<O: RuleAttemptObserver>(
 /// Represents errors that can occur during the model rewriting process.
 #[derive(Debug, Error)]
 pub enum RewriteError {
+    #[error("Could not infer a domain for the optimisation objective: {0}")]
+    ObjectiveDomainUnavailable(String),
     #[error("{0}")]
     UniformRepresentation(String),
     #[error("Error resolving rules {0}")]
