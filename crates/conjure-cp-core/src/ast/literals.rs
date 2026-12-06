@@ -419,45 +419,23 @@ impl AbstractLiteral<Expression> {
                 ))
             }
 
-            AbstractLiteral::Matrix(items, _) => {
+            AbstractLiteral::Matrix(items, index) => {
                 let item_domains = items
                     .iter()
-                    .map(|x| x.domain_of())
-                    .collect::<Option<Vec<DomainPtr>>>()?;
+                    .map(Expression::domain_of)
+                    .collect::<Option<Vec<_>>>()?;
+                let item_domain = union_item_domains(item_domains, "matrix")?;
 
-                // union all item domains together
-                let mut item_domain = union_item_domains(item_domains, "matrix")?;
-
-                let mut new_index_domain = vec![];
-
-                // flatten index domains of n-d matrix into list
-                let mut matrix = self;
-                while let AbstractLiteral::Matrix(elems, idx) = matrix {
-                    bug_assert!(
-                        idx.as_matrix().is_none(),
-                        "n-dimensional matrix literals should be represented as a matrix inside a matrix, got {idx}"
-                    );
-                    new_index_domain.push(idx.clone());
-                    let Some(Expression::AbstractLiteral(_, inner @ AbstractLiteral::Matrix(..))) =
-                        elems.first()
-                    else {
-                        break;
-                    };
-                    matrix = inner;
+                // A literal row already carries its inner indices, including after constant folding.
+                // A matrix-valued expression can itself be the element of a matrix.
+                let mut indices = vec![index.clone()];
+                if items.first()?.is_matrix_literal() {
+                    let (element, row_indices) = item_domain.as_matrix()?;
+                    indices.extend(row_indices);
+                    Some(Domain::matrix(element, indices))
+                } else {
+                    Some(Domain::matrix(item_domain, indices))
                 }
-                // Each flattened literal dimension has already contributed to the row domain.
-                // Peel those dimensions so they are not represented twice. Matrix-valued
-                // expression leaves retain their own domains.
-                let mut remaining = new_index_domain.len() - 1;
-                while remaining > 0 {
-                    let (inner, indices) = item_domain.as_matrix()?;
-                    if indices.is_empty() {
-                        return None;
-                    }
-                    remaining = remaining.checked_sub(indices.len())?;
-                    item_domain = inner;
-                }
-                Some(Domain::matrix(item_domain, new_index_domain))
             }
             AbstractLiteral::Tuple(items) => Some(Domain::tuple(
                 items
