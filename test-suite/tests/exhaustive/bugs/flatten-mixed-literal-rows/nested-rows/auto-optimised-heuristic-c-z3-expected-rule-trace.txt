@@ -1,0 +1,82 @@
+Model before rewriting:
+
+find x: int(-1..1)
+find y: int(-1..1)
+
+such that
+
+sum(flatten([[[1,2;int(1..2)],[3,4;int(1..2)];int(1..2)],[[x,y;int(1..2)],[5,6;int(1..2)];int(1..2)];int(1..2)])) = 21,
+x < y
+
+--
+
+x
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x
+new variables:
+  find x#lia_1: int(-1..1)
+
+--
+
+x < y
+   ~~> uniform_repr_in_comparison_op ([("ReprGeneral", 10100)])
+x < y
+new variables:
+  find y#lia_1: int(-1..1)
+
+--
+
+x
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x
+
+--
+
+y
+   ~~> select_representation ([("ReprGeneral", 10000)])
+y
+
+--
+
+x
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+x#lia_1
+
+--
+
+y
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+y#lia_1
+
+--
+
+x
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+x#lia_1
+
+--
+
+y
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+y#lia_1
+
+--
+
+flatten([[[1,2;int(1..2)],[3,4;int(1..2)];int(1..2)],[[x#lia_1,y#lia_1;int(1..2)],[5,6;int(1..2)];int(1..2)];int(1..2)])
+   ~~> flatten_matrix_literal ([("Base", 8000)])
+[1,2,3,4,x#lia_1,y#lia_1,5,6;int(1..)]
+
+--
+
+Final model:
+
+find x: int(-1..1)
+find y: int(-1..1)
+find x#lia_1: int(-1..1)
+find y#lia_1: int(-1..1)
+
+such that
+
+sum([x#lia_1,y#lia_1,21;int(1..)]) = 21,
+x#lia_1 < y#lia_1
+
