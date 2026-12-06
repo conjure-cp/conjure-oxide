@@ -167,7 +167,7 @@ fn abstract_literal_kind(literal: &AbstractLiteral<Literal>) -> u8 {
     }
 }
 
-fn literal_slice_cmp(lhs: &[Literal], rhs: &[Literal]) -> Ordering {
+pub(super) fn literal_slice_cmp(lhs: &[Literal], rhs: &[Literal]) -> Ordering {
     lhs.iter()
         .zip(rhs)
         .find_map(|(lhs, rhs)| {

@@ -52,6 +52,20 @@ fn equal_constant_literals(lhs: &Lit, rhs: &Lit) -> Option<bool> {
     }
 }
 
+/// Whether the literal ordering implements Essence equality for this relation field.
+fn comparable_relation_field(value: &Lit) -> bool {
+    match value {
+        Lit::Bool(_) | Lit::Int(_) | Lit::EnumVariant(_) | Lit::Unnamed(_) => true,
+        Lit::AbstractLiteral(
+            AbstractLiteral::Tuple(items)
+            | AbstractLiteral::Set(items)
+            | AbstractLiteral::MSet(items)
+            | AbstractLiteral::Sequence(items),
+        ) => items.iter().all(comparable_relation_field),
+        _ => false,
+    }
+}
+
 /// Preserve already-distinct literal order; constant duplicates denote the same set member.
 fn normalise_constant_set(mut literal: Lit) -> Lit {
     if let Lit::AbstractLiteral(AbstractLiteral::Set(items)) = &mut literal
@@ -550,6 +564,25 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
         Expr::In(_, a, b) => {
             let member = eval_constant(a)?;
             let collection = eval_constant(b)?;
+            if let Lit::AbstractLiteral(AbstractLiteral::Relation(rows)) = &collection {
+                let Lit::AbstractLiteral(AbstractLiteral::Tuple(items)) = &member else {
+                    return None;
+                };
+                if rows.is_empty() {
+                    return Some(Lit::Bool(false));
+                }
+                if !items
+                    .iter()
+                    .chain(rows.iter().flatten())
+                    .all(comparable_relation_field)
+                {
+                    return None;
+                }
+                return Some(Lit::Bool(
+                    rows.iter()
+                        .any(|row| super::literals::literal_slice_cmp(row, items).is_eq()),
+                ));
+            }
             let values = generator_values_from_constant_collection(&collection)?;
             Some(Lit::Bool(values.iter().any(|value| {
                 value.essence_cmp(&member) == CmpOrdering::Equal
@@ -1658,6 +1691,25 @@ mod tests {
         );
 
         assert_eq!(eval_constant(&membership), Some(Lit::Bool(true)));
+    }
+
+    #[test]
+    fn relation_membership_defers_function_fields_with_reordered_mappings() {
+        let function = |pairs| Lit::AbstractLiteral(AbstractLiteral::Function(pairs));
+        let a = (Lit::Int(1), Lit::Int(2));
+        let b = (Lit::Int(3), Lit::Int(4));
+        let tuple = Lit::AbstractLiteral(AbstractLiteral::Tuple(vec![function(vec![
+            a.clone(),
+            b.clone(),
+        ])]));
+        let relation =
+            Lit::AbstractLiteral(AbstractLiteral::Relation(vec![vec![function(vec![b, a])]]));
+        let membership = Expr::In(
+            Metadata::new(),
+            Moo::new(tuple.into()),
+            Moo::new(relation.into()),
+        );
+        assert_eq!(eval_constant(&membership), None);
     }
 
     #[test]
