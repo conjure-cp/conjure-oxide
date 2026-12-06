@@ -9,7 +9,8 @@ use conjure_cp_core::ast::ac_operators::ACOperatorKind;
 use conjure_cp_core::ast::comprehension::ComprehensionBuilder;
 use conjure_cp_core::ast::serde::HasId as _;
 use conjure_cp_core::ast::{
-    Atom, DeclarationPtr, Expression, Literal, Metadata, Moo, Name, Reference, SymbolTablePtr,
+    Atom, DeclarationPtr, DomainPtr, Expression, Literal, Metadata, Moo, Name, Reference,
+    SymbolTablePtr,
 };
 use tree_sitter::Node;
 use uniplate::Uniplate as _;
@@ -177,6 +178,26 @@ impl GeneratorBindings {
     }
 }
 
+fn parse_generator_domain(
+    ctx: &mut ParseContext,
+    node: Node,
+) -> Result<Option<DomainPtr>, FatalParseError> {
+    let Some(domain) = parse_domain(ctx, node)? else {
+        return Ok(None);
+    };
+    if !domain.has_finite_generator_bounds() {
+        ctx.record_error(RecoverableParseError::new(
+            format!(
+                "Generator domain must be finite: {}",
+                &ctx.source_code[node.byte_range()]
+            ),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
+    Ok(Some(domain))
+}
+
 fn parse_generator(
     ctx: &mut ParseContext,
     builder: ComprehensionBuilder,
@@ -189,7 +210,7 @@ fn parse_generator(
 
     if let Some(domain_node) = generator_node.child_by_field_name("domain") {
         let mut domain_ctx = bindings.context(ctx);
-        let Some(var_domain) = parse_domain(&mut domain_ctx, domain_node)? else {
+        let Some(var_domain) = parse_generator_domain(&mut domain_ctx, domain_node)? else {
             return Ok(None);
         };
         return Ok(
@@ -488,7 +509,7 @@ pub fn parse_quantifier_or_aggregate_expr(
         ctx.typechecking_context = TypecheckingContext::Unknown;
         ctx.inner_typechecking_context = TypecheckingContext::Unknown;
 
-        let Some(domain) = parse_domain(ctx, domain_node)? else {
+        let Some(domain) = parse_generator_domain(ctx, domain_node)? else {
             ctx.typechecking_context = saved_ctx;
             ctx.inner_typechecking_context = saved_inner_ctx;
             return Ok(None);

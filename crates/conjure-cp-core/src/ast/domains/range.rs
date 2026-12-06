@@ -66,7 +66,9 @@ impl<A: Ord> Range<A> {
             Range::Unbounded => true,
         }
     }
+}
 
+impl<A> Range<A> {
     /// Returns the lower bound of the range, if it has one
     pub fn low(&self) -> Option<&A> {
         match self {
