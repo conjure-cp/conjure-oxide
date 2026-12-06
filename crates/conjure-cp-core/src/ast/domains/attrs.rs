@@ -378,7 +378,7 @@ impl<A> Default for PermutationAttr<A> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Quine)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Quine)]
 pub enum PartialityAttr {
     Total,
     Partial,
@@ -393,7 +393,7 @@ impl Display for PartialityAttr {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Quine)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Quine)]
 pub enum JectivityAttr {
     None,
     Injective,
@@ -460,7 +460,7 @@ impl<A: Display> Display for RelAttr<A> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Quine)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Quine)]
 pub enum BinaryAttr {
     Reflexive,
     Irreflexive,

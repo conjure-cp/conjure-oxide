@@ -1,3 +1,5 @@
+mod matrix_index;
+
 use funcmap::FuncMap;
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
@@ -103,45 +105,43 @@ fn abstract_literal_essence_cmp(
         (AbstractLiteral::MSet(lhs), AbstractLiteral::MSet(rhs)) => {
             sorted_slice_cmp(lhs, rhs, Literal::essence_cmp)
         }
-        (AbstractLiteral::Matrix(lhs, _), AbstractLiteral::Matrix(rhs, _))
-        | (AbstractLiteral::Tuple(lhs), AbstractLiteral::Tuple(rhs))
+        (AbstractLiteral::Matrix(lhs, lhs_index), AbstractLiteral::Matrix(rhs, rhs_index)) => {
+            literal_slice_cmp(lhs, rhs).then_with(|| matrix_index::compare(lhs_index, rhs_index))
+        }
+        (AbstractLiteral::Tuple(lhs), AbstractLiteral::Tuple(rhs))
         | (AbstractLiteral::Sequence(lhs), AbstractLiteral::Sequence(rhs)) => {
             literal_slice_cmp(lhs, rhs)
         }
-        (AbstractLiteral::Record(lhs), AbstractLiteral::Record(rhs)) => lhs
-            .iter()
-            .zip(rhs)
-            .find_map(|(lhs, rhs)| {
-                let ordering = lhs.name.to_string().cmp(&rhs.name.to_string());
-                (ordering != Ordering::Equal)
-                    .then_some(ordering)
-                    .or_else(|| {
-                        let ordering = lhs.value.essence_cmp(&rhs.value);
-                        (ordering != Ordering::Equal).then_some(ordering)
-                    })
+        (AbstractLiteral::Record(lhs), AbstractLiteral::Record(rhs)) => {
+            sorted_slice_cmp(lhs, rhs, |a, b| {
+                a.name
+                    .cmp(&b.name)
+                    .then_with(|| a.value.essence_cmp(&b.value))
             })
-            .unwrap_or_else(|| lhs.len().cmp(&rhs.len())),
+        }
         (AbstractLiteral::Function(lhs), AbstractLiteral::Function(rhs)) => {
-            sorted_slice_cmp(lhs, rhs, |(key, value), (other_key, other_value)| {
+            distinct_slice_cmp(lhs, rhs, |(key, value), (other_key, other_value)| {
                 key.essence_cmp(other_key)
                     .then_with(|| value.essence_cmp(other_value))
             })
         }
         (AbstractLiteral::Variant(lhs), AbstractLiteral::Variant(rhs)) => lhs
             .name
-            .to_string()
-            .cmp(&rhs.name.to_string())
+            .cmp(&rhs.name)
             .then_with(|| lhs.value.essence_cmp(&rhs.value)),
-        (AbstractLiteral::Partition(lhs), AbstractLiteral::Partition(rhs))
-        | (AbstractLiteral::Relation(lhs), AbstractLiteral::Relation(rhs))
-        | (AbstractLiteral::Permutation(lhs), AbstractLiteral::Permutation(rhs)) => lhs
-            .iter()
-            .zip(rhs)
-            .find_map(|(lhs, rhs)| {
-                let ordering = literal_slice_cmp(lhs, rhs);
-                (ordering != Ordering::Equal).then_some(ordering)
+        (AbstractLiteral::Partition(lhs), AbstractLiteral::Partition(rhs)) => {
+            distinct_slice_cmp(lhs, rhs, |a, b| set_essence_cmp(a, b))
+        }
+        (AbstractLiteral::Relation(lhs), AbstractLiteral::Relation(rhs)) => {
+            distinct_slice_cmp(lhs, rhs, |a, b| literal_slice_cmp(a, b))
+        }
+        (AbstractLiteral::Permutation(lhs), AbstractLiteral::Permutation(rhs)) => {
+            let lhs = permutation_arrows(lhs);
+            let rhs = permutation_arrows(rhs);
+            sorted_slice_cmp(&lhs, &rhs, |(a, b), (c, d)| {
+                a.essence_cmp(c).then_with(|| b.essence_cmp(d))
             })
-            .unwrap_or_else(|| lhs.len().cmp(&rhs.len())),
+        }
         _ => abstract_literal_kind(lhs).cmp(&abstract_literal_kind(rhs)),
     }
 }
@@ -183,12 +183,36 @@ fn sorted_slice_cmp<T>(lhs: &[T], rhs: &[T], cmp: impl Fn(&T, &T) -> Ordering) -
         .unwrap_or_else(|| lhs.len().cmp(&rhs.len()))
 }
 
+/// A permutation is determined by its non-identity arrows, including the closing arrow of each cycle.
+fn permutation_arrows(cycles: &[Vec<Literal>]) -> Vec<(&Literal, &Literal)> {
+    cycles
+        .iter()
+        .filter(|cycle| cycle.len() > 1)
+        .flat_map(|cycle| cycle.iter().zip(cycle.iter().cycle().skip(1)))
+        .collect()
+}
+
+fn sorted_distinct<T>(items: &[T], cmp: impl Fn(&T, &T) -> Ordering) -> Vec<&T> {
+    let mut sorted = items.iter().collect_vec();
+    sorted.sort_unstable_by(|a, b| cmp(a, b));
+    sorted.dedup_by(|a, b| cmp(a, b).is_eq());
+    sorted
+}
+
+fn distinct_slice_cmp<T>(lhs: &[T], rhs: &[T], cmp: impl Fn(&T, &T) -> Ordering) -> Ordering {
+    let lhs = sorted_distinct(lhs, &cmp);
+    let rhs = sorted_distinct(rhs, &cmp);
+    lhs.iter()
+        .zip(&rhs)
+        .map(|(a, b)| cmp(a, b))
+        .find(|order| !order.is_eq())
+        .unwrap_or_else(|| lhs.len().cmp(&rhs.len()))
+}
+
 /// Compare sets as occurrence vectors over the ordered union of their elements.
 fn set_essence_cmp(lhs: &[Literal], rhs: &[Literal]) -> Ordering {
-    let mut lhs = lhs.iter().collect::<Vec<_>>();
-    let mut rhs = rhs.iter().collect::<Vec<_>>();
-    lhs.sort_by(|lhs, rhs| lhs.essence_cmp(rhs));
-    rhs.sort_by(|lhs, rhs| lhs.essence_cmp(rhs));
+    let lhs = sorted_distinct(lhs, Literal::essence_cmp);
+    let rhs = sorted_distinct(rhs, Literal::essence_cmp);
 
     let (mut lhs_index, mut rhs_index) = (0, 0);
     while lhs_index < lhs.len() && rhs_index < rhs.len() {
@@ -224,13 +248,20 @@ pub trait AbstractLiteralValue:
         + From<GroundDomain>
         + Into<DomainPtr>;
 
-    /// Returns whether `domain` is the implicit one-based list index domain.
-    fn has_implied_list_domain(domain: &Self::Dom) -> bool;
+    /// Index domain used when constructing a list of this length.
+    fn implied_list_domain(len: usize) -> Self::Dom;
+
+    /// Whether this domain indexes a list of the given length.
+    fn has_implied_list_domain(domain: &Self::Dom, len: usize) -> bool;
 }
 impl AbstractLiteralValue for Expression {
     type Dom = DomainPtr;
 
-    fn has_implied_list_domain(domain: &Self::Dom) -> bool {
+    fn implied_list_domain(_len: usize) -> Self::Dom {
+        GroundDomain::Int(vec![Range::UnboundedR(1)], None).into()
+    }
+
+    fn has_implied_list_domain(domain: &Self::Dom, _len: usize) -> bool {
         let Domain::Ground(domain) = domain.as_ref() else {
             return false;
         };
@@ -240,8 +271,21 @@ impl AbstractLiteralValue for Expression {
 impl AbstractLiteralValue for Literal {
     type Dom = Moo<GroundDomain>;
 
-    fn has_implied_list_domain(domain: &Self::Dom) -> bool {
-        matches!(domain.as_ref(), GroundDomain::Int(ranges, _) if ranges.as_slice() == [Range::UnboundedR(1)])
+    fn implied_list_domain(len: usize) -> Self::Dom {
+        let last = i32::try_from(len).expect("list length must fit an Essence index");
+        GroundDomain::Int(vec![Range::Bounded(1, last)], None).into()
+    }
+
+    fn has_implied_list_domain(domain: &Self::Dom, len: usize) -> bool {
+        let GroundDomain::Int(ranges, _) = domain.as_ref() else {
+            return false;
+        };
+        match ranges.as_slice() {
+            [Range::UnboundedR(1)] => true,
+            [Range::Bounded(1, last)] => usize::try_from(*last).ok() == Some(len),
+            [Range::Single(1)] => len == 1,
+            _ => false,
+        }
     }
 }
 
@@ -667,26 +711,19 @@ impl<T> AbstractLiteral<T>
 where
     T: AbstractLiteralValue,
 {
-    /// Creates a matrix with elements `elems`, with domain `int(1..)`.
-    ///
-    /// This acts as a variable sized list.
+    /// Creates a one-based list. A literal value has exactly as many indices as entries.
     pub fn matrix_implied_indices(elems: Vec<T>) -> Self {
-        AbstractLiteral::Matrix(
-            elems,
-            GroundDomain::Int(vec![Range::UnboundedR(1)], None).into(),
-        )
+        let domain = T::implied_list_domain(elems.len());
+        AbstractLiteral::Matrix(elems, domain)
     }
 
-    /// If the AbstractLiteral is a list, returns its elements.
-    ///
-    /// A list is any a matrix with the domain `int(1..)`. This includes matrix literals without
-    /// any explicitly specified domain.
+    /// Returns the elements of a one-based list.
     pub fn unwrap_list(&self) -> Option<&Vec<T>> {
         let AbstractLiteral::Matrix(elems, domain) = self else {
             return None;
         };
 
-        T::has_implied_list_domain(domain).then_some(elems)
+        T::has_implied_list_domain(domain, elems.len()).then_some(elems)
     }
 
     /// If this abstract literal is a list, consumes it and returns its elements.
@@ -695,7 +732,7 @@ where
             return None;
         };
 
-        T::has_implied_list_domain(&domain).then_some(elems)
+        T::has_implied_list_domain(&domain, elems.len()).then_some(elems)
     }
 }
 
