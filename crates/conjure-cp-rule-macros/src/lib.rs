@@ -5,7 +5,7 @@ use proc_macro::TokenStream;
 
 use proc_macro2::Span;
 use quote::{ToTokens, quote};
-use std::collections::HashMap;
+use rapidhash::{HashMapExt, RapidHashMap as HashMap};
 use syn::token::Comma;
 use syn::{
     ExprClosure, GenericParam, Ident, ItemFn, ItemImpl, ItemStruct, LitInt, LitStr, Result, Token,

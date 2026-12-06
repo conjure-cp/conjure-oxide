@@ -1,3 +1,4 @@
+use crate::collections::RandomState;
 use bimap::hash::{Iter, LeftValues, RightValues};
 use bimap::{BiHashMap, Overwritten};
 use derivative::Derivative;
@@ -13,6 +14,8 @@ use serde_with::{DeserializeAs, SerializeAs};
 use std::borrow::Borrow;
 use std::hash::Hash;
 
+type Inner<L, R> = BiHashMap<L, R, RandomState, RandomState>;
+
 #[serde_as]
 #[derive(Debug, Derivative)]
 #[derivative(Clone(bound = "L: Clone + Eq + Hash, R: Clone + Eq + Hash"))]
@@ -20,7 +23,7 @@ use std::hash::Hash;
 #[derivative(PartialEq(bound = "L: Eq + Hash, R: Eq + Hash"))]
 #[derivative(Eq(bound = "L: Eq + Hash, R: Eq + Hash"))]
 pub struct BiMap<L, R> {
-    inner: BiHashMap<L, R>,
+    inner: Inner<L, R>,
 }
 
 impl<L, R> BiMap<L, R>
@@ -30,13 +33,17 @@ where
 {
     pub fn new() -> Self {
         Self {
-            inner: BiHashMap::new(),
+            inner: Inner::default(),
         }
     }
 
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
-            inner: BiHashMap::with_capacity(capacity),
+            inner: Inner::with_capacity_and_hashers(
+                capacity,
+                RandomState::default(),
+                RandomState::default(),
+            ),
         }
     }
 
@@ -134,7 +141,7 @@ where
     R: Eq + Hash,
 {
     type Item = (L, R);
-    type IntoIter = <BiHashMap<L, R> as IntoIterator>::IntoIter;
+    type IntoIter = <Inner<L, R> as IntoIterator>::IntoIter;
 
     fn into_iter(self) -> Self::IntoIter {
         self.inner.into_iter()
@@ -148,7 +155,7 @@ where
 {
     fn from_iter<T: IntoIterator<Item = (L, R)>>(iter: T) -> Self {
         Self {
-            inner: BiHashMap::from_iter(iter),
+            inner: Inner::from_iter(iter),
         }
     }
 }

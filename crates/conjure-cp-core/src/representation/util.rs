@@ -1,8 +1,8 @@
 use super::errors::ReprUpError;
 use super::types::LookupFn;
 use crate::ast::{GroundDomain, Literal, Name};
+use crate::collections::HashMap;
 use conjure_cp_core::ast::DeclarationPtr;
-use std::collections::HashMap;
 
 pub fn try_up_via(decl: DeclarationPtr, lu: &LookupFn<'_>) -> Result<Literal, ReprUpError> {
     // Look up the variable directly

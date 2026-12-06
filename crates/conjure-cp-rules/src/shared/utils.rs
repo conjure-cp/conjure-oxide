@@ -8,6 +8,7 @@ use conjure_cp::ast::{
     comprehension::{Comprehension, ComprehensionQualifier},
     records::Field,
 };
+use conjure_cp::collections::{HashSet, HashSetExt};
 use conjure_cp::representation::get_applicable_repr_by_short_name;
 use conjure_cp::rule_engine::{ApplicationError, ApplicationError::RuleNotApplicable, RuleEffect};
 use conjure_cp::{bug, bug_assert, bug_assert_eq, essence_expr, into_matrix_expr, matrix_expr};
@@ -447,7 +448,7 @@ fn to_aux_var_domain(expr: &Expr) -> Option<DomainPtr> {
 
     // Anything that should be bubbled, bubble
     let mut safe = true;
-    let mut categories = std::collections::HashSet::new();
+    let mut categories = HashSet::new();
     expr.for_each_expression(&mut |subexpr| {
         safe &= !matches!(
             subexpr,
@@ -844,7 +845,7 @@ fn unpack_compound_literal_digit(digit: &Expr, values: &[Literal]) -> Option<Exp
 
 /// Validate sparse tuple assignments and convert Essence positions to zero-based offsets.
 pub(crate) fn checked_short_table_row(expr: &Expr, width: usize) -> Option<Vec<(usize, Expr)>> {
-    let mut positions = std::collections::HashSet::new();
+    let mut positions = HashSet::new();
     short_table_row_entries(expr)?
         .into_iter()
         .map(|pair| {

@@ -12,6 +12,7 @@ mod table;
 
 use crate::{
     ast::{AbstractLiteral, Atom, Expression, Literal, Name, SatEncodingDecision},
+    collections::{HashMap, HashMapExt, HashSet, HashSetExt},
     solver::SolverError,
 };
 use rustsat::{
@@ -19,7 +20,7 @@ use rustsat::{
     instances::{Cnf, SatInstance},
     types::{Clause, Lit},
 };
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Term {
@@ -54,7 +55,7 @@ pub(super) fn compile_decisions_with_cache(
     };
     // Direct assertions determine whether a relation needs an assertion or equivalence.
     // Keep their units in the model so output literals remain correctly constrained.
-    let mut asserted = std::collections::HashSet::new();
+    let mut asserted = HashSet::new();
     for decision in decisions {
         let SatEncodingDecision::Assert(expression) = decision else {
             continue;
@@ -338,7 +339,7 @@ fn positive_pb_terms(
 
 /// Preserve every occurrence while satisfying providers' distinct-variable input contract.
 fn distinct_occurrence_literals(instance: &mut SatInstance, literals: &[Lit]) -> Vec<Lit> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     literals
         .iter()
         .copied()

@@ -8,7 +8,9 @@
 use super::Model;
 
 #[cfg(debug_assertions)]
-use std::collections::{BTreeSet, HashSet};
+use crate::collections::{HashSet, HashSetExt};
+#[cfg(debug_assertions)]
+use std::collections::BTreeSet;
 
 #[cfg(debug_assertions)]
 use super::{Expression, Name, Reference, SymbolTablePtr, serde::HasId};

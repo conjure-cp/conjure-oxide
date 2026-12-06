@@ -9,12 +9,13 @@
 //! indicators; Offset adds the domain minimum and Rank maps canonical intervals to their
 //! numeric values. These temporary circuit operands do not create additional representations.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DomainPtr, Expression as Expr, Literal, Metadata, Moo, SATIntEncoding,
     SatEncodingDecision, SymbolTable,
 };
+use conjure_cp::collections::{HashSet, HashSetExt};
 use conjure_cp::into_matrix_expr;
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,

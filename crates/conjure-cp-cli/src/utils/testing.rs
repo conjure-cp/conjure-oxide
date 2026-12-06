@@ -1,10 +1,11 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::path::Path;
 use std::{io, mem, vec};
 
 use conjure_cp::ast::records::Field;
 use conjure_cp::ast::serde::ObjId;
+use conjure_cp::collections::{HashMap, HashMapExt, HashSet};
 use itertools::Itertools as _;
 use std::fs::File;
 use std::hash::Hash;

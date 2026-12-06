@@ -5,12 +5,12 @@ use conjure_cp::defaults::DEFAULT_RULE_SETS;
 /// The model is `test-suite/tests/exhaustive/basic/div/05/div-05.essence`
 use conjure_cp::{
     ast::{Literal, Name},
+    collections::HashMap,
     rule_engine::rewrite_model,
     solver::states::ExecutionSuccess,
 };
 use conjure_cp_rules as _;
 use itertools::Itertools;
-use std::collections::HashMap;
 
 #[allow(clippy::unwrap_used)]
 pub fn main() {

@@ -7,10 +7,10 @@ use crate::ast::{
     matrix,
 };
 use crate::bug_assert;
+use crate::collections::{HashSet, HashSetExt};
 use crate::into_matrix;
 use itertools::{Itertools as _, izip};
 use std::cmp::Ordering as CmpOrdering;
-use std::collections::HashSet;
 
 use super::partial_eval::{run_partial_evaluator, run_partial_evaluator_local};
 

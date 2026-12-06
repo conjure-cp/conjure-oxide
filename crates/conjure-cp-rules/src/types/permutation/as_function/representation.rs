@@ -13,7 +13,7 @@ use conjure_cp::ast::ac_operators::ACOperatorKind;
 use conjure_cp::ast::{
     Domain, FuncAttr, GroundDomain, JectivityAttr, Moo, PartialityAttr, Range, Reference,
 };
-use std::collections::{HashMap, HashSet};
+use conjure_cp::collections::{HashMap, HashMapExt, HashSet, HashSetExt};
 
 register_representation!(
     PermutationAsFunction("function")
