@@ -23,6 +23,13 @@ pub(super) fn bounded_i32_domain_for_matrix_literal_monotonic(
     e: &Expression,
     op: fn(i32, i32) -> Option<i32>,
 ) -> Option<DomainPtr> {
+    if let Expression::Atomic(_, Atom::Reference(reference)) = e {
+        return reference
+            .with_resolved_expression(|body| {
+                bounded_i32_domain_for_matrix_literal_monotonic(body, op)
+            })
+            .flatten();
+    }
     // only care about the elements, not the indices
     let (mut exprs, _) = e.clone().unwrap_matrix_unchecked()?;
     //
@@ -433,6 +440,11 @@ fn sum_domain_for_comprehension(expr: &Expression) -> Option<DomainPtr> {
 }
 
 pub(super) fn sum_domain_of_child(child: &Expression) -> Option<DomainPtr> {
+    if let Expression::Atomic(_, Atom::Reference(reference)) = child {
+        return reference
+            .with_resolved_expression(sum_domain_of_child)
+            .flatten();
+    }
     sum_domain_for_comprehension(child).or_else(|| {
         let (elements, _) = child.clone().unwrap_matrix_unchecked()?;
         if elements.len() == 1 {

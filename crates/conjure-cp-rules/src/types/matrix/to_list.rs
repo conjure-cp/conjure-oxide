@@ -12,9 +12,9 @@ use conjure_cp::rule_engine::{
 ///
 /// A matrix can be converted to a list if:
 ///
-///  1. It has some contiguous domain `int(1..n)`.
+///  1. It has a contiguous domain `int(1..n)`, or is a named list indexed by `int(1..)`.
 ///
-///  2. It is a matrix literal (i.e. not a reference to a decision variable).
+///  2. It is a matrix literal or a value-letting alias of one, rather than a find reference.
 ///
 ///  3. Its direct parent is a constraint, not another matrix or `AbstractLiteral`.
 ///
@@ -73,8 +73,10 @@ fn matrix_to_list(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
             return (child, false);
         };
 
-        // must be domain int(1..n)
-        let [Range::Bounded(IntVal::Const(1), _)] = ranges[..] else {
+        // Named lists also need materialising for operators that consume their elements.
+        let [Range::Bounded(IntVal::Const(1), _) | Range::UnboundedR(IntVal::Const(1))] =
+            ranges[..]
+        else {
             return (child, false);
         };
 
