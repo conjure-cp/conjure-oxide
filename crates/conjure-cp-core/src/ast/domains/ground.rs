@@ -11,10 +11,9 @@ use crate::ast::{
 };
 use crate::bug_assert;
 use crate::range;
-use crate::utils::{
-    count_combinations, count_permutations, derangements, restricted_partition_count,
-    stirling_second_kind,
-};
+#[cfg(test)]
+use crate::utils::stirling_second_kind;
+use crate::utils::{count_combinations, derangements, restricted_partition_count};
 use conjure_cp_core::ast::ReturnType;
 use funcmap::FuncMap;
 use itertools::{Itertools, izip};
@@ -301,28 +300,6 @@ fn union_sequence_sizes(left: &Range<i32>, right: &Range<i32>) -> Range<i32> {
     }
 }
 
-/// Count functions from a fixed set of inputs to a set of outputs.
-fn mapping_count(
-    inputs: u64,
-    outputs: u64,
-    jectivity: &JectivityAttr,
-) -> Result<u64, DomainOpError> {
-    match jectivity {
-        JectivityAttr::None => outputs
-            .checked_pow(inputs.try_into()?)
-            .ok_or(DomainOpError::TooLarge),
-        JectivityAttr::Injective if inputs <= outputs => Ok(count_permutations(outputs, inputs)?),
-        JectivityAttr::Bijective if inputs == outputs => Ok(count_permutations(outputs, inputs)?),
-        JectivityAttr::Surjective if outputs <= inputs => {
-            let partitions = stirling_second_kind(inputs, outputs)?;
-            partitions
-                .checked_mul(count_permutations(outputs, outputs)?)
-                .ok_or(DomainOpError::TooLarge)
-        }
-        _ => Ok(0),
-    }
-}
-
 impl GroundDomain {
     pub fn union(&self, other: &GroundDomain) -> Result<GroundDomain, DomainOpError> {
         // Keep implemented variants before `todo!` variants so mixed-domain unions report a type
@@ -557,7 +534,41 @@ impl GroundDomain {
         }
     }
 
+    /// A zero size bound can determine a collection without enumerating its component domains.
+    fn sole_empty_collection(&self) -> Option<AbstractLiteral<Literal>> {
+        let (size, empty) = match self {
+            Self::Set(attrs, _) => (&attrs.size, AbstractLiteral::Set(vec![])),
+            Self::MSet(attrs, _) => (&attrs.size, AbstractLiteral::MSet(vec![])),
+            Self::Relation(attrs, _) if attrs.binary.is_empty() => {
+                (&attrs.size, AbstractLiteral::Relation(vec![]))
+            }
+            Self::Sequence(attrs, _)
+                if matches!(
+                    attrs.jectivity,
+                    JectivityAttr::None | JectivityAttr::Injective
+                ) =>
+            {
+                (&attrs.size, AbstractLiteral::Sequence(vec![]))
+            }
+            Self::Function(attrs, _, _)
+                if attrs.partiality == PartialityAttr::Partial
+                    && matches!(
+                        attrs.jectivity,
+                        JectivityAttr::None | JectivityAttr::Injective
+                    ) =>
+            {
+                (&attrs.size, AbstractLiteral::Function(vec![]))
+            }
+            _ => return None,
+        };
+        (size.high() == Some(&0) && size.contains(&0)).then_some(empty)
+    }
+
+    /// Enumerates values when component domains are finite and required size bounds are available.
     pub fn values(&self) -> Result<Box<dyn Iterator<Item = Literal>>, DomainOpError> {
+        if let Some(empty) = self.sole_empty_collection() {
+            return Ok(Box::new(std::iter::once(Literal::AbstractLiteral(empty))));
+        }
         match self {
             GroundDomain::Empty(_) => Ok(Box::new(vec![].into_iter())),
             GroundDomain::EnumeratedType(ty, ranges) => {
@@ -586,21 +597,10 @@ impl GroundDomain {
             GroundDomain::Int(ranges, _) => {
                 Ok(Box::new(integer_values(ranges)?.map(Literal::from)))
             }
-            GroundDomain::Tuple(elem_doms, _) => {
-                // Collect the possible values for each element
-                let elem_value_pools: Vec<Vec<Literal>> = elem_doms
-                    .iter()
-                    .map(|d| d.values().map(|it| it.collect()))
-                    .collect::<Result<_, _>>()?;
-
-                // Generate all combinations in lexicographic order
-                let iter = elem_value_pools
-                    .into_iter()
-                    .multi_cartesian_product()
-                    .map(|elems| Literal::AbstractLiteral(AbstractLiteral::Tuple(elems)));
-
-                Ok(Box::new(iter))
-            }
+            GroundDomain::Tuple(elem_doms, _) => Ok(Box::new(
+                super::enumeration::product(elem_doms.clone())?
+                    .map(|elems| Literal::AbstractLiteral(AbstractLiteral::Tuple(elems))),
+            )),
             GroundDomain::Record(entries, _) => {
                 // Sort entries by name
                 let mut sorted: Vec<&_> = entries.iter().collect();
@@ -664,47 +664,14 @@ impl GroundDomain {
                 Ok(Box::new(iter))
             }
             GroundDomain::Sequence(attrs, inner_dom) => {
-                if attrs.jectivity != JectivityAttr::None {
-                    // Injective/surjective/bijective sequence enumeration is not yet needed by any
-                    // in-scope case (the two exhaustive tests using it are deferred pending enum
-                    // support), so it is left unimplemented rather than guessed at untested.
-                    todo!("Enumerating jective sequence domains is not yet supported")
-                }
-
-                let min_sz = attrs.size.low().copied().unwrap_or(0).max(0);
-                let max_sz = attrs.size.high().copied().ok_or(DomainOpError::Unbounded)?;
-
-                let pool = inner_dom.values()?.collect_vec();
-
-                let iter = (min_sz..=max_sz)
-                    .flat_map(move |sz| {
-                        std::iter::repeat_n(pool.clone(), sz.max(0) as usize)
-                            .multi_cartesian_product()
-                    })
-                    .map(|elems| Literal::AbstractLiteral(AbstractLiteral::Sequence(elems)));
-
-                Ok(Box::new(iter))
+                super::enumeration::sequences(attrs, inner_dom)
             }
-            GroundDomain::Set(attrs, inner_dom) => {
-                let n: Int = inner_dom.len_usize()?.try_into()?;
-                let min_sz = attrs.size.low().copied().unwrap_or(0);
-                let max_sz = attrs.size.high().copied().unwrap_or(n);
-
-                let pool = inner_dom.values()?.collect_vec();
-
-                Ok(Box::new(
-                    (min_sz..=max_sz)
-                        .flat_map(move |sz| pool.clone().into_iter().combinations(sz as usize))
-                        .map(|elems| Literal::AbstractLiteral(AbstractLiteral::Set(elems))),
-                ))
+            GroundDomain::Set(attrs, inner_dom) => super::enumeration::sets(attrs, inner_dom),
+            GroundDomain::MSet(attrs, inner) => super::enumeration::multisets(attrs, inner),
+            GroundDomain::Function(attrs, domain, codomain) => {
+                super::enumeration::functions(attrs, domain, codomain)
             }
-            GroundDomain::MSet(..) => todo!("Enumerating multi-set domains is not yet supported"),
-            GroundDomain::Function(..) => {
-                todo!("Enumerating function domains is not yet supported")
-            }
-            GroundDomain::Relation(..) => {
-                todo!("Enumerating relation domains is not yet supported")
-            }
+            GroundDomain::Relation(attrs, domains) => super::enumeration::relations(attrs, domains),
             GroundDomain::Partition(attr, inner_dom) => {
                 let elements: Vec<Literal> = inner_dom.values()?.collect();
                 let n = elements.len();
@@ -770,12 +737,17 @@ impl GroundDomain {
         }
     }
 
-    /// Gets the length of this domain.
+    /// Counts this domain exactly when the result can be established within the work limits.
     ///
     /// # Errors
     ///
     /// - [`DomainOpError::Unbounded`] if the input domain is of infinite size.
+    /// - [`DomainOpError::TooLarge`] if the calculation exceeds the supported integer bounds.
+    /// - [`DomainOpError::CardinalityUnavailable`] if exact counting needs excessive work.
     pub fn length(&self) -> Result<u64, DomainOpError> {
+        if self.sole_empty_collection().is_some() {
+            return Ok(1);
+        }
         match self {
             GroundDomain::Empty(_) => Ok(0),
             GroundDomain::Bool => Ok(2),
@@ -812,45 +784,47 @@ impl GroundDomain {
             GroundDomain::Matrix(inner_domain, idx_domains, _) => {
                 let inner_sz = inner_domain.length()?;
                 let exp = idx_domains.iter().try_fold(1u32, |acc, val| {
-                    let len = val.length()? as u32;
+                    let len = u32::try_from(val.length()?).map_err(|_| DomainOpError::TooLarge)?;
                     acc.checked_mul(len).ok_or(DomainOpError::TooLarge)
                 })?;
                 inner_sz.checked_pow(exp).ok_or(DomainOpError::TooLarge)
             }
-            GroundDomain::Sequence(seq_attr, inner_domain) => {
-                let inner_len = inner_domain.length()?;
-                let min_sz = seq_attr.size.low().copied().unwrap_or(0).max(0) as u64;
-                let size_bound = seq_attr.size.high().map(|n| (*n).max(0) as u64);
-                let max_sz = match seq_attr.jectivity {
-                    JectivityAttr::Injective | JectivityAttr::Bijective => {
-                        size_bound.unwrap_or(inner_len).min(inner_len)
-                    }
-                    _ => size_bound.ok_or(DomainOpError::Unbounded)?,
-                };
-
-                if min_sz > max_sz {
-                    return Ok(0);
+            GroundDomain::Sequence(attrs, inner) => {
+                let inner_len = inner.length()?;
+                if inner_len == 0 {
+                    return Ok(u64::from(attrs.size.contains(&0)));
                 }
-
-                let mut ans = 0u64;
-                for sz in min_sz..=max_sz {
-                    let c = mapping_count(sz, inner_len, &seq_attr.jectivity)?;
-                    ans = ans.checked_add(c).ok_or(DomainOpError::TooLarge)?;
+                let injective = matches!(
+                    attrs.jectivity,
+                    JectivityAttr::Injective | JectivityAttr::Bijective
+                );
+                let (mut minimum, mut maximum) = super::enumeration::cardinality_bounds(
+                    &attrs.size,
+                    injective.then_some(inner_len),
+                )?;
+                if matches!(
+                    attrs.jectivity,
+                    JectivityAttr::Surjective | JectivityAttr::Bijective
+                ) {
+                    minimum = minimum.max(inner_len);
                 }
-                Ok(ans)
+                if matches!(attrs.jectivity, JectivityAttr::Bijective) {
+                    maximum = maximum.min(inner_len);
+                }
+                (minimum..=maximum).try_fold(0u64, |total, size| {
+                    total
+                        .checked_add(super::enumeration::assignment_count(
+                            size,
+                            inner_len,
+                            &attrs.jectivity,
+                        )?)
+                        .ok_or(DomainOpError::TooLarge)
+                })
             }
             GroundDomain::Set(set_attr, inner_domain) => {
                 let inner_len = inner_domain.length()?;
-                let (min_sz, max_sz) = match set_attr.size {
-                    Range::Unbounded => (0, inner_len),
-                    Range::Single(n) => (n as u64, n as u64),
-                    Range::UnboundedR(n) => (n as u64, inner_len),
-                    Range::UnboundedL(n) => (0, n as u64),
-                    Range::Bounded(min, max) => (min as u64, max as u64),
-                };
-                // Attributes may overshoot the inner domain (e.g. maxSize 3 of int(1..2));
-                // only cardinalities that fit can contribute members.
-                let max_sz = max_sz.min(inner_len);
+                let (min_sz, max_sz) =
+                    super::enumeration::cardinality_bounds(&set_attr.size, Some(inner_len))?;
                 if min_sz > max_sz {
                     return Ok(0);
                 }
@@ -861,82 +835,50 @@ impl GroundDomain {
                 }
                 Ok(ans)
             }
-            GroundDomain::MSet(mset_attr, inner_domain) => {
-                let inner_len = inner_domain.length()?;
-                let (min_sz, max_sz) = match mset_attr.size {
-                    Range::Unbounded => (0, inner_len),
-                    Range::Single(n) => (n as u64, n as u64),
-                    Range::UnboundedR(n) => (n as u64, inner_len),
-                    Range::UnboundedL(n) => (0, n as u64),
-                    Range::Bounded(min, max) => (min as u64, max as u64),
-                };
-                let mut ans = 0u64;
-                for sz in min_sz..=max_sz {
-                    // need  "multichoose", ((n  k)) == (n+k-1  k)
-                    // Where n=inner_len and k=sz
-                    let c = count_combinations(inner_len + sz - 1, sz)?;
-                    ans = ans.checked_add(c).ok_or(DomainOpError::TooLarge)?;
-                }
-                Ok(ans)
-            }
-            GroundDomain::Function(attr, domain, codomain) => {
+            GroundDomain::MSet(attrs, inner) => super::enumeration::multiset_length(attrs, inner),
+            GroundDomain::Function(attrs, domain, codomain) => {
                 let domain_len = domain.length()?;
                 let codomain_len = codomain.length()?;
-
-                match attr.partiality {
-                    PartialityAttr::Total => {
-                        mapping_count(domain_len, codomain_len, &attr.jectivity)
-                    }
-                    PartialityAttr::Partial => {
-                        let (min_sz, max_sz) = match attr.size {
-                            Range::Unbounded => (0, domain_len),
-                            Range::Single(n) => (n as u64, n as u64),
-                            Range::UnboundedR(n) => (n as u64, domain_len),
-                            Range::UnboundedL(n) => (0, n as u64),
-                            Range::Bounded(min, max) => (min as u64, max as u64),
-                        };
-                        let max_sz = max_sz.min(domain_len);
-                        if min_sz > max_sz {
-                            return Ok(0);
-                        }
-
-                        let mut ans = 0u64;
-                        for sz in min_sz..=max_sz {
-                            // Choose which `sz` domain elements are defined, then count the ways
-                            // to map exactly those `sz` elements per the jectivity requirement.
-                            let choose = count_combinations(domain_len, sz)?;
-                            let assign = mapping_count(sz, codomain_len, &attr.jectivity)?;
-                            let term = choose.checked_mul(assign).ok_or(DomainOpError::TooLarge)?;
-                            ans = ans.checked_add(term).ok_or(DomainOpError::TooLarge)?;
-                        }
-                        Ok(ans)
-                    }
+                let (mut minimum, mut maximum) =
+                    super::enumeration::cardinality_bounds(&attrs.size, Some(domain_len))?;
+                if attrs.partiality == PartialityAttr::Total {
+                    return if domain_len < minimum || domain_len > maximum {
+                        Ok(0)
+                    } else {
+                        super::enumeration::assignment_count(
+                            domain_len,
+                            codomain_len,
+                            &attrs.jectivity,
+                        )
+                    };
                 }
+                if codomain_len == 0 {
+                    maximum = 0;
+                }
+                if matches!(
+                    attrs.jectivity,
+                    JectivityAttr::Injective | JectivityAttr::Bijective
+                ) {
+                    maximum = maximum.min(codomain_len);
+                }
+                if matches!(
+                    attrs.jectivity,
+                    JectivityAttr::Surjective | JectivityAttr::Bijective
+                ) {
+                    minimum = minimum.max(codomain_len);
+                }
+                (minimum..=maximum).try_fold(0u64, |total, size| {
+                    let choose = count_combinations(domain_len, size)?;
+                    let assign =
+                        super::enumeration::assignment_count(size, codomain_len, &attrs.jectivity)?;
+                    choose
+                        .checked_mul(assign)
+                        .and_then(|count| total.checked_add(count))
+                        .ok_or(DomainOpError::TooLarge)
+                })
             }
-            GroundDomain::Relation(attr, domains) => {
-                let dom_sizes_result: Result<Vec<u64>, DomainOpError> =
-                    domains.iter().map(|x| x.length()).collect();
-                let dom_sizes = dom_sizes_result?;
-                let inner_len: u64 = dom_sizes.iter().product();
-
-                let (min_sz, max_sz) = match attr.size {
-                    Range::Unbounded => (0, inner_len),
-                    Range::Single(n) => (n as u64, n as u64),
-                    Range::UnboundedR(n) => (n as u64, inner_len),
-                    Range::UnboundedL(n) => (0, n as u64),
-                    Range::Bounded(min, max) => (min as u64, max as u64),
-                };
-                let max_sz = max_sz.min(inner_len);
-                if min_sz > max_sz {
-                    return Ok(0);
-                }
-
-                let mut ans = 0u64;
-                for sz in min_sz..=max_sz {
-                    let c = count_combinations(inner_len, sz)?;
-                    ans = ans.checked_add(c).ok_or(DomainOpError::TooLarge)?;
-                }
-                Ok(ans)
+            GroundDomain::Relation(attrs, domains) => {
+                super::enumeration::relation_length(attrs, domains)
             }
             GroundDomain::Partition(attr, inner_domain) => {
                 let n = inner_domain.length()?;

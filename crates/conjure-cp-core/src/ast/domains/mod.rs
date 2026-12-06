@@ -1,6 +1,7 @@
 mod attrs;
 mod domain;
 mod domain_conversions;
+mod enumeration;
 mod error;
 mod ground;
 mod int_val;

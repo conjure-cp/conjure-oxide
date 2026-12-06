@@ -28,6 +28,10 @@ pub enum DomainOpError {
     #[error("Could not enumerate the domain as it is too large")]
     TooLarge,
 
+    /// The domain is finite, but its exact cardinality cannot be established cheaply.
+    #[error("Could not establish exact domain cardinality: {0}")]
+    CardinalityUnavailable(&'static str),
+
     #[error("The attributes provided are conflicting and impossible")]
     ConflictingAttrs,
 }
