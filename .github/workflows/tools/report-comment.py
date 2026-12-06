@@ -8,12 +8,19 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 
-def main_baseline(url):
+def main_baseline(report, filename):
+    revision = os.environ.get("BASELINE_REVISION", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        return None, None
+    repo = f"{os.environ['GITHUB_REPOSITORY_OWNER']}/conjure-oxide-reports"
+    path = f"{revision}/main/{report}/{filename}"
+    url = f"https://raw.githubusercontent.com/{repo}/{path}"
+    link = f"[baseline at `{revision[:7]}`](https://github.com/{repo}/blob/{path})"
     try:
         with urlopen(url, timeout=15) as response:
-            return response.read().decode("utf-8")
+            return response.read().decode("utf-8"), link
     except (URLError, TimeoutError):
-        return None
+        return None, None
 
 
 def percent(count, total):
@@ -30,7 +37,7 @@ def lcov(text):
     return hits, found, percent(hits, found)
 
 
-def code_comment(url, baseline_url):
+def code_comment(url):
     hits, found, pct = lcov(Path("deploy/lcov.info").read_text())
     lines = ["<!-- coverage-code-report -->", "## Code Coverage", "", f"Report: {url}/index.html"]
     diff = Path("deploy/diff-coverage.json")
@@ -48,12 +55,12 @@ def code_comment(url, baseline_url):
         except (KeyError, ValueError, TypeError):
             pass
     lines.extend([diff_report, "", f"This PR: {pct:.2f}% lines ({hits}/{found})", diff_line])
-    baseline = main_baseline(baseline_url + "/lcov.info")
+    baseline, link = main_baseline("coverage-code", "lcov.info")
     if baseline is None:
-        lines.append("Main baseline: unavailable (run main coverage first)")
+        lines.append("Main baseline: unavailable")
     else:
         mh, mf, mp = lcov(baseline)
-        lines.extend([f"Main: {mp:.2f}% lines ({mh}/{mf})", f"Delta vs main: {pct - mp:+.2f} pp"])
+        lines.extend([f"Main: {mp:.2f}% lines ({mh}/{mf}) · {link}", f"Delta vs main: {pct - mp:+.2f} pp"])
     return lines
 
 
@@ -75,18 +82,18 @@ def doc_summary(counts):
             f"({examples}/{docs}/{total})")
 
 
-def docs_comment(url, baseline_url):
+def docs_comment(url):
     counts = doc_counts(Path("deploy/index.md").read_text())
     lines = ["<!-- coverage-docs-report -->", "## RustDoc Coverage", "", f"Report: {url}/index.html",
              "", f"This PR: {doc_summary(counts)}"]
-    baseline = main_baseline(baseline_url + "/index.md")
+    baseline, link = main_baseline("coverage-docs", "index.md")
     if baseline is None:
-        lines.append("Main baseline: unavailable (run main RustDoc coverage first)")
+        lines.append("Main baseline: unavailable")
     else:
         main = doc_counts(baseline)
         examples_delta = percent(counts[0], counts[2]) - percent(main[0], main[2])
         docs_delta = percent(counts[1], counts[2]) - percent(main[1], main[2])
-        lines.extend([f"Main: {doc_summary(main)}",
+        lines.extend([f"Main: {doc_summary(main)} · {link}",
                       f"Delta: docs {docs_delta:+.2f} pp, examples {examples_delta:+.2f} pp"])
     return lines
 
@@ -95,13 +102,12 @@ if __name__ == "__main__":
     root = f"https://{os.environ['GITHUB_REPOSITORY_OWNER']}.github.io/conjure-oxide-reports"
     report = os.environ["REPORT"]
     url = f"{root}/{os.environ['REPORT_FOLDER']}"
-    baseline_url = f"{root}/main/{report}"
     if report == "book":
         lines = ["<!-- docs-book-report -->", "## Book Preview", "", f"Preview: {url}/"]
     elif report == "coverage-code":
-        lines = code_comment(url, baseline_url)
+        lines = code_comment(url)
     elif report == "coverage-docs":
-        lines = docs_comment(url, baseline_url)
+        lines = docs_comment(url)
     else:
         raise ValueError(f"Unknown report: {report}")
     print("\n".join(lines))

@@ -85,7 +85,13 @@ jobs:
       env:
         REPORT: ${{ steps.target.outputs.report }}
         REPORT_FOLDER: ${{ steps.target.outputs.folder }}
-      run: python3 -I .github/workflows/tools/report-comment.py > "$RUNNER_TEMP/report-comment.md"
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        if [[ "$REPORT" == coverage-* ]]; then
+          BASELINE_REVISION=$(gh api "repos/$GITHUB_REPOSITORY_OWNER/conjure-oxide-reports/git/ref/heads/main" --jq '.object.sha') || BASELINE_REVISION=""
+          export BASELINE_REVISION
+        fi
+        python3 -I .github/workflows/tools/report-comment.py > "$RUNNER_TEMP/report-comment.md"
 
     - name: Create PR comment token
       if: steps.target.outputs.pr
