@@ -28,6 +28,39 @@ use uniplate::Uniplate;
 
 pub(super) type FieldGround = Field<Moo<GroundDomain>>;
 
+/// Sorts and merges non-empty inclusive intervals.
+fn merge_intervals(mut intervals: Vec<(i32, i32)>) -> Vec<(i32, i32)> {
+    intervals.sort_unstable();
+    let mut merged: Vec<(i32, i32)> = Vec::new();
+    for (lo, hi) in intervals {
+        if let Some(last) = merged.last_mut()
+            && i64::from(lo) <= i64::from(last.1) + 1
+        {
+            last.1 = last.1.max(hi);
+        } else {
+            merged.push((lo, hi));
+        }
+    }
+    merged
+}
+
+/// Enumerates the union of finite ranges once per value, in numeric order.
+fn integer_values(
+    ranges: &[Range<i32>],
+) -> Result<impl Iterator<Item = i32> + use<>, DomainOpError> {
+    let mut intervals = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        let lo = *range.low().ok_or(DomainOpError::Unbounded)?;
+        let hi = *range.high().ok_or(DomainOpError::Unbounded)?;
+        if lo <= hi {
+            intervals.push((lo, hi));
+        }
+    }
+    Ok(merge_intervals(intervals)
+        .into_iter()
+        .flat_map(|(lo, hi)| lo..=hi))
+}
+
 /// Writes an integer domain, e.g. `int(1..4)`, `int(representation order, 1..4)`, or just `int`
 /// when it has unbounded ranges and no representation preference.
 pub(super) fn write_int_domain<A>(
@@ -504,17 +537,7 @@ impl GroundDomain {
                         }
                     }
                 }
-                intersections.sort_unstable();
-                let mut merged: Vec<(i32, i32)> = Vec::new();
-                for (lo, hi) in intersections {
-                    if let Some(last) = merged.last_mut()
-                        && i64::from(lo) <= i64::from(last.1) + 1
-                    {
-                        last.1 = last.1.max(hi);
-                    } else {
-                        merged.push((lo, hi));
-                    }
-                }
+                let merged = merge_intervals(intersections);
                 if merged.is_empty() {
                     Ok(GroundDomain::Empty(ReturnType::Int))
                 } else {
@@ -560,15 +583,8 @@ impl GroundDomain {
             GroundDomain::Bool => Ok(Box::new(
                 vec![Literal::from(false), Literal::from(true)].into_iter(),
             )),
-            GroundDomain::Int(rngs, _) => {
-                let rng_iters = rngs
-                    .iter()
-                    .map(Range::iter)
-                    .collect::<Option<Vec<_>>>()
-                    .ok_or(DomainOpError::Unbounded)?;
-                Ok(Box::new(
-                    rng_iters.into_iter().flat_map(|ri| ri.map(Literal::from)),
-                ))
+            GroundDomain::Int(ranges, _) => {
+                Ok(Box::new(integer_values(ranges)?.map(Literal::from)))
             }
             GroundDomain::Tuple(elem_doms, _) => {
                 // Collect the possible values for each element
@@ -1322,26 +1338,7 @@ impl GroundDomain {
             return Err(DomainOpError::NotInteger(self.return_type()));
         };
 
-        if ranges.is_empty() {
-            return Ok(vec![]);
-        }
-
-        let mut values = vec![];
-        for range in ranges {
-            match range {
-                Range::Single(i) => {
-                    values.push(*i);
-                }
-                Range::Bounded(i, j) => {
-                    values.extend(*i..=*j);
-                }
-                Range::UnboundedR(_) | Range::UnboundedL(_) | Range::Unbounded => {
-                    return Err(DomainOpError::Unbounded);
-                }
-            }
-        }
-
-        Ok(values)
+        Ok(integer_values(ranges)?.collect())
     }
 
     /// Creates an [`Domain::Int`] containing the given integers.
@@ -2286,6 +2283,25 @@ mod tests {
                 assert_eq!(actual, expected);
             }
         }
+    }
+
+    #[test]
+    fn integer_enumeration_handles_overlaps_and_machine_endpoints() {
+        let domain = GroundDomain::Int(
+            vec![
+                Range::Bounded(i32::MAX - 1, i32::MAX),
+                Range::Single(i32::MIN),
+                Range::Bounded(2, 1),
+                Range::Bounded(i32::MAX - 2, i32::MAX - 1),
+            ],
+            None,
+        );
+        let expected = [i32::MIN, i32::MAX - 2, i32::MAX - 1, i32::MAX];
+        assert_eq!(domain.values_i32().unwrap(), expected);
+        assert_eq!(
+            domain.values().unwrap().collect::<Vec<_>>(),
+            expected.map(Literal::Int)
+        );
     }
 
     #[test]
