@@ -1,0 +1,20 @@
+language Essence 1.3
+find answer : bool
+such that
+    answer = and([
+        (relation((1,2),(3,4),(1,2)), 0) in relation((relation((3,4),(1,2)), 0)),
+        !((relation((2,1),(3,4)), 0) in relation((relation((3,4),(1,2)), 0))),
+        (partition({1,2},{3}), 0) in relation((partition({3},{2,1}), 0)),
+        !((partition({1},{2,3}), 0) in relation((partition({3},{2,1}), 0))),
+        ([3,4], 0) in relation(([3,4;int(1,2)], 0)),
+        !(([3,4;int(2..3)], 0) in relation(([3,4], 0))),
+        !((mset(1,1,2), 0) in relation((mset(2,1), 0))),
+        ([i | i : int(1..2)], 0) in relation(([1,2], 0)),
+        (record {a = 1, b = 2}, 0) in relation((record {b = 2, a = 1}, 0)),
+        !((record {a = 2, b = 1}, 0) in relation((record {b = 2, a = 1}, 0))),
+        (permutation((1,2,3),(4,5)), 0) in relation((permutation((5,4),(2,3,1)), 0)),
+        !((permutation((1,3,2)), 0) in relation((permutation((1,2,3)), 0))),
+        (variant {a = {1,2}}, 0) in relation((variant {a = {2,1}}, 0)),
+        !((variant {a = 1}, 0) in relation((variant {b = 1}, 0))),
+        ([;int(1..0)], 0) in relation(([;int(2..1)], 0))
+    ])
