@@ -95,6 +95,71 @@ thread_local! {
 }
 
 impl Domain {
+    /// Whether a domain has finite bounds, even when its endpoints depend on parameters.
+    pub fn has_finite_bounds(&self) -> bool {
+        let converted;
+        let domain = match self {
+            Domain::Unresolved(domain) => domain.as_ref(),
+            Domain::Ground(domain) => {
+                if let GroundDomain::Int(ranges, _) = domain.as_ref() {
+                    return ranges.iter().all(Range::is_finite);
+                }
+                let Some(value) = UnresolvedDomain::from_ground(domain) else {
+                    return true; // Booleans, enums, unnamed types and empty domains.
+                };
+                converted = value;
+                &converted
+            }
+        };
+        let zero_max = |size: &Range<IntVal>| matches!(size.high(), Some(IntVal::Const(0)));
+        match domain {
+            UnresolvedDomain::Int(ranges, _) => ranges.iter().all(Range::is_finite),
+            UnresolvedDomain::IntFromValues(_)
+            | UnresolvedDomain::EnumeratedType(_, _)
+            | UnresolvedDomain::UnnamedType(_) => true,
+            UnresolvedDomain::Tuple(fields, _) => fields.iter().all(|d| d.has_finite_bounds()),
+            UnresolvedDomain::Record(fields, _) | UnresolvedDomain::Variant(fields, _) => {
+                fields.iter().all(|field| field.value.has_finite_bounds())
+            }
+            UnresolvedDomain::Matrix(inner, indices, _) => {
+                inner.has_finite_bounds() && indices.iter().all(|d| d.has_finite_bounds())
+            }
+            UnresolvedDomain::Set(attrs, inner) => {
+                zero_max(&attrs.size) || inner.has_finite_bounds()
+            }
+            UnresolvedDomain::MSet(attrs, inner) => {
+                zero_max(&attrs.size)
+                    || zero_max(&attrs.occurrence)
+                    || crate::ast::collection_domains::capacity(inner) == Some(0)
+                    || ((attrs.size.high().is_some() || attrs.occurrence.high().is_some())
+                        && inner.has_finite_bounds())
+            }
+            UnresolvedDomain::Sequence(attrs, inner) => {
+                zero_max(&attrs.size)
+                    || ((attrs.size.high().is_some()
+                        || matches!(
+                            attrs.jectivity,
+                            crate::ast::JectivityAttr::Injective
+                                | crate::ast::JectivityAttr::Bijective
+                        ))
+                        && inner.has_finite_bounds())
+            }
+            UnresolvedDomain::Function(attrs, from, to) => {
+                zero_max(&attrs.size) || (from.has_finite_bounds() && to.has_finite_bounds())
+            }
+            UnresolvedDomain::Relation(attrs, fields) => {
+                zero_max(&attrs.size) || fields.iter().all(|d| d.has_finite_bounds())
+            }
+            UnresolvedDomain::Partition(_, inner) | UnresolvedDomain::Permutation(_, inner) => {
+                inner.has_finite_bounds()
+            }
+            UnresolvedDomain::Reference(reference) => reference
+                .ptr()
+                .as_domain_letting()
+                .is_some_and(|domain| domain.has_finite_bounds()),
+        }
+    }
+
     /// Create a new boolean domain and return a pointer to it.
     /// Boolean domains are always ground (see [GroundDomain::Bool]).
     pub fn bool() -> DomainPtr {

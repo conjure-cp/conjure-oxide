@@ -1827,7 +1827,7 @@ pub fn rewrite_model<'a>(
         .map(|(priority, rules)| RuleGroup::new(*priority, rules.clone()))
         .collect_vec();
 
-    let mut model = introduce_objective_auxiliary(model.clone());
+    let mut model = introduce_objective_auxiliary(model.clone())?;
     if rule_sets.iter().any(|rules| rules.name == "SAT")
         && let Some(objective) = &model.objective
         && !model

@@ -5,9 +5,10 @@
 
 use std::collections::BTreeSet;
 
-use super::collection_domains::{SizeBounds, min_known, mset_size};
+use super::collection_domains::{SizeBounds, collection_size, min_known, mset_size};
 use super::comprehension::ComprehensionQualifier;
 use super::eval::factorial_i32;
+use super::function_domains::function_size;
 use super::{
     Atom, Domain, DomainPtr, Expression, GroundDomain, HasDomain, MSetAttr, Moo, Range, ReturnType,
     Typeable, UnresolvedDomain,
@@ -396,42 +397,66 @@ pub(super) fn modulo_domain(a: &Expression, b: &Expression, safe: bool) -> Optio
     Some(Domain::int(vec![Range::new(Some(lo), Some(hi))]))
 }
 
+/// Bounds on the number of bindings produced by a collection expression.
+fn generator_size(source: &Expression) -> Option<SizeBounds> {
+    if let Some(len) = source.list_len() {
+        let n = i64::try_from(len).ok()?;
+        return Some(SizeBounds::new(n, Some(n)));
+    }
+    if let Expression::Atomic(_, Atom::Reference(reference)) = source
+        && let Some(bounds) = reference.with_resolved_expression(generator_size)
+    {
+        return bounds;
+    }
+    let domain = source.domain_of_uncached()?;
+    collection_size(&domain).or_else(|| {
+        let (attrs, from, to) = domain.as_function()?;
+        Some(function_size(&attrs, &from, &to))
+    })
+}
+
 /// Integer domain bounds for [`Expression::Sum`] over a comprehension.
 fn sum_domain_for_comprehension(expr: &Expression) -> Option<DomainPtr> {
     let Expression::Comprehension(_, comp) = expr else {
         return None;
     };
     let comp = comp.as_ref();
+    let mut min_count = 1u64;
+    let mut max_count = 1u64;
+    for qual in &comp.qualifiers {
+        let (low, high) = match qual {
+            ComprehensionQualifier::Generator { ptr } => {
+                let count = ptr.domain()?.resolve().ok()?.length().ok()?;
+                (count, count)
+            }
+            ComprehensionQualifier::ExpressionGenerator { ptr } => {
+                let source = ptr.as_quantified_expr()?;
+                let bounds = generator_size(&source)?;
+                (
+                    u64::try_from(bounds.low).ok()?,
+                    u64::try_from(bounds.high?).ok()?,
+                )
+            }
+            ComprehensionQualifier::Condition(_) => (0, 1),
+        };
+        min_count = min_count.saturating_mul(low);
+        max_count = max_count.saturating_mul(high);
+    }
+
+    if max_count == 0 {
+        return Some(Domain::int(vec![Range::Single(0)]));
+    }
+
     let resolved = comp.return_expression.domain_of()?.resolve().ok()?;
     let GroundDomain::Int(return_ranges, _) = resolved.as_ref() else {
         return None;
     };
     let (term_min, term_max) = range_vec_bounds_i32(return_ranges)?;
-
-    let mut term_count = 1i64;
-    for qual in &comp.qualifiers {
-        match qual {
-            ComprehensionQualifier::Generator { ptr } => {
-                let count = ptr.domain()?.resolve().ok()?.length().ok()?;
-                term_count = term_count.saturating_mul(count as i64);
-                if term_count > i32::MAX as i64 {
-                    return None;
-                }
-            }
-            ComprehensionQualifier::Condition(_)
-            | ComprehensionQualifier::ExpressionGenerator { .. } => {
-                return None;
-            }
-        }
-    }
-
-    if term_count == 0 {
-        return Some(Domain::int(vec![Range::Single(0)]));
-    }
-
-    let n = term_count as i32;
-    let sum_min = n.saturating_mul(term_min);
-    let sum_max = n.saturating_mul(term_max);
+    // For negative terms the largest number of bindings gives the smallest sum.
+    let lower = if term_min < 0 { max_count } else { min_count };
+    let upper = if term_max > 0 { max_count } else { min_count };
+    let sum_min = term_min.saturating_mul(i32::try_from(lower).ok()?);
+    let sum_max = term_max.saturating_mul(i32::try_from(upper).ok()?);
     if sum_min == sum_max {
         Some(Domain::int(vec![Range::Single(sum_min)]))
     } else {
