@@ -62,6 +62,9 @@ fn comparable_relation_field(value: &Lit) -> bool {
             | AbstractLiteral::MSet(items)
             | AbstractLiteral::Sequence(items),
         ) => items.iter().all(comparable_relation_field),
+        Lit::AbstractLiteral(AbstractLiteral::Function(entries)) => entries
+            .iter()
+            .all(|(key, value)| comparable_relation_field(key) && comparable_relation_field(value)),
         _ => false,
     }
 }
@@ -1694,22 +1697,34 @@ mod tests {
     }
 
     #[test]
-    fn relation_membership_defers_function_fields_with_reordered_mappings() {
-        let function = |pairs| Lit::AbstractLiteral(AbstractLiteral::Function(pairs));
-        let a = (Lit::Int(1), Lit::Int(2));
-        let b = (Lit::Int(3), Lit::Int(4));
-        let tuple = Lit::AbstractLiteral(AbstractLiteral::Tuple(vec![function(vec![
-            a.clone(),
-            b.clone(),
-        ])]));
+    fn function_equality_and_relation_membership_ignore_mapping_order() {
+        let function = |pairs: &[(i32, i32)]| {
+            Lit::AbstractLiteral(AbstractLiteral::Function(
+                pairs.iter().map(|&(k, v)| (k.into(), v.into())).collect(),
+            ))
+        };
+        let original = function(&[(1, 2), (3, 4)]);
         let relation =
-            Lit::AbstractLiteral(AbstractLiteral::Relation(vec![vec![function(vec![b, a])]]));
-        let membership = Expr::In(
-            Metadata::new(),
-            Moo::new(tuple.into()),
-            Moo::new(relation.into()),
-        );
-        assert_eq!(eval_constant(&membership), None);
+            Lit::AbstractLiteral(AbstractLiteral::Relation(vec![vec![original.clone()]]));
+        for (candidate, expected) in [
+            (function(&[(3, 4), (1, 2)]), true),
+            (function(&[(3, 2), (1, 4)]), false),
+            (function(&[(1, 2)]), false),
+        ] {
+            let eq = Expr::Eq(
+                Metadata::new(),
+                Moo::new(original.clone().into()),
+                Moo::new(candidate.clone().into()),
+            );
+            let tuple = Lit::AbstractLiteral(AbstractLiteral::Tuple(vec![candidate]));
+            let membership = Expr::In(
+                Metadata::new(),
+                Moo::new(tuple.into()),
+                Moo::new(relation.clone().into()),
+            );
+            assert_eq!(eval_constant(&eq), Some(Lit::Bool(expected)));
+            assert_eq!(eval_constant(&membership), Some(Lit::Bool(expected)));
+        }
     }
 
     #[test]

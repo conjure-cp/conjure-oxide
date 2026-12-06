@@ -100,7 +100,9 @@ fn abstract_literal_essence_cmp(
 ) -> Ordering {
     match (lhs, rhs) {
         (AbstractLiteral::Set(lhs), AbstractLiteral::Set(rhs)) => set_essence_cmp(lhs, rhs),
-        (AbstractLiteral::MSet(lhs), AbstractLiteral::MSet(rhs)) => sorted_literals_cmp(lhs, rhs),
+        (AbstractLiteral::MSet(lhs), AbstractLiteral::MSet(rhs)) => {
+            sorted_slice_cmp(lhs, rhs, Literal::essence_cmp)
+        }
         (AbstractLiteral::Matrix(lhs, _), AbstractLiteral::Matrix(rhs, _))
         | (AbstractLiteral::Tuple(lhs), AbstractLiteral::Tuple(rhs))
         | (AbstractLiteral::Sequence(lhs), AbstractLiteral::Sequence(rhs)) => {
@@ -119,19 +121,12 @@ fn abstract_literal_essence_cmp(
                     })
             })
             .unwrap_or_else(|| lhs.len().cmp(&rhs.len())),
-        (AbstractLiteral::Function(lhs), AbstractLiteral::Function(rhs)) => lhs
-            .iter()
-            .zip(rhs)
-            .find_map(|((lhs_from, lhs_to), (rhs_from, rhs_to))| {
-                let ordering = lhs_from.essence_cmp(rhs_from);
-                (ordering != Ordering::Equal)
-                    .then_some(ordering)
-                    .or_else(|| {
-                        let ordering = lhs_to.essence_cmp(rhs_to);
-                        (ordering != Ordering::Equal).then_some(ordering)
-                    })
+        (AbstractLiteral::Function(lhs), AbstractLiteral::Function(rhs)) => {
+            sorted_slice_cmp(lhs, rhs, |(key, value), (other_key, other_value)| {
+                key.essence_cmp(other_key)
+                    .then_with(|| value.essence_cmp(other_value))
             })
-            .unwrap_or_else(|| lhs.len().cmp(&rhs.len())),
+        }
         (AbstractLiteral::Variant(lhs), AbstractLiteral::Variant(rhs)) => lhs
             .name
             .to_string()
@@ -177,17 +172,14 @@ pub(super) fn literal_slice_cmp(lhs: &[Literal], rhs: &[Literal]) -> Ordering {
         .unwrap_or_else(|| lhs.len().cmp(&rhs.len()))
 }
 
-fn sorted_literals_cmp(lhs: &[Literal], rhs: &[Literal]) -> Ordering {
-    let mut lhs = lhs.iter().collect::<Vec<_>>();
-    let mut rhs = rhs.iter().collect::<Vec<_>>();
-    lhs.sort_by(|lhs, rhs| lhs.essence_cmp(rhs));
-    rhs.sort_by(|lhs, rhs| lhs.essence_cmp(rhs));
+/// Compare unordered entries in a common order without copying their values.
+fn sorted_slice_cmp<T>(lhs: &[T], rhs: &[T], cmp: impl Fn(&T, &T) -> Ordering) -> Ordering {
+    let sorted = |items: &&T, other: &&T| cmp(items, other);
     lhs.iter()
-        .zip(&rhs)
-        .find_map(|(lhs, rhs)| {
-            let ordering = lhs.essence_cmp(rhs);
-            (ordering != Ordering::Equal).then_some(ordering)
-        })
+        .sorted_unstable_by(sorted)
+        .zip(rhs.iter().sorted_unstable_by(sorted))
+        .map(|(a, b)| cmp(a, b))
+        .find(|order| !order.is_eq())
         .unwrap_or_else(|| lhs.len().cmp(&rhs.len()))
 }
 
