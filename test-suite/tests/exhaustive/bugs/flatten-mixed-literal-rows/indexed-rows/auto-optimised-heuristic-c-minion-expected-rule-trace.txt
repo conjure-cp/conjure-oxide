@@ -1,0 +1,46 @@
+Model before rewriting:
+
+find x: int(0..2)
+find y: int(0..2)
+
+such that
+
+sum(flatten([[1,1;int(1..2)],[x,y;int(1..2)];int(1..2)])) = 4,
+x < y
+
+--
+
+x < y
+   ~~> lt_to_leq ([("Minion", 8400)])
+x <= sum([y,-1;int(1..)])
+
+--
+
+flatten([[1,1;int(1..2)],[x,y;int(1..2)];int(1..2)])
+   ~~> flatten_matrix_literal ([("Base", 8000)])
+[1,1,x,y;int(1..)]
+
+--
+
+x <= sum([y,-1;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([-1, y], x)
+
+--
+
+sum([x,y,2;int(1..)]) = 4
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([2, x, y], 4),SumGeq([2, x, y], 4);int(1..)])
+
+--
+
+Final model:
+
+find x: int(0..2)
+find y: int(0..2)
+
+such that
+
+and([SumLeq([2, x, y], 4),SumGeq([2, x, y], 4);int(1..)]),
+SumGeq([-1, y], x)
+
