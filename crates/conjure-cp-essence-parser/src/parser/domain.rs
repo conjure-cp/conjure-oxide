@@ -326,14 +326,7 @@ fn parse_int_domain_ranges(
                         }
                         ranges_unresolved.push(Range::UnboundedL(upper));
                     }
-                    _ => {
-                        ctx.record_error(RecoverableParseError::new(
-                            "Invalid int range: must have at least a lower or upper bound"
-                                .to_string(),
-                            Some(domain_component.range()),
-                        ));
-                        return Ok(None);
-                    }
+                    (None, None) => ranges_unresolved.push(Range::Unbounded),
                 }
             }
             _ => {
