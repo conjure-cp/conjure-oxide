@@ -185,7 +185,7 @@ fn parse_generator_domain(
     let Some(domain) = parse_domain(ctx, node)? else {
         return Ok(None);
     };
-    if !domain.has_finite_generator_bounds() {
+    if !domain.has_finite_bounds() {
         ctx.record_error(RecoverableParseError::new(
             format!(
                 "Generator domain must be finite: {}",

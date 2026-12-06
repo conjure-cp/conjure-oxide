@@ -95,8 +95,8 @@ thread_local! {
 }
 
 impl Domain {
-    /// Whether a domain generator has finite bounds, even when its endpoints depend on parameters.
-    pub fn has_finite_generator_bounds(&self) -> bool {
+    /// Whether a domain has finite bounds, even when its endpoints depend on parameters.
+    pub fn has_finite_bounds(&self) -> bool {
         let converted;
         let domain = match self {
             Domain::Unresolved(domain) => domain.as_ref(),
@@ -117,24 +117,22 @@ impl Domain {
             UnresolvedDomain::IntFromValues(_)
             | UnresolvedDomain::EnumeratedType(_, _)
             | UnresolvedDomain::UnnamedType(_) => true,
-            UnresolvedDomain::Tuple(fields, _) => {
-                fields.iter().all(|d| d.has_finite_generator_bounds())
+            UnresolvedDomain::Tuple(fields, _) => fields.iter().all(|d| d.has_finite_bounds()),
+            UnresolvedDomain::Record(fields, _) | UnresolvedDomain::Variant(fields, _) => {
+                fields.iter().all(|field| field.value.has_finite_bounds())
             }
-            UnresolvedDomain::Record(fields, _) | UnresolvedDomain::Variant(fields, _) => fields
-                .iter()
-                .all(|field| field.value.has_finite_generator_bounds()),
             UnresolvedDomain::Matrix(inner, indices, _) => {
-                inner.has_finite_generator_bounds()
-                    && indices.iter().all(|d| d.has_finite_generator_bounds())
+                inner.has_finite_bounds() && indices.iter().all(|d| d.has_finite_bounds())
             }
             UnresolvedDomain::Set(attrs, inner) => {
-                zero_max(&attrs.size) || inner.has_finite_generator_bounds()
+                zero_max(&attrs.size) || inner.has_finite_bounds()
             }
             UnresolvedDomain::MSet(attrs, inner) => {
                 zero_max(&attrs.size)
                     || zero_max(&attrs.occurrence)
+                    || crate::ast::collection_domains::capacity(inner) == Some(0)
                     || ((attrs.size.high().is_some() || attrs.occurrence.high().is_some())
-                        && inner.has_finite_generator_bounds())
+                        && inner.has_finite_bounds())
             }
             UnresolvedDomain::Sequence(attrs, inner) => {
                 zero_max(&attrs.size)
@@ -144,22 +142,21 @@ impl Domain {
                             crate::ast::JectivityAttr::Injective
                                 | crate::ast::JectivityAttr::Bijective
                         ))
-                        && inner.has_finite_generator_bounds())
+                        && inner.has_finite_bounds())
             }
             UnresolvedDomain::Function(attrs, from, to) => {
-                zero_max(&attrs.size)
-                    || (from.has_finite_generator_bounds() && to.has_finite_generator_bounds())
+                zero_max(&attrs.size) || (from.has_finite_bounds() && to.has_finite_bounds())
             }
             UnresolvedDomain::Relation(attrs, fields) => {
-                zero_max(&attrs.size) || fields.iter().all(|d| d.has_finite_generator_bounds())
+                zero_max(&attrs.size) || fields.iter().all(|d| d.has_finite_bounds())
             }
             UnresolvedDomain::Partition(_, inner) | UnresolvedDomain::Permutation(_, inner) => {
-                inner.has_finite_generator_bounds()
+                inner.has_finite_bounds()
             }
             UnresolvedDomain::Reference(reference) => reference
                 .ptr()
                 .as_domain_letting()
-                .is_some_and(|domain| domain.has_finite_generator_bounds()),
+                .is_some_and(|domain| domain.has_finite_bounds()),
         }
     }
 
