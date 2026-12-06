@@ -136,10 +136,10 @@ fn abstract_literal_essence_cmp(
             distinct_slice_cmp(lhs, rhs, |a, b| literal_slice_cmp(a, b))
         }
         (AbstractLiteral::Permutation(lhs), AbstractLiteral::Permutation(rhs)) => {
-            let lhs = permutation_arrows(lhs);
-            let rhs = permutation_arrows(rhs);
-            sorted_slice_cmp(&lhs, &rhs, |(a, b), (c, d)| {
-                a.essence_cmp(c).then_with(|| b.essence_cmp(d))
+            let lhs = canonical_cycles(lhs);
+            let rhs = canonical_cycles(rhs);
+            ordered_slice_cmp(&lhs, &rhs, |a, b| {
+                ordered_slice_cmp(a, b, |a, b| a.essence_cmp(b))
             })
         }
         _ => abstract_literal_kind(lhs).cmp(&abstract_literal_kind(rhs)),
@@ -163,12 +163,14 @@ fn abstract_literal_kind(literal: &AbstractLiteral<Literal>) -> u8 {
 }
 
 pub(super) fn literal_slice_cmp(lhs: &[Literal], rhs: &[Literal]) -> Ordering {
+    ordered_slice_cmp(lhs, rhs, Literal::essence_cmp)
+}
+
+fn ordered_slice_cmp<T>(lhs: &[T], rhs: &[T], cmp: impl Fn(&T, &T) -> Ordering) -> Ordering {
     lhs.iter()
         .zip(rhs)
-        .find_map(|(lhs, rhs)| {
-            let ordering = lhs.essence_cmp(rhs);
-            (ordering != Ordering::Equal).then_some(ordering)
-        })
+        .map(|(a, b)| cmp(a, b))
+        .find(|ord| !ord.is_eq())
         .unwrap_or_else(|| lhs.len().cmp(&rhs.len()))
 }
 
@@ -183,13 +185,21 @@ fn sorted_slice_cmp<T>(lhs: &[T], rhs: &[T], cmp: impl Fn(&T, &T) -> Ordering) -
         .unwrap_or_else(|| lhs.len().cmp(&rhs.len()))
 }
 
-/// A permutation is determined by its non-identity arrows, including the closing arrow of each cycle.
-fn permutation_arrows(cycles: &[Vec<Literal>]) -> Vec<(&Literal, &Literal)> {
-    cycles
+/// Omit fixed points and start each directed cycle at its least element.
+fn canonical_cycles(cycles: &[Vec<Literal>]) -> Vec<Vec<&Literal>> {
+    let mut cycles = cycles
         .iter()
         .filter(|cycle| cycle.len() > 1)
-        .flat_map(|cycle| cycle.iter().zip(cycle.iter().cycle().skip(1)))
-        .collect()
+        .map(|cycle| {
+            let start = cycle
+                .iter()
+                .position_min_by(|a, b| a.essence_cmp(b))
+                .expect("nonempty cycle");
+            cycle[start..].iter().chain(&cycle[..start]).collect_vec()
+        })
+        .collect_vec();
+    cycles.sort_unstable_by(|a, b| ordered_slice_cmp(a, b, |a, b| a.essence_cmp(b)));
+    cycles
 }
 
 fn sorted_distinct<T>(items: &[T], cmp: impl Fn(&T, &T) -> Ordering) -> Vec<&T> {
