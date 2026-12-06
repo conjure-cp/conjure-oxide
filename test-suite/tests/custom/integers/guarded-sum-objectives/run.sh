@@ -1,7 +1,7 @@
 set -eu
 for solver in minion sat; do
     for rewriter in baseline optimised; do
-        for model in guarded negative supported; do
+        for model in guarded negative supported collection; do
             echo "$solver $rewriter $model"
             conjure-oxide -q --solver="$solver" --rewriter="$rewriter" solve "$model.essence"
         done
