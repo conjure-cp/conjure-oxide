@@ -534,8 +534,41 @@ impl GroundDomain {
         }
     }
 
+    /// A zero size bound can determine a collection without enumerating its component domains.
+    fn sole_empty_collection(&self) -> Option<AbstractLiteral<Literal>> {
+        let (size, empty) = match self {
+            Self::Set(attrs, _) => (&attrs.size, AbstractLiteral::Set(vec![])),
+            Self::MSet(attrs, _) => (&attrs.size, AbstractLiteral::MSet(vec![])),
+            Self::Relation(attrs, _) if attrs.binary.is_empty() => {
+                (&attrs.size, AbstractLiteral::Relation(vec![]))
+            }
+            Self::Sequence(attrs, _)
+                if matches!(
+                    attrs.jectivity,
+                    JectivityAttr::None | JectivityAttr::Injective
+                ) =>
+            {
+                (&attrs.size, AbstractLiteral::Sequence(vec![]))
+            }
+            Self::Function(attrs, _, _)
+                if attrs.partiality == PartialityAttr::Partial
+                    && matches!(
+                        attrs.jectivity,
+                        JectivityAttr::None | JectivityAttr::Injective
+                    ) =>
+            {
+                (&attrs.size, AbstractLiteral::Function(vec![]))
+            }
+            _ => return None,
+        };
+        (size.high() == Some(&0) && size.contains(&0)).then_some(empty)
+    }
+
     /// Enumerates values when component domains are finite and required size bounds are available.
     pub fn values(&self) -> Result<Box<dyn Iterator<Item = Literal>>, DomainOpError> {
+        if let Some(empty) = self.sole_empty_collection() {
+            return Ok(Box::new(std::iter::once(Literal::AbstractLiteral(empty))));
+        }
         match self {
             GroundDomain::Empty(_) => Ok(Box::new(vec![].into_iter())),
             GroundDomain::EnumeratedType(ty, ranges) => {
@@ -712,6 +745,9 @@ impl GroundDomain {
     /// - [`DomainOpError::TooLarge`] if the calculation exceeds the supported integer bounds.
     /// - [`DomainOpError::CardinalityUnavailable`] if exact counting needs excessive work.
     pub fn length(&self) -> Result<u64, DomainOpError> {
+        if self.sole_empty_collection().is_some() {
+            return Ok(1);
+        }
         match self {
             GroundDomain::Empty(_) => Ok(0),
             GroundDomain::Bool => Ok(2),
