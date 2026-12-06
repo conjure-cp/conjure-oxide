@@ -25,8 +25,18 @@ members = [
 ignored = ["strum"]
 
 [profile.release]
-debug = true
+debug = false
+strip = "debuginfo"
 lto =  "fat"
+
+[profile.profiling]
+inherits = "release"
+debug = true
+strip = "none"
+
+# Always use release profile options for z3 crate to minimise size
+[profile.dev.package.z3-sys]
+opt-level = 3
 
 [workspace.dependencies]
 anyhow = "1.0.102"
@@ -83,23 +93,6 @@ versions = "8.0.0"
 tree-sitter = { git = "https://github.com/tree-sitter/tree-sitter", rev = "b2f00cb0b5942ff10c45dc77d3a9c7e9c7515da8" }
 tree-sitter-language = { git = "https://github.com/tree-sitter/tree-sitter", rev = "b2f00cb0b5942ff10c45dc77d3a9c7e9c7515da8" }
 
-# Always use release profile options for z3 crate to minimise size
-[profile.dev.package.z3-sys]
-opt-level = 3
-debug = false
-strip = "none"
-debug-assertions = false
-overflow-checks = false
-incremental = false
-
-[profile.release.package.z3-sys]
-opt-level = 3
-debug = false
-strip = "none"
-debug-assertions = false
-overflow-checks = false
-incremental = false
-
 [workspace.lints.clippy]
 unwrap_used = "allow"
 expect_used = "allow"
@@ -110,7 +103,3 @@ collection_is_never_read = "warn"
 enum_glob_use = "warn"            # do not allow `use Enum::*`
 implicit_clone = "warn"           # use .clone() instead of .to_owned()
 redundant_clone = "warn"          # this is a nursery lint, so might give false-negatives.
-
-[profile.profiling]
-inherits = "release"
-debug = true
