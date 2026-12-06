@@ -2376,7 +2376,18 @@ impl Expression {
             Expression::Inverse(_, a, b) => write!(f, "inverse({a},{b})"),
             Expression::PermInverse(_, p) => write!(f, "permInverse({p})"),
             Expression::Compose(_, g, h) => write!(f, "compose({g},{h})"),
-            Expression::Restrict(_, function, domain) => write!(f, "restrict({function},{domain})"),
+            Expression::Restrict(_, function, argument) => match argument.as_ref() {
+                // Inline restriction domains are stored as an annotation on true.
+                Expression::DomainAnnotation(_, expression, domain)
+                    if matches!(
+                        expression.as_ref(),
+                        Expression::Atomic(_, Atom::Literal(Literal::Bool(true)))
+                    ) =>
+                {
+                    write!(f, "restrict({function},{domain})")
+                }
+                named => write!(f, "restrict({function},{named})"),
+            },
 
             Expression::LexLt(_, left, right) => {
                 Fixity::LEX.write(f, Parenthesised, left, "<lex", right)
