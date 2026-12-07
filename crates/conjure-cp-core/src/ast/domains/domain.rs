@@ -815,33 +815,33 @@ impl Domain {
         None
     }
 
+    /// Inspect the domain at the end of a chain of domain lettings, preserving symbolic bounds.
+    fn with_domain_lettings<T>(&self, inspect: impl FnOnce(&Domain) -> Option<T>) -> Option<T> {
+        let mut seen = HashSet::new();
+        let mut domain = self;
+        let mut body;
+        while let Some(UnresolvedDomain::Reference(reference)) = domain.as_unresolved() {
+            if !seen.insert(reference.id()) {
+                return None;
+            }
+            let next = reference.ptr().as_domain_letting()?.clone();
+            body = next;
+            domain = body.as_ref();
+        }
+        inspect(domain)
+    }
+
     /// Get tuple component domains, following domain lettings without grounding their bounds.
     pub fn as_tuple(&self) -> Option<Vec<DomainPtr>> {
-        fn components(
-            domain: &Domain,
-            seen: &mut HashSet<crate::ast::serde::ObjId>,
-        ) -> Option<Vec<DomainPtr>> {
-            match domain {
-                Domain::Ground(ground) => match ground.as_ref() {
-                    GroundDomain::Tuple(inner, _) => {
-                        Some(inner.iter().cloned().map(Into::into).collect())
-                    }
-                    _ => None,
-                },
-                Domain::Unresolved(unresolved) => match unresolved.as_ref() {
-                    UnresolvedDomain::Tuple(inner, _) => Some(inner.clone()),
-                    UnresolvedDomain::Reference(reference) => {
-                        if !seen.insert(reference.id()) {
-                            return None;
-                        }
-                        let body = reference.ptr().as_domain_letting()?;
-                        components(body.as_ref(), seen)
-                    }
-                    _ => None,
-                },
+        self.with_domain_lettings(|domain| {
+            if let Some(GroundDomain::Tuple(inner, _)) = domain.as_ground() {
+                return Some(inner.iter().cloned().map(Into::into).collect());
             }
-        }
-        components(self, &mut HashSet::new())
+            let UnresolvedDomain::Tuple(inner, _) = domain.as_unresolved()? else {
+                return None;
+            };
+            Some(inner.clone())
+        })
     }
 
     /// If this is a tuple domain, get a mutable reference to its vector of element domains.
@@ -1298,11 +1298,12 @@ impl Domain {
         Err(DomainOpError::NotGround)
     }
 
+    /// Get the iterator element domain, following domain lettings without grounding bounds.
     pub fn element_domain(&self) -> Option<DomainPtr> {
-        match self {
-            Domain::Ground(gd) => gd.element_domain().map(DomainPtr::from),
-            Domain::Unresolved(ud) => ud.element_domain(),
-        }
+        self.with_domain_lettings(|domain| match domain {
+            Domain::Ground(ground) => ground.element_domain().map(DomainPtr::from),
+            Domain::Unresolved(unresolved) => unresolved.element_domain(),
+        })
     }
 }
 
