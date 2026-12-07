@@ -1,6 +1,6 @@
 use crate::collections::RandomState;
 use bimap::hash::{Iter, LeftValues, RightValues};
-use bimap::{BiHashMap, Overwritten};
+use bimap::Overwritten;
 use derivative::Derivative;
 use funcmap::{FuncMap, TryFuncMap, TypeParam};
 use polyquine::Quine;
@@ -14,7 +14,8 @@ use serde_with::{DeserializeAs, SerializeAs};
 use std::borrow::Borrow;
 use std::hash::Hash;
 
-type Inner<L, R> = BiHashMap<L, R, RandomState, RandomState>;
+#[allow(clippy::disallowed_types)]
+type Inner<L, R> = bimap::BiHashMap<L, R, RandomState, RandomState>;
 
 #[serde_as]
 #[derive(Debug, Derivative)]

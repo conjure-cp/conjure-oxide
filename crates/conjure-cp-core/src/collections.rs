@@ -23,9 +23,11 @@ pub type HashMap<K, V> = rapidhash::RapidHashMap<K, V>;
 pub type HashSet<T> = rapidhash::RapidHashSet<T>;
 
 /// An [`indexmap::IndexMap`] using rapidhash.
+#[allow(clippy::disallowed_types)]
 pub type IndexMap<K, V> = indexmap::IndexMap<K, V, RandomState>;
 
 /// An [`indexmap::IndexSet`] using rapidhash.
+#[allow(clippy::disallowed_types)]
 pub type IndexSet<T> = indexmap::IndexSet<T, RandomState>;
 
 /// `new()` and `with_capacity()` for [`IndexMap`], which `indexmap` only provides for its default

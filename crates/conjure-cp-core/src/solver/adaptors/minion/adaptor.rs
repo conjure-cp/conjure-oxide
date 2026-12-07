@@ -128,9 +128,12 @@ fn parse_name(minion_name: &str) -> Name {
     }
 }
 
-// `minion_sys` reports solutions in a `std` HashMap, so the Minion-side maps keep that type.
+/// A solution as reported by `minion_sys`, which uses a `std` HashMap.
+#[allow(clippy::disallowed_types)]
+type MinionSolution = std::collections::HashMap<minion_ast::VarName, minion_ast::Constant>;
+
 fn translate_solution(
-    solutions: std::collections::HashMap<minion_ast::VarName, minion_ast::Constant>,
+    solutions: MinionSolution,
 ) -> HashMap<conjure_ast::Name, conjure_ast::Literal> {
     let mut conjure_solutions: HashMap<conjure_ast::Name, conjure_ast::Literal> = HashMap::new();
     for (minion_name, minion_const) in solutions.into_iter() {
@@ -147,7 +150,7 @@ fn translate_solution(
 }
 
 fn translate_and_add_represented_values(
-    solutions: std::collections::HashMap<minion_ast::VarName, minion_ast::Constant>,
+    solutions: MinionSolution,
     model_template: Option<&ConjureModel>,
 ) -> HashMap<conjure_ast::Name, conjure_ast::Literal> {
     // Variables added mid-search are reported in every subsequent solution.
@@ -315,10 +318,8 @@ impl SolverAdaptor for Minion {
 
         if !any_solutions && has_no_minion_vars && !has_false_constraint {
             any_solutions = true;
-            let conjure_solutions = translate_and_add_represented_values(
-                std::collections::HashMap::new(),
-                model_template,
-            );
+            let conjure_solutions =
+                translate_and_add_represented_values(MinionSolution::new(), model_template);
             if !callback(conjure_solutions) {
                 user_terminated = true;
             }
