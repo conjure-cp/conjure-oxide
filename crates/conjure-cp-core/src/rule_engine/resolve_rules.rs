@@ -1,9 +1,10 @@
 use itertools::Itertools;
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::fmt::Display;
 use thiserror::Error;
 
+use crate::collections::{HashSet, HashSetExt};
 use crate::rule_engine::{Rule, RuleSet, get_rule_set_by_name, get_rule_sets_for_solver_family};
 use crate::settings::SolverFamily;
 

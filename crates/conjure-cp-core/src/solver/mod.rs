@@ -102,7 +102,6 @@
 
 use std::any::Any;
 use std::cell::OnceCell;
-use std::collections::HashMap;
 use std::error::Error;
 use std::fmt::{Debug, Display};
 use std::io::Write;
@@ -115,6 +114,7 @@ use thiserror::Error;
 
 use crate::Model;
 use crate::ast::{Literal, Name};
+use crate::collections::HashMap;
 use crate::context::Context;
 use crate::settings::SolverFamily;
 use crate::stats::SolverStats;

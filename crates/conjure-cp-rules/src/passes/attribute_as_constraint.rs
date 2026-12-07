@@ -16,7 +16,7 @@
 //! this does not cover) is left in place for the fallback expansion rule
 //! ([`crate::passes::attribute_as_constraint_fallback`]) to turn into an equivalent formula.
 
-use std::collections::HashMap;
+use conjure_cp::collections::{HashMap, HashMapExt};
 
 use conjure_cp::{
     ast::{

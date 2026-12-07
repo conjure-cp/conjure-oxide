@@ -8,9 +8,9 @@
 
 use conjure_cp::ast::comprehension::ComprehensionQualifier;
 use conjure_cp::ast::{DeclarationPtr, DomainPtr, Expression, GroundDomain, Name};
+use conjure_cp::collections::{HashMap, HashMapExt};
 use conjure_cp::representation::{ReprRulePtr, get_repr_rules};
 use conjure_cp::settings::{Channelling, SolverFamily, channelling, try_current_solver_family};
-use std::collections::HashMap;
 use uniplate::Uniplate;
 
 // Resource bounds, not scoring weights. Refuse lookahead rather than partially rank candidates.

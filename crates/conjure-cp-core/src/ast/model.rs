@@ -1,5 +1,6 @@
+use crate::collections::{HashMap, HashMapExt, IndexSet, IndexSetExt};
 use itertools::Itertools;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::fmt::{Debug, Display};
 use std::hash::Hash;
 use std::sync::{Arc, RwLock};
@@ -8,7 +9,6 @@ use crate::ast::Domain;
 use crate::context::Context;
 use crate::{bug, into_matrix_expr};
 use derivative::Derivative;
-use indexmap::IndexSet;
 use itertools::izip;
 use parking_lot::{RwLockReadGuard, RwLockWriteGuard};
 use serde::{Deserialize, Serialize};

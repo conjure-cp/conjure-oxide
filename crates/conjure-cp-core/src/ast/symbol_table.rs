@@ -25,6 +25,7 @@ use super::serde::{AsId, DefaultWithId, HasId, IdPtr, ObjId, PtrAsInner};
 use super::{
     DeclarationPtr, DomainPtr, Expression, GroundDomain, Model, Moo, Name, ReturnType, Typeable,
 };
+use crate::collections::{IndexMap, IndexMapExt};
 use itertools::{Itertools as _, izip};
 use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use serde::{Deserialize, Serialize};
@@ -32,7 +33,6 @@ use serde_with::serde_as;
 use tracing::trace;
 use uniplate::{Biplate, Tree, Uniplate};
 
-use indexmap::IndexMap;
 use indexmap::map::Entry;
 
 /// Global counter of symbol tables.

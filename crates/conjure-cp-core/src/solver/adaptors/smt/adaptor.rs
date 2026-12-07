@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::iter::FusedIterator;
 use std::time::Duration;
 
@@ -15,6 +15,7 @@ use super::store::*;
 use super::theories::*;
 
 use crate::ast::{Atom, Expression, GroundDomain, Literal, Metadata, Moo, Name};
+use crate::collections::HashMap;
 use crate::representation::util::try_up;
 use crate::rule_engine::{get_rule_sets_for_solver_family, rewrite_model_with_configured_rewriter};
 use crate::settings::{RewriteConfig, Rewriter, current_rewriter, set_current_rewriter};
@@ -595,6 +596,7 @@ fn search_status_from_terminal_result(
 mod tests {
     use super::*;
     use crate::ast::{DeclarationPtr, Domain, Moo, Reference};
+    use crate::collections::HashMapExt;
     use crate::context::Context;
 
     #[test]

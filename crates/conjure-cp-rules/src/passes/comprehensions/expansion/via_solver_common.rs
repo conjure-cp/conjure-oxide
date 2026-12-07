@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, hash_map::Entry},
+    collections::hash_map::Entry,
     sync::{Arc, RwLock},
 };
 
@@ -14,6 +14,7 @@ use conjure_cp::{
         serde::{HasId as _, ObjId},
     },
     bug,
+    collections::{HashMap, HashMapExt},
     context::Context,
     into_matrix_expr,
     representation::{ReprStore, util::try_up},

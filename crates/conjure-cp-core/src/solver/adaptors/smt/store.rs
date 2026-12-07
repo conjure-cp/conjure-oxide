@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use itertools::Itertools;
 use z3::{Context, Model, Solvable, SortKind, Symbol, Translate, ast::*};
@@ -6,6 +6,7 @@ use z3::{Context, Model, Solvable, SortKind, Symbol, Translate, ast::*};
 use crate::ast::{
     AbstractLiteral, Domain, GroundDomain, Literal, Moo, Name, Range, ReturnType, Typeable,
 };
+use crate::collections::HashMap;
 use crate::solver::{SolverError, SolverResult};
 
 use super::IntTheory;

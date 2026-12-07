@@ -18,13 +18,14 @@ use conjure_cp::{
         eval_constant,
         serde::{HasId, ObjId},
     },
+    collections::{HashMap, HashMapExt},
     into_matrix_expr,
     rule_engine::{
         ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
     },
     settings::{QuantifiedExpander, comprehension_expander},
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use tracing::debug;
 use uniplate::{Biplate, Uniplate};
 
@@ -1099,9 +1100,9 @@ mod tests {
             ComprehensionBuilder::new(SymbolTablePtr::new()).with_return_value(safe_index);
         let expr = Expr::Comprehension(Metadata::new(), Moo::new(inner_comprehension));
 
-        let replacements_by_id = HashMap::from([(quantified.id(), replacement.clone())]);
+        let replacements_by_id = HashMap::from_iter([(quantified.id(), replacement.clone())]);
         let replacements_by_name =
-            HashMap::from([(quantified.name().clone(), replacement.clone())]);
+            HashMap::from_iter([(quantified.name().clone(), replacement.clone())]);
         let rewritten =
             replace_declaration_ptrs_in_expr(expr, &replacements_by_id, &replacements_by_name);
 

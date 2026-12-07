@@ -1,6 +1,6 @@
 //! Rules for variables in domains.
 
-use std::collections::HashMap;
+use conjure_cp::collections::{HashMap, HashMapExt};
 
 use conjure_cp::{
     ast::{

@@ -1,9 +1,10 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::Path;
 
 use conjure_cp::ast::{AbstractLiteral, GroundDomain, Literal, Name};
+use conjure_cp::collections::{HashSet, HashSetExt};
 use conjure_cp_cli::utils::conjure::solutions_to_essence;
 use uniplate::Uniplate;
 

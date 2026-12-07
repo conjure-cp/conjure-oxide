@@ -5,7 +5,7 @@
 //! equalities `forAll i : D . |m[i]| = k_i` over a matrix of sequences are included so that each
 //! cell can later be represented as a fixed-length sequence.
 
-use std::collections::HashMap;
+use crate::collections::{HashMap, HashMapExt};
 
 use crate::ast::{
     Atom, DeclarationKind, DeclarationPtr, DomainPtr, Expression as Expr, GroundDomain, Literal,

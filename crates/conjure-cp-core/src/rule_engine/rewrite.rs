@@ -10,6 +10,7 @@ use crate::{
         normalise_root_constraint_deep,
     },
     bug,
+    collections::{HashMap, HashMapExt, HashSet, HashSetExt},
     domain_tightening::tighten_domains_from_constraints,
     objective::introduce_objective_auxiliary,
     rule_engine::{
@@ -31,7 +32,7 @@ use crate::{
 use itertools::Itertools;
 use std::{
     cmp::Ordering,
-    collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, BinaryHeap},
     fmt::Write as FmtWrite,
     fs::{self, OpenOptions},
     io::Write as IoWrite,
