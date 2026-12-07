@@ -5,7 +5,7 @@ find answer: int(1..2)
 
 such that
 
-answer = min([ i | i : int(1..2), p = 0 ])
+answer = max([ i | i : int(1..2), p = 0 ])
 
 --
 
@@ -47,32 +47,32 @@ SafeIndex([1,2;int(0..1)],[toInt(p = 0)])
 
 --
 
-min({[SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)] @ or([ true | i : int(1..2), p = 0 ])})
+max({[SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)] @ or([ true | i : int(1..2), p = 0 ])})
    ~~> bubble_up ([("Bubble", 8800)])
-{min([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+{max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
 
 --
 
-answer = {min([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+answer = {max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
    ~~> bubble_up ([("Bubble", 8800)])
-{answer = min([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+{answer = max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
 
 --
 
-{answer = min([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+{answer = max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
    ~~> expand_bubble ([("Bubble", 8900)])
-and([answer = min([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]),or([ true | i : int(1..2), p = 0 ]);int(1..)])
+and([answer = max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]),or([ true | i : int(1..2), p = 0 ]);int(1..)])
 
 --
 
-min([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)])
-   ~~> min_to_var ([("Base", 6000)])
+max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)])
+   ~~> max_to_var ([("Base", 6000)])
 __0
 new variables:
-  findAux __0: int(1)
+  findAux __0: int(1..2)
 new constraints:
-  __0 <= SafeIndex([1,1;int(0..1)],[toInt(p = 0)])
-  __0 <= SafeIndex([1,2;int(0..1)],[toInt(p = 0)])
+  __0 >= SafeIndex([1,1;int(0..1)],[toInt(p = 0)])
+  __0 >= SafeIndex([1,2;int(0..1)],[toInt(p = 0)])
   or([__0 = SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),__0 = SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)])
 
 --
@@ -151,9 +151,9 @@ new constraints:
 
 --
 
-__0 <= SafeIndex([1,2;int(0..1)],[__5])
+__0 >= SafeIndex([1,2;int(0..1)],[__5])
    ~~> flatten_generic ([("Minion", 4200)])
-__0 <= __6
+__0 >= __6
 new variables:
   findAux __6: int(1..2)
 new constraints:
@@ -187,9 +187,9 @@ new constraints:
 
 --
 
-__0 <= SafeIndex([1,1;int(0..1)],[__8])
+__0 >= SafeIndex([1,1;int(0..1)],[__8])
    ~~> flatten_generic ([("Minion", 4200)])
-__0 <= __9
+__0 >= __9
 new variables:
   findAux __9: int(1)
 new constraints:
@@ -277,15 +277,15 @@ Reify(WatchedLiteral(p,0), __14)
 
 --
 
-__0 <= __6
-   ~~> leq_to_ineq ([("Minion", 4100)])
-Ineq(__0, __6, 0)
+__0 >= __6
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(__6, __0, 0)
 
 --
 
-__0 <= __9
-   ~~> leq_to_ineq ([("Minion", 4100)])
-Ineq(__0, __9, 0)
+__0 >= __9
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(__9, __0, 0)
 
 --
 
@@ -343,7 +343,7 @@ Final model:
 
 find p: int(0..1)
 find answer: int(1..2)
-findAux __0: int(1)
+findAux __0: int(1..2)
 findAux __1: int(1..2)
 findAux __2: int(0..1)
 findAux __3: int(1..2)
@@ -362,8 +362,8 @@ findAux __14: bool
 such that
 
 and([answer = __0,or([WatchedLiteral(p,0),WatchedLiteral(p,0);int(1..)]);int(1..)]),
-Ineq(__0, __9, 0),
-Ineq(__0, __6, 0),
+Ineq(__9, __0, 0),
+Ineq(__6, __0, 0),
 or([__minion_element_one([1,1],__1,__0),__minion_element_one([1,2],__3,__0);int(1..)]),
 and([SumLeq([1, __2], __1),SumGeq([1, __2], __1);int(1..)]),
 __2 =aux toInt(__11),

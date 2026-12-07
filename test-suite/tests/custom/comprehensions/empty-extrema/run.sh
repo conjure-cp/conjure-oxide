@@ -6,3 +6,6 @@ for solver in minion sat; do
         conjure-oxide -q --solver="$solver" test-solve "$model.essence"
     done
 done
+for expander in native via-solver; do
+    conjure-oxide -q --comprehension-expander="$expander" solve --number-of-solutions=all --output-format=json dependent.essence
+done
