@@ -1553,6 +1553,28 @@ impl Expression {
         })
     }
 
+    /// Check syntactic safety through value lettings, including chains of aliases.
+    pub fn is_safe_resolving_lettings(&self) -> bool {
+        fn inspect(expr: &Expression, resolving: &mut HashSet<super::serde::ObjId>) -> bool {
+            expr.is_safe()
+                && !expr.any_expression(|child| {
+                    let Expression::Atomic(_, Atom::Reference(reference)) = child else {
+                        return false;
+                    };
+                    let id = reference.id();
+                    if !resolving.insert(id.clone()) {
+                        return true;
+                    }
+                    let total = reference
+                        .with_resolved_expression(|body| inspect(body, resolving))
+                        .unwrap_or(true);
+                    resolving.remove(&id);
+                    !total
+                })
+        }
+        inspect(self, &mut HashSet::new())
+    }
+
     /// True if the expression is an associative and commutative operator
     pub fn is_associative_commutative_operator(&self) -> bool {
         TryInto::<ACOperatorKind>::try_into(self).is_ok()

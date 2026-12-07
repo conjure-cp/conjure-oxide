@@ -135,6 +135,7 @@ impl ACOperatorKind {
                     matches!(tail_expr.return_type(), ReturnType::Int),
                     "The tail expression in a product skipping operation should be type int."
                 );
+                let tail_expr = self.protect_partial_tail(&guard_expr, tail_expr);
                 let guard_expr_boxed = Moo::new(guard_expr);
                 Expression::UnsafeIndex(
                     Metadata::new(),
@@ -145,11 +146,12 @@ impl ACOperatorKind {
                 )
             }
             ACOperatorKind::Sum => {
-                let guard_expr_boxed = Moo::new(guard_expr);
                 bug_assert!(
                     matches!(tail_expr.return_type(), ReturnType::Int),
                     "The tail expression in a sum skipping operation should be type int."
                 );
+                let tail_expr = self.protect_partial_tail(&guard_expr, tail_expr);
+                let guard_expr_boxed = Moo::new(guard_expr);
                 Expression::Product(
                     Metadata::new(),
                     Moo::new(matrix_expr![
@@ -166,6 +168,23 @@ impl ACOperatorKind {
                 )
             }
         }
+    }
+
+    // A skipped numeric element need not be defined. If it is included, an undefined tail
+    // must still reject the enclosing arithmetic constraint, so the fallback is partial too.
+    fn protect_partial_tail(&self, guard: &Expression, tail: Expression) -> Expression {
+        if tail.is_safe_resolving_lettings() {
+            return tail;
+        }
+        Expression::CatchUndef(
+            Metadata::new(),
+            Moo::new(tail),
+            Moo::new(Expression::Bubble(
+                Metadata::new(),
+                Moo::new(Expression::Atomic(Metadata::new(), self.identity().into())),
+                Moo::new(Expression::Not(Metadata::new(), Moo::new(guard.clone()))),
+            )),
+        )
     }
 
     /// The min/max equivalent of [`make_skip_operation`](Self::make_skip_operation): `self` must
