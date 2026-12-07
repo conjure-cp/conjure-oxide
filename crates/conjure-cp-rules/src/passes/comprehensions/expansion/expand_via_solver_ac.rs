@@ -1,6 +1,6 @@
 use std::{
     cell::RefCell,
-    collections::{BTreeSet, HashMap, VecDeque},
+    collections::{BTreeSet, VecDeque},
     sync::{Arc, Mutex},
 };
 
@@ -13,6 +13,7 @@ use conjure_cp::{
         serde::HasId as _,
     },
     bug_assert,
+    collections::{HashMap, HashMapExt},
     rule_engine::resolve_rule_sets,
     settings::{SolverFamily, current_rewriter},
     solver::{Solver, SolverError, adaptors::Minion},

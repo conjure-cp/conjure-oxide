@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::env;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -10,6 +10,7 @@ use uniplate::Uniplate;
 
 use crate::Model as ConjureModel;
 use crate::ast::{Atom, Expression, GroundDomain, Literal, Metadata, Moo, Name};
+use crate::collections::{HashMap, HashMapExt, HashSet};
 use crate::representation::util::try_up;
 use crate::rule_engine::{get_rule_sets_for_solver_family, rewrite_model_with_configured_rewriter};
 use crate::settings::{SolverFamily, current_rewriter};

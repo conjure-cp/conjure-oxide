@@ -10,6 +10,7 @@ use crate::ast::{
     records::Field,
 };
 use crate::bug_assert;
+use crate::collections::{HashMap, HashSet, HashSetExt};
 use crate::range;
 #[cfg(test)]
 use crate::utils::stirling_second_kind;
@@ -244,9 +245,8 @@ fn restricted_permutations(
 /// as_function/representation.rs`), duplicated here since domain-level enumeration lives in a
 /// lower crate that representation can't depend on.
 fn permutation_mapping_to_cycles(elements: &[Literal], mapped: &[Literal]) -> Vec<Vec<Literal>> {
-    let forward: std::collections::HashMap<&Literal, &Literal> =
-        elements.iter().zip(mapped.iter()).collect();
-    let mut visited: std::collections::HashSet<&Literal> = std::collections::HashSet::new();
+    let forward: HashMap<&Literal, &Literal> = elements.iter().zip(mapped.iter()).collect();
+    let mut visited: HashSet<&Literal> = HashSet::new();
     let mut cycles = vec![];
     for start in elements {
         if visited.contains(start) {

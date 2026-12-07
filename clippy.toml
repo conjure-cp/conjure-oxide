@@ -4,3 +4,18 @@ allow-expect-in-tests = true
 # also run lints on public types, functions, etc.
 # make this =true when we get a stable API!
 avoid-breaking-exported-api = false
+
+# Hash-based collections must hash with rapidhash. Use the aliases in
+# `conjure_cp_core::collections` (re-exported as `conjure_cp::collections`). Proc-macro crates
+# cannot depend on core, so they use `rapidhash::RapidHashMap` / `RapidHashSet` directly.
+#
+# The lint matches on the type's path, not its hasher, so the few places that must name these
+# types (to define the aliases, or to accept an external crate's map) carry an explicit
+# `#[allow(clippy::disallowed_types)]`.
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "use `conjure_cp_core::collections::HashMap`, which hashes with rapidhash" },
+    { path = "std::collections::HashSet", reason = "use `conjure_cp_core::collections::HashSet`, which hashes with rapidhash" },
+    { path = "indexmap::IndexMap", reason = "use `conjure_cp_core::collections::IndexMap`, which hashes with rapidhash" },
+    { path = "indexmap::IndexSet", reason = "use `conjure_cp_core::collections::IndexSet`, which hashes with rapidhash" },
+    { path = "bimap::BiHashMap", reason = "use `conjure_cp_core::utils::BiMap`, which hashes with rapidhash" },
+]

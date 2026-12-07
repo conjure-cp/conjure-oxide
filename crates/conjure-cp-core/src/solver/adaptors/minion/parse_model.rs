@@ -4,6 +4,7 @@ use crate::Model as ConjureModel;
 use crate::ast::{
     self as conjure_ast, Atom, Expression, HasDomain, Moo, Name, OptimiseDirection, Range,
 };
+use crate::collections::{HashMap, HashSet, HashSetExt};
 use crate::settings::{SolverFamily, select_minion_discrete_threshold};
 use crate::solver::SolverError::{
     ModelFeatureNotImplemented, ModelFeatureNotSupported, ModelInvalid,
@@ -18,7 +19,6 @@ use minion_sys::ast::{Constant, Constraint, Optimise, Var};
 use minion_sys::error::MinionError;
 use std::cell::Ref;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
 use std::rc::Rc;
 use uniplate::{Biplate, Uniplate};
@@ -1306,7 +1306,7 @@ mod tests {
             (second_component_name, second_component),
             (first_component_name, first_component),
         ];
-        let positions = HashMap::from([(first.name().clone(), 0), (second.name().clone(), 1)]);
+        let positions = HashMap::from_iter([(first.name().clone(), 0), (second.name().clone(), 1)]);
 
         sort_by_original_find_order(&mut variables, &positions);
 

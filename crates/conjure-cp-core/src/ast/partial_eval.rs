@@ -1,6 +1,4 @@
-use std::collections::HashSet;
-
-use indexmap::IndexMap;
+use crate::collections::{HashSet, HashSetExt, IndexMap, IndexMapExt};
 
 use crate::ast::Typeable;
 use crate::{

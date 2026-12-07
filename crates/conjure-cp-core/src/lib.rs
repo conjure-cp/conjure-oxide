@@ -13,6 +13,7 @@ pub mod ast;
 // contents.
 pub mod bug;
 
+pub mod collections;
 pub mod context;
 pub mod domain_tightening;
 pub mod error;

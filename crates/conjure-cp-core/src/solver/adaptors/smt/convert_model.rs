@@ -7,7 +7,7 @@
 //! "Dynamic" or "AST" is used to describe generic Z3 AST values. "Expression" means
 //! a Conjure Oxide [`Expression`] type.
 
-use std::collections::HashSet;
+use crate::collections::{HashSet, HashSetExt};
 
 use itertools::Itertools;
 use z3::ast::*;

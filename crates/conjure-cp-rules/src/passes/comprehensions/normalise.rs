@@ -1,6 +1,6 @@
 //! Normalisation rules for comprehensions.
 
-use std::collections::HashSet;
+use conjure_cp::collections::HashSet;
 
 use conjure_cp::{
     ast::{

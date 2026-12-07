@@ -1,7 +1,7 @@
 use crate::errors::RecoverableParseError;
 use crate::parser::traversal::WalkDFS;
 use capitalize::Capitalize;
-use std::collections::HashSet;
+use conjure_cp_core::collections::{HashSet, HashSetExt};
 use tree_sitter::Node;
 
 /// Returns the absolute byte offset of the start of `row` in `source`.

@@ -4,9 +4,10 @@ use crate::ast::{
     DeclarationPtr, DomainPtr, Expression, Literal, Metadata, Moo, Name, Reference, SymbolTable,
 };
 use crate::bug;
+use crate::collections::HashMap;
 use parking_lot::MappedRwLockReadGuard;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::fmt::Debug;
 
 pub type ReprInstantiateResult<D> = Result<(D, SymbolTable, Vec<Expression>), ReprInstantiateError>;

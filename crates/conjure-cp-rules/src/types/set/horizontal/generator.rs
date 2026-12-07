@@ -4,10 +4,10 @@ use conjure_cp::ast::{
     Atom, DeclarationPtr, Expression as Expr, Metadata, Moo, ReturnType, SymbolTable, Typeable,
     comprehension::ComprehensionQualifier,
 };
+use conjure_cp::collections::{HashMap, HashMapExt};
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
-use std::collections::HashMap;
 use uniplate::Biplate;
 
 /// Lower iteration over a set to finite-domain iteration guarded by membership.
@@ -61,7 +61,7 @@ fn lower_set_expression_generator(expr: &Expr, _: &SymbolTable) -> ApplicationRe
     comprehension.symbols = comprehension.symbols.detach();
     // Each later qualifier sees the declarations introduced before it. If its
     // domain or source changes, rebind its uses in the remainder as well.
-    let mut replacements = HashMap::from([(old_ptr.id(), replacement.clone())]);
+    let mut replacements = HashMap::from_iter([(old_ptr.id(), replacement.clone())]);
     for qualifier in &mut comprehension.qualifiers[index + 1..] {
         let rebind = |decl: DeclarationPtr| replacements.get(&decl.id()).cloned().unwrap_or(decl);
         let (ptr, updated) = match qualifier {

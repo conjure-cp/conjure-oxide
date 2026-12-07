@@ -34,7 +34,7 @@ mod test {
         Atom, DeclarationPtr, Domain, Expression, Literal, Moo, Name, SymbolTable,
     };
     #[allow(unused)]
-    use std::collections::HashMap;
+    use conjure_cp_core::collections::HashMap;
     #[allow(unused)]
     use std::sync::Arc;
     #[allow(unused)]

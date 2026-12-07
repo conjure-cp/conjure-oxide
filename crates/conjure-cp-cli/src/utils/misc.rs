@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use conjure_cp::collections::{HashSet, HashSetExt};
 use std::fmt::Debug;
 use std::hash::Hash;
 

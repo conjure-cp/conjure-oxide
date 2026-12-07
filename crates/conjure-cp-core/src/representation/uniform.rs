@@ -5,9 +5,9 @@
 //! rewrites, so enumerated models and subsequent solves never inherit another model's choices.
 use super::{ReprInitError, ReprRulePtr};
 use crate::ast::{DomainPtr, ReturnType, Typeable};
+use crate::collections::{HashMap, HashMapExt};
 use crate::settings::{Channelling, channelling};
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::mem::{Discriminant, discriminant};
 
 pub(crate) type Choices = HashMap<Discriminant<ReturnType>, ReprRulePtr>;

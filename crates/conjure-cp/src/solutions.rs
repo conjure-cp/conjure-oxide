@@ -1,6 +1,6 @@
 //! Collect solver results and reconstruct high-level Essence values.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -9,6 +9,7 @@ use crate::Model;
 use crate::ast::categories::{Category, CategoryOf};
 use crate::ast::{Atom, DeclarationPtr, Expression, GroundDomain, Literal, Metadata, Name};
 use crate::bug_assert;
+use crate::collections::HashMap;
 use crate::representation::util::try_up;
 use crate::settings::{configured_rule_trace_enabled, rule_trace_enabled, set_rule_trace_enabled};
 use crate::solver::{SearchStatus, Solver};

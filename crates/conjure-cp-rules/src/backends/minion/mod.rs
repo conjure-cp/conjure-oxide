@@ -7,12 +7,10 @@ mod short_table;
 /*        Rules for translating to Minion-supported constraints         */
 /************************************************************************/
 
-use std::{
-    collections::{HashMap, HashSet},
-    convert::TryInto,
-};
+use std::convert::TryInto;
 
 use crate::types::matrix::MatrixComponents;
+use conjure_cp::collections::{HashMap, HashMapExt, HashSet, HashSetExt};
 use conjure_cp::representation::ReprRule;
 
 use crate::extra_check;

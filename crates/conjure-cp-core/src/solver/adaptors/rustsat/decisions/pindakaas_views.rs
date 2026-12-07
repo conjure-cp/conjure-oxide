@@ -41,12 +41,7 @@ impl Compiler<'_> {
                 })
                 .collect::<Option<Vec<_>>>();
             let Some(inputs) = inputs else { continue };
-            if inputs
-                .iter()
-                .collect::<std::collections::HashSet<_>>()
-                .len()
-                != inputs.len()
-            {
+            if inputs.iter().collect::<HashSet<_>>().len() != inputs.len() {
                 continue;
             }
             let weights: Vec<_> = inputs
