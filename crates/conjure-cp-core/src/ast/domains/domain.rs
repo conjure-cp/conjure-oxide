@@ -14,6 +14,7 @@ use crate::ast::{
 use itertools::Itertools;
 use polyquine::Quine;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fmt::{Display, Formatter};
 use std::thread_local;
 use uniplate::Uniplate;
@@ -814,15 +815,33 @@ impl Domain {
         None
     }
 
-    /// If this is a tuple domain, get pointers to its element domains.
+    /// Get tuple component domains, following domain lettings without grounding their bounds.
     pub fn as_tuple(&self) -> Option<Vec<DomainPtr>> {
-        if let Some(GroundDomain::Tuple(inner_doms, _)) = self.as_ground() {
-            return Some(inner_doms.iter().cloned().map(|d| d.into()).collect());
+        fn components(
+            domain: &Domain,
+            seen: &mut HashSet<crate::ast::serde::ObjId>,
+        ) -> Option<Vec<DomainPtr>> {
+            match domain {
+                Domain::Ground(ground) => match ground.as_ref() {
+                    GroundDomain::Tuple(inner, _) => {
+                        Some(inner.iter().cloned().map(Into::into).collect())
+                    }
+                    _ => None,
+                },
+                Domain::Unresolved(unresolved) => match unresolved.as_ref() {
+                    UnresolvedDomain::Tuple(inner, _) => Some(inner.clone()),
+                    UnresolvedDomain::Reference(reference) => {
+                        if !seen.insert(reference.id()) {
+                            return None;
+                        }
+                        let body = reference.ptr().as_domain_letting()?;
+                        components(body.as_ref(), seen)
+                    }
+                    _ => None,
+                },
+            }
         }
-        if let Some(UnresolvedDomain::Tuple(inner_doms, _)) = self.as_unresolved() {
-            return Some(inner_doms.clone());
-        }
-        None
+        components(self, &mut HashSet::new())
     }
 
     /// If this is a tuple domain, get a mutable reference to its vector of element domains.
