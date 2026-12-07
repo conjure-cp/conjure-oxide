@@ -36,7 +36,7 @@ fn introduce_element(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::SafeIndex(_, subject, indices) = expr else {
         return Err(RuleNotApplicable);
     };
-    if !expr.is_safe() {
+    if !expr.is_safe_resolving_lettings() {
         return Err(RuleNotApplicable);
     }
     if indices.len() != 1 || conjure_cp::ast::eval_constant(&indices[0]).is_some() {

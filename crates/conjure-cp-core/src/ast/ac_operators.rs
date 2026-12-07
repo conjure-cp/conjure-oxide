@@ -4,7 +4,7 @@ use crate::{
     bug, bug_assert, matrix_expr,
 };
 
-use super::{Atom, Expression, Literal, Typeable};
+use super::{Expression, Literal, Typeable};
 use serde::{Deserialize, Serialize};
 
 /// The possible kinds of associative-commutative (AC) operator.
@@ -173,13 +173,7 @@ impl ACOperatorKind {
     // A skipped numeric element need not be defined. If it is included, an undefined tail
     // must still reject the enclosing arithmetic constraint, so the fallback is partial too.
     fn protect_partial_tail(&self, guard: &Expression, tail: Expression) -> Expression {
-        // Syntactic safety alone misses partial expressions behind value-letting pointers.
-        if tail.is_safe()
-            && !tail.any_expression(|expr| {
-                matches!(expr, Expression::Atomic(_, Atom::Reference(reference))
-                    if reference.with_resolved_expression(|_| ()).is_some())
-            })
-        {
+        if tail.is_safe_resolving_lettings() {
             return tail;
         }
         Expression::CatchUndef(

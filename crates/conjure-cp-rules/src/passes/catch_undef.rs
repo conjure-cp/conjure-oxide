@@ -19,15 +19,11 @@ fn catch_undef_bubble(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     };
 
     let (value, condition) = bubble_parts(inner).ok_or(RuleNotApplicable)?;
-    let (default, default_condition) = match default.as_ref() {
-        Expr::Bubble(_, value, condition) if value.is_safe() => (
-            Moo::unwrap_or_clone(Moo::clone(value)),
-            Some(Moo::unwrap_or_clone(Moo::clone(condition))),
-        ),
-        _ if is_total_resolving_lettings(default) => {
-            (Moo::unwrap_or_clone(Moo::clone(default)), None)
-        }
-        _ => return Err(RuleNotApplicable),
+    let (default, default_condition) = if default.is_safe_resolving_lettings() {
+        (default.as_ref().clone(), None)
+    } else {
+        let (value, condition) = bubble_parts(default).ok_or(RuleNotApplicable)?;
+        (value, Some(condition))
     };
     let definedness = default_condition.map(|default_condition| {
         Expr::Or(
@@ -59,7 +55,7 @@ fn catch_undef_total(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     };
 
-    if !is_total_resolving_lettings(inner) {
+    if !inner.is_safe_resolving_lettings() {
         return Err(RuleNotApplicable);
     }
 
@@ -71,7 +67,7 @@ fn bubble_parts(expr: &Expr) -> Option<(Expr, Expr)> {
     fn inspect(expr: &Expr, resolving: &mut HashSet<ObjId>) -> Option<(Expr, Expr)> {
         match expr {
             Expr::Bubble(_, value, condition) => {
-                if is_total_resolving_lettings(value) {
+                if value.is_safe_resolving_lettings() {
                     Some((
                         Moo::unwrap_or_clone(Moo::clone(value)),
                         Moo::unwrap_or_clone(Moo::clone(condition)),
@@ -104,28 +100,6 @@ fn bubble_parts(expr: &Expr) -> Option<(Expr, Expr)> {
             }
             _ => None,
         }
-    }
-    inspect(expr, &mut HashSet::new())
-}
-
-// A reference is total only if any value-letting expression behind it is total too.
-fn is_total_resolving_lettings(expr: &Expr) -> bool {
-    fn inspect(expr: &Expr, resolving: &mut HashSet<ObjId>) -> bool {
-        expr.is_safe()
-            && !expr.any_expression(|child| {
-                let Expr::Atomic(_, Atom::Reference(reference)) = child else {
-                    return false;
-                };
-                let id = reference.id();
-                if !resolving.insert(id.clone()) {
-                    return true;
-                }
-                let total = reference
-                    .with_resolved_expression(|body| inspect(body, resolving))
-                    .unwrap_or(true);
-                resolving.remove(&id);
-                !total
-            })
     }
     inspect(expr, &mut HashSet::new())
 }
