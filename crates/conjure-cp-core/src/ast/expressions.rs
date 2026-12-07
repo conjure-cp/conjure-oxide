@@ -1548,8 +1548,10 @@ impl Expression {
                     | Expression::UnsafeSlice(_, _, _)
                     | Expression::Pred(_, _)
                     | Expression::Succ(_, _)
-            ) || matches!(expr, Expression::Image(_, subject, argument)
-                if image_can_be_undefined(subject, argument))
+            ) || matches!(expr, Expression::Min(_, elements) | Expression::Max(_, elements)
+                if elements.list_len().is_none_or(|length| length == 0))
+                || matches!(expr, Expression::Image(_, subject, argument)
+                    if image_can_be_undefined(subject, argument))
         })
     }
 
