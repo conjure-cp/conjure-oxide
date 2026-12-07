@@ -116,15 +116,14 @@ pub(super) fn min_max_skip_value(
              for the return expression {return_expression} to build a safe skip value"
         ))
     };
-    let ranges = return_expression
+    let domain = return_expression
         .domain_of()
-        .and_then(|domain| domain.as_ground().cloned())
-        .and_then(|ground| match ground {
-            GroundDomain::Int(ranges, _) => Some(ranges),
-            _ => None,
-        })
+        .and_then(|domain| domain.resolve().ok())
         .ok_or_else(not_supported)?;
-    let spanning = Range::spanning(&ranges);
+    let GroundDomain::Int(ranges, _) = domain.as_ref() else {
+        return Err(not_supported());
+    };
+    let spanning = Range::spanning(ranges);
     Ok(Some(Literal::Int(
         *bound(&spanning).ok_or_else(not_supported)?,
     )))

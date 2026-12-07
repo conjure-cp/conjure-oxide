@@ -263,14 +263,15 @@ pub(super) fn guard_extremum_presence(comprehension: &Comprehension, expanded: E
     }
     let condition = if expanded.list_len() == Some(0) {
         false.into()
-    } else if comprehension.qualifiers.iter().any(|qualifier| {
-        matches!(qualifier, ComprehensionQualifier::Condition(condition) if eval_constant(condition).is_none())
-    }) {
-        // Count presence using the same generators and filters, independently of tail values.
+    } else if comprehension_has_symbolic_guards(comprehension) {
+        // Test whether any assignment satisfies the filters, independently of its return value.
         let mut present = comprehension.clone();
         present.return_expression = true.into();
         present.skip_operator = Some(ACOperatorKind::Or);
-        Expr::Or(Metadata::new(), Moo::new(Expr::Comprehension(Metadata::new(), Moo::new(present))))
+        Expr::Or(
+            Metadata::new(),
+            Moo::new(Expr::Comprehension(Metadata::new(), Moo::new(present))),
+        )
     } else {
         return expanded;
     };
@@ -377,9 +378,9 @@ fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applicatio
         return Err(RuleNotApplicable);
     };
 
-    let comprehension = comprehension.as_ref().clone();
+    let comprehension = comprehension.as_ref();
 
-    if selected_comprehension_expander(&comprehension) != QuantifiedExpander::Native {
+    if selected_comprehension_expander(comprehension) != QuantifiedExpander::Native {
         return Err(RuleNotApplicable);
     }
 
@@ -404,7 +405,7 @@ fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applicatio
         }
         _ => expanded,
     };
-    let expanded = guard_extremum_presence(&comprehension, expanded);
+    let expanded = guard_extremum_presence(comprehension, expanded);
     Ok(RuleEffect::with_symbols(expanded, symbols))
 }
 
@@ -427,10 +428,10 @@ fn expand_comprehension_via_solver(expr: &Expr, symbols: &SymbolTable) -> Applic
         return Err(RuleNotApplicable);
     };
 
-    let comprehension = comprehension.as_ref().clone();
+    let comprehension = comprehension.as_ref();
 
     if !matches!(
-        selected_comprehension_expander(&comprehension),
+        selected_comprehension_expander(comprehension),
         QuantifiedExpander::ViaSolver | QuantifiedExpander::ViaSolverAc
     ) {
         return Err(RuleNotApplicable);
@@ -446,7 +447,7 @@ fn expand_comprehension_via_solver(expr: &Expr, symbols: &SymbolTable) -> Applic
     // elements through an enclosing AC operator's skip semantics. Without one there is nothing to
     // attach it to, so leave the comprehension alone (the native expander bails here too).
     if comprehension.skip_operator.is_none()
-        && comprehension_has_non_quantified_guards(&comprehension)
+        && comprehension_has_non_quantified_guards(comprehension)
     {
         return Err(RuleNotApplicable);
     }
@@ -463,13 +464,13 @@ fn expand_comprehension_via_solver(expr: &Expr, symbols: &SymbolTable) -> Applic
             let results =
                 expand_native(comprehension.clone(), &mut symbols).or(Err(RuleNotApplicable))?;
             return Ok(RuleEffect::with_symbols(
-                guard_extremum_presence(&comprehension, into_matrix_expr!(results)),
+                guard_extremum_presence(comprehension, into_matrix_expr!(results)),
                 symbols,
             ));
         }
     };
     Ok(RuleEffect::with_symbols(
-        guard_extremum_presence(&comprehension, into_matrix_expr!(results)),
+        guard_extremum_presence(comprehension, into_matrix_expr!(results)),
         symbols.clone(),
     ))
 }
