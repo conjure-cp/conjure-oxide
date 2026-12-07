@@ -841,6 +841,19 @@ impl Expression {
             }
             Expression::UnsafeIndex(_, matrix, index) | Expression::SafeIndex(_, matrix, index) => {
                 let dom = matrix.domain_of()?;
+                // Indexing a tuple picks one component, so the domain is that component's --
+                // known only when the position is a literal, as tuple components need not share
+                // a domain.
+                if let Some(components) = dom.as_tuple() {
+                    let Expression::Atomic(_, Atom::Literal(Literal::Int(index))) =
+                        index.first()?
+                    else {
+                        return None;
+                    };
+                    let index: usize = index.checked_sub(1)?.try_into().ok()?;
+                    return components.get(index).cloned();
+                }
+
                 let resolved_dom = dom.resolve().ok().map(Domain::Ground);
                 if dom.as_matrix().is_some()
                     || resolved_dom
@@ -873,21 +886,6 @@ impl Expression {
                         current = elem_domain;
                     }
                     return Some(current);
-                }
-
-                // Indexing a tuple picks one component, so the domain is that component's --
-                // known only when the position is a literal, as tuple components need not share
-                // a domain.
-                if let Some(components) =
-                    dom.as_tuple().or_else(|| resolved_dom.as_ref()?.as_tuple())
-                {
-                    let Expression::Atomic(_, Atom::Literal(Literal::Int(index))) =
-                        index.first()?
-                    else {
-                        return None;
-                    };
-                    let index: usize = (*index - 1).try_into().ok()?;
-                    return components.get(index).cloned();
                 }
 
                 if let Some(doms) = dom.as_variant().or(dom.as_record()).or_else(|| {
