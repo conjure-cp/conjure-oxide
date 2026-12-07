@@ -1,6 +1,6 @@
 use crate::collections::RandomState;
-use bimap::hash::{Iter, LeftValues, RightValues};
 use bimap::Overwritten;
+use bimap::hash::{Iter, LeftValues, RightValues};
 use derivative::Derivative;
 use funcmap::{FuncMap, TryFuncMap, TypeParam};
 use polyquine::Quine;

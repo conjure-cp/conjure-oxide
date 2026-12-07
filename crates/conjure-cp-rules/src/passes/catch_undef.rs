@@ -1,11 +1,11 @@
 use conjure_cp::{
     ast::{Atom, Domain, Expression as Expr, Metadata, Moo, Range, SymbolTable, serde::ObjId},
+    collections::{HashSet, HashSetExt},
     matrix_expr,
     rule_engine::{
         ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
     },
 };
-use std::collections::HashSet;
 
 /// `catchUndef({v @ c}, d)` ~~> `[d, v][toInt(c)]`.
 ///

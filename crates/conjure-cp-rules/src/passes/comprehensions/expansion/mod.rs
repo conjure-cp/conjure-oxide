@@ -18,7 +18,6 @@ use conjure_cp::{
         eval_constant,
         serde::{HasId, ObjId},
     },
-    bug,
     collections::{HashMap, HashMapExt},
     into_matrix_expr,
     rule_engine::{

@@ -11,10 +11,10 @@ use crate::ast::{
     DeclarationPtr, DomainOpError, Expression, Field, FuncAttr, Literal, Moo, Reference, RelAttr,
     ReturnType, SequenceAttr, Typeable,
 };
+use crate::collections::{HashSet, HashSetExt};
 use itertools::Itertools;
 use polyquine::Quine;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use std::fmt::{Display, Formatter};
 use std::thread_local;
 use uniplate::Uniplate;
