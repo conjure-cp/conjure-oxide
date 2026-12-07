@@ -496,7 +496,12 @@ impl UnresolvedDomain {
                     inner_dom.clone(),
                 ]))
             }
-            UnresolvedDomain::Set(_, inner_dom) => Some(inner_dom.clone()),
+            UnresolvedDomain::Set(_, inner) | UnresolvedDomain::MSet(_, inner) => {
+                Some(inner.clone())
+            }
+            UnresolvedDomain::Relation(_, fields) => {
+                Some(crate::ast::Domain::tuple(fields.clone()))
+            }
             _ => None,
         }
     }
