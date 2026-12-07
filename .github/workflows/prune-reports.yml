@@ -47,11 +47,16 @@ jobs:
           const expired = [];
           for (const entry of await getTree(previews.sha)) {
             if (entry.type !== 'tree' || !/^[1-9][0-9]*$/.test(entry.path)) continue;
-            const {data: pr} = await github.rest.pulls.get({
-              ...context.repo, pull_number: Number(entry.path)
-            });
-            if (pr.state === 'closed' && Date.parse(pr.closed_at) <= cutoff) {
-              expired.push({path: 'pr/' + entry.path, type: 'tree', mode: '040000', sha: null});
+            try {
+              const {data: pr} = await github.rest.pulls.get({
+                ...context.repo, pull_number: Number(entry.path)
+              });
+              if (pr.state === 'closed' && Date.parse(pr.closed_at) <= cutoff) {
+                expired.push({path: 'pr/' + entry.path, type: 'tree', mode: '040000', sha: null});
+              }
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              core.warning(`Keeping pr/${entry.path}: GitHub returned 404 for the source PR.`);
             }
           }
           if (!expired.length) return;
