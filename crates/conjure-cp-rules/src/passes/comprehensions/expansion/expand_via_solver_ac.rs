@@ -22,9 +22,9 @@ use tracing::debug;
 use uniplate::{Biplate, zipper::Zipper};
 
 use super::via_solver_common::{
-    detach_symbols, instantiate_return_expressions_from_values, retain_quantified_solution_values,
-    rewrite_model_with_configured_rewriter, simplify_expression, split_symbolic_guards,
-    temporarily_materialise_quantified_vars_as_finds, with_temporary_model,
+    comprehension_has_empty_generator, detach_symbols, instantiate_return_expressions_from_values,
+    retain_quantified_solution_values, rewrite_model_with_configured_rewriter, simplify_expression,
+    split_symbolic_guards, temporarily_materialise_quantified_vars_as_finds, with_temporary_model,
 };
 
 /// Expands the comprehension using Minion, returning the resulting expressions.
@@ -38,6 +38,10 @@ pub fn expand_via_solver_ac(
     comprehension: Comprehension,
     ac_operator: ACOperatorKind,
 ) -> Result<Vec<Expression>, SolverError> {
+    if comprehension_has_empty_generator(&comprehension) {
+        return Ok(vec![]);
+    }
+
     // Guards over non-quantified decision variables belong to the outer model, not the generator
     // submodel; hold them back and re-apply them per element with this operator's skip semantics.
     let (comprehension, symbolic_guards) = split_symbolic_guards(&comprehension);
