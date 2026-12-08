@@ -6,8 +6,8 @@ use std::{
 
 use conjure_cp::{
     ast::{
-        Atom, DeclarationKind, DeclarationPtr, Expression, Metadata, Model, Moo, Name, Reference,
-        ReturnType, SymbolTable, Typeable as _,
+        Atom, DeclarationKind, DeclarationPtr, Definedness, Expression, Metadata, Model, Moo, Name,
+        Reference, ReturnType, SymbolTable, Typeable as _,
         ac_operators::ACOperatorKind,
         comprehension::{Comprehension, ComprehensionQualifier},
         serde::HasId as _,
@@ -132,6 +132,15 @@ fn prepare_ac_generator_model(
     let mut generator_model = comprehension.to_generator_model();
     detach_symbols(&mut generator_model);
 
+    // A single undefined summand or factor makes the whole aggregate undefined.
+    if matches!(ac_operator, ACOperatorKind::Sum | ACOperatorKind::Product)
+        && !matches!(
+            comprehension.return_expression.definedness(),
+            Definedness::Total
+        )
+    {
+        return (generator_model, false);
+    }
     let quantified_vars: BTreeSet<_> = comprehension.quantified_vars().into_iter().collect();
     if requires_plain_expansion(
         &comprehension.return_expression,
