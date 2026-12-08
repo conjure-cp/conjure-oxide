@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::iter::FusedIterator;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use itertools::Itertools;
 use uniplate::Uniplate;
@@ -14,7 +14,7 @@ use super::convert_model::*;
 use super::store::*;
 use super::theories::*;
 
-use crate::ast::{Atom, Expression, GroundDomain, Literal, Metadata, Moo, Name};
+use crate::ast::{Atom, Expression, GroundDomain, Literal, Metadata, Moo, Name, Objective};
 use crate::collections::HashMap;
 use crate::representation::util::try_up;
 use crate::rule_engine::{get_rule_sets_for_solver_family, rewrite_model_with_configured_rewriter};
@@ -41,6 +41,7 @@ pub struct Smt {
 
     solver_seed: u32,
 
+    objective: Option<Objective>,
     dominance_expression: Option<Expression>,
     dominance_model_template: Option<Model>,
 }
@@ -56,6 +57,7 @@ impl Default for Smt {
             solver_cfg: Config::new(),
             timeout: None,
             solver_seed: 0,
+            objective: None,
             dominance_expression: None,
             dominance_model_template: None,
         }
@@ -302,6 +304,7 @@ impl SolverAdaptor for Smt {
         // Transfer only the model assertions. Translating the solver also copies its tactics.
         let assertions_send = self.solver_inst.get_assertions().as_slice().synchronized();
         let store_send = self.store.synchronized();
+        let objective = self.objective.clone();
         let dominance_expression = self.dominance_expression.clone();
         let dominance_model_template = self.dominance_model_template.clone();
         let solver_seed = self.solver_seed;
@@ -318,11 +321,22 @@ impl SolverAdaptor for Smt {
                 let mut solver_params = Params::new();
                 solver_params.set_u32("random_seed", solver_seed);
                 solver.set_params(&solver_params);
-                let mut final_z3_time: Option<f64> = None;
+                let store = store_send.recover();
+                let mut optimisation_time = 0.0;
+                if let Some(objective) = objective.as_ref() {
+                    let started = Instant::now();
+                    let terminal =
+                        super::objective::fix_optimum(&solver, &store, objective, budget)?;
+                    optimisation_time = started.elapsed().as_secs_f64();
+                    if let Some(status) = terminal {
+                        return Ok((status, Some(optimisation_time)));
+                    }
+                }
+                let mut final_z3_time = objective.as_ref().map(|_| optimisation_time);
                 let mut found_solution = false;
                 let mut hook_error: Option<SolverError> = None;
                 let mut solutions = solver.into_solutions_with_statistics(
-                    store_send.recover(),
+                    store,
                     true,
                     budget,
                     |solver, store, instance| {
@@ -363,10 +377,11 @@ impl SolverAdaptor for Smt {
 
                         let time = z3_stats.value("time");
                         if let Some(z3::StatisticsValue::Double(time)) = time {
-                            final_z3_time = Some(time);
+                            final_z3_time = Some(optimisation_time + time);
                         }
 
-                        (callback)(instance.as_literals_map().unwrap())
+                        // An optimisation needs one witness after proving its value, not every tie.
+                        (callback)(instance.as_literals_map().unwrap()) && objective.is_none()
                     })
                     .count();
 
@@ -377,11 +392,16 @@ impl SolverAdaptor for Smt {
                     return Err(err);
                 }
 
-                let search_status = search_status_from_terminal_result(
-                    found_solution,
-                    terminal_result,
-                    unknown_reason,
-                )?;
+                let search_status =
+                    if objective.is_some() && found_solution && terminal_result.is_none() {
+                        SearchStatus::Complete(SearchComplete::HasSolutions)
+                    } else {
+                        search_status_from_terminal_result(
+                            found_solution,
+                            terminal_result,
+                            unknown_reason,
+                        )?
+                    };
                 Ok((search_status, final_z3_time))
             })?;
 
@@ -409,8 +429,14 @@ impl SolverAdaptor for Smt {
                 "SAT encoding decisions must be loaded by the SAT adaptor".into(),
             ));
         }
+        if model.objective.is_some() && model.dominance.is_some() {
+            return Err(SolverError::ModelFeatureNotSupported(String::from(
+                "SMT optimisation together with a dominance relation is not supported",
+            )));
+        }
         // Fail fast if an older system or precompiled Z3 was linked in.
         ensure_supported_z3_runtime()?;
+        self.objective.clone_from(&model.objective);
         self.dominance_expression = model.dominance.as_ref().map(|expr| match expr {
             Expression::DominanceRelation(_, inner) => inner.as_ref().clone(),
             _ => expr.clone(),
@@ -437,8 +463,15 @@ impl SolverAdaptor for Smt {
         &self,
         writer: &mut Box<dyn std::io::Write>,
     ) -> Result<(), std::io::Error> {
-        let smt2 = self.solver_inst.to_smt2();
-        writer.write(smt2.as_bytes()).map(|_| ())
+        let smt2 = if let Some(objective) = self.objective.as_ref() {
+            super::objective::optimiser(&self.solver_inst, &self.store, objective)
+                .map_err(std::io::Error::other)?
+                .0
+                .to_string()
+        } else {
+            self.solver_inst.to_smt2()
+        };
+        writer.write_all(smt2.as_bytes())
     }
 }
 
@@ -518,13 +551,8 @@ where
                 return None;
             }
 
-            let timeout_millis = remaining
-                .as_millis()
-                .saturating_add(u128::from(remaining.subsec_nanos() % 1_000_000 != 0));
-            let timeout_millis = u32::try_from(timeout_millis).unwrap_or(u32::MAX).max(1);
-            let mut timeout_params = Params::new();
-            timeout_params.set_u32("timeout", timeout_millis);
-            self.solver.set_params(&timeout_params);
+            self.solver
+                .set_params(&super::objective::timeout_parameters(remaining));
         }
 
         match self.solver.check() {
@@ -563,7 +591,7 @@ where
 /// configured timeout expires or an in-progress check is interrupted. Treating iterator exhaustion
 /// as `NoSolutions` in that case lets an interrupted exhaustive test pass with an empty solution
 /// file.
-fn search_status_from_terminal_result(
+pub(super) fn search_status_from_terminal_result(
     found_solution: bool,
     terminal_result: Option<SatResult>,
     unknown_reason: Option<String>,
