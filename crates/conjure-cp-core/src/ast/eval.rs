@@ -559,7 +559,7 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
                         .any(|row| super::literals::literal_slice_cmp(row, items).is_eq()),
                 ));
             }
-            let values = generator_values_from_constant_collection(&collection)?;
+            let values = constant_collection_items(collection)?;
             Some(Lit::Bool(values.iter().any(|value| {
                 value.essence_cmp(&member) == CmpOrdering::Equal
             })))
@@ -1361,6 +1361,7 @@ pub fn unwrap_expr<T: TryFrom<Lit>>(expr: &Expr) -> Option<T> {
     TryInto::<T>::try_into(c).ok()
 }
 
+/// Evaluate the elements of a constant aggregate operand.
 fn eval_list_items<T>(expr: &Expr) -> Option<Vec<T>>
 where
     T: TryFrom<Lit>,
@@ -1370,7 +1371,7 @@ where
     }
 
     let collection = eval_constant(expr)?;
-    generator_values_from_constant_collection(&collection)?
+    constant_collection_items(collection)?
         .into_iter()
         .map(TryInto::try_into)
         .collect::<Result<Vec<_>, _>>()
@@ -1438,16 +1439,58 @@ fn eval_comprehension_qualifiers(
 /// This does not enumerate decision-variable domains; quantification over decisions is not
 /// unrolled here.
 pub fn generator_values_from_expr(expr: &Expr) -> Option<Vec<Lit>> {
-    generator_values_from_constant_collection(&eval_constant(expr)?)
+    match eval_constant(expr)? {
+        Lit::AbstractLiteral(AbstractLiteral::Sequence(values)) => values
+            .into_iter()
+            .enumerate()
+            .map(|(index, value)| {
+                let position = i32::try_from(index.checked_add(1)?).ok()?;
+                Some(Lit::AbstractLiteral(AbstractLiteral::Tuple(vec![
+                    position.into(),
+                    value,
+                ])))
+            })
+            .collect(),
+        Lit::AbstractLiteral(AbstractLiteral::Function(mut entries)) => {
+            entries.sort_by(|a, b| a.0.essence_cmp(&b.0));
+            entries.dedup_by(|a, b| a.0.essence_cmp(&b.0).is_eq() && a.1.essence_cmp(&b.1).is_eq());
+            if entries
+                .windows(2)
+                .any(|pair| pair[0].0.essence_cmp(&pair[1].0).is_eq())
+            {
+                return None;
+            }
+            Some(
+                entries
+                    .into_iter()
+                    .map(|(key, value)| {
+                        Lit::AbstractLiteral(AbstractLiteral::Tuple(vec![key, value]))
+                    })
+                    .collect(),
+            )
+        }
+        Lit::AbstractLiteral(AbstractLiteral::Relation(rows)) => {
+            let mut values: Vec<_> = rows
+                .into_iter()
+                .map(|row| Lit::AbstractLiteral(AbstractLiteral::Tuple(row)))
+                .collect();
+            values.sort_by(Lit::essence_cmp);
+            values.dedup_by(|a, b| a.essence_cmp(b).is_eq());
+            Some(values)
+        }
+        other => constant_collection_items(other),
+    }
 }
 
-pub(crate) fn generator_values_from_constant_collection(lit: &Lit) -> Option<Vec<Lit>> {
+/// Take the elements of a set, multiset, tuple or matrix literal.
+fn constant_collection_items(lit: Lit) -> Option<Vec<Lit>> {
     match lit {
-        Lit::AbstractLiteral(AbstractLiteral::Set(values))
-        | Lit::AbstractLiteral(AbstractLiteral::MSet(values))
-        | Lit::AbstractLiteral(AbstractLiteral::Tuple(values)) => Some(values.clone()),
-        Lit::AbstractLiteral(AbstractLiteral::Matrix(values, _)) => Some(values.clone()),
-        Lit::AbstractLiteral(list) => list.unwrap_list().cloned(),
+        Lit::AbstractLiteral(
+            AbstractLiteral::Set(values)
+            | AbstractLiteral::MSet(values)
+            | AbstractLiteral::Tuple(values)
+            | AbstractLiteral::Matrix(values, _),
+        ) => Some(values),
         _ => None,
     }
 }
@@ -1667,6 +1710,16 @@ mod tests {
         );
 
         assert_eq!(eval_constant(&membership), Some(Lit::Bool(true)));
+    }
+
+    /// A key with two different images has no constant function to iterate over.
+    #[test]
+    fn conflicting_function_generator_entries() {
+        let function = Lit::AbstractLiteral(AbstractLiteral::Function(vec![
+            (1.into(), 2.into()),
+            (1.into(), 3.into()),
+        ]));
+        assert_eq!(generator_values_from_expr(&Expr::from(function)), None);
     }
 
     #[test]
