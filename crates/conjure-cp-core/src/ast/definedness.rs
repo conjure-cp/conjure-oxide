@@ -27,6 +27,13 @@ impl Expression {
     /// Cache each declaration for this query, treating recursive references as unknown.
     fn inspect_definedness(&self, aliases: &mut HashMap<ObjId, Definedness>) -> Definedness {
         match self {
+            Self::FlatWatchedLiteral(_, reference, _) => {
+                let atom = Self::from(reference.clone());
+                match atom.inspect_definedness(aliases) {
+                    Definedness::Total => Definedness::Total,
+                    _ => Definedness::Unknown,
+                }
+            }
             Self::Atomic(_, Atom::Reference(reference)) => {
                 let id = reference.id();
                 if let Some(known) = aliases.get(&id) {
