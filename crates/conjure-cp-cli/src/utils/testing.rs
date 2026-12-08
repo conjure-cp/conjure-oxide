@@ -296,6 +296,7 @@ pub fn read_default_rule_trace(
     ))
 }
 
+/// Put Conjure and Oxide solutions in a common form, then deduplicate and sort them.
 #[doc(hidden)]
 pub fn normalize_solutions_for_comparison(
     input_solutions: &[BTreeMap<Name, Literal>],
@@ -563,7 +564,7 @@ pub fn normalize_solutions_for_comparison(
         for (k, v) in updates {
             let v = match v {
                 Literal::AbstractLiteral(value) => {
-                    Literal::AbstractLiteral(normalize_set_literal_order(value))
+                    Literal::AbstractLiteral(normalize_literal_order(value))
                 }
                 value => value,
             };
@@ -595,8 +596,13 @@ fn solution_essence_cmp(
         .unwrap_or_else(|| lhs.len().cmp(&rhs.len()))
 }
 
-fn normalize_set_literal_order(value: AbstractLiteral<Literal>) -> AbstractLiteral<Literal> {
+/// Sort record fields by name and unordered collection members by Essence order, including in nested literals.
+fn normalize_literal_order(value: AbstractLiteral<Literal>) -> AbstractLiteral<Literal> {
     value.transform(&|value| match value {
+        AbstractLiteral::Record(mut fields) => {
+            fields.sort();
+            AbstractLiteral::Record(fields)
+        }
         AbstractLiteral::Set(mut members) => {
             members.sort_by(Literal::essence_cmp);
             AbstractLiteral::Set(members)
@@ -673,6 +679,30 @@ mod tests {
 
     fn set(members: Vec<Literal>) -> Literal {
         Literal::AbstractLiteral(AbstractLiteral::Set(members))
+    }
+
+    /// Reordering fields gives the same record. Swapping their values gives a different record.
+    #[test]
+    fn solution_normalization_keeps_record_values_with_their_field_names() {
+        let solution = |fields: [(&str, i32); 2]| {
+            let record = AbstractLiteral::Record(
+                fields
+                    .into_iter()
+                    .map(|(name, value)| Field {
+                        name: Name::User(name.into()),
+                        value: Literal::Int(value),
+                    })
+                    .collect(),
+            );
+            BTreeMap::from([(Name::User("r".into()), Literal::AbstractLiteral(record))])
+        };
+        let records = [
+            solution([("a", 1), ("b", 2)]),
+            solution([("b", 2), ("a", 1)]),
+            solution([("a", 2), ("b", 1)]),
+        ];
+        let expected = vec![records[0].clone(), records[2].clone()];
+        assert_eq!(normalize_solutions_for_comparison(&records), expected);
     }
 
     #[test]
