@@ -29,6 +29,22 @@ use uniplate::{Biplate, Uniplate as _};
 
 use super::expand_via_solver;
 
+/// Whether any domain generator of `comprehension` ranges over nothing.
+pub(super) fn comprehension_has_empty_generator(comprehension: &Comprehension) -> bool {
+    comprehension.qualifiers.iter().any(|qualifier| {
+        let ComprehensionQualifier::Generator { ptr } = qualifier else {
+            return false;
+        };
+        ptr.domain().is_some_and(|domain| {
+            domain
+                .resolve()
+                .ok()
+                .and_then(|resolved| resolved.values().ok())
+                .is_some_and(|mut values| values.next().is_none())
+        })
+    })
+}
+
 /// Configures a temporary model for solver-based comprehension expansion.
 pub(super) fn with_temporary_model(model: Model, search_order: Option<Vec<Name>>) -> Model {
     let mut model = model;

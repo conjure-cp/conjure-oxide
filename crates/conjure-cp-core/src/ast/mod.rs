@@ -5,6 +5,7 @@ pub mod categories;
 mod collection_domains;
 pub mod comprehension;
 pub mod declaration;
+mod definedness;
 mod domains;
 pub mod enumerated;
 pub mod eval;
@@ -36,6 +37,7 @@ mod partial_eval;
 
 pub use atom::Atom;
 pub use declaration::{DeclarationKind, DeclarationPtr};
+pub use definedness::Definedness;
 pub use domains::domain_has_int_from_values;
 pub use domains::{
     BinaryAttr, Domain, DomainOpError, DomainPtr, EnumVariantVal, FuncAttr, GroundDomain,

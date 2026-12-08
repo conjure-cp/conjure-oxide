@@ -1,0 +1,198 @@
+//! Definedness evidence available to rewrite rules.
+
+use super::{Atom, Expression, Metadata, Moo, expressions::image_can_be_undefined, serde::ObjId};
+use crate::collections::{HashMap, HashMapExt};
+use crate::matrix_expr;
+
+/// What rewriting has established about an expression's definedness.
+#[derive(Clone, Debug)]
+pub enum Definedness {
+    /// The expression is defined for every assignment.
+    Total,
+    /// The value is defined exactly when the Boolean guard holds.
+    Guarded {
+        value: Moo<Expression>,
+        guard: Moo<Expression>,
+    },
+    /// More rewriting is needed to establish definedness.
+    Unknown,
+}
+
+impl Expression {
+    /// Inspect definedness through value lettings. An unexpanded comprehension remains unknown.
+    pub fn definedness(&self) -> Definedness {
+        self.inspect_definedness(&mut HashMap::new())
+    }
+
+    /// Cache each declaration for this query, treating recursive references as unknown.
+    fn inspect_definedness(&self, aliases: &mut HashMap<ObjId, Definedness>) -> Definedness {
+        match self {
+            Self::Atomic(_, Atom::Reference(reference)) => {
+                let id = reference.id();
+                if let Some(known) = aliases.get(&id) {
+                    return known.clone();
+                }
+                aliases.insert(id.clone(), Definedness::Unknown);
+                let known = reference
+                    .with_resolved_expression(|body| body.inspect_definedness(aliases))
+                    .unwrap_or(Definedness::Total);
+                aliases.insert(id, known.clone());
+                known
+            }
+            Self::Bubble(_, value, guard) => {
+                if !matches!(guard.inspect_definedness(aliases), Definedness::Total) {
+                    return Definedness::Unknown;
+                }
+                match value.inspect_definedness(aliases) {
+                    Definedness::Total => Definedness::Guarded {
+                        value: value.clone(),
+                        guard: guard.clone(),
+                    },
+                    Definedness::Guarded {
+                        value,
+                        guard: inner,
+                    } => Definedness::Guarded {
+                        value,
+                        guard: Moo::new(Self::And(
+                            Metadata::new(),
+                            Moo::new(matrix_expr![
+                                Moo::unwrap_or_clone(inner),
+                                guard.as_ref().clone()
+                            ]),
+                        )),
+                    },
+                    Definedness::Unknown => Definedness::Unknown,
+                }
+            }
+            Self::CatchUndef(_, primary, fallback) => match primary.inspect_definedness(aliases) {
+                Definedness::Total => Definedness::Total,
+                Definedness::Guarded { .. }
+                    if matches!(fallback.inspect_definedness(aliases), Definedness::Total) =>
+                {
+                    Definedness::Total
+                }
+                _ => Definedness::Unknown,
+            },
+            Self::Min(_, elements) | Self::Max(_, elements)
+                if elements.list_len().is_none_or(|len| len == 0) =>
+            {
+                Definedness::Unknown
+            }
+            Self::Image(_, subject, argument) if image_can_be_undefined(subject, argument) => {
+                Definedness::Unknown
+            }
+            // These operations are total once their operands are total. Leave other
+            // forms for the rules that expose their value and definedness condition.
+            Self::Atomic(..)
+            | Self::AbstractLiteral(..)
+            | Self::TypeAnnotation(..)
+            | Self::DomainAnnotation(..)
+            | Self::ToInt(..)
+            | Self::Minus(..)
+            | Self::Abs(..)
+            | Self::Neg(..)
+            | Self::Sum(..)
+            | Self::Product(..)
+            | Self::Min(..)
+            | Self::Max(..)
+            | Self::PairwiseSum(..)
+            | Self::PairwiseProduct(..)
+            | Self::SATInt(..)
+            | Self::SafeDiv(..)
+            | Self::SafeMod(..)
+            | Self::SafePow(..)
+            | Self::SafeIndex(..)
+            | Self::SafeSlice(..)
+            | Self::ElementId(..)
+            | Self::Eq(..)
+            | Self::Neq(..)
+            | Self::Lt(..)
+            | Self::Leq(..)
+            | Self::Gt(..)
+            | Self::Geq(..)
+            | Self::And(..)
+            | Self::Or(..)
+            | Self::Not(..)
+            | Self::Imply(..)
+            | Self::Iff(..)
+            | Self::In(..)
+            | Self::InDomain(..)
+            | Self::Union(..)
+            | Self::Intersect(..)
+            | Self::Difference(..)
+            | Self::Subset(..)
+            | Self::SubsetEq(..)
+            | Self::Supset(..)
+            | Self::SupsetEq(..)
+            | Self::Image(..)
+            | Self::Card(..)
+            | Self::Defined(..)
+            | Self::Range(..)
+            | Self::ToSet(..)
+            | Self::ToMSet(..)
+            | Self::ToRelation(..)
+            | Self::LexLt(..)
+            | Self::LexLeq(..)
+            | Self::LexGt(..)
+            | Self::LexGeq(..)
+            | Self::AllDiff(..) => {
+                let mut total = true;
+                self.for_each_expr_child(&mut |child| {
+                    total =
+                        total && matches!(child.inspect_definedness(aliases), Definedness::Total);
+                });
+                if total {
+                    Definedness::Total
+                } else {
+                    Definedness::Unknown
+                }
+            }
+            _ => Definedness::Unknown,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::{DeclarationPtr, Reference};
+
+    #[test]
+    fn nested_bubbles_through_a_letting_keep_both_guards() {
+        let value = Moo::new(Expression::from(7));
+        let inner = Expression::Bubble(Metadata::new(), value.clone(), Moo::new(false.into()));
+        let alias = DeclarationPtr::new_value_letting("x".into(), inner);
+        let outer = Expression::Bubble(
+            Metadata::new(),
+            Moo::new(Reference::new(alias).into()),
+            Moo::new(true.into()),
+        );
+        let Definedness::Guarded {
+            value: actual,
+            guard,
+        } = outer.definedness()
+        else {
+            panic!("expected a guarded value");
+        };
+        assert_eq!(actual, value);
+        assert_eq!(
+            guard.as_ref(),
+            &Expression::And(
+                Metadata::new(),
+                Moo::new(matrix_expr![
+                    Expression::from(false),
+                    Expression::from(true)
+                ])
+            )
+        );
+    }
+
+    #[test]
+    fn a_total_primary_does_not_require_a_defined_fallback() {
+        let pending =
+            Expression::UnsafeDiv(Metadata::new(), Moo::new(1.into()), Moo::new(0.into()));
+        assert!(matches!(pending.definedness(), Definedness::Unknown));
+        let catch = Expression::CatchUndef(Metadata::new(), Moo::new(7.into()), Moo::new(pending));
+        assert!(matches!(catch.definedness(), Definedness::Total));
+    }
+}

@@ -1,19 +1,16 @@
 use std::sync::{Arc, Mutex};
 
 use conjure_cp::{
-    ast::{
-        Expression,
-        comprehension::{Comprehension, ComprehensionQualifier},
-    },
+    ast::{Expression, comprehension::Comprehension},
     rule_engine::resolve_rule_sets,
     settings::{SolverFamily, current_rewriter},
     solver::{Solver, SolverError, adaptors::Minion},
 };
 
 use super::via_solver_common::{
-    detach_symbols, instantiate_return_expressions_from_values, retain_quantified_solution_values,
-    rewrite_model_with_configured_rewriter, split_symbolic_guards,
-    temporarily_materialise_quantified_vars_as_finds, with_temporary_model,
+    comprehension_has_empty_generator, detach_symbols, instantiate_return_expressions_from_values,
+    retain_quantified_solution_values, rewrite_model_with_configured_rewriter,
+    split_symbolic_guards, temporarily_materialise_quantified_vars_as_finds, with_temporary_model,
 };
 
 /// Expands the comprehension by solving quantified variables with Minion.
@@ -122,20 +119,4 @@ pub fn expand_via_solver(comprehension: Comprehension) -> Result<Vec<Expression>
         &symbolic_guards,
         skip_operator,
     )
-}
-
-/// Whether any domain generator of `comprehension` ranges over nothing.
-fn comprehension_has_empty_generator(comprehension: &Comprehension) -> bool {
-    comprehension.qualifiers.iter().any(|qualifier| {
-        let ComprehensionQualifier::Generator { ptr } = qualifier else {
-            return false;
-        };
-        ptr.domain().is_some_and(|domain| {
-            domain
-                .resolve()
-                .ok()
-                .and_then(|resolved| resolved.values().ok())
-                .is_some_and(|mut values| values.next().is_none())
-        })
-    })
 }
