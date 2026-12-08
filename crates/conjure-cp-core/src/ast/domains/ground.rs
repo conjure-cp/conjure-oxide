@@ -440,20 +440,14 @@ impl GroundDomain {
         }
     }
 
-    /// Calculates the intersection of two domains.
+    /// Intersect two ground domains. Equal domains need no type-specific rule.
     ///
     /// # Errors
     ///
-    ///  - [`DomainOpError::Unbounded`] if either of the input domains are unbounded.
-    ///  - [`DomainOpError::WrongType`] if the input domains are different types, or are not integer or set domains.
+    ///  - [`DomainOpError::Unbounded`] when intersecting unbounded integer ranges.
+    ///  - [`DomainOpError::WrongType`] for incompatible or unsupported domains.
     pub fn intersect(&self, other: &GroundDomain) -> Result<GroundDomain, DomainOpError> {
-        // TODO: does not consider unbounded domains yet
-        // needs to be tested once comprehension rules are written
-
         match (self, other) {
-            (GroundDomain::UnnamedType(lhs), GroundDomain::UnnamedType(rhs)) if lhs == rhs => {
-                Ok(self.clone())
-            }
             // one or more arguments is an empty int domain
             (d @ GroundDomain::Empty(ReturnType::Int), GroundDomain::Int(_, _)) => Ok(d.clone()),
             (GroundDomain::Int(_, _), d @ GroundDomain::Empty(ReturnType::Int)) => Ok(d.clone()),
@@ -486,7 +480,7 @@ impl GroundDomain {
                 Ok(d.clone())
             }
 
-            // both arguments are non-empy
+            // both arguments are non-empty
             (GroundDomain::Set(_, x), GroundDomain::Set(_, y)) => Ok(GroundDomain::Set(
                 SetAttr::default(),
                 Moo::new((*x).intersect(y)?),
@@ -527,9 +521,7 @@ impl GroundDomain {
                     ))
                 }
             }
-            (GroundDomain::Relation(_, _), GroundDomain::Relation(_, _)) => {
-                todo!("Relation union not yet supported")
-            }
+            (left, right) if left == right => Ok(left.clone()),
             _ => Err(DomainOpError::WrongType),
         }
     }
@@ -2193,6 +2185,20 @@ mod tests {
     use super::*;
     use crate::ast::Name;
     use crate::{domain_int_ground, matrix_lit};
+
+    /// Equal relation domains intersect even when there is no rule for unequal ones.
+    #[test]
+    fn intersect_relation_domains() {
+        let relation =
+            GroundDomain::Relation(RelAttr::default(), vec![Moo::new(GroundDomain::Bool)]);
+        let other =
+            GroundDomain::Relation(RelAttr::default(), vec![Moo::new(domain_int_ground!(1, 2))]);
+        assert_eq!(relation.intersect(&relation).unwrap(), relation);
+        assert!(matches!(
+            relation.intersect(&other),
+            Err(DomainOpError::WrongType)
+        ));
+    }
 
     #[test]
     fn integer_intersection_matches_all_small_sparse_sets() {
