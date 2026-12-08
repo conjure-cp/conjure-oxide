@@ -296,6 +296,7 @@ pub fn read_default_rule_trace(
     ))
 }
 
+/// Put Conjure and Oxide solutions in a common form, then deduplicate and sort them.
 #[doc(hidden)]
 pub fn normalize_solutions_for_comparison(
     input_solutions: &[BTreeMap<Name, Literal>],
@@ -595,6 +596,7 @@ fn solution_essence_cmp(
         .unwrap_or_else(|| lhs.len().cmp(&rhs.len()))
 }
 
+/// Sort record fields by name and unordered collection members by Essence order, including in nested literals.
 fn normalize_literal_order(value: AbstractLiteral<Literal>) -> AbstractLiteral<Literal> {
     value.transform(&|value| match value {
         AbstractLiteral::Record(mut fields) => {
@@ -679,6 +681,7 @@ mod tests {
         Literal::AbstractLiteral(AbstractLiteral::Set(members))
     }
 
+    /// Reordering fields gives the same record. Swapping their values gives a different record.
     #[test]
     fn solution_normalization_keeps_record_values_with_their_field_names() {
         let solution = |fields: [(&str, i32); 2]| {
