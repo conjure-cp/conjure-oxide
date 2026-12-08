@@ -598,7 +598,7 @@ fn solution_essence_cmp(
 fn normalize_literal_order(value: AbstractLiteral<Literal>) -> AbstractLiteral<Literal> {
     value.transform(&|value| match value {
         AbstractLiteral::Record(mut fields) => {
-            fields.sort_by(|left, right| left.name.cmp(&right.name));
+            fields.sort();
             AbstractLiteral::Record(fields)
         }
         AbstractLiteral::Set(mut members) => {
@@ -677,6 +677,29 @@ mod tests {
 
     fn set(members: Vec<Literal>) -> Literal {
         Literal::AbstractLiteral(AbstractLiteral::Set(members))
+    }
+
+    #[test]
+    fn solution_normalization_keeps_record_values_with_their_field_names() {
+        let solution = |fields: [(&str, i32); 2]| {
+            let record = AbstractLiteral::Record(
+                fields
+                    .into_iter()
+                    .map(|(name, value)| Field {
+                        name: Name::User(name.into()),
+                        value: Literal::Int(value),
+                    })
+                    .collect(),
+            );
+            BTreeMap::from([(Name::User("r".into()), Literal::AbstractLiteral(record))])
+        };
+        let records = [
+            solution([("a", 1), ("b", 2)]),
+            solution([("b", 2), ("a", 1)]),
+            solution([("a", 2), ("b", 1)]),
+        ];
+        let expected = vec![records[0].clone(), records[2].clone()];
+        assert_eq!(normalize_solutions_for_comparison(&records), expected);
     }
 
     #[test]
