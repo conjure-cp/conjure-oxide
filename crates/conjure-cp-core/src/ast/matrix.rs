@@ -188,7 +188,7 @@ fn flatten_owned_inner<T: MatrixValue>(elems: Vec<T>) -> impl Iterator<Item = T>
 // = Matrix "unflattening" operations =
 // ====================================
 
-/// "Un-flatten" a slice of elements into a Matrix with the given index domains
+/// Rebuild a row-major matrix with its original index domains, including empty axes.
 pub fn unflatten_matrix<T: MatrixValue>(
     elems: &[T],
     index_domains: &[T::Dom],
@@ -201,15 +201,23 @@ pub fn unflatten_matrix<T: MatrixValue>(
         return T::from(AbstractLiteral::Matrix(Vec::from(elems), dom));
     }
 
-    let mut inners = Vec::<T>::with_capacity(stride);
-    let mut i_start: usize = 0;
-    while i_start < elems.len() {
-        let next = i_start + stride;
-        let elem = unflatten_matrix(&elems[i_start..next], &index_domains[1..], &strides[1..]);
-        inners.push(elem);
-        i_start = next;
-    }
-    T::from(AbstractLiteral::Matrix(inners, dom))
+    let inner = |row: &[T]| unflatten_matrix(row, &index_domains[1..], &strides[1..]);
+    let rows = if stride == 0 {
+        // Empty rows have no flat elements to count. Their index domain gives the row count.
+        let domain: DomainPtr = dom.clone().into();
+        let len = domain
+            .resolve()
+            .and_then(|domain| domain.len_usize())
+            .unwrap_or_else(|error| bug!("Cannot reconstruct an empty matrix axis: {error}"));
+        if len == 0 {
+            vec![]
+        } else {
+            vec![inner(&[]); len]
+        }
+    } else {
+        elems.chunks(stride).map(inner).collect()
+    };
+    T::from(AbstractLiteral::Matrix(rows, dom))
 }
 
 /// Same transformation as [unflatten_matrix], but all index domains become `int(1..)`
@@ -409,6 +417,60 @@ pub fn bound_index_domains_of_expr(expr: &Expr) -> Option<Vec<Moo<GroundDomain>>
     )
 }
 
+/// Select the index domains retained by the open dimensions of a slice.
+pub(super) fn retained_domains<T>(domains: Vec<T>, indices: &[Option<Expr>]) -> Option<Vec<T>> {
+    (domains.len() == indices.len()).then(|| {
+        domains
+            .into_iter()
+            .zip(indices)
+            .filter_map(|(domain, index)| index.is_none().then_some(domain))
+            .collect()
+    })
+}
+
+/// Slice a matrix literal at constant indices, keeping the domain of each open axis.
+pub fn slice_literal<T: MatrixValue>(subject: &T, indices: &[Option<Expr>]) -> Option<T> {
+    let indices = indices
+        .iter()
+        .map(|index| match index {
+            Some(index) => super::eval_constant(index).map(Some),
+            None => Some(None),
+        })
+        .collect::<Option<Vec<_>>>()?;
+    slice_at(subject, &indices)
+}
+
+/// Descend through fixed indices and rebuild every open axis in order.
+fn slice_at<T: MatrixValue>(subject: &T, indices: &[Option<Literal>]) -> Option<T> {
+    let Some((index, rest)) = indices.split_first() else {
+        return Some(subject.clone());
+    };
+    let AbstractLiteral::Matrix(elements, domain) = subject.as_nested_matrix()? else {
+        return None;
+    };
+    if let Some(index) = index {
+        let ground = Into::<DomainPtr>::into(domain.clone()).resolve().ok()?;
+        let position = match ground.values() {
+            Ok(mut values) => values.position(|value| value.essence_cmp(index).is_eq())?,
+            Err(_) if matches!(ground.as_ref(), GroundDomain::Int(ranges, _) if ranges.as_slice() == [Range::UnboundedR(1)]) =>
+            {
+                let Literal::Int(index) = index else {
+                    return None;
+                };
+                usize::try_from(index.checked_sub(1)?).ok()?
+            }
+            Err(_) => return None,
+        };
+        slice_at(elements.get(position)?, rest)
+    } else {
+        let rows = elements
+            .iter()
+            .map(|e| slice_at(e, rest))
+            .collect::<Option<Vec<_>>>()?;
+        Some(AbstractLiteral::Matrix(rows, domain.clone()).into())
+    }
+}
+
 /// This is the same as `m[x]` except when `m` is of the forms:
 ///
 /// - `n[..]`, then it produces n[x] instead of n[..][x]
@@ -421,17 +483,17 @@ pub fn bound_index_domains_of_expr(expr: &Expr) -> Option<Vec<Moo<GroundDomain>>
 pub fn safe_index_optimised(m: Expr, idx: Literal) -> Option<Expr> {
     match m {
         Expr::SafeSlice(_, mat, idxs) => {
-            // TODO: support >1 slice index (i.e. multidimensional slices)
-
             let mut idxs = idxs;
-            let (slice_idx, _) = idxs.iter().find_position(|opt| opt.is_none())?;
-            let _ = idxs[slice_idx].replace(idx.into());
-
-            let Some(idxs) = idxs.into_iter().collect::<Option<Vec<_>>>() else {
-                todo!("slice expression should not contain more than one unspecified index")
-            };
-
-            Some(Expr::SafeIndex(Metadata::new(), mat, idxs))
+            *idxs.iter_mut().find(|index| index.is_none())? = Some(idx.into());
+            if idxs.iter().any(Option::is_none) {
+                Some(Expr::SafeSlice(Metadata::new(), mat, idxs))
+            } else {
+                Some(Expr::SafeIndex(
+                    Metadata::new(),
+                    mat,
+                    idxs.into_iter().flatten().collect(),
+                ))
+            }
         }
         Expr::Flatten(_, None, inner) => {
             // Similar to indexed_flatten_matrix rule, but we don't care about out of bounds here

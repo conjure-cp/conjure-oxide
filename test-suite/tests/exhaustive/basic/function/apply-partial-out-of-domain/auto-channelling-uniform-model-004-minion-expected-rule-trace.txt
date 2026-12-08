@@ -124,7 +124,7 @@ __0
 
 SafeIndex(f#as_relation_1#occurrence_1,[y, __0])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-SafeIndex([f#as_relation_1#occurrence_1#components_1,f#as_relation_1#occurrence_1#components_2;int(1..)],[sum([product([1,(y - 1);int(1..)]),1;int(1..)])])
+SafeIndex([f#as_relation_1#occurrence_1#components_1,f#as_relation_1#occurrence_1#components_2;int(1..)],[sum([product([1,(y - 1);int(1..)]),product([1,(__0 - 1);int(1..)]),1;int(1..)])])
 
 --
 
@@ -134,9 +134,27 @@ product([(y - 1);int(1..)])
 
 --
 
+product([1,(__0 - 1);int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([(__0 - 1);int(1..)])
+
+--
+
 product([(y - 1);int(1..)])
    ~~> remove_unit_vector_products ([("Base", 8800)])
 (y - 1)
+
+--
+
+product([(__0 - 1);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+(__0 - 1)
+
+--
+
+(__0 - 1)
+   ~~> minus_to_sum ([("Base", 8400)])
+sum([__0,-(1);int(1..)])
 
 --
 
@@ -146,15 +164,9 @@ sum([y,-(1);int(1..)])
 
 --
 
-sum([sum([y,-1;int(1..)]),1;int(1..)])
+sum([sum([y,-1;int(1..)]),sum([__0,-1;int(1..)]),1;int(1..)])
    ~~> normalise_associative_commutative ([("Base", 8900)])
-sum([y,-1,1;int(1..)])
-
---
-
-sum([y;int(1..)])
-   ~~> remove_unit_vector_sum ([("Base", 8800)])
-y
+sum([y,-1,__0,-1,1;int(1..)])
 
 --
 
@@ -164,15 +176,31 @@ Reify(or([ SafeIndex((e0,e1),[1]) = y | e0 : int(1..2), e1 : int(1), SafeIndex(f
 
 --
 
-(__1) -> (SafeIndex([f#as_relation_1#occurrence_1#components_1,f#as_relation_1#occurrence_1#components_2;int(1..)],[y]))
+(__1) -> (SafeIndex([f#as_relation_1#occurrence_1#components_1,f#as_relation_1#occurrence_1#components_2;int(1..)],[sum([y,__0,-1;int(1..)])]))
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(SafeIndex([f#as_relation_1#occurrence_1#components_1,f#as_relation_1#occurrence_1#components_2;int(1..)],[y]), __1)
+ReifyImply(SafeIndex([f#as_relation_1#occurrence_1#components_1,f#as_relation_1#occurrence_1#components_2;int(1..)],[sum([y,__0,-1;int(1..)])]), __1)
 
 --
 
-SafeIndex([f#as_relation_1#occurrence_1#components_1,f#as_relation_1#occurrence_1#components_2;int(1..)],[y])
+SafeIndex([f#as_relation_1#occurrence_1#components_1,f#as_relation_1#occurrence_1#components_2;int(1..)],[sum([y,__0,-1;int(1..)])])
+   ~~> flatten_generic ([("Minion", 4200)])
+SafeIndex([f#as_relation_1#occurrence_1#components_1,f#as_relation_1#occurrence_1#components_2;int(1..)],[__2])
+new variables:
+  findAux __2: int(1..3)
+new constraints:
+  __2 =aux sum([y,__0,-1;int(1..)])
+
+--
+
+__2 =aux sum([y,__0,-1;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([-1, __0, y], __2),SumGeq([-1, __0, y], __2);int(1..)])
+
+--
+
+SafeIndex([f#as_relation_1#occurrence_1#components_1,f#as_relation_1#occurrence_1#components_2;int(1..)],[__2])
    ~~> introduce_element_from_index ([("Minion", 4400)])
-__minion_element_one([f#as_relation_1#occurrence_1#components_1,f#as_relation_1#occurrence_1#components_2],y,true)
+__minion_element_one([f#as_relation_1#occurrence_1#components_1,f#as_relation_1#occurrence_1#components_2],__2,true)
 
 --
 
@@ -282,6 +310,7 @@ find f#as_relation_1#occurrence_1#components_1: bool
 find f#as_relation_1#occurrence_1#components_2: bool
 findAux __0: int(1)
 findAux __1: bool
+findAux __2: int(1..3)
 
 such that
 
@@ -289,5 +318,6 @@ __1,
 true,
 and([SumLeq([f#as_relation_1#occurrence_1#components_1, f#as_relation_1#occurrence_1#components_2], 1),SumGeq([f#as_relation_1#occurrence_1#components_1, f#as_relation_1#occurrence_1#components_2], 1);int(1..)]),
 Reify(or([and([f#as_relation_1#occurrence_1#components_1,WatchedLiteral(y,1);int(1..)]),and([f#as_relation_1#occurrence_1#components_2,WatchedLiteral(y,2);int(1..)]);int(1..)]), __1),
-ReifyImply(__minion_element_one([f#as_relation_1#occurrence_1#components_1,f#as_relation_1#occurrence_1#components_2],y,true), __1)
+ReifyImply(__minion_element_one([f#as_relation_1#occurrence_1#components_1,f#as_relation_1#occurrence_1#components_2],__2,true), __1),
+and([SumLeq([-1, __0, y], __2),SumGeq([-1, __0, y], __2);int(1..)])
 
