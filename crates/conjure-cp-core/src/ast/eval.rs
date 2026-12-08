@@ -8,7 +8,6 @@ use crate::ast::{
 };
 use crate::bug_assert;
 use crate::collections::{HashSet, HashSetExt};
-use crate::into_matrix;
 use itertools::{Itertools as _, izip};
 use std::cmp::Ordering as CmpOrdering;
 
@@ -653,51 +652,7 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             }
         }
         Expr::UnsafeSlice(_, subject, indices) | Expr::SafeSlice(_, subject, indices) => {
-            let subject: Lit = eval_constant(subject.as_ref())?;
-            let Lit::AbstractLiteral(subject @ AbstractLiteral::Matrix(_, _)) = subject else {
-                return None;
-            };
-
-            let hole_dim = indices
-                .iter()
-                .cloned()
-                .position(|x| x.is_none())
-                .expect("slice expression should have a hole dimension");
-
-            let missing_domain = matrix::index_domains(&subject)[hole_dim].clone();
-
-            let indices: Vec<Option<Lit>> = indices
-                .iter()
-                .cloned()
-                .map(|x| {
-                    // the outer option represents success of this iterator, the inner the index
-                    // slice.
-                    match x {
-                        Some(x) => eval_constant(&x).map(Some),
-                        None => Some(None),
-                    }
-                })
-                .collect::<Option<Vec<Option<Lit>>>>()?;
-
-            let indices_in_slice: Vec<Vec<Lit>> = missing_domain
-                .values()
-                .ok()?
-                .map(|i| {
-                    let mut indices = indices.clone();
-                    indices[hole_dim] = Some(i);
-                    // These unwraps will only fail if we have multiple holes.
-                    // As this is invalid, panicking is fine.
-                    indices.into_iter().map(|x| x.unwrap()).collect_vec()
-                })
-                .collect_vec();
-
-            // Note: indices_in_slice is not necessarily sorted, so this is the best way.
-            let elems = matrix::flatten_enumerate(subject)
-                .filter(|(i, _)| indices_in_slice.contains(i))
-                .map(|(_, elem)| elem)
-                .collect();
-
-            Some(Lit::AbstractLiteral(into_matrix![elems]))
+            matrix::slice_literal(&eval_constant(subject)?, indices)
         }
         Expr::Abs(_, e) => un_op::<i32, i32>(|a| a.abs(), e).map(Lit::Int),
         Expr::Eq(_, a, b) => Some(Lit::Bool(equal_constant_literals(

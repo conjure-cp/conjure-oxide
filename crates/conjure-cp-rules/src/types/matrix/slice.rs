@@ -31,67 +31,9 @@ fn slice_matrix_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     }
 
-    slice_literal(subject.as_ref(), dimensions)
+    conjure_cp::ast::matrix::slice_literal(subject.as_ref(), dimensions)
         .map(RuleEffect::pure)
         .ok_or(RuleNotApplicable)
-}
-
-/// Walk the dimensions, taking one entry where the slice names an index and keeping every entry
-/// where it does not.
-fn slice_literal(subject: &Expr, dimensions: &[Option<Expr>]) -> Option<Expr> {
-    let Some((first, rest)) = dimensions.split_first() else {
-        return Some(subject.clone());
-    };
-
-    let Expr::AbstractLiteral(_, AbstractLiteral::Matrix(elements, index_domain)) = subject else {
-        return None;
-    };
-
-    match first {
-        // A named index picks one entry out of this dimension, and drops it from the result.
-        Some(index) => {
-            let index = eval_constant(index)?;
-            let inner = element_at(elements, index_domain, &index)?;
-            slice_literal(inner, rest)
-        }
-        // An open dimension keeps every entry, and each is sliced by what remains.
-        None => {
-            let sliced = elements
-                .iter()
-                .map(|element| slice_literal(element, rest))
-                .collect::<Option<Vec<_>>>()?;
-            Some(Expr::AbstractLiteral(
-                Metadata::new(),
-                AbstractLiteral::Matrix(sliced, index_domain.clone()),
-            ))
-        }
-    }
-}
-
-/// The entry an index names, whether the index domain says which values it holds or not.
-///
-/// A matrix written as a plain list carries the implied index domain `int(1..)`, which cannot be
-/// enumerated -- its entries are simply at one-based positions. A matrix that kept a declared index
-/// domain may start anywhere, so there the position is where the value sits in that domain.
-fn element_at<'a>(
-    elements: &'a [Expr],
-    index_domain: &DomainPtr,
-    index: &Literal,
-) -> Option<&'a Expr> {
-    if let Ok(ground) = index_domain.resolve()
-        && let Ok(values) = ground.values()
-        && let Some(position) = values
-            .enumerate()
-            .find(|(_, value)| value.essence_cmp(index).is_eq())
-            .map(|(position, _)| position)
-    {
-        return elements.get(position);
-    }
-
-    let Literal::Int(value) = index else {
-        return None;
-    };
-    elements.get(usize::try_from(value - 1).ok()?)
 }
 
 /// Shift a variable index into a matrix literal whose index domain does not start at one.

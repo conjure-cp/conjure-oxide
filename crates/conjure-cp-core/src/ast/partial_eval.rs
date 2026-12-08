@@ -248,15 +248,15 @@ fn resolved_ground_domain_of_for_partial_eval(expr: &Expr) -> Option<Moo<GroundD
             else {
                 return None;
             };
-            let sliced_dimension = indices.iter().position(Option::is_none);
-
-            match sliced_dimension {
-                Some(dimension) => Some(Moo::new(GroundDomain::Matrix(
+            let retained = super::matrix::retained_domains(index_domains.clone(), indices)?;
+            if retained.is_empty() {
+                Some(elem_domain.clone())
+            } else {
+                Some(Moo::new(GroundDomain::Matrix(
                     elem_domain.clone(),
-                    vec![index_domains[dimension].clone()],
+                    retained,
                     None,
-                ))),
-                None => Some(elem_domain.clone()),
+                )))
             }
         }
         Expr::UnsafeIndex(_, _, _) | Expr::UnsafeSlice(_, _, _) => None,

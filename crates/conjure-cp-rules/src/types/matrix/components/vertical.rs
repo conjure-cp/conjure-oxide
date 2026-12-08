@@ -458,6 +458,7 @@ fn index_matrix_components_impl(expr: &Expression, symbols: &SymbolTable) -> App
     ))
 }
 
+/// Rebuild the sliced matrix with one axis for each retained index domain.
 #[register_rule("ReprMatrixComponents", 5000, [SafeSlice])]
 fn slice_matrix_components(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     guard!(
@@ -491,21 +492,26 @@ fn slice_matrix_components(expr: &Expression, _: &SymbolTable) -> ApplicationRes
         //       Add handling of `a..b` when range expressions are supported by AST / parser
     }
 
-    let view = components.slice_lit(&slices).unwrap_or_bug();
-
-    // Flat slice of remaining elements to index
-    let mut lhs_elems: Vec<Expression> = components.view_as_exprs(&view);
-
-    // We've resolved all indices so the result is a scalar
+    let view = components
+        .slice_lit(&slices)
+        .map_err(|_| RuleNotApplicable)?;
     if new_indices.is_empty() {
-        assert_eq!(lhs_elems.len(), 1);
-        return Ok(Reduction::pure(lhs_elems.swap_remove(0)));
+        let mut elements = components.view_as_exprs(&view);
+        assert_eq!(elements.len(), 1);
+        return Ok(Reduction::pure(elements.swap_remove(0)));
     }
 
-    // All remaining slices are `..`, so result is equivalent to just the LHS
-    if new_indices.iter().all(|x| x.is_none()) {
-        let new_lhs = into_matrix_expr!(lhs_elems);
-        return Ok(Reduction::pure(new_lhs));
+    // A one-dimensional slice indexed from one is already an ordinary list.
+    if new_indices.as_slice() == [None]
+        && let Some(GroundDomain::Int(ranges, _)) = new_index_domains[0].as_ground()
+        && matches!(
+            ranges.as_slice(),
+            [Range::Bounded(1, _)] | [Range::Single(1)]
+        )
+    {
+        return Ok(Reduction::pure(into_matrix_expr!(
+            components.view_as_exprs(&view)
+        )));
     }
 
     // Separate remaining dimensions into indexed (Some(expr)) and sliced (None / `..`).
@@ -529,6 +535,10 @@ fn slice_matrix_components(expr: &Expression, _: &SymbolTable) -> ApplicationRes
         perm.iter().map(|&i| new_index_domains[i].clone()).collect();
     let unflatten_strides = View::row_major_strides(&permuted_view.dims);
     let new_lhs = unflatten_matrix(&permuted_elems, &permuted_index_domains, &unflatten_strides);
+
+    if idx_positions.is_empty() {
+        return Ok(Reduction::pure(new_lhs));
+    }
 
     // Now index into it using the remaining expressions
     let index_exprs: Vec<Expression> = idx_positions

@@ -917,21 +917,12 @@ impl Expression {
             }
             Expression::UnsafeSlice(_, matrix, indices)
             | Expression::SafeSlice(_, matrix, indices) => {
-                let sliced_dimension = indices.iter().position(Option::is_none);
-
-                let dom = matrix.domain_of()?;
-                let Some((elem_domain, index_domains)) = dom.as_matrix() else {
-                    bug!("subject of an index operation should be a matrix");
-                };
-
-                match sliced_dimension {
-                    Some(dimension) => Some(Domain::matrix(
-                        elem_domain,
-                        vec![index_domains[dimension].clone()],
-                    )),
-
-                    // same as index
-                    None => Some(elem_domain),
+                let (element, index_domains) = matrix.domain_of()?.as_matrix()?;
+                let retained = super::matrix::retained_domains(index_domains, indices)?;
+                if retained.is_empty() {
+                    Some(element)
+                } else {
+                    Some(Domain::matrix(element, retained))
                 }
             }
             Expression::InDomain(_, _, _) => Some(Domain::bool()),
