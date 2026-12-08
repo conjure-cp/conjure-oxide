@@ -135,7 +135,7 @@ impl ACOperatorKind {
                     matches!(tail_expr.return_type(), ReturnType::Int),
                     "The tail expression in a product skipping operation should be type int."
                 );
-                let tail_expr = self.protect_partial_tail(&guard_expr, tail_expr);
+                let tail_expr = Self::protect_partial_tail(&guard_expr, tail_expr, self.identity());
                 let guard_expr_boxed = Moo::new(guard_expr);
                 Expression::UnsafeIndex(
                     Metadata::new(),
@@ -150,7 +150,7 @@ impl ACOperatorKind {
                     matches!(tail_expr.return_type(), ReturnType::Int),
                     "The tail expression in a sum skipping operation should be type int."
                 );
-                let tail_expr = self.protect_partial_tail(&guard_expr, tail_expr);
+                let tail_expr = Self::protect_partial_tail(&guard_expr, tail_expr, self.identity());
                 let guard_expr_boxed = Moo::new(guard_expr);
                 Expression::Product(
                     Metadata::new(),
@@ -171,7 +171,11 @@ impl ACOperatorKind {
     }
 
     /// Preserve an undefined numeric term when its guard includes it in the aggregate.
-    fn protect_partial_tail(&self, guard: &Expression, tail: Expression) -> Expression {
+    fn protect_partial_tail(
+        guard: &Expression,
+        tail: Expression,
+        skip_value: Literal,
+    ) -> Expression {
         if matches!(tail.definedness(), Definedness::Total) {
             return tail;
         }
@@ -180,7 +184,7 @@ impl ACOperatorKind {
             Moo::new(tail),
             Moo::new(Expression::Bubble(
                 Metadata::new(),
-                Moo::new(Expression::Atomic(Metadata::new(), self.identity().into())),
+                Moo::new(Expression::Atomic(Metadata::new(), skip_value.into())),
                 Moo::new(Expression::Not(Metadata::new(), Moo::new(guard.clone()))),
             )),
         )
@@ -214,6 +218,7 @@ impl ACOperatorKind {
             matches!(tail_expr.return_type(), ReturnType::Int),
             "The tail expression in a min/max skipping operation should be type int."
         );
+        let tail_expr = Self::protect_partial_tail(&guard_expr, tail_expr, skip_value.clone());
         let guard_expr_boxed = Moo::new(guard_expr);
         Expression::UnsafeIndex(
             Metadata::new(),
