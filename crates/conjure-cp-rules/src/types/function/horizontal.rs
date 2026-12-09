@@ -36,7 +36,7 @@ fn defined_total_function(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     ))))
 }
 
-/// Read a constant integer-valued function only when its keys cover the total argument domain.
+/// Lower a constant integer-valued function lookup, guarding arguments without a mapping.
 #[register_rule("Base", 8400, [Image])]
 fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::Image(_, function, argument) = expr else {
@@ -77,9 +77,14 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
             rows_in_domain.push((key, value));
         }
     }
-    if rows_in_domain.is_empty() || domain.len_usize() != Ok(rows_in_domain.len()) {
-        return Err(RuleNotApplicable);
-    }
+    let Some((_, padding)) = rows_in_domain.first() else {
+        return Ok(RuleEffect::pure(Expr::Bubble(
+            Metadata::new(),
+            Moo::new(Expr::from(entries[0].1.clone())),
+            Moo::new(Expr::from(false)),
+        )));
+    };
+    let total = domain.len_usize() == Ok(rows_in_domain.len());
 
     let values = rows_in_domain
         .iter()
@@ -93,12 +98,17 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
         symbols.gen_find_auxiliary(&Domain::int(values)),
     ));
     let mut rows = Vec::with_capacity(rows_in_domain.len());
+    let mut matches_for_guard = Vec::new();
+    let padding = (*padding).clone();
     for (key, image) in rows_in_domain {
         let matches = Expr::Eq(
             Metadata::new(),
             argument.clone(),
             Moo::new(Expr::from(key.clone())),
         );
+        if !total {
+            matches_for_guard.push(matches.clone());
+        }
         rows.push(Expr::And(
             Metadata::new(),
             Moo::new(conjure_cp::matrix_expr![
@@ -111,9 +121,29 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
             ]),
         ));
     }
-    // Every argument value has a unique image, so this definition never narrows its domain.
+    let result = if total {
+        value
+    } else {
+        let defined = Expr::Or(
+            Metadata::new(),
+            Moo::new(conjure_cp::into_matrix_expr![matches_for_guard]),
+        );
+        // Give unmapped arguments a unique auxiliary value without making the lookup defined.
+        rows.push(Expr::And(
+            Metadata::new(),
+            Moo::new(conjure_cp::matrix_expr![
+                Expr::Not(Metadata::new(), Moo::new(defined.clone())),
+                Expr::Eq(
+                    Metadata::new(),
+                    Moo::new(value.clone()),
+                    Moo::new(Expr::from(padding))
+                ),
+            ]),
+        ));
+        Expr::Bubble(Metadata::new(), Moo::new(value), Moo::new(defined))
+    };
     Ok(RuleEffect::new(
-        value,
+        result,
         vec![Expr::Or(
             Metadata::new(),
             Moo::new(conjure_cp::into_matrix_expr![rows]),
