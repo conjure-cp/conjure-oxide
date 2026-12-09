@@ -2958,20 +2958,22 @@ fn write_value_letting_expression_to_model_without_refresh(
     true
 }
 
+/// Retry rules at references to changed declarations, including through value lettings.
 fn enqueue_worklist_nodes_referencing_names(
     scheduler: &mut WorklistScheduler,
     surfaces: &[RewriteSurface],
     names: &[Name],
     dirty_trace: &mut DirtyTrace,
 ) {
-    if names.is_empty() {
-        return;
-    }
-
     // A `BTreeSet` rather than a hash set: the scheduler breaks depth ties by enqueue order, so
     // the order these are inserted in has to be the same on every run.
     let mut affected_nodes = BTreeSet::new();
-    for name in names {
+    let mut pending_names: Vec<_> = names.iter().collect();
+    let mut visited_names = HashSet::new();
+    while let Some(name) = pending_names.pop() {
+        if !visited_names.insert(name) {
+            continue;
+        }
         let Some(reference_nodes) = scheduler.reference_nodes_by_name.get(name) else {
             continue;
         };
@@ -2987,6 +2989,11 @@ fn enqueue_worklist_nodes_referencing_names(
                 )
             {
                 continue;
+            }
+
+            // Rules can inspect a letting through its references even if its own body is unchanged.
+            if let Some(letting_name) = value_letting_surface_name(&surface.kind) {
+                pending_names.push(letting_name);
             }
 
             let mut current = Some(reference_node);
