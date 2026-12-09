@@ -16,7 +16,7 @@ use conjure_cp::solutions::SolutionOptions;
 use conjure_cp_cli::stats::{
     RecordedRunConfig, RecordedRunStats, StatsFormat, replace_config_run_stats,
 };
-use conjure_cp_cli::utils::conjure::{solutions_to_essence, solutions_to_json};
+use conjure_cp_cli::utils::conjure::{solutions_to_essence_with_unnamed_types, solutions_to_json};
 use conjure_cp_cli::utils::rule_trace::RuleApplicationCounter;
 use conjure_cp_cli::utils::simplified_json::{
     domains_from_model, param_model_from_assignments, params_from_simplified_json_str,
@@ -140,6 +140,7 @@ pub fn run_solve_command(
         .with_settings(|| run_solve(&pipeline, global_args, solve_args, rule_application_counts))
 }
 
+/// Instantiate and rewrite the model, then run the solver if requested.
 fn run_solve(
     pipeline: &Pipeline,
     global_args: GlobalArgs,
@@ -173,6 +174,17 @@ fn run_solve(
             }
         }
     })?;
+    // Conjure needs every declared unnamed carrier in an Essence solution, even if
+    // rewriting removes its only use or the returned collection is empty.
+    let unnamed_types = unified_model
+        .symbols()
+        .iter_local()
+        .filter_map(|(name, declaration)| {
+            declaration
+                .as_unnamed_type()
+                .map(|size| (name.clone(), *size))
+        })
+        .collect::<BTreeMap<_, _>>();
     let rewritten_model = pipeline.rewrite(unified_model)?;
 
     // Capture representations and SAT encoding choices
@@ -203,6 +215,7 @@ fn run_solve(
             &global_args,
             &solve_args,
             rewritten_model,
+            &unnamed_types,
         )?)
     };
 
@@ -421,11 +434,13 @@ pub(crate) fn parse_param(
     pipeline.parse_file(file_path)
 }
 
+/// Solve the rewritten model and record the time spent producing solutions.
 fn run_solver(
     pipeline: &Pipeline,
     global_args: &GlobalArgs,
     cmd_args: &Args,
     model: Model,
+    unnamed_types: &BTreeMap<conjure_cp::ast::Name, u32>,
 ) -> anyhow::Result<(f64, f64, f64)> {
     let (solutions, measured) = pipeline.solve_with_timings(
         model,
@@ -444,7 +459,7 @@ fn run_solver(
         "solver solutions"
     );
 
-    write_solutions(&solutions, cmd_args)?;
+    write_solutions(&solutions, cmd_args, unnamed_types)?;
 
     Ok((
         measured.backend_time_s,
@@ -453,13 +468,17 @@ fn run_solver(
     ))
 }
 
+/// Write solutions in the requested format, together or one per file.
 fn write_solutions(
     solutions: &[std::collections::BTreeMap<conjure_cp::ast::Name, conjure_cp::ast::Literal>],
     cmd_args: &Args,
+    unnamed_types: &BTreeMap<conjure_cp::ast::Name, u32>,
 ) -> anyhow::Result<()> {
     if cmd_args.solutions_in_one_file {
         let body = match cmd_args.output_format {
-            OutputFormat::Essence => solutions_to_essence(solutions),
+            OutputFormat::Essence => {
+                solutions_to_essence_with_unnamed_types(solutions, unnamed_types)
+            }
             OutputFormat::Json => solutions_to_simplified_json_string(solutions)?,
         };
         match &cmd_args.output {
@@ -475,7 +494,10 @@ fn write_solutions(
     // One file / record per solution.
     for (index, solution) in solutions.iter().enumerate() {
         let body = match cmd_args.output_format {
-            OutputFormat::Essence => solutions_to_essence(std::slice::from_ref(solution)),
+            OutputFormat::Essence => solutions_to_essence_with_unnamed_types(
+                std::slice::from_ref(solution),
+                unnamed_types,
+            ),
             OutputFormat::Json => {
                 let value = solution_to_simplified_json(solution)?;
                 format!("{}\n", serde_json::to_string_pretty(&value)?)

@@ -248,6 +248,14 @@ pub fn solutions_to_json(solutions: &[BTreeMap<Name, Literal>]) -> JsonValue {
 
 /// Render solutions in the format produced by Conjure's `--solutions-in-one-file` option.
 pub fn solutions_to_essence(solutions: &[BTreeMap<Name, Literal>]) -> String {
+    solutions_to_essence_with_unnamed_types(solutions, &BTreeMap::new())
+}
+
+/// Render Essence solutions with declared unnamed carriers, including types absent from values.
+pub fn solutions_to_essence_with_unnamed_types(
+    solutions: &[BTreeMap<Name, Literal>],
+    declared_unnamed_types: &BTreeMap<Name, u32>,
+) -> String {
     let mut solutions = solutions.iter().collect::<Vec<_>>();
     solutions.sort_by(|lhs, rhs| solution_essence_cmp(lhs, rhs));
 
@@ -255,7 +263,7 @@ pub fn solutions_to_essence(solutions: &[BTreeMap<Name, Literal>]) -> String {
     for (index, solution) in solutions.iter().enumerate() {
         writeln!(output, "$ Solution: {:06}", index + 1).unwrap();
         writeln!(output, "language Essence 1.3\n").unwrap();
-        let mut unnamed_types = BTreeMap::new();
+        let mut unnamed_types = declared_unnamed_types.clone();
         for value in solution.values() {
             for literal in value.universe() {
                 if let Literal::Unnamed(value) = literal {
