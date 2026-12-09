@@ -536,6 +536,7 @@ fn parse_expr(expr: conjure_ast::Expression) -> Result<minion_ast::Constraint, S
     parse_expr_following_lettings(expr, &mut HashSet::new())
 }
 
+/// Lower a constraint to Minion, following Boolean value lettings.
 fn parse_expr_following_lettings(
     expr: conjure_ast::Expression,
     lettings: &mut HashSet<conjure_ast::serde::ObjId>,
@@ -601,7 +602,7 @@ fn parse_expr_following_lettings(
                         })
                     } else {
                         Err(ModelFeatureNotSupported(format!(
-                            "unsupported negation form for Minion: {other:?}"
+                            "unsupported negation form for Minion: {other}"
                         )))
                     }
                 }
@@ -882,7 +883,9 @@ fn parse_expr_following_lettings(
         conjure_ast::Expression::FlatLexLeq(_metadata, lhs, rhs) => Ok(
             minion_ast::Constraint::LexLeq(parse_atoms(lhs)?, parse_atoms(rhs)?),
         ),
-        x => Err(ModelFeatureNotSupported(format!("{x:?}"))),
+        expr => Err(ModelFeatureNotSupported(format!(
+            "unsupported Minion constraint: {expr}"
+        ))),
     }
 }
 
@@ -1055,6 +1058,7 @@ fn var_as_constant(
     }
 }
 
+/// Convert a variable, literal or constant expression to a Minion argument.
 fn parse_atomic_expr(expr: conjure_ast::Expression) -> Result<minion_ast::Var, SolverError> {
     match expr {
         // Minion treats bools as ints anyways, so this is a no-op at this stage
@@ -1068,7 +1072,7 @@ fn parse_atomic_expr(expr: conjure_ast::Expression) -> Result<minion_ast::Var, S
             }
 
             Err(ModelInvalid(format!(
-                "expected atomic expression, got {expr:?}"
+                "expected atomic expression, got {expr}"
             )))
         }
     }
@@ -1143,6 +1147,32 @@ fn parse_name(name: conjure_ast::Name) -> Result<minion_ast::Var, SolverError> {
 mod tests {
     use super::*;
     use crate::ast::{DeclarationPtr, Domain, Literal, Metadata};
+
+    #[test]
+    fn unsupported_argument_is_printed_as_an_expression() {
+        let x = DeclarationPtr::new_find(
+            Name::user("x"),
+            Domain::int(vec![crate::ast::Range::Bounded(1, 2)]),
+        );
+        let image = Expression::Image(
+            Metadata::new(),
+            Moo::new(Expression::from(Literal::AbstractLiteral(
+                crate::ast::AbstractLiteral::Function(vec![]),
+            ))),
+            Moo::new(Expression::from(crate::ast::Reference::new(x))),
+        );
+        let expr = Expression::CatchUndef(
+            Metadata::new(),
+            Moo::new(image),
+            Moo::new(Expression::from(9)),
+        );
+        let error = parse_atomic_expr(expr).unwrap_err();
+        assert!(matches!(
+            error,
+            SolverError::ModelInvalid(message)
+                if message == "expected atomic expression, got catchUndef(image(function(),x), 9)"
+        ));
+    }
 
     #[test]
     fn flat_alldiff_uses_gac_propagation() {
