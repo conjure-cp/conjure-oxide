@@ -1149,6 +1149,32 @@ mod tests {
     use crate::ast::{DeclarationPtr, Domain, Literal, Metadata};
 
     #[test]
+    fn unsupported_argument_is_printed_as_an_expression() {
+        let x = DeclarationPtr::new_find(
+            Name::user("x"),
+            Domain::int(vec![crate::ast::Range::Bounded(1, 2)]),
+        );
+        let image = Expression::Image(
+            Metadata::new(),
+            Moo::new(Expression::from(Literal::AbstractLiteral(
+                crate::ast::AbstractLiteral::Function(vec![]),
+            ))),
+            Moo::new(Expression::from(crate::ast::Reference::new(x))),
+        );
+        let expr = Expression::CatchUndef(
+            Metadata::new(),
+            Moo::new(image),
+            Moo::new(Expression::from(9)),
+        );
+        let error = parse_atomic_expr(expr).unwrap_err();
+        assert!(matches!(
+            error,
+            SolverError::ModelInvalid(message)
+                if message == "expected atomic expression, got catchUndef(image(function(),x), 9)"
+        ));
+    }
+
+    #[test]
     fn flat_alldiff_uses_gac_propagation() {
         let constraint = parse_expr(Expression::FlatAllDiff(
             Metadata::new(),

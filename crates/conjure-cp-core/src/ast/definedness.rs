@@ -1,6 +1,9 @@
 //! Definedness evidence available to rewrite rules.
 
-use super::{Atom, Expression, Metadata, Moo, expressions::image_can_be_undefined, serde::ObjId};
+use super::{
+    AbstractLiteral, Atom, Expression, Literal, Metadata, Moo, expressions::image_can_be_undefined,
+    serde::ObjId,
+};
 use crate::collections::{HashMap, HashMapExt};
 use crate::matrix_expr;
 
@@ -14,6 +17,8 @@ pub enum Definedness {
         value: Moo<Expression>,
         guard: Moo<Expression>,
     },
+    /// The expression is undefined for every assignment.
+    Undefined,
     /// More rewriting is needed to establish definedness.
     Unknown,
 }
@@ -68,11 +73,13 @@ impl Expression {
                             ]),
                         )),
                     },
+                    Definedness::Undefined => Definedness::Undefined,
                     Definedness::Unknown => Definedness::Unknown,
                 }
             }
             Self::CatchUndef(_, primary, fallback) => match primary.inspect_definedness(aliases) {
                 Definedness::Total => Definedness::Total,
+                Definedness::Undefined => fallback.inspect_definedness(aliases),
                 Definedness::Guarded { .. }
                     if matches!(fallback.inspect_definedness(aliases), Definedness::Total) =>
                 {
@@ -84,6 +91,15 @@ impl Expression {
                 if elements.list_len().is_none_or(|len| len == 0) =>
             {
                 Definedness::Unknown
+            }
+            Self::Image(_, subject, _)
+                if matches!(
+                    subject.as_ref(),
+                    Self::Atomic(_, Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Function(entries))))
+                        if entries.is_empty()
+                ) =>
+            {
+                Definedness::Undefined
             }
             Self::Image(_, subject, argument) if image_can_be_undefined(subject, argument) => {
                 Definedness::Unknown
