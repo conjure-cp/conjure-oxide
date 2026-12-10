@@ -24,6 +24,16 @@ pub enum Definedness {
 }
 
 impl Expression {
+    /// An empty function has no image at any argument.
+    pub(super) fn is_empty_function_image(&self) -> bool {
+        let Self::Image(_, function, _) = self else {
+            return false;
+        };
+        matches!(function.as_ref(),
+            Self::Atomic(_, Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Function(entries))))
+                if entries.is_empty())
+    }
+
     /// Inspect definedness through value lettings. An unexpanded comprehension remains unknown.
     pub fn definedness(&self) -> Definedness {
         self.inspect_definedness(&mut HashMap::new())
@@ -92,15 +102,7 @@ impl Expression {
             {
                 Definedness::Unknown
             }
-            Self::Image(_, subject, _)
-                if matches!(
-                    subject.as_ref(),
-                    Self::Atomic(_, Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Function(entries))))
-                        if entries.is_empty()
-                ) =>
-            {
-                Definedness::Undefined
-            }
+            _ if self.is_empty_function_image() => Definedness::Undefined,
             Self::Image(_, subject, argument) if image_can_be_undefined(subject, argument) => {
                 Definedness::Unknown
             }
