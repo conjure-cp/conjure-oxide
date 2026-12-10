@@ -85,9 +85,28 @@ pub fn instantiate_model(mut problem_model: Model, param_model: Model) -> anyhow
     }
 
     drop(symbol_table);
+    validate_instantiated_functions(&problem_model)?;
     ground_collection_valued_domains(&mut problem_model);
     validate_instantiation_conditions(&mut problem_model)?;
     Ok(problem_model)
+}
+
+/// Check function mappings whose keys or images depend on givens.
+fn validate_instantiated_functions(model: &Model) -> anyhow::Result<()> {
+    use crate::ast::{AbstractLiteral, Expression, eval::validate_function_literal};
+    use uniplate::Biplate;
+
+    for root in Biplate::<Expression>::children_bi(model) {
+        let mut result = Ok(());
+        root.any_expression(|expr| {
+            if let Expression::AbstractLiteral(_, AbstractLiteral::Function(entries)) = expr {
+                result = validate_function_literal(entries);
+            }
+            result.is_err()
+        });
+        result?;
+    }
+    Ok(())
 }
 
 /// Evaluate and remove all top-level `where` conditions after parameter instantiation.
