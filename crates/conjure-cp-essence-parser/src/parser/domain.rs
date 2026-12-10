@@ -236,7 +236,7 @@ fn parse_int_domain(
     int_domain: Node,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
     let representation = representation_field(ctx, int_domain);
-    let Some(domain) = parse_int_domain_ranges(ctx, int_domain, representation.is_some())? else {
+    let Some(domain) = parse_int_domain_ranges(ctx, int_domain)? else {
         return Ok(None);
     };
     Ok(Some(match representation {
@@ -245,17 +245,17 @@ fn parse_int_domain(
     }))
 }
 
+/// Bare `int` is unbounded. An empty list of ranges denotes the empty domain.
 fn parse_int_domain_ranges(
     ctx: &mut ParseContext,
     int_domain: Node,
-    has_representation: bool,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
     let int_keyword_node = child!(int_domain, 0, "int");
 
     let Some(range_list) = int_domain.child_by_field_name("ranges") else {
         ctx.add_span_and_doc_hover(&int_keyword_node, "L_int", SymbolKind::Domain, None, None);
         let int_text = ctx.source_code[int_domain.start_byte()..int_domain.end_byte()].trim();
-        return if int_text == "int" || has_representation {
+        return if int_text == "int" {
             Ok(Some(Domain::int_ground(vec![Range::Unbounded])))
         } else {
             Ok(Some(Domain::int_ground(vec![])))
