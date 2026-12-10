@@ -1,0 +1,94 @@
+Model before rewriting:
+
+letting f be function()
+find x: int(1..2)
+find eq: bool
+find ge: bool
+find gt: bool
+find le: bool
+find lt: bool
+find ne: bool
+find fallback: int(0..3)
+
+such that
+
+eq = (x = image(f,1)),
+ne = (image(f,x) != x),
+lt = (x < image(f,x)),
+le = (image(f,x) <= x),
+gt = (x > image(f,x)),
+ge = (image(f,x) >= x),
+fallback = catchUndef(image(f,x), 3)
+
+--
+
+catchUndef(image(function(),x), 3)
+   ~~> catch_undef_bubble ([("Base", 8800)])
+3
+
+--
+
+eq = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(eq,false)
+
+--
+
+ne = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(ne,false)
+
+--
+
+lt = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(lt,false)
+
+--
+
+le = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(le,false)
+
+--
+
+gt = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(gt,false)
+
+--
+
+ge = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(ge,false)
+
+--
+
+fallback = 3
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(fallback,3)
+
+--
+
+Final model:
+
+letting f be function()
+find x: int(1..2)
+find eq: bool
+find ge: bool
+find gt: bool
+find le: bool
+find lt: bool
+find ne: bool
+find fallback: int(0..3)
+
+such that
+
+WatchedLiteral(eq,false),
+WatchedLiteral(ne,false),
+WatchedLiteral(lt,false),
+WatchedLiteral(le,false),
+WatchedLiteral(gt,false),
+WatchedLiteral(ge,false),
+WatchedLiteral(fallback,3)
+

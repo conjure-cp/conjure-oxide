@@ -441,6 +441,18 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
     // rule infinitely!
     // This is why we always check whether we found a constant or not.
     match expr {
+        // An undefined integer makes its enclosing comparison false.
+        Expr::Eq(_, x, y)
+        | Expr::Neq(_, x, y)
+        | Expr::Lt(_, x, y)
+        | Expr::Leq(_, x, y)
+        | Expr::Gt(_, x, y)
+        | Expr::Geq(_, x, y)
+            if (x.is_empty_function_image() && y.return_type() == ReturnType::Int)
+                || (y.is_empty_function_image() && x.return_type() == ReturnType::Int) =>
+        {
+            Ok(RuleEffect::pure(false.into()))
+        }
         Expr::Difference(_, _, _) => Err(RuleNotApplicable),
         Expr::Union(_, _, _) => Err(RuleNotApplicable),
         Expr::In(_, _, _) => Err(RuleNotApplicable),
