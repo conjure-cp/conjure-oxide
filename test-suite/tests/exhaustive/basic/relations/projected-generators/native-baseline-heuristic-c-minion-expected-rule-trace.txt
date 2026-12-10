@@ -242,31 +242,31 @@ Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([Watch
 
 [ toInt(p[1]) | p : tuple (bool), p in alias ]
    ~~> expand_comprehension_native ([("Base", 2000)])
-[product([toInt((true) in alias),1;int(1..)]);int(1..)]
+[product([toInt(tuple(true) in alias),1;int(1..)]);int(1..)]
 
 --
 
-sum([product([toInt((true) in alias),1;int(1..)]);int(1..)])
+sum([product([toInt(tuple(true) in alias),1;int(1..)]);int(1..)])
    ~~> remove_unit_vector_sum ([("Base", 8800)])
-product([toInt((true) in alias),1;int(1..)])
+product([toInt(tuple(true) in alias),1;int(1..)])
 
 --
 
-product([toInt((true) in alias),1;int(1..)])
+product([toInt(tuple(true) in alias),1;int(1..)])
    ~~> reorder_product ([("Base", 8800)])
-product([toInt((true) in alias);int(1..)])
+product([toInt(tuple(true) in alias);int(1..)])
 
 --
 
-product([toInt((true) in alias);int(1..)])
+product([toInt(tuple(true) in alias);int(1..)])
    ~~> remove_unit_vector_products ([("Base", 8800)])
-toInt((true) in alias)
+toInt(tuple(true) in alias)
 
 --
 
-(true) in alias
+tuple(true) in alias
    ~~> lower_relation_projection ([("Base", 8700)])
-or([and([(false) = (true),or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)]),and([(true) = (true),or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+or([and([tuple(false) = tuple(true),or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)]),and([tuple(true) = tuple(true),or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
 
 --
 
@@ -348,7 +348,7 @@ Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([Watch
 
 [ __0 in alias | __0 : tuple (bool), __0 in r(1, _) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
-[((false) in r(1, _)) -> (and([(false) in alias;int(1..)])),((true) in r(1, _)) -> (and([(true) in alias;int(1..)]));int(1..)]
+[(tuple(false) in r(1, _)) -> (and([tuple(false) in alias;int(1..)])),(tuple(true) in r(1, _)) -> (and([tuple(true) in alias;int(1..)]));int(1..)]
 new variables:
   findAux __5: tuple (bool)
   findAux __6: tuple (bool)
@@ -357,7 +357,7 @@ new variables:
 
 and([SumLeq([__0, __1], n),SumGeq([__0, __1], n);int(1..)]),
 trues = toInt(__4),
-Reify(and([((false) in r(1, _)) -> (and([(false) in alias;int(1..)])),((true) in r(1, _)) -> (and([(true) in alias;int(1..)]));int(1..)]), contained),
+Reify(and([(tuple(false) in r(1, _)) -> (and([tuple(false) in alias;int(1..)])),(tuple(true) in r(1, _)) -> (and([tuple(true) in alias;int(1..)]));int(1..)]), contained),
 Reify(or([ toInt(p[1]) > n | p : tuple (bool), p in both(1, _) ]), hasMore),
 and([SumLeq([r#as_set_1#occurrence_1, r#as_set_1#occurrence_2, r#as_set_1#occurrence_3, r#as_set_1#occurrence_4], 2),SumGeq([r#as_set_1#occurrence_1, r#as_set_1#occurrence_2, r#as_set_1#occurrence_3, r#as_set_1#occurrence_4], 2);int(1..)]),
 __0 =aux toInt(__2),
@@ -368,7 +368,7 @@ Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([Watch
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 and([SumLeq([__0, __1], n),SumGeq([__0, __1], n);int(1..)]),
 trues = toInt(__4),
-Reify(and([((false) in r(1, _)) -> (and([(false) in alias;int(1..)])),((true) in r(1, _)) -> (and([(true) in alias;int(1..)]));int(1..)]), contained),
+Reify(and([(tuple(false) in r(1, _)) -> (and([tuple(false) in alias;int(1..)])),(tuple(true) in r(1, _)) -> (and([tuple(true) in alias;int(1..)]));int(1..)]), contained),
 Reify(or([ toInt(p[1]) > n | p : tuple (bool), p in both(1, _) ]), hasMore),
 and([SumLeq([r#as_set_1#occurrence_1, r#as_set_1#occurrence_2, r#as_set_1#occurrence_3, r#as_set_1#occurrence_4], 2),SumGeq([r#as_set_1#occurrence_1, r#as_set_1#occurrence_2, r#as_set_1#occurrence_3, r#as_set_1#occurrence_4], 2);int(1..)]),
 __0 =aux toInt(__2),
@@ -382,21 +382,21 @@ new variables:
 
 --
 
-and([(false) in alias;int(1..)])
+and([tuple(false) in alias;int(1..)])
    ~~> remove_unit_vector_and ([("Base", 8800)])
-(false) in alias
+tuple(false) in alias
 
 --
 
-and([(true) in alias;int(1..)])
+and([tuple(true) in alias;int(1..)])
    ~~> remove_unit_vector_and ([("Base", 8800)])
-(true) in alias
+tuple(true) in alias
 
 --
 
-(false) in r(1, _)
+tuple(false) in r(1, _)
    ~~> lower_relation_projection ([("Base", 8700)])
-or([and([(false) = (false),(1,false) in r;int(1..)]),and([(true) = (false),(1,true) in r;int(1..)]);int(1..)])
+or([and([tuple(false) = tuple(false),(1,false) in r;int(1..)]),and([tuple(true) = tuple(false),(1,true) in r;int(1..)]);int(1..)])
 
 --
 
@@ -412,9 +412,9 @@ and([(1,false) in r;int(1..)])
 
 --
 
-(false) in alias
+tuple(false) in alias
    ~~> lower_relation_projection ([("Base", 8700)])
-or([and([(false) = (false),or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)]),and([(true) = (false),or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+or([and([tuple(false) = tuple(false),or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)]),and([tuple(true) = tuple(false),or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
 
 --
 
@@ -430,9 +430,9 @@ or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);in
 
 --
 
-(true) in r(1, _)
+tuple(true) in r(1, _)
    ~~> lower_relation_projection ([("Base", 8700)])
-or([and([(false) = (true),(1,false) in r;int(1..)]),and([(true) = (true),(1,true) in r;int(1..)]);int(1..)])
+or([and([tuple(false) = tuple(true),(1,false) in r;int(1..)]),and([tuple(true) = tuple(true),(1,true) in r;int(1..)]);int(1..)])
 
 --
 
@@ -448,9 +448,9 @@ and([(1,true) in r;int(1..)])
 
 --
 
-(true) in alias
+tuple(true) in alias
    ~~> lower_relation_projection ([("Base", 8700)])
-or([and([(false) = (true),or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)]),and([(true) = (true),or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+or([and([tuple(false) = tuple(true),or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)]),and([tuple(true) = tuple(true),or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
 
 --
 

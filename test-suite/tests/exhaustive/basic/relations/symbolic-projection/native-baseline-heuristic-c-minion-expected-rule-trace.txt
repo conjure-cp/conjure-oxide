@@ -15,7 +15,7 @@ row = r(i, _),
 r(1, _) = firstRow,
 count = |r(i, _)|,
 different = (pairs(i, _) != row),
-present = ((true) in r(i, _))
+present = (tuple(true) in r(i, _))
 
 --
 
@@ -71,13 +71,13 @@ row = r(i, _),
 r(1, _) = firstRow,
 count = |r(i, _)|,
 different = (relation((1,false),(2,true))(i, _) != row),
-present = ((true) in r(i, _))
+present = (tuple(true) in r(i, _))
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 row = r(i, _),
 r(1, _) = firstRow,
 count = |r(i, _)|,
 different = (relation((1,false),(2,true))(i, _) != row),
-present = ((true) in r(i, _))
+present = (tuple(true) in r(i, _))
 new variables:
   find firstRow#as_set_1#occurrence_1: bool
   find firstRow#as_set_1#occurrence_2: bool
@@ -95,7 +95,7 @@ row = r(i, _),
 r(1, _) = firstRow,
 count = |r(i, _)|,
 different = (relation((1,false),(2,true))(i, _) != row),
-present = ((true) in r(i, _)),
+present = (tuple(true) in r(i, _)),
 and([sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)]),
 true,
 and([sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)])
@@ -104,7 +104,7 @@ row = r(i, _),
 r(1, _) = firstRow,
 count = |r(i, _)|,
 different = (relation((1,false),(2,true))(i, _) != row),
-present = ((true) in r(i, _)),
+present = (tuple(true) in r(i, _)),
 and([sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)]),
 true,
 and([sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)])
@@ -117,7 +117,7 @@ row = r(i, _),
 r(1, _) = firstRow,
 count = |r(i, _)|,
 different = (relation((1,false),(2,true))(i, _) != row),
-present = ((true) in r(i, _)),
+present = (tuple(true) in r(i, _)),
 and([sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)]),
 true,
 and([sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)])
@@ -126,7 +126,7 @@ row = r(i, _),
 r(1, _) = firstRow,
 count = |r(i, _)|,
 different = (relation((1,false),(2,true))(i, _) != row),
-present = ((true) in r(i, _)),
+present = (tuple(true) in r(i, _)),
 and([sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)]),
 true,
 and([sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)])
@@ -138,13 +138,13 @@ new variables:
 
 row = r(i, _)
    ~~> lower_relation_projection ([("Base", 8700)])
-and([((false) in row) = or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]),((true) in row) = or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)])
+and([(tuple(false) in row) = or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]),(tuple(true) in row) = or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)])
 
 --
 
 r(1, _) = firstRow
    ~~> lower_relation_projection ([("Base", 8700)])
-and([((1,false) in r) = ((false) in firstRow),((1,true) in r) = ((true) in firstRow);int(1..)])
+and([((1,false) in r) = (tuple(false) in firstRow),((1,true) in r) = (tuple(true) in firstRow);int(1..)])
 
 --
 
@@ -156,7 +156,7 @@ sum([toInt(or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;in
 
 relation((1,false),(2,true))(i, _) != row
    ~~> lower_relation_projection ([("Base", 8700)])
-!(and([and([1 = i,true;int(1..)]) = ((false) in row),and([2 = i,true;int(1..)]) = ((true) in row);int(1..)]))
+!(and([and([1 = i,true;int(1..)]) = (tuple(false) in row),and([2 = i,true;int(1..)]) = (tuple(true) in row);int(1..)]))
 
 --
 
@@ -172,9 +172,9 @@ and([2 = i;int(1..)])
 
 --
 
-(true) in r(i, _)
+tuple(true) in r(i, _)
    ~~> lower_relation_projection ([("Base", 8700)])
-or([and([(false) = (true),or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)]),and([(true) = (true),or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+or([and([tuple(false) = tuple(true),or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)]),and([tuple(true) = tuple(true),or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
 
 --
 
@@ -190,9 +190,9 @@ or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(
 
 --
 
-(false) in row
+tuple(false) in row
    ~~> membership_relation_as_set ([("Base", 8650)])
-(false) in row#as_set_1
+tuple(false) in row#as_set_1
 
 --
 
@@ -202,7 +202,7 @@ row#as_set_1
 
 --
 
-(false) in row#as_set_1
+tuple(false) in row#as_set_1
    ~~> membership_occurrence ([("ReprGeneral", 9500)])
 row#as_set_1#occurrence_1
 
@@ -280,9 +280,9 @@ SafeIndex(r#as_set_1#explicit_1,[1]) = (2,false)
 
 --
 
-(true) in row
+tuple(true) in row
    ~~> membership_relation_as_set ([("Base", 8650)])
-(true) in row#as_set_1
+tuple(true) in row#as_set_1
 
 --
 
@@ -292,7 +292,7 @@ row#as_set_1
 
 --
 
-(true) in row#as_set_1
+tuple(true) in row#as_set_1
    ~~> membership_occurrence ([("ReprGeneral", 9500)])
 row#as_set_1#occurrence_2
 
@@ -406,9 +406,9 @@ SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false)
 
 --
 
-(false) in firstRow
+tuple(false) in firstRow
    ~~> membership_relation_as_set ([("Base", 8650)])
-(false) in firstRow#as_set_1
+tuple(false) in firstRow#as_set_1
 
 --
 
@@ -418,7 +418,7 @@ firstRow#as_set_1
 
 --
 
-(false) in firstRow#as_set_1
+tuple(false) in firstRow#as_set_1
    ~~> membership_occurrence ([("ReprGeneral", 9500)])
 firstRow#as_set_1#occurrence_1
 
@@ -460,9 +460,9 @@ SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true)
 
 --
 
-(true) in firstRow
+tuple(true) in firstRow
    ~~> membership_relation_as_set ([("Base", 8650)])
-(true) in firstRow#as_set_1
+tuple(true) in firstRow#as_set_1
 
 --
 
@@ -472,7 +472,7 @@ firstRow#as_set_1
 
 --
 
-(true) in firstRow#as_set_1
+tuple(true) in firstRow#as_set_1
    ~~> membership_occurrence ([("ReprGeneral", 9500)])
 firstRow#as_set_1#occurrence_2
 
@@ -622,9 +622,9 @@ SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true)
 
 --
 
-(false) in row
+tuple(false) in row
    ~~> membership_relation_as_set ([("Base", 8650)])
-(false) in row#as_set_1
+tuple(false) in row#as_set_1
 
 --
 
@@ -634,15 +634,15 @@ row#as_set_1
 
 --
 
-(false) in row#as_set_1
+tuple(false) in row#as_set_1
    ~~> membership_occurrence ([("ReprGeneral", 9500)])
 row#as_set_1#occurrence_1
 
 --
 
-(true) in row
+tuple(true) in row
    ~~> membership_relation_as_set ([("Base", 8650)])
-(true) in row#as_set_1
+tuple(true) in row#as_set_1
 
 --
 
@@ -652,7 +652,7 @@ row#as_set_1
 
 --
 
-(true) in row#as_set_1
+tuple(true) in row#as_set_1
    ~~> membership_occurrence ([("ReprGeneral", 9500)])
 row#as_set_1#occurrence_2
 
