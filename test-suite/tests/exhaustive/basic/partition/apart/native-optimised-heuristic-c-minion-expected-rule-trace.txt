@@ -1,0 +1,577 @@
+Model before rewriting:
+
+find p: partition (numParts 2) from int(1..3)
+
+such that
+
+apart({1,2}, p)
+
+--
+
+p
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p
+new variables:
+  find p#as_set_1: set (size 2) of set (minSize 0, maxSize 3) of int(1..3)
+new constraints:
+  and([ 1 = sum([ 1 | j : set (minSize 0, maxSize 3) of int(1..3), j in p#as_set_1, i in j ]) | i : int(1..3) ])
+  and([ |j| >= 1 | j <- p#as_set_1 ])
+
+--
+
+apart({1,2}, p),
+and([ 1 = sum([ 1 | j : set (minSize 0, maxSize 3) of int(1..3), j in p#as_set_1, i in j ]) | i : int(1..3) ]),
+and([ |j| >= 1 | j <- p#as_set_1 ])
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+apart({1,2}, p),
+and([ 1 = sum([ 1 | j : set (minSize 0, maxSize 3) of int(1..3), j in p#as_set_1, i in j ]) | i : int(1..3) ]),
+and([ |j| >= 1 | j <- p#as_set_1 ])
+new variables:
+  find p#as_set_1#occurrence_1: bool
+  find p#as_set_1#occurrence_2: bool
+  find p#as_set_1#occurrence_3: bool
+  find p#as_set_1#occurrence_4: bool
+  find p#as_set_1#occurrence_5: bool
+  find p#as_set_1#occurrence_6: bool
+  find p#as_set_1#occurrence_7: bool
+  find p#as_set_1#occurrence_8: bool
+new constraints:
+  sum([toInt(p#as_set_1#occurrence_1),toInt(p#as_set_1#occurrence_2),toInt(p#as_set_1#occurrence_3),toInt(p#as_set_1#occurrence_4),toInt(p#as_set_1#occurrence_5),toInt(p#as_set_1#occurrence_6),toInt(p#as_set_1#occurrence_7),toInt(p#as_set_1#occurrence_8);int(1..)]) = 2
+
+--
+
+apart({1,2}, p)
+   ~~> partition_grouping ([("Base", 8700)])
+and([!(or([ true | __0 <- {1,2}, !(__inDomain(__0,int(1..3))) ])),!(or([ true | __0 <- parts(p), ({1,2} subsetEq __0) ]));int(1..)])
+
+--
+
+[ true | __0 <- parts(p), ({1,2} subsetEq __0) ]
+   ~~> lower_partition_as_set_expression_generator ([("Base", 8650)])
+[ true | __0 <- p#as_set_1, ({1,2} subsetEq __0) ]
+
+--
+
+[ |j| >= 1 | j <- p#as_set_1 ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ |j| >= 1 | j : set (minSize 0, maxSize 3) of int(1..3), j in p#as_set_1 ]
+
+--
+
+[ true | __0 <- p#as_set_1, ({1,2} subsetEq __0) ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ true | __0 : set (minSize 0, maxSize 3) of int(1..3), __0 in p#as_set_1, ({1,2} subsetEq __0) ]
+
+--
+
+[ true | __0 <- {1,2}, !(__inDomain(__0,int(1..3))) ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ true | __0 : int(1..2), __0 in {1,2}, !(__inDomain(__0,int(1..3))) ]
+
+--
+
+sum([toInt(p#as_set_1#occurrence_1),toInt(p#as_set_1#occurrence_2),toInt(p#as_set_1#occurrence_3),toInt(p#as_set_1#occurrence_4),toInt(p#as_set_1#occurrence_5),toInt(p#as_set_1#occurrence_6),toInt(p#as_set_1#occurrence_7),toInt(p#as_set_1#occurrence_8);int(1..)]) = 2
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([p#as_set_1#occurrence_1, p#as_set_1#occurrence_2, p#as_set_1#occurrence_3, p#as_set_1#occurrence_4, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 2),SumGeq([p#as_set_1#occurrence_1, p#as_set_1#occurrence_2, p#as_set_1#occurrence_3, p#as_set_1#occurrence_4, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 2);int(1..)])
+
+--
+
+!(or([ true | __0 : set (minSize 0, maxSize 3) of int(1..3), __0 in p#as_set_1, ({1,2} subsetEq __0) ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__0)
+new variables:
+  findAux __0: bool
+new constraints:
+  __0 =aux or([ true | __0 : set (minSize 0, maxSize 3) of int(1..3), __0 in p#as_set_1, ({1,2} subsetEq __0) ])
+
+--
+
+__0 =aux or([ true | __0 : set (minSize 0, maxSize 3) of int(1..3), __0 in p#as_set_1, ({1,2} subsetEq __0) ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(or([ true | __0 : set (minSize 0, maxSize 3) of int(1..3), __0 in p#as_set_1, ({1,2} subsetEq __0) ]), __0)
+
+--
+
+!(__0)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__0,false)
+
+--
+
+!(or([ true | __0 : int(1..2), __0 in {1,2}, !(__inDomain(__0,int(1..3))) ]))
+   ~~> not_constraint_to_reify ([("Minion", 4090)])
+Reify(or([ true | __0 : int(1..2), __0 in {1,2}, !(__inDomain(__0,int(1..3))) ]), false)
+
+--
+
+[ |j| >= 1 | j : set (minSize 0, maxSize 3) of int(1..3), j in p#as_set_1 ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!({} in p#as_set_1);int(1..)]
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+{} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_1
+
+--
+
+and([!(p#as_set_1#occurrence_1);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+!(p#as_set_1#occurrence_1)
+
+--
+
+!(p#as_set_1#occurrence_1)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(p#as_set_1#occurrence_1,false)
+
+--
+
+[ 1 = sum([ 1 | j : set (minSize 0, maxSize 3) of int(1..3), j in p#as_set_1, i in j ]) | i : int(1..3) ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[1 = sum([product([toInt({1} in p#as_set_1),1;int(1..)]),product([toInt({1,2} in p#as_set_1),1;int(1..)]),product([toInt({1,3} in p#as_set_1),1;int(1..)]),product([toInt({1,2,3} in p#as_set_1),1;int(1..)]);int(1..)]),1 = sum([product([toInt({2} in p#as_set_1),1;int(1..)]),product([toInt({1,2} in p#as_set_1),1;int(1..)]),product([toInt({2,3} in p#as_set_1),1;int(1..)]),product([toInt({1,2,3} in p#as_set_1),1;int(1..)]);int(1..)]),1 = sum([product([toInt({3} in p#as_set_1),1;int(1..)]),product([toInt({1,3} in p#as_set_1),1;int(1..)]),product([toInt({2,3} in p#as_set_1),1;int(1..)]),product([toInt({1,2,3} in p#as_set_1),1;int(1..)]);int(1..)]);int(1..)]
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+{1} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_2
+
+--
+
+{1,2} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_5
+
+--
+
+{1,3} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_6
+
+--
+
+{1,2,3} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_8
+
+--
+
+{2} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_3
+
+--
+
+{1,2} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_5
+
+--
+
+{2,3} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_7
+
+--
+
+{1,2,3} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_8
+
+--
+
+{3} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_4
+
+--
+
+{1,3} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_6
+
+--
+
+{2,3} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_7
+
+--
+
+{1,2,3} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_8
+
+--
+
+product([toInt(p#as_set_1#occurrence_2),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(p#as_set_1#occurrence_2);int(1..)])
+
+--
+
+product([toInt(p#as_set_1#occurrence_5),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(p#as_set_1#occurrence_5);int(1..)])
+
+--
+
+product([toInt(p#as_set_1#occurrence_6),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(p#as_set_1#occurrence_6);int(1..)])
+
+--
+
+product([toInt(p#as_set_1#occurrence_8),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(p#as_set_1#occurrence_8);int(1..)])
+
+--
+
+product([toInt(p#as_set_1#occurrence_3),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(p#as_set_1#occurrence_3);int(1..)])
+
+--
+
+product([toInt(p#as_set_1#occurrence_5),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(p#as_set_1#occurrence_5);int(1..)])
+
+--
+
+product([toInt(p#as_set_1#occurrence_7),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(p#as_set_1#occurrence_7);int(1..)])
+
+--
+
+product([toInt(p#as_set_1#occurrence_8),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(p#as_set_1#occurrence_8);int(1..)])
+
+--
+
+product([toInt(p#as_set_1#occurrence_4),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(p#as_set_1#occurrence_4);int(1..)])
+
+--
+
+product([toInt(p#as_set_1#occurrence_6),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(p#as_set_1#occurrence_6);int(1..)])
+
+--
+
+product([toInt(p#as_set_1#occurrence_7),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(p#as_set_1#occurrence_7);int(1..)])
+
+--
+
+product([toInt(p#as_set_1#occurrence_8),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(p#as_set_1#occurrence_8);int(1..)])
+
+--
+
+product([toInt(p#as_set_1#occurrence_2);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(p#as_set_1#occurrence_2)
+
+--
+
+product([toInt(p#as_set_1#occurrence_5);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(p#as_set_1#occurrence_5)
+
+--
+
+product([toInt(p#as_set_1#occurrence_6);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(p#as_set_1#occurrence_6)
+
+--
+
+product([toInt(p#as_set_1#occurrence_8);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(p#as_set_1#occurrence_8)
+
+--
+
+product([toInt(p#as_set_1#occurrence_3);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(p#as_set_1#occurrence_3)
+
+--
+
+product([toInt(p#as_set_1#occurrence_5);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(p#as_set_1#occurrence_5)
+
+--
+
+product([toInt(p#as_set_1#occurrence_7);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(p#as_set_1#occurrence_7)
+
+--
+
+product([toInt(p#as_set_1#occurrence_8);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(p#as_set_1#occurrence_8)
+
+--
+
+product([toInt(p#as_set_1#occurrence_4);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(p#as_set_1#occurrence_4)
+
+--
+
+product([toInt(p#as_set_1#occurrence_6);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(p#as_set_1#occurrence_6)
+
+--
+
+product([toInt(p#as_set_1#occurrence_7);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(p#as_set_1#occurrence_7)
+
+--
+
+product([toInt(p#as_set_1#occurrence_8);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(p#as_set_1#occurrence_8)
+
+--
+
+1 = sum([toInt(p#as_set_1#occurrence_2),toInt(p#as_set_1#occurrence_5),toInt(p#as_set_1#occurrence_6),toInt(p#as_set_1#occurrence_8);int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([p#as_set_1#occurrence_2, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_2, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_8], 1);int(1..)])
+
+--
+
+1 = sum([toInt(p#as_set_1#occurrence_3),toInt(p#as_set_1#occurrence_5),toInt(p#as_set_1#occurrence_7),toInt(p#as_set_1#occurrence_8);int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([p#as_set_1#occurrence_3, p#as_set_1#occurrence_5, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_3, p#as_set_1#occurrence_5, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1);int(1..)])
+
+--
+
+1 = sum([toInt(p#as_set_1#occurrence_4),toInt(p#as_set_1#occurrence_6),toInt(p#as_set_1#occurrence_7),toInt(p#as_set_1#occurrence_8);int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([p#as_set_1#occurrence_4, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_4, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1);int(1..)])
+
+--
+
+and([and([SumLeq([p#as_set_1#occurrence_2, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_2, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_8], 1);int(1..)]),and([SumLeq([p#as_set_1#occurrence_3, p#as_set_1#occurrence_5, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_3, p#as_set_1#occurrence_5, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1);int(1..)]),and([SumLeq([p#as_set_1#occurrence_4, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_4, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1);int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([SumLeq([p#as_set_1#occurrence_2, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_2, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_8], 1),SumLeq([p#as_set_1#occurrence_3, p#as_set_1#occurrence_5, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_3, p#as_set_1#occurrence_5, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumLeq([p#as_set_1#occurrence_4, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_4, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1);int(1..)])
+
+--
+
+[ true | __0 : set (minSize 0, maxSize 3) of int(1..3), __0 in p#as_set_1, ({1,2} subsetEq __0) ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[and([{1,2} in p#as_set_1;int(1..)]),and([{1,2,3} in p#as_set_1;int(1..)]);int(1..)]
+new variables:
+  findAux __1: set (size 2) of int(1..2)
+  findAux __2: set (size 3) of int(1..3)
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+p#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#as_set_1
+
+--
+
+and([Reify(or([ true | __0 : int(1..2), __0 in {1,2}, !(__inDomain(__0,int(1..3))) ]), false),WatchedLiteral(__0,false);int(1..)]),
+and([SumLeq([p#as_set_1#occurrence_2, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_2, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_8], 1),SumLeq([p#as_set_1#occurrence_3, p#as_set_1#occurrence_5, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_3, p#as_set_1#occurrence_5, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumLeq([p#as_set_1#occurrence_4, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_4, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1);int(1..)]),
+WatchedLiteral(p#as_set_1#occurrence_1,false),
+and([SumLeq([p#as_set_1#occurrence_1, p#as_set_1#occurrence_2, p#as_set_1#occurrence_3, p#as_set_1#occurrence_4, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 2),SumGeq([p#as_set_1#occurrence_1, p#as_set_1#occurrence_2, p#as_set_1#occurrence_3, p#as_set_1#occurrence_4, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 2);int(1..)]),
+Reify(or([and([{1,2} in p#as_set_1;int(1..)]),and([{1,2,3} in p#as_set_1;int(1..)]);int(1..)]), __0)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+and([Reify(or([ true | __0 : int(1..2), __0 in {1,2}, !(__inDomain(__0,int(1..3))) ]), false),WatchedLiteral(__0,false);int(1..)]),
+and([SumLeq([p#as_set_1#occurrence_2, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_2, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_8], 1),SumLeq([p#as_set_1#occurrence_3, p#as_set_1#occurrence_5, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_3, p#as_set_1#occurrence_5, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumLeq([p#as_set_1#occurrence_4, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_4, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1);int(1..)]),
+WatchedLiteral(p#as_set_1#occurrence_1,false),
+and([SumLeq([p#as_set_1#occurrence_1, p#as_set_1#occurrence_2, p#as_set_1#occurrence_3, p#as_set_1#occurrence_4, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 2),SumGeq([p#as_set_1#occurrence_1, p#as_set_1#occurrence_2, p#as_set_1#occurrence_3, p#as_set_1#occurrence_4, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 2);int(1..)]),
+Reify(or([and([{1,2} in p#as_set_1;int(1..)]),and([{1,2,3} in p#as_set_1;int(1..)]);int(1..)]), __0)
+new variables:
+  findAux __1#occurrence_1: bool
+  findAux __1#occurrence_2: bool
+  findAux __2#occurrence_1: bool
+  findAux __2#occurrence_2: bool
+  findAux __2#occurrence_3: bool
+new constraints:
+  sum([toInt(__1#occurrence_1),toInt(__1#occurrence_2);int(1..)]) = 2
+  sum([toInt(__2#occurrence_1),toInt(__2#occurrence_2),toInt(__2#occurrence_3);int(1..)]) = 3
+
+--
+
+{1,2} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_5
+
+--
+
+{1,2,3} in p#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+p#as_set_1#occurrence_8
+
+--
+
+and([p#as_set_1#occurrence_5;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+p#as_set_1#occurrence_5
+
+--
+
+and([p#as_set_1#occurrence_8;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+p#as_set_1#occurrence_8
+
+--
+
+sum([toInt(__2#occurrence_1),toInt(__2#occurrence_2),toInt(__2#occurrence_3);int(1..)]) = 3
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([__2#occurrence_1, __2#occurrence_2, __2#occurrence_3], 3),SumGeq([__2#occurrence_1, __2#occurrence_2, __2#occurrence_3], 3);int(1..)])
+
+--
+
+sum([toInt(__1#occurrence_1),toInt(__1#occurrence_2);int(1..)]) = 2
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([__1#occurrence_1, __1#occurrence_2], 2),SumGeq([__1#occurrence_1, __1#occurrence_2], 2);int(1..)])
+
+--
+
+[ true | __0 : int(1..2), __0 in {1,2}, !(__inDomain(__0,int(1..3))) ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[false;int(1..)]
+
+--
+
+and([WatchedLiteral(__0,false);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+WatchedLiteral(__0,false)
+
+--
+
+Final model:
+
+find p: partition (numParts 2) from int(1..3)
+find p#as_set_1: set (representation occurrence, size 2) of set (minSize 0, maxSize 3) of int(1..3)
+find p#as_set_1#occurrence_1: bool
+find p#as_set_1#occurrence_2: bool
+find p#as_set_1#occurrence_3: bool
+find p#as_set_1#occurrence_4: bool
+find p#as_set_1#occurrence_5: bool
+find p#as_set_1#occurrence_6: bool
+find p#as_set_1#occurrence_7: bool
+find p#as_set_1#occurrence_8: bool
+findAux __0: bool
+findAux __1: set (representation occurrence, size 2) of int(1..2)
+findAux __2: set (representation occurrence, size 3) of int(1..3)
+findAux __1#occurrence_1: bool
+findAux __1#occurrence_2: bool
+findAux __2#occurrence_1: bool
+findAux __2#occurrence_2: bool
+findAux __2#occurrence_3: bool
+
+such that
+
+WatchedLiteral(__0,false),
+and([SumLeq([p#as_set_1#occurrence_2, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_2, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_8], 1),SumLeq([p#as_set_1#occurrence_3, p#as_set_1#occurrence_5, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_3, p#as_set_1#occurrence_5, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumLeq([p#as_set_1#occurrence_4, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1),SumGeq([p#as_set_1#occurrence_4, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 1);int(1..)]),
+WatchedLiteral(p#as_set_1#occurrence_1,false),
+and([SumLeq([p#as_set_1#occurrence_1, p#as_set_1#occurrence_2, p#as_set_1#occurrence_3, p#as_set_1#occurrence_4, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 2),SumGeq([p#as_set_1#occurrence_1, p#as_set_1#occurrence_2, p#as_set_1#occurrence_3, p#as_set_1#occurrence_4, p#as_set_1#occurrence_5, p#as_set_1#occurrence_6, p#as_set_1#occurrence_7, p#as_set_1#occurrence_8], 2);int(1..)]),
+Reify(or([p#as_set_1#occurrence_5,p#as_set_1#occurrence_8;int(1..)]), __0),
+and([SumLeq([__1#occurrence_1, __1#occurrence_2], 2),SumGeq([__1#occurrence_1, __1#occurrence_2], 2);int(1..)]),
+and([SumLeq([__2#occurrence_1, __2#occurrence_2, __2#occurrence_3], 3),SumGeq([__2#occurrence_1, __2#occurrence_2, __2#occurrence_3], 3);int(1..)])
+

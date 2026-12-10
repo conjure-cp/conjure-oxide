@@ -349,6 +349,7 @@ fn union_item_domains(item_domains: Vec<DomainPtr>, literal_kind: &str) -> Optio
 }
 
 impl AbstractLiteral<Expression> {
+    /// Infer the domain of a literal from its members.
     pub fn domain_of(&self) -> Option<DomainPtr> {
         match self {
             AbstractLiteral::Set(items) => {
@@ -430,17 +431,17 @@ impl AbstractLiteral<Expression> {
             }
 
             AbstractLiteral::Partition(items) => {
-                // Flatten the Vec<Vec< into a single vec
-                // ensure that all elemes in each part have a domain, or return None
-
                 let item_domains: Vec<DomainPtr> = items
                     .iter()
                     .flatten()
                     .map(|x| x.domain_of())
                     .collect::<Option<Vec<DomainPtr>>>()?;
 
-                // union all item domains together
-                let item_domain = union_item_domains(item_domains, "partition")?;
+                let item_domain = if item_domains.is_empty() {
+                    Domain::empty(ReturnType::Unknown)
+                } else {
+                    union_item_domains(item_domains, "partition")?
+                };
 
                 Some(Domain::partition(
                     PartitionAttr::<Int>::default(),
