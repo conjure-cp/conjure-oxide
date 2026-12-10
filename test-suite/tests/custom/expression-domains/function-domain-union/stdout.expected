@@ -1,0 +1,20 @@
+(witness = 0) : bool
+ witness : int(0..0)
+ 0 : int(0)
+(values[1] = first) : bool
+ values[1] : function  int(1..2) --> int(2, 4)
+  values : matrix indexed by [int(1..2)] of function  int(1..2) --> int(2, 4)
+  1 : int(1)
+ first : function  int(1) --> int(2)
+(values[2] = second) : bool
+ values[2] : function  int(1..2) --> int(2, 4)
+  values : matrix indexed by [int(1..2)] of function  int(1..2) --> int(2, 4)
+  2 : int(2)
+ second : function  int(2) --> int(4)
+(witness = (values[1] = first)) : bool
+ witness : bool
+ (values[1] = first) : bool
+  values[1] : function  int(1..n, 4) --> int(2, 4)
+   values : matrix indexed by [int(1..2)] of function  int(1..n, 4) --> int(2, 4)
+   1 : int(1)
+  first : function (total) int(1..n) --> int(2)

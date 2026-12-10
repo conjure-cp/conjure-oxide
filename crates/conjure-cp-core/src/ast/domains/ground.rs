@@ -416,6 +416,17 @@ impl GroundDomain {
             (GroundDomain::Sequence(_, _), _) | (_, GroundDomain::Sequence(_, _)) => {
                 Err(DomainOpError::WrongType)
             }
+            (GroundDomain::Function(_, from1, to1), GroundDomain::Function(_, from2, to2)) => {
+                // Totality and other attributes may not hold on the combined domains.
+                Ok(GroundDomain::Function(
+                    FuncAttr::default(),
+                    Moo::new(from1.union(from2)?),
+                    Moo::new(to1.union(to2)?),
+                ))
+            }
+            (GroundDomain::Function(..), _) | (_, GroundDomain::Function(..)) => {
+                Err(DomainOpError::WrongType)
+            }
             (GroundDomain::Relation(_, in1s), GroundDomain::Relation(_, in2s)) => {
                 let mut inners = Vec::new();
                 for (in1, in2) in zip(in1s, in2s) {
@@ -429,10 +440,6 @@ impl GroundDomain {
             #[allow(unreachable_patterns)]
             (GroundDomain::Variant(_, _), _) | (_, GroundDomain::Variant(_, _)) => {
                 todo!("union variant domains")
-            }
-            #[allow(unreachable_patterns)]
-            (GroundDomain::Function(..), _) | (_, GroundDomain::Function(..)) => {
-                todo!("union function domains")
             }
             #[allow(unreachable_patterns)]
             (GroundDomain::Partition(..), _) | (_, GroundDomain::Partition(..)) => {
