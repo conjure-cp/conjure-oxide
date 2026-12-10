@@ -558,9 +558,7 @@ fn parse_partition_binary_operator(
     }
 }
 
-/// Parse application as relation membership or a function or sequence lookup.
-///
-/// Relation arguments are the fields of a row, including for unary relations.
+/// Parse a function or sequence lookup, a relation membership test, or a wildcard projection.
 fn parse_apply_expr(
     ctx: &mut ParseContext,
     node: &Node,
@@ -576,7 +574,16 @@ fn parse_apply_expr(
             return Ok(None);
         };
 
+        let is_relation = is_relation_application_target(&function);
         let mut cursor = node.walk();
+        if is_relation
+            && node
+                .children_by_field_name("argument", &mut cursor)
+                .any(|arg| &ctx.source_code[arg.byte_range()] == "_")
+        {
+            return parse_relation_projection(ctx, node, function);
+        }
+
         let mut arguments = Vec::new();
         for argument_node in node.children_by_field_name("argument", &mut cursor) {
             let Some(argument) = parse_expression(ctx, argument_node)? else {
@@ -584,8 +591,7 @@ fn parse_apply_expr(
             };
             arguments.push(argument);
         }
-
-        if is_relation_application_target(&function) {
+        if is_relation {
             let row =
                 Expression::AbstractLiteral(Metadata::new(), AbstractLiteral::Tuple(arguments));
             return Ok(Some(Expression::In(
@@ -613,6 +619,98 @@ fn parse_apply_expr(
 
     ctx.typechecking_context = saved_context;
     parsed
+}
+
+/// Keep wildcard columns in source order and parse the remaining arguments as filters.
+fn parse_relation_projection(
+    ctx: &mut ParseContext,
+    node: &Node,
+    relation: Expression,
+) -> Result<Option<Expression>, FatalParseError> {
+    let fields = match relation.try_return_type() {
+        // An untyped empty relation does not tell us its arity.
+        Some(ReturnType::Relation(fields)) if fields != [ReturnType::Unknown] => Some(fields),
+        _ => None,
+    };
+    let arguments: Vec<_> = node
+        .children_by_field_name("argument", &mut node.walk())
+        .collect();
+    if let Some(fields) = &fields
+        && fields.len() != arguments.len()
+    {
+        ctx.record_error(RecoverableParseError::new(
+            format!(
+                "Expected {} relation arguments, got {}",
+                fields.len(),
+                arguments.len()
+            ),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
+    let mut pattern = Vec::with_capacity(arguments.len());
+    for (index, arg) in arguments.into_iter().enumerate() {
+        if &ctx.source_code[arg.byte_range()] == "_" {
+            pattern.push(None);
+            continue;
+        }
+        let Some(value) = parse_expression(ctx, arg)? else {
+            return Ok(None);
+        };
+        if let Some(expected) = fields.as_ref().map(|fields| &fields[index])
+            && let Some(actual) = value.try_return_type()
+            && !projection_field_matches(expected, &actual)
+        {
+            ctx.record_error(RecoverableParseError::new(
+                format!("Expected {expected} in relation projection, got {actual}"),
+                Some(arg.range()),
+            ));
+            return Ok(None);
+        }
+        pattern.push(Some(value));
+    }
+    Ok(Some(Expression::RelationProj(
+        Metadata::new(),
+        Moo::new(relation),
+        pattern,
+    )))
+}
+
+/// Match a fixed column's type, allowing empty literals to take their type from the relation.
+fn projection_field_matches(expected: &ReturnType, actual: &ReturnType) -> bool {
+    use ReturnType::{
+        Function, MSet, Matrix, Partition, Permutation, Record, Relation, Sequence, Set, Tuple,
+        Unknown, Variant,
+    };
+    if expected == actual {
+        return true;
+    }
+    match (expected, actual) {
+        (Unknown, _) | (_, Unknown) => true,
+        (Matrix(x), Matrix(y))
+        | (Sequence(x), Sequence(y))
+        | (Set(x), Set(y))
+        | (MSet(x), MSet(y))
+        | (Partition(x), Partition(y))
+        | (Permutation(x), Permutation(y)) => projection_field_matches(x, y),
+        (Function(x, y), Function(a, b)) => {
+            projection_field_matches(x, a) && projection_field_matches(y, b)
+        }
+        (Relation(_), Relation(fields)) if fields == &[Unknown] => true,
+        (Tuple(xs), Tuple(ys)) | (Relation(xs), Relation(ys)) => {
+            xs.len() == ys.len()
+                && xs
+                    .iter()
+                    .zip(ys)
+                    .all(|(x, y)| projection_field_matches(x, y))
+        }
+        (Record(xs), Record(ys)) if xs.len() != ys.len() => false,
+        (Record(xs), Record(ys)) | (Variant(xs), Variant(ys)) => ys.iter().all(|y| {
+            xs.iter()
+                .any(|x| x.name == y.name && projection_field_matches(&x.value, &y.value))
+        }),
+        _ => false,
+    }
 }
 
 /// Identify relation lettings before enum resolution makes their domains available.

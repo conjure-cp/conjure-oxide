@@ -1078,21 +1078,40 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             Some(Lit::Bool(field.name == *alternative))
         }
         Expr::RelationProj(_, relation, projections) => {
-            // Wildcard projection needs the ordinary relation rules and their value semantics.
-            if projections.iter().any(Option::is_none) {
-                return None;
-            }
             let Lit::AbstractLiteral(AbstractLiteral::Relation(rows)) = eval_constant(relation)?
             else {
                 return None;
             };
-            let arguments = projections
+            let pattern = projections
                 .iter()
-                .map(|projection| eval_constant(projection.as_ref()?))
+                .map(|arg| match arg {
+                    Some(arg) => Some(Some(eval_constant(arg)?)),
+                    None => Some(None),
+                })
                 .collect::<Option<Vec<_>>>()?;
-            Some(Lit::Bool(rows.iter().any(|row| {
-                super::literals::literal_slice_cmp(row, &arguments).is_eq()
-            })))
+            if rows.iter().any(|row| row.len() != pattern.len()) {
+                return None;
+            }
+            let mut matching = rows.into_iter().filter(|row| {
+                row.iter().zip(&pattern).all(|(field, arg)| {
+                    arg.as_ref()
+                        .is_none_or(|value| field.essence_cmp(value).is_eq())
+                })
+            });
+            if pattern.iter().all(Option::is_some) {
+                return Some(Lit::Bool(matching.next().is_some()));
+            }
+            let mut projected: Vec<Vec<Lit>> = matching
+                .map(|row| {
+                    row.into_iter()
+                        .zip(&pattern)
+                        .filter_map(|(field, arg)| arg.is_none().then_some(field))
+                        .collect()
+                })
+                .collect();
+            projected.sort_by(|a, b| super::literals::literal_slice_cmp(a, b));
+            projected.dedup_by(|a, b| super::literals::literal_slice_cmp(a, b).is_eq());
+            Some(AbstractLiteral::Relation(projected).into())
         }
         // Not yet needed by any in-scope partition case; the partial evaluator already refuses
         // these gracefully (Err(RuleNotApplicable)) rather than panicking. Constant partition
