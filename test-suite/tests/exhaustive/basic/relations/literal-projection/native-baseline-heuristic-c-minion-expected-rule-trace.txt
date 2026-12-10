@@ -1,0 +1,214 @@
+Model before rewriting:
+
+find i: int(1..2)
+find b: bool
+letting r be relation((i,b),(2,true))
+find count: int(0..2)
+find keys: int(0..2)
+find constant: bool
+find matched: bool
+find present: bool
+
+such that
+
+count = |r(2, _)|,
+keys = |relation((i,b),(2,true))(_, true)|,
+present = ((false) in r(i, _)),
+matched = ((1,true) in relation((i,b),(2,true))),
+constant = (relation((1,true))(1, _) = relation((true)))
+
+--
+
+|r(2, _)|
+   ~~> lower_relation_projection ([("Base", 8700)])
+sum([toInt(and([b = false,and([i = 2,true;int(1..)]);int(1..)])),toInt(or([and([b = true,and([i = 2,true;int(1..)]);int(1..)]),true;int(1..)]));int(1..)])
+
+--
+
+and([i = 2;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+i = 2
+
+--
+
+|relation((i,b),(2,true))(_, true)|
+   ~~> lower_relation_projection ([("Base", 8700)])
+sum([toInt(and([i = 1,and([b = true,true;int(1..)]);int(1..)])),toInt(or([and([i = 2,and([b = true,true;int(1..)]);int(1..)]),true;int(1..)]));int(1..)])
+
+--
+
+and([b;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+b
+
+--
+
+(false) in r(i, _)
+   ~~> lower_relation_projection ([("Base", 8700)])
+or([and([(false) = (false),and([b = false,and([i = i,true;int(1..)]);int(1..)]);int(1..)]),and([(true) = (false),or([and([b = true,and([i = i,true;int(1..)]);int(1..)]),and([2 = i,true;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+
+--
+
+or([and([and([b = false;int(1..)]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([and([b = false;int(1..)]);int(1..)])
+
+--
+
+and([and([b = false;int(1..)]);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+and([b = false;int(1..)])
+
+--
+
+and([b = false;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+b = false
+
+--
+
+(1,true) in relation((i,b),(2,true))
+   ~~> membership_in_relation_literal ([("Base", 8700)])
+(1,true) in {(i,b),(2,true)}
+
+--
+
+(1,true) in {(i,b),(2,true)}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([(1,true) = (i,b),(1,true) = (2,true);int(1..)])
+
+--
+
+or([(1,true) = (i,b);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+(1,true) = (i,b)
+
+--
+
+(1,true) = (i,b)
+   ~~> tuple_literal_eq_literal ([("Base", 8700)])
+and([1 = i,true = b;int(1..)])
+
+--
+
+count = sum([toInt(and([b = false,i = 2;int(1..)])),1;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([1, __0], count),SumGeq([1, __0], count);int(1..)])
+new variables:
+  findAux __0: int(0..1)
+new constraints:
+  __0 =aux toInt(and([b = false,i = 2;int(1..)]))
+
+--
+
+keys = sum([toInt(and([i = 1,b;int(1..)])),1;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([1, __1], keys),SumGeq([1, __1], keys);int(1..)])
+new variables:
+  findAux __1: int(0..1)
+new constraints:
+  __1 =aux toInt(and([i = 1,b;int(1..)]))
+
+--
+
+present = (b = false)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(b = false, present)
+
+--
+
+b = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(b,false)
+
+--
+
+matched = and([1 = i,true = b;int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([1 = i,true = b;int(1..)]), matched)
+
+--
+
+1 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,1)
+
+--
+
+b = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(b,false)
+
+--
+
+i = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,2)
+
+--
+
+i = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,1)
+
+--
+
+toInt(and([WatchedLiteral(b,false),WatchedLiteral(i,2);int(1..)]))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__2)
+new variables:
+  findAux __2: bool
+new constraints:
+  __2 =aux and([WatchedLiteral(b,false),WatchedLiteral(i,2);int(1..)])
+
+--
+
+__2 =aux and([WatchedLiteral(b,false),WatchedLiteral(i,2);int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([WatchedLiteral(b,false),WatchedLiteral(i,2);int(1..)]), __2)
+
+--
+
+toInt(and([WatchedLiteral(i,1),b;int(1..)]))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__3)
+new variables:
+  findAux __3: bool
+new constraints:
+  __3 =aux and([WatchedLiteral(i,1),b;int(1..)])
+
+--
+
+__3 =aux and([WatchedLiteral(i,1),b;int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([WatchedLiteral(i,1),b;int(1..)]), __3)
+
+--
+
+Final model:
+
+find i: int(1..2)
+find b: bool
+letting r be relation((i,b),(2,true))
+find count: int(0..2)
+find keys: int(0..2)
+find constant: bool
+find matched: bool
+find present: bool
+findAux __0: int(0..1)
+findAux __1: int(0..1)
+findAux __2: bool
+findAux __3: bool
+
+such that
+
+and([SumLeq([1, __0], count),SumGeq([1, __0], count);int(1..)]),
+and([SumLeq([1, __1], keys),SumGeq([1, __1], keys);int(1..)]),
+Reify(WatchedLiteral(b,false), present),
+Reify(and([WatchedLiteral(i,1),b;int(1..)]), matched),
+constant,
+__0 =aux toInt(__2),
+__1 =aux toInt(__3),
+Reify(and([WatchedLiteral(b,false),WatchedLiteral(i,2);int(1..)]), __2),
+Reify(and([WatchedLiteral(i,1),b;int(1..)]), __3)
+
