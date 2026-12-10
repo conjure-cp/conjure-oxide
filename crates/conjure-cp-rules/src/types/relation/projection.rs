@@ -11,14 +11,42 @@ use conjure_cp::{
 };
 use itertools::{EitherOrBoth, Itertools};
 
+/// Inspect a projection through any value lettings that name it.
+fn is_symbolic_projection(expr: &Expr) -> bool {
+    match expr {
+        Expr::RelationProj(..) => eval_constant(expr).is_none(),
+        Expr::Atomic(_, Atom::Reference(reference)) => reference
+            .ptr()
+            .as_value_letting()
+            .is_some_and(|body| is_symbolic_projection(&body)),
+        _ => false,
+    }
+}
+
+/// Iterate over a computed relation using its tuple domain and a membership guard.
+#[register_rule("Base", 8600, [Comprehension])]
+fn lower_computed_relation_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    crate::passes::comprehensions::membership::lower_membership_generator(expr, |source| {
+        // A decision relation has a generator specific to its representation.
+        if let Expr::Atomic(_, Atom::Reference(reference)) = source
+            && reference.ptr().as_value_letting().is_none()
+        {
+            return false;
+        }
+        matches!(
+            source.try_return_type(),
+            Some(conjure_cp::ast::ReturnType::Relation(_))
+        )
+    })
+}
+
 /// Compare, count or look up rows of a projected relation using ordinary relation membership.
 #[register_rule("Base", 8700, [Eq, Neq, Card, In])]
 fn lower_relation_projection(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    let symbolic = |operand: &Expr| {
-        matches!(operand, Expr::RelationProj(..)) && eval_constant(operand).is_none()
-    };
     let value = match expr {
-        Expr::Eq(_, a, b) | Expr::Neq(_, a, b) if symbolic(a) || symbolic(b) => {
+        Expr::Eq(_, a, b) | Expr::Neq(_, a, b)
+            if is_symbolic_projection(a) || is_symbolic_projection(b) =>
+        {
             let rows = relation_rows(a, &[])?
                 .into_iter()
                 .merge_join_by(relation_rows(b, &[])?, |a, b| a.0.essence_cmp(&b.0));
@@ -37,14 +65,14 @@ fn lower_relation_projection(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
                 essence_expr!(!&equal)
             }
         }
-        Expr::Card(_, relation) if symbolic(relation) => {
+        Expr::Card(_, relation) if is_symbolic_projection(relation) => {
             let counts = relation_rows(relation, &[])?
                 .into_iter()
                 .map(|(_, present)| Expr::ToInt(Metadata::new(), Moo::new(present)))
                 .collect_vec();
             Expr::Sum(Metadata::new(), Moo::new(into_matrix_expr![counts]))
         }
-        Expr::In(_, member, relation) if symbolic(relation) => {
+        Expr::In(_, member, relation) if is_symbolic_projection(relation) => {
             let alternatives = relation_rows(relation, &[])?
                 .into_iter()
                 .map(|(row, present)| {
@@ -69,6 +97,11 @@ type Rows = Vec<(Literal, Expr)>;
 
 /// Return each possible tuple once, in Essence order, with the condition for its membership.
 fn relation_rows(relation: &Expr, fixed: &[Option<Literal>]) -> Result<Rows, ApplicationError> {
+    if let Expr::Atomic(_, Atom::Reference(reference)) = relation
+        && let Some(body) = reference.ptr().as_value_letting()
+    {
+        return relation_rows(&body, fixed);
+    }
     let mut rows = if let Some(Literal::AbstractLiteral(AbstractLiteral::Relation(rows))) =
         eval_constant(relation)
     {

@@ -659,7 +659,7 @@ fn parse_relation_projection(
         };
         if let Some(expected) = fields.as_ref().map(|fields| &fields[index])
             && let Some(actual) = value.try_return_type()
-            && !projection_field_matches(expected, &actual)
+            && !type_accepts(expected, &actual)
         {
             ctx.record_error(RecoverableParseError::new(
                 format!("Expected {expected} in relation projection, got {actual}"),
@@ -676,8 +676,8 @@ fn parse_relation_projection(
     )))
 }
 
-/// Match a fixed column's type, allowing empty literals to take their type from the relation.
-fn projection_field_matches(expected: &ReturnType, actual: &ReturnType) -> bool {
+/// Match an inferred type against an expected type, allowing untyped empty literals.
+pub(super) fn type_accepts(expected: &ReturnType, actual: &ReturnType) -> bool {
     use ReturnType::{
         Function, MSet, Matrix, Partition, Permutation, Record, Relation, Sequence, Set, Tuple,
         Unknown, Variant,
@@ -692,22 +692,16 @@ fn projection_field_matches(expected: &ReturnType, actual: &ReturnType) -> bool 
         | (Set(x), Set(y))
         | (MSet(x), MSet(y))
         | (Partition(x), Partition(y))
-        | (Permutation(x), Permutation(y)) => projection_field_matches(x, y),
-        (Function(x, y), Function(a, b)) => {
-            projection_field_matches(x, a) && projection_field_matches(y, b)
-        }
+        | (Permutation(x), Permutation(y)) => type_accepts(x, y),
+        (Function(x, y), Function(a, b)) => type_accepts(x, a) && type_accepts(y, b),
         (Relation(_), Relation(fields)) if fields == &[Unknown] => true,
         (Tuple(xs), Tuple(ys)) | (Relation(xs), Relation(ys)) => {
-            xs.len() == ys.len()
-                && xs
-                    .iter()
-                    .zip(ys)
-                    .all(|(x, y)| projection_field_matches(x, y))
+            xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| type_accepts(x, y))
         }
         (Record(xs), Record(ys)) if xs.len() != ys.len() => false,
         (Record(xs), Record(ys)) | (Variant(xs), Variant(ys)) => ys.iter().all(|y| {
             xs.iter()
-                .any(|x| x.name == y.name && projection_field_matches(&x.value, &y.value))
+                .any(|x| x.name == y.name && type_accepts(&x.value, &y.value))
         }),
         _ => false,
     }
