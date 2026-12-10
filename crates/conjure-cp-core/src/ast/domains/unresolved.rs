@@ -365,6 +365,7 @@ impl UnresolvedDomain {
         }
     }
 
+    /// Combine compatible domains while preserving symbolic bounds.
     pub(super) fn union_unresolved(
         &self,
         other: &UnresolvedDomain,
@@ -418,6 +419,17 @@ impl UnresolvedDomain {
             (UnresolvedDomain::MSet(_, _), _) | (_, UnresolvedDomain::MSet(_, _)) => {
                 Err(DomainOpError::WrongType)
             }
+            (
+                UnresolvedDomain::Function(_, from1, to1),
+                UnresolvedDomain::Function(_, from2, to2),
+            ) => Ok(UnresolvedDomain::Function(
+                FuncAttr::default(),
+                from1.union(from2)?,
+                to1.union(to2)?,
+            )),
+            (UnresolvedDomain::Function(_, _, _), _) | (_, UnresolvedDomain::Function(_, _, _)) => {
+                Err(DomainOpError::WrongType)
+            }
             (UnresolvedDomain::Relation(_, in1s), UnresolvedDomain::Relation(_, in2s)) => {
                 let mut inners = Vec::new();
                 for (in1, in2) in in1s.iter().zip(in2s.iter()) {
@@ -458,9 +470,6 @@ impl UnresolvedDomain {
             | (_, UnresolvedDomain::EnumeratedType(_, _)) => Err(DomainOpError::WrongType),
             #[allow(unreachable_patterns)]
             (UnresolvedDomain::UnnamedType(_), _) | (_, UnresolvedDomain::UnnamedType(_)) => {
-                Err(DomainOpError::WrongType)
-            }
-            (UnresolvedDomain::Function(_, _, _), _) | (_, UnresolvedDomain::Function(_, _, _)) => {
                 Err(DomainOpError::WrongType)
             }
             #[allow(unreachable_patterns)]
