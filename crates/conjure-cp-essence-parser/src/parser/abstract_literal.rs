@@ -337,6 +337,7 @@ fn parse_sequence_literal(
     }
 }
 
+/// Parse a function literal and check its known mappings.
 fn parse_function_literal(
     ctx: &mut ParseContext,
     node: &Node,
@@ -376,6 +377,12 @@ fn parse_function_literal(
     if had_error {
         Ok(None)
     } else {
+        if let Err(error) = conjure_cp_core::ast::eval::validate_function_literal(&pairs) {
+            ctx.record_error(RecoverableParseError::new(
+                error.to_string(),
+                Some(node.range()),
+            ));
+        }
         Ok(Some(AbstractLiteral::Function(pairs)))
     }
 }

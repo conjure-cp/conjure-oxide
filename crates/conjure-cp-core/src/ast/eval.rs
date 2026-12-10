@@ -447,6 +447,28 @@ pub(super) fn checked_integer_product(factors: impl IntoIterator<Item = i32>) ->
     i32::try_from(product?).ok()
 }
 
+/// Evaluate a mapping once both its key and image are known.
+fn constant_mapping((key, image): &(Expr, Expr)) -> Option<(Lit, Lit)> {
+    Some((eval_constant(key)?, eval_constant(image)?))
+}
+
+/// Check that constant mappings with equal keys have equal images.
+pub fn validate_function_literal(entries: &[(Expr, Expr)]) -> anyhow::Result<()> {
+    if entries.len() < 2 {
+        return Ok(());
+    }
+    let mut known: Vec<_> = entries.iter().filter_map(constant_mapping).collect();
+    known.sort_unstable_by(|a, b| a.0.essence_cmp(&b.0));
+    for pair in known.windows(2) {
+        let (key, image) = &pair[0];
+        let (other_key, other_image) = &pair[1];
+        if key.essence_cmp(other_key).is_eq() && !image.essence_cmp(other_image).is_eq() {
+            anyhow::bail!("function literal maps key `{key}` to different images");
+        }
+    }
+    Ok(())
+}
+
 /// Evaluate a constant expression when its result can be represented as a literal.
 pub fn eval_constant(expr: &Expr) -> Option<Lit> {
     match expr {
@@ -513,6 +535,13 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
         Expr::Atomic(_, Atom::Literal(c)) => Some(normalise_constant_set(c.clone())),
         Expr::Atomic(_, Atom::Reference(reference)) => {
             reference.resolve_constant().map(normalise_constant_set)
+        }
+        Expr::AbstractLiteral(_, AbstractLiteral::Function(entries)) => {
+            let mappings = entries
+                .iter()
+                .map(constant_mapping)
+                .collect::<Option<Vec<_>>>()?;
+            Some(Lit::AbstractLiteral(AbstractLiteral::Function(mappings)))
         }
         Expr::AbstractLiteral(_, a) => Some(normalise_constant_set(Lit::AbstractLiteral(
             a.clone().into_literals()?,
@@ -990,7 +1019,7 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             match eval_constant(f)? {
                 Lit::AbstractLiteral(AbstractLiteral::Function(pairs)) => pairs
                     .into_iter()
-                    .find(|(key, _)| *key == arg)
+                    .find(|(key, _)| key.essence_cmp(&arg).is_eq())
                     .map(|(_, value)| value),
                 // A sequence is a function from int(1..n), so applying it reads the entry at
                 // that one-based position. Out of range is undefined, so unevaluable.
