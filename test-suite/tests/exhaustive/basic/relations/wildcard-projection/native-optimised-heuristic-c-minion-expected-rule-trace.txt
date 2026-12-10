@@ -1,0 +1,265 @@
+Model before rewriting:
+
+letting r be relation((1,1),(1,2),(3,2))
+letting t be relation((1,1,false),(1,2,true),(2,2,false))
+letting sets be relation(({1,2},3),({2,1},3),({1},4))
+find compound: bool
+find whole: bool
+find distinctCount: int(0..3)
+find absent: bool
+find present: bool
+find row: relation  of (int(1..3))
+find column: relation  of (int(1..3))
+find pair: relation  of (int(1..2) * bool)
+find emptyCount: int(0..3)
+
+such that
+
+whole = (r(_, _) = r),
+compound = (sets({2,1}, _) = relation((3))),
+distinctCount = |sets({1,2}, _)|,
+present = ((1,1) in r),
+absent = ((2,1) in r),
+row = r(1, _),
+column = r(_, 2),
+pair = t(1, _, _),
+emptyCount = |r(2, _)|
+
+--
+
+row
+   ~~> select_representation ([("ReprGeneral", 10000)])
+row
+new variables:
+  find row#as_set_1: set of tuple (int(1..3))
+
+--
+
+column
+   ~~> select_representation ([("ReprGeneral", 10000)])
+column
+new variables:
+  find column#as_set_1: set of tuple (int(1..3))
+
+--
+
+pair
+   ~~> select_representation ([("ReprGeneral", 10000)])
+pair
+new variables:
+  find pair#as_set_1: set of tuple (int(1..2), bool)
+
+--
+
+whole,
+compound,
+distinctCount = 1,
+present,
+absent = false,
+row = relation((1),(2)),
+column = relation((1),(3)),
+pair = relation((1,false),(2,true)),
+emptyCount = 0
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+whole,
+compound,
+distinctCount = 1,
+present,
+absent = false,
+row = relation((1),(2)),
+column = relation((1),(3)),
+pair = relation((1,false),(2,true)),
+emptyCount = 0
+new variables:
+  find column#as_set_1#occurrence_1: bool
+  find column#as_set_1#occurrence_2: bool
+  find column#as_set_1#occurrence_3: bool
+  find pair#as_set_1#occurrence_1: bool
+  find pair#as_set_1#occurrence_2: bool
+  find pair#as_set_1#occurrence_3: bool
+  find pair#as_set_1#occurrence_4: bool
+  find row#as_set_1#occurrence_1: bool
+  find row#as_set_1#occurrence_2: bool
+  find row#as_set_1#occurrence_3: bool
+new constraints:
+  and([sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2),toInt(row#as_set_1#occurrence_3);int(1..)]) >= 0,sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2),toInt(row#as_set_1#occurrence_3);int(1..)]) <= 3;int(1..)])
+  and([sum([toInt(column#as_set_1#occurrence_1),toInt(column#as_set_1#occurrence_2),toInt(column#as_set_1#occurrence_3);int(1..)]) >= 0,sum([toInt(column#as_set_1#occurrence_1),toInt(column#as_set_1#occurrence_2),toInt(column#as_set_1#occurrence_3);int(1..)]) <= 3;int(1..)])
+  and([sum([toInt(pair#as_set_1#occurrence_1),toInt(pair#as_set_1#occurrence_2),toInt(pair#as_set_1#occurrence_3),toInt(pair#as_set_1#occurrence_4);int(1..)]) >= 0,sum([toInt(pair#as_set_1#occurrence_1),toInt(pair#as_set_1#occurrence_2),toInt(pair#as_set_1#occurrence_3),toInt(pair#as_set_1#occurrence_4);int(1..)]) <= 4;int(1..)])
+
+--
+
+row = relation((1),(2))
+   ~~> eq_relation_as_set_literal ([("Base", 8650)])
+row#as_set_1 = {(1),(2)}
+
+--
+
+row#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+row#as_set_1
+
+--
+
+row#as_set_1 = {(1),(2)}
+   ~~> eq_occurrence_literal ([("ReprGeneral", 9500)])
+and([row#as_set_1#occurrence_1 = true,row#as_set_1#occurrence_2 = true,row#as_set_1#occurrence_3 = false;int(1..)])
+
+--
+
+column = relation((1),(3))
+   ~~> eq_relation_as_set_literal ([("Base", 8650)])
+column#as_set_1 = {(1),(3)}
+
+--
+
+column#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+column#as_set_1
+
+--
+
+column#as_set_1 = {(1),(3)}
+   ~~> eq_occurrence_literal ([("ReprGeneral", 9500)])
+and([column#as_set_1#occurrence_1 = true,column#as_set_1#occurrence_2 = false,column#as_set_1#occurrence_3 = true;int(1..)])
+
+--
+
+pair = relation((1,false),(2,true))
+   ~~> eq_relation_as_set_literal ([("Base", 8650)])
+pair#as_set_1 = {(1,false),(2,true)}
+
+--
+
+pair#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+pair#as_set_1
+
+--
+
+pair#as_set_1 = {(1,false),(2,true)}
+   ~~> eq_occurrence_literal ([("ReprGeneral", 9500)])
+and([pair#as_set_1#occurrence_1 = true,pair#as_set_1#occurrence_2 = false,pair#as_set_1#occurrence_3 = false,pair#as_set_1#occurrence_4 = true;int(1..)])
+
+--
+
+sum([toInt(column#as_set_1#occurrence_1),toInt(column#as_set_1#occurrence_2),toInt(column#as_set_1#occurrence_3);int(1..)]) >= 0
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([column#as_set_1#occurrence_1, column#as_set_1#occurrence_2, column#as_set_1#occurrence_3], 0)
+
+--
+
+sum([toInt(column#as_set_1#occurrence_1),toInt(column#as_set_1#occurrence_2),toInt(column#as_set_1#occurrence_3);int(1..)]) <= 3
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumLeq([column#as_set_1#occurrence_1, column#as_set_1#occurrence_2, column#as_set_1#occurrence_3], 3)
+
+--
+
+sum([toInt(pair#as_set_1#occurrence_1),toInt(pair#as_set_1#occurrence_2),toInt(pair#as_set_1#occurrence_3),toInt(pair#as_set_1#occurrence_4);int(1..)]) >= 0
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([pair#as_set_1#occurrence_1, pair#as_set_1#occurrence_2, pair#as_set_1#occurrence_3, pair#as_set_1#occurrence_4], 0)
+
+--
+
+sum([toInt(pair#as_set_1#occurrence_1),toInt(pair#as_set_1#occurrence_2),toInt(pair#as_set_1#occurrence_3),toInt(pair#as_set_1#occurrence_4);int(1..)]) <= 4
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumLeq([pair#as_set_1#occurrence_1, pair#as_set_1#occurrence_2, pair#as_set_1#occurrence_3, pair#as_set_1#occurrence_4], 4)
+
+--
+
+sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2),toInt(row#as_set_1#occurrence_3);int(1..)]) >= 0
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([row#as_set_1#occurrence_1, row#as_set_1#occurrence_2, row#as_set_1#occurrence_3], 0)
+
+--
+
+sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2),toInt(row#as_set_1#occurrence_3);int(1..)]) <= 3
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumLeq([row#as_set_1#occurrence_1, row#as_set_1#occurrence_2, row#as_set_1#occurrence_3], 3)
+
+--
+
+distinctCount = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(distinctCount,1)
+
+--
+
+absent = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(absent,false)
+
+--
+
+emptyCount = 0
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(emptyCount,0)
+
+--
+
+column#as_set_1#occurrence_2 = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(column#as_set_1#occurrence_2,false)
+
+--
+
+pair#as_set_1#occurrence_2 = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(pair#as_set_1#occurrence_2,false)
+
+--
+
+pair#as_set_1#occurrence_3 = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(pair#as_set_1#occurrence_3,false)
+
+--
+
+row#as_set_1#occurrence_3 = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(row#as_set_1#occurrence_3,false)
+
+--
+
+Final model:
+
+letting r be relation((1,1),(1,2),(3,2))
+letting t be relation((1,1,false),(1,2,true),(2,2,false))
+letting sets be relation(({1,2},3),({2,1},3),({1},4))
+find compound: bool
+find whole: bool
+find distinctCount: int(0..3)
+find absent: bool
+find present: bool
+find row: relation  of (int(1..3))
+find column: relation  of (int(1..3))
+find pair: relation  of (int(1..2) * bool)
+find emptyCount: int(0..3)
+find row#as_set_1: set (representation occurrence) of tuple (int(1..3))
+find column#as_set_1: set (representation occurrence) of tuple (int(1..3))
+find pair#as_set_1: set (representation occurrence) of tuple (int(1..2), bool)
+find row#as_set_1#occurrence_1: bool
+find row#as_set_1#occurrence_2: bool
+find row#as_set_1#occurrence_3: bool
+find column#as_set_1#occurrence_1: bool
+find column#as_set_1#occurrence_2: bool
+find column#as_set_1#occurrence_3: bool
+find pair#as_set_1#occurrence_1: bool
+find pair#as_set_1#occurrence_2: bool
+find pair#as_set_1#occurrence_3: bool
+find pair#as_set_1#occurrence_4: bool
+
+such that
+
+whole,
+compound,
+WatchedLiteral(distinctCount,1),
+present,
+WatchedLiteral(absent,false),
+and([row#as_set_1#occurrence_1,row#as_set_1#occurrence_2,WatchedLiteral(row#as_set_1#occurrence_3,false);int(1..)]),
+and([column#as_set_1#occurrence_1,WatchedLiteral(column#as_set_1#occurrence_2,false),column#as_set_1#occurrence_3;int(1..)]),
+and([pair#as_set_1#occurrence_1,WatchedLiteral(pair#as_set_1#occurrence_2,false),WatchedLiteral(pair#as_set_1#occurrence_3,false),pair#as_set_1#occurrence_4;int(1..)]),
+WatchedLiteral(emptyCount,0),
+and([SumGeq([row#as_set_1#occurrence_1, row#as_set_1#occurrence_2, row#as_set_1#occurrence_3], 0),SumLeq([row#as_set_1#occurrence_1, row#as_set_1#occurrence_2, row#as_set_1#occurrence_3], 3);int(1..)]),
+and([SumGeq([column#as_set_1#occurrence_1, column#as_set_1#occurrence_2, column#as_set_1#occurrence_3], 0),SumLeq([column#as_set_1#occurrence_1, column#as_set_1#occurrence_2, column#as_set_1#occurrence_3], 3);int(1..)]),
+and([SumGeq([pair#as_set_1#occurrence_1, pair#as_set_1#occurrence_2, pair#as_set_1#occurrence_3, pair#as_set_1#occurrence_4], 0),SumLeq([pair#as_set_1#occurrence_1, pair#as_set_1#occurrence_2, pair#as_set_1#occurrence_3, pair#as_set_1#occurrence_4], 4);int(1..)])
+
