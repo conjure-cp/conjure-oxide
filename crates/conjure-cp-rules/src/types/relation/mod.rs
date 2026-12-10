@@ -3,6 +3,7 @@ pub(crate) mod binary_attrs;
 mod common;
 mod occurrence;
 mod packed;
+mod projection;
 
 pub use as_set::RelationAsSet;
 pub use occurrence::RelationOccurrence;
