@@ -1195,7 +1195,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         Expr::ToSet(_, _) => Err(RuleNotApplicable),
         Expr::ToMSet(_, _) => Err(RuleNotApplicable),
         Expr::ToRelation(_, _) => Err(RuleNotApplicable),
-        Expr::RelationProj(_, _, _) => todo!(),
+        Expr::RelationProj(_, _, _) => Err(RuleNotApplicable),
         Expr::Apart(_, _, _) => Err(RuleNotApplicable),
         Expr::Together(_, _, _) => Err(RuleNotApplicable),
         Expr::Participants(_, _) => Err(RuleNotApplicable),

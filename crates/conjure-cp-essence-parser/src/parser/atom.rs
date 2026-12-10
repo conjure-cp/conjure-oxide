@@ -558,12 +558,9 @@ fn parse_partition_binary_operator(
     }
 }
 
-/// Parses the two arguments of a binary function-call-style operator (`image`, `imageSet`,
-/// `preImage`, `inverse`): keyword immediately followed by a parenthesised, comma-separated
-/// argument pair. `inverse_expr` uses `left`/`right` fields; the rest use `function`/`argument`.
-/// Parses function or sequence application, `f(x)`, into the `image(f, x)` it is sugar for.
+/// Parse application as relation membership or a function or sequence lookup.
 ///
-/// Several arguments make a tuple, so `f(1, 2)` and `f((1, 2))` mean the same thing, as in Conjure.
+/// Relation arguments are the fields of a row, including for unary relations.
 fn parse_apply_expr(
     ctx: &mut ParseContext,
     node: &Node,
@@ -588,6 +585,17 @@ fn parse_apply_expr(
             arguments.push(argument);
         }
 
+        if is_relation_application_target(&function) {
+            let row =
+                Expression::AbstractLiteral(Metadata::new(), AbstractLiteral::Tuple(arguments));
+            return Ok(Some(Expression::In(
+                Metadata::new(),
+                Moo::new(row),
+                Moo::new(function),
+            )));
+        }
+
+        // Several function arguments form a tuple, while one remains a single argument.
         let argument = match <[Expression; 1]>::try_from(arguments) {
             Ok([argument]) => argument,
             Err(arguments) => Expression::AbstractLiteral(
@@ -607,6 +615,27 @@ fn parse_apply_expr(
     parsed
 }
 
+/// Identify relation lettings before enum resolution makes their domains available.
+fn is_relation_application_target(expr: &Expression) -> bool {
+    match expr {
+        Expression::AbstractLiteral(_, AbstractLiteral::Relation(_))
+        | Expression::Atomic(
+            _,
+            Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Relation(_))),
+        ) => true,
+        Expression::Atomic(_, Atom::Reference(reference)) => {
+            reference
+                .domain()
+                .is_some_and(|domain| domain.as_relation().is_some())
+                || reference
+                    .with_resolved_expression(is_relation_application_target)
+                    .unwrap_or(false)
+        }
+        _ => matches!(expr.try_return_type(), Some(ReturnType::Relation(_))),
+    }
+}
+
+/// Parse the two operands of an explicit function operator such as `image` or `inverse`.
 fn parse_function_binary_operator(
     ctx: &mut ParseContext,
     node: &Node,
