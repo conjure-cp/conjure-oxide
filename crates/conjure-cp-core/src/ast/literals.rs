@@ -504,7 +504,22 @@ impl AbstractLiteral<Expression> {
             )),
             AbstractLiteral::Function(_) => None,
             AbstractLiteral::Variant(_) => None,
-            AbstractLiteral::Relation(_) => None,
+            AbstractLiteral::Relation(rows) => {
+                let (first, rest) = rows.split_first()?;
+                let mut columns = first
+                    .iter()
+                    .map(Expression::domain_of)
+                    .collect::<Option<Vec<_>>>()?;
+                for row in rest {
+                    if row.len() != columns.len() {
+                        return None;
+                    }
+                    for (column, field) in columns.iter_mut().zip(row) {
+                        *column = column.union(&field.domain_of()?).ok()?;
+                    }
+                }
+                Some(Domain::relation(super::RelAttr::<Int>::default(), columns))
+            }
         }
     }
 }
