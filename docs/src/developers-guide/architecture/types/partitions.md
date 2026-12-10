@@ -33,3 +33,9 @@ $                                       > there is a minPartSize of 2, and one p
 
 For `P = partition({1,2},{3})`, `apart({1,2,3}, P)` is true even though `1` and `2` share a part.
 Both predicates are false for `{1,4}` because `4` is outside the partition.
+
+The occurrence representation stores a part number for each participant in `whichPart`.
+The packed representation encodes the part numbers as zero-based digits of one integer. For a constant
+selection such as `{1,2,3}`, both can check that the part numbers of `2` and `3` equal
+the part number of `1`. For a decision set, they check whether one part number agrees
+with every selected participant. Neither check needs to construct `parts(P)`.
