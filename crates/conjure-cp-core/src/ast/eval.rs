@@ -1119,7 +1119,23 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             };
             Some(Lit::Bool(field.name == *alternative))
         }
-        Expr::RelationProj(_, _, _) => todo!(),
+        Expr::RelationProj(_, relation, projections) => {
+            // Wildcard projection needs the ordinary relation rules and their value semantics.
+            if projections.iter().any(Option::is_none) {
+                return None;
+            }
+            let Lit::AbstractLiteral(AbstractLiteral::Relation(rows)) = eval_constant(relation)?
+            else {
+                return None;
+            };
+            let arguments = projections
+                .iter()
+                .map(|projection| eval_constant(projection.as_ref()?))
+                .collect::<Option<Vec<_>>>()?;
+            Some(Lit::Bool(rows.iter().any(|row| {
+                super::literals::literal_slice_cmp(row, &arguments).is_eq()
+            })))
+        }
         // Not yet needed by any in-scope partition case; the partial evaluator already refuses
         // these gracefully (Err(RuleNotApplicable)) rather than panicking. Constant partition
         // literal equality/membership already works via the generic Literal equality path above,

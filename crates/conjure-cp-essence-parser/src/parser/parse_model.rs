@@ -616,6 +616,35 @@ mod test {
     }
 
     #[test]
+    fn test_parse_application_uses_the_callee_type() {
+        let relation = "
+        find r : relation of (int(1..2) * int(1..2))
+        such that r(1,1)
+        ";
+        let (model, _) = parse_essence(relation).unwrap();
+        let constraints = model.constraints();
+        assert!(matches!(&constraints[0], Expression::In(_, _, _)));
+
+        let function = "
+        find r : function tuple(int(1..2), int(1..2)) --> int(1..3)
+        such that r(1,1) = 3
+        ";
+        let (model, _) = parse_essence(function).unwrap();
+        let constraints = model.constraints();
+        let Expression::Eq(_, lhs, _) = &constraints[0] else {
+            panic!("expected equality");
+        };
+        let Expression::Image(_, _, key) = lhs.as_ref() else {
+            panic!("expected a function application");
+        };
+        assert!(matches!(
+            key.as_ref(),
+            Expression::AbstractLiteral(_, conjure_cp_core::ast::AbstractLiteral::Tuple(fields))
+                if fields.len() == 2
+        ));
+    }
+
+    #[test]
     pub fn test_parse_permutation_domain_literal_and_operators() {
         let src = "
         find p : permutation (numMoved 3) of int(1..5)
