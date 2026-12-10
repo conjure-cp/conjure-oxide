@@ -781,6 +781,9 @@ where
                 let elems_str: String = elems.iter().map(|x| format!("{x}")).join(",");
                 write!(f, "[{elems_str};{index_domain}]")
             }
+            AbstractLiteral::Tuple(elems) if let [only] = elems.as_slice() => {
+                write!(f, "tuple({only})")
+            }
             AbstractLiteral::Tuple(elems) => {
                 let elems_str: String = elems.iter().map(|x| format!("{x}")).join(",");
                 write!(f, "({elems_str})")
