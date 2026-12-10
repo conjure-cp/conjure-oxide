@@ -61,8 +61,7 @@ fn integer_values(
         .flat_map(|(lo, hi)| lo..=hi))
 }
 
-/// Writes an integer domain, e.g. `int(1..4)`, `int(representation order, 1..4)`, or just `int`
-/// when it has unbounded ranges and no representation preference.
+/// Print an integer domain with its representation preference, preserving empty ranges.
 pub(super) fn write_int_domain<A>(
     f: &mut Formatter<'_>,
     ranges: &[Range<A>],
@@ -71,20 +70,15 @@ pub(super) fn write_int_domain<A>(
 where
     Range<A>: Display,
 {
+    if ranges.iter().any(Range::is_unbounded) {
+        return f.write_str(&int_type_string(representation));
+    }
     let mut args = Vec::new();
     if let Some(representation) = representation {
         args.push(format!("representation {representation}"));
     }
-    let bounded = ranges.iter().all(Range::is_lower_or_upper_bounded);
-    if bounded {
-        args.extend(ranges.iter().map(|r| r.to_string()));
-    }
-    // An int with unbounded ranges and nothing to say is just `int`; an empty one is `int()`.
-    if !bounded && args.is_empty() {
-        write!(f, "int")
-    } else {
-        write!(f, "int({})", args.join(", "))
-    }
+    args.extend(ranges.iter().map(ToString::to_string));
+    write!(f, "int({})", args.join(", "))
 }
 
 /// ` (representation X)`, for domains whose attribute list holds nothing else; empty without a
@@ -96,10 +90,10 @@ pub(super) fn representation_attribute(representation: &Option<String>) -> Strin
     }
 }
 
-/// The Essence type-style spelling of an integer domain: `int` or `int(representation order)`.
+/// Print the unrestricted integer type with its representation preference.
 pub(super) fn int_type_string(representation: Option<&str>) -> String {
     match representation {
-        Some(representation) => format!("int(representation {representation})"),
+        Some(representation) => format!("int(representation {representation}, ..)"),
         None => "int".to_string(),
     }
 }

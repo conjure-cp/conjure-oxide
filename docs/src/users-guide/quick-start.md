@@ -97,7 +97,8 @@ find f : function (representation explicit, total) int(1..3) --> int(1..3)
 ```
 
 `int` and `tuple` put the preference first inside their parentheses, because those already hold the
-ranges or the member domains; `int(representation order)` leaves the ranges unbounded. Every other
+ranges or the member domains. Like `int()`, `int(representation order)` is empty. Use
+`int(representation order, ..)` for the unbounded domain, as in `int` or `int(..)`. Every other
 domain keeps it in the attribute list that follows the keyword (`matrix`, `record` and `variant`
 take it as their only attribute). The interactive heuristic (`-hi`) prints each option in this
 syntax, so a choice you make at the prompt can be pasted into the model to make it permanent.
