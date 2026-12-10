@@ -202,7 +202,8 @@ fn canonical_cycles(cycles: &[Vec<Literal>]) -> Vec<Vec<&Literal>> {
     cycles
 }
 
-fn sorted_distinct<T>(items: &[T], cmp: impl Fn(&T, &T) -> Ordering) -> Vec<&T> {
+/// Borrow the distinct entries in the order given by the comparator.
+pub(super) fn sorted_distinct<T>(items: &[T], cmp: impl Fn(&T, &T) -> Ordering) -> Vec<&T> {
     let mut sorted = items.iter().collect_vec();
     sorted.sort_unstable_by(|a, b| cmp(a, b));
     sorted.dedup_by(|a, b| cmp(a, b).is_eq());

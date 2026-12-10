@@ -21,6 +21,7 @@ pub(crate) fn factorial_i32(n: i32) -> Option<i32> {
     (1..=n).try_fold(1_i32, i32::checked_mul)
 }
 
+/// Evaluate a constant set and return its members.
 fn eval_constant_set(expr: &Expr) -> Option<Vec<Lit>> {
     let Lit::AbstractLiteral(AbstractLiteral::Set(values)) = eval_constant(expr)? else {
         return None;
@@ -49,6 +50,25 @@ fn equal_constant_literals(lhs: &Lit, rhs: &Lit) -> Option<bool> {
         }
         _ => None,
     }
+}
+
+/// Look up a member in Essence value order.
+fn sorted_set_contains(members: &[&Lit], value: &Lit) -> bool {
+    members
+        .binary_search_by(|member| member.essence_cmp(value))
+        .is_ok()
+}
+
+/// Check inclusion, counting distinct members for a proper subset.
+fn constant_set_is_subset(lhs: &[Lit], rhs: &[Lit], strict: bool) -> bool {
+    let lhs = super::literals::sorted_distinct(lhs, Lit::essence_cmp);
+    let rhs = super::literals::sorted_distinct(rhs, Lit::essence_cmp);
+    let size_ok = if strict {
+        lhs.len() < rhs.len()
+    } else {
+        lhs.len() <= rhs.len()
+    };
+    size_ok && lhs.iter().all(|member| sorted_set_contains(&rhs, member))
 }
 
 /// Preserve already-distinct literal order; constant duplicates denote the same set member.
@@ -433,127 +453,36 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
         Expr::TypeAnnotation(_, expr, _) | Expr::DomainAnnotation(_, expr, _) => {
             eval_constant(expr)
         }
-        Expr::Supset(_, a, b) => {
-            let (
-                Lit::AbstractLiteral(AbstractLiteral::Set(a)),
-                Lit::AbstractLiteral(AbstractLiteral::Set(b)),
-            ) = (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?)
-            else {
-                return None;
-            };
-
-            let a_set: HashSet<Lit> = a.iter().cloned().collect();
-            let b_set: HashSet<Lit> = b.iter().cloned().collect();
-
-            if a_set.difference(&b_set).count() > 0 {
-                Some(Lit::Bool(a_set.is_superset(&b_set)))
-            } else {
-                Some(Lit::Bool(false))
-            }
+        Expr::Subset(_, a, b)
+        | Expr::SubsetEq(_, a, b)
+        | Expr::Supset(_, b, a)
+        | Expr::SupsetEq(_, b, a) => {
+            let strict = matches!(expr, Expr::Subset(..) | Expr::Supset(..));
+            Some(Lit::Bool(constant_set_is_subset(
+                &eval_constant_set(a)?,
+                &eval_constant_set(b)?,
+                strict,
+            )))
         }
-        Expr::SupsetEq(_, a, b) => {
-            let (
-                Lit::AbstractLiteral(AbstractLiteral::Set(a)),
-                Lit::AbstractLiteral(AbstractLiteral::Set(b)),
-            ) = (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?)
-            else {
-                return None;
-            };
-
-            Some(Lit::Bool(
-                a.iter()
-                    .cloned()
-                    .collect::<HashSet<Lit>>()
-                    .is_superset(&b.iter().cloned().collect::<HashSet<Lit>>()),
-            ))
-        }
-        Expr::Subset(_, a, b) => {
-            let (
-                Lit::AbstractLiteral(AbstractLiteral::Set(a)),
-                Lit::AbstractLiteral(AbstractLiteral::Set(b)),
-            ) = (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?)
-            else {
-                return None;
-            };
-
-            let a_set: HashSet<Lit> = a.iter().cloned().collect();
-            let b_set: HashSet<Lit> = b.iter().cloned().collect();
-
-            if b_set.difference(&a_set).count() > 0 {
-                Some(Lit::Bool(a_set.is_subset(&b_set)))
-            } else {
-                Some(Lit::Bool(false))
-            }
-        }
-        Expr::SubsetEq(_, a, b) => {
-            let (
-                Lit::AbstractLiteral(AbstractLiteral::Set(a)),
-                Lit::AbstractLiteral(AbstractLiteral::Set(b)),
-            ) = (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?)
-            else {
-                return None;
-            };
-
-            Some(Lit::Bool(
-                a.iter()
-                    .cloned()
-                    .collect::<HashSet<Lit>>()
-                    .is_subset(&b.iter().cloned().collect::<HashSet<Lit>>()),
-            ))
-        }
-        Expr::Intersect(_, a, b) => {
-            let (
-                Lit::AbstractLiteral(AbstractLiteral::Set(a)),
-                Lit::AbstractLiteral(AbstractLiteral::Set(b)),
-            ) = (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?)
-            else {
-                return None;
-            };
-
-            let mut res: Vec<Lit> = Vec::new();
-            for lit in a {
-                if b.contains(&lit) && !res.contains(&lit) {
-                    res.push(lit);
-                }
-            }
-            Some(Lit::AbstractLiteral(AbstractLiteral::Set(res)))
-        }
-        Expr::Difference(_, a, b) => {
-            let (
-                Lit::AbstractLiteral(AbstractLiteral::Set(a)),
-                Lit::AbstractLiteral(AbstractLiteral::Set(b)),
-            ) = (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?)
-            else {
-                return None;
-            };
-
-            let mut res: Vec<Lit> = Vec::new();
-            for lit in a {
-                if !b.contains(&lit) && !res.contains(&lit) {
-                    res.push(lit);
-                }
-            }
-            Some(Lit::AbstractLiteral(AbstractLiteral::Set(res)))
+        Expr::Intersect(_, a, b) | Expr::Difference(_, a, b) => {
+            let mut values = eval_constant_set(a)?;
+            let rhs = eval_constant_set(b)?;
+            let members = super::literals::sorted_distinct(&rhs, Lit::essence_cmp);
+            let intersect = matches!(expr, Expr::Intersect(..));
+            values.retain(|value| sorted_set_contains(&members, value) == intersect);
+            Some(normalise_constant_set(Lit::AbstractLiteral(
+                AbstractLiteral::Set(values),
+            )))
         }
         Expr::Union(_, a, b) => {
-            let (
-                Lit::AbstractLiteral(AbstractLiteral::Set(a)),
-                Lit::AbstractLiteral(AbstractLiteral::Set(b)),
-            ) = (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?)
-            else {
-                return None;
-            };
-
-            let mut res: Vec<Lit> = Vec::new();
-            for lit in a {
-                res.push(lit);
-            }
-            for lit in b {
-                if !res.contains(&lit) {
-                    res.push(lit);
-                }
-            }
-            Some(Lit::AbstractLiteral(AbstractLiteral::Set(res)))
+            let mut values = eval_constant_set(a)?;
+            let mut extra = eval_constant_set(b)?;
+            let members = super::literals::sorted_distinct(&values, Lit::essence_cmp);
+            extra.retain(|value| !sorted_set_contains(&members, value));
+            values.extend(extra);
+            Some(normalise_constant_set(Lit::AbstractLiteral(
+                AbstractLiteral::Set(values),
+            )))
         }
         Expr::In(_, a, b) => {
             let member = eval_constant(a)?;

@@ -1,0 +1,258 @@
+Model before rewriting:
+
+letting first be [true,false;int(1..2)]
+letting reordered be [true,false;int(1..2)]
+letting overlapping be [true,false;int(1..2)]
+find difference: bool
+find intersection: bool
+find isSubset: bool
+find matrixEq: bool
+find unionSize: bool
+
+such that
+
+matrixEq = (first = reordered),
+isSubset = ({first} subsetEq {reordered}),
+intersection = (|({first} intersect {overlapping})| = 1),
+difference = (|({first} - {reordered})| = 0),
+unionSize = (|({first} union {overlapping})| = 1)
+
+--
+
+first
+   ~~> select_representation ([("ReprGeneral", 10000)])
+first
+new variables:
+  letting first#components_1 be true
+  letting first#components_2 be false
+
+--
+
+reordered
+   ~~> select_representation ([("ReprGeneral", 10000)])
+reordered
+new variables:
+  letting reordered#components_1 be true
+  letting reordered#components_2 be false
+
+--
+
+first
+   ~~> select_representation ([("ReprGeneral", 10000)])
+first
+
+--
+
+overlapping
+   ~~> select_representation ([("ReprGeneral", 10000)])
+overlapping
+new variables:
+  letting overlapping#components_1 be true
+  letting overlapping#components_2 be false
+
+--
+
+first
+   ~~> select_representation ([("ReprGeneral", 10000)])
+first
+
+--
+
+reordered
+   ~~> select_representation ([("ReprGeneral", 10000)])
+reordered
+
+--
+
+first
+   ~~> select_representation ([("ReprGeneral", 10000)])
+first
+
+--
+
+overlapping
+   ~~> select_representation ([("ReprGeneral", 10000)])
+overlapping
+
+--
+
+({first} subsetEq {reordered})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {reordered} | __0 <- {first} ])
+
+--
+
+[ __0 in {reordered} | __0 <- {first} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {reordered} | __0 : matrix indexed by [int(1..2)] of bool, __0 in {first} ]
+
+--
+
+|({first} intersect {overlapping})|
+   ~~> cardinality_set_expression ([("Base", 8500)])
+sum([ 1 | __0 <- ({first} intersect {overlapping}) ])
+
+--
+
+[ 1 | __0 <- ({first} intersect {overlapping}) ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in ({first} intersect {overlapping}) ]
+
+--
+
+|({first} union {overlapping})|
+   ~~> cardinality_set_expression ([("Base", 8500)])
+sum([ 1 | __0 <- ({first} union {overlapping}) ])
+
+--
+
+[ 1 | __0 <- ({first} union {overlapping}) ]
+   ~~> union_set ([("Base", 8700)])
+flatten([[ 1 | __0 <- {first} ],[ 1 | __0 <- {overlapping}, !(__0 in {first}) ];int(1..)])
+
+--
+
+[ 1 | __0 <- {first} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in {first} ]
+
+--
+
+[ 1 | __0 <- {overlapping}, !(__0 in {first}) ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in {overlapping}, !(__0 in {first}) ]
+
+--
+
+|({first} - {reordered})|
+   ~~> cardinality_set_expression ([("Base", 8500)])
+sum([ 1 | __0 <- ({first} - {reordered}) ])
+
+--
+
+[ 1 | __0 <- ({first} - {reordered}) ]
+   ~~> difference_set ([("Base", 8700)])
+[ 1 | __0 <- {first}, !(__0 in {reordered}) ]
+
+--
+
+[ 1 | __0 <- {first}, !(__0 in {reordered}) ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in {first}, !(__0 in {reordered}) ]
+
+--
+
+isSubset = and([ __0 in {reordered} | __0 : matrix indexed by [int(1..2)] of bool, __0 in {first} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {reordered} | __0 : matrix indexed by [int(1..2)] of bool, __0 in {first} ]), isSubset)
+
+--
+
+intersection = (sum([ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in ({first} intersect {overlapping}) ]) = 1)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(sum([ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in ({first} intersect {overlapping}) ]) = 1, intersection)
+
+--
+
+difference = (sum([ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in {first}, !(__0 in {reordered}) ]) = 0)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(sum([ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in {first}, !(__0 in {reordered}) ]) = 0, difference)
+
+--
+
+unionSize = (sum(flatten([[ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in {first} ],[ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in {overlapping}, !(__0 in {first}) ];int(1..)])) = 1)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(sum(flatten([[ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in {first} ],[ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in {overlapping}, !(__0 in {first}) ];int(1..)])) = 1, unionSize)
+
+--
+
+[ __0 in {reordered} | __0 : matrix indexed by [int(1..2)] of bool, __0 in {first} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[true;int(1..)]
+
+--
+
+[ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in {first}, !(__0 in {reordered}) ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[0;int(1..)]
+
+--
+
+[ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in ({first} intersect {overlapping}) ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[1;int(1..)]
+new variables:
+  findAux __0: matrix indexed by [int(1..2)] of bool
+
+--
+
+[ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in {first} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[1;int(1..)]
+new variables:
+  findAux __1: matrix indexed by [int(1..2)] of bool
+
+--
+
+[ 1 | __0 : matrix indexed by [int(1..2)] of bool, __0 in {overlapping}, !(__0 in {first}) ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[0;int(1..)]
+
+--
+
+matrixEq,
+Reify(true, isSubset),
+Reify(true, intersection),
+Reify(true, difference),
+Reify(sum(flatten([[1;int(1..)],[0;int(1..)];int(1..)])) = 1, unionSize)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+matrixEq,
+Reify(true, isSubset),
+Reify(true, intersection),
+Reify(true, difference),
+Reify(sum(flatten([[1;int(1..)],[0;int(1..)];int(1..)])) = 1, unionSize)
+new variables:
+  findAux __0#components_1: bool
+  findAux __0#components_2: bool
+  findAux __1#components_1: bool
+  findAux __1#components_2: bool
+
+--
+
+flatten([[1;int(1..)],[0;int(1..)];int(1..)])
+   ~~> flatten_matrix_literal ([("Base", 8000)])
+[1,0;int(1..)]
+
+--
+
+Final model:
+
+letting first be [true,false;int(1..2)]
+letting reordered be [true,false;int(1..2)]
+letting overlapping be [true,false;int(1..2)]
+find difference: bool
+find intersection: bool
+find isSubset: bool
+find matrixEq: bool
+find unionSize: bool
+letting first#components_1 be true
+letting first#components_2 be false
+letting reordered#components_1 be true
+letting reordered#components_2 be false
+letting overlapping#components_1 be true
+letting overlapping#components_2 be false
+findAux __0: matrix indexed by [int(1..2)] of bool
+findAux __1: matrix indexed by [int(1..2)] of bool
+findAux __0#components_1: bool
+findAux __0#components_2: bool
+findAux __1#components_1: bool
+findAux __1#components_2: bool
+
+such that
+
+matrixEq,
+Reify(true, isSubset),
+Reify(true, intersection),
+Reify(true, difference),
+Reify(true, unionSize)
+

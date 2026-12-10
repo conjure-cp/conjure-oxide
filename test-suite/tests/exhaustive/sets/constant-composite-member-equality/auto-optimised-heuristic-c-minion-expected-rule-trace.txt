@@ -1,0 +1,60 @@
+Model before rewriting:
+
+letting first be {{1,2}}
+letting reordered be {{2,1}}
+find difference: bool
+find intersection: bool
+find isSubsetEq: bool
+find isSupsetEq: bool
+find properSame: bool
+find properSubset: bool
+find properSupset: bool
+find tupleMember: bool
+find unionSize: bool
+
+such that
+
+intersection = ((first intersect reordered) = first),
+difference = (|(first - reordered)| = 0),
+unionSize = (|(first union reordered)| = 1),
+isSubsetEq = (first subsetEq reordered),
+isSupsetEq = (first supsetEq reordered),
+properSubset = (first subset {{2,1},{3}}),
+properSupset = ({{2,1},{3}} supset first),
+tupleMember = (|({(1,{2,3})} intersect {(1,{3,2})})| = 1),
+properSame = (first subset reordered)
+
+--
+
+properSame = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(properSame,false)
+
+--
+
+Final model:
+
+letting first be {{1,2}}
+letting reordered be {{2,1}}
+find difference: bool
+find intersection: bool
+find isSubsetEq: bool
+find isSupsetEq: bool
+find properSame: bool
+find properSubset: bool
+find properSupset: bool
+find tupleMember: bool
+find unionSize: bool
+
+such that
+
+intersection,
+difference,
+unionSize,
+isSubsetEq,
+isSupsetEq,
+properSubset,
+properSupset,
+tupleMember,
+WatchedLiteral(properSame,false)
+
