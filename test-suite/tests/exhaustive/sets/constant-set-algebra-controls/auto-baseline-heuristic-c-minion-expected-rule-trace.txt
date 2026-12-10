@@ -1,0 +1,50 @@
+Model before rewriting:
+
+letting empty be ({1} - {1})
+find difference: bool
+find disjoint: bool
+find strictEmpty: bool
+find strictSubset: bool
+find strictSupset: bool
+find subsetEmpty: bool
+find unionSize: bool
+
+such that
+
+subsetEmpty = (empty subsetEq empty),
+strictEmpty = (empty subset empty),
+disjoint = (|({1,2} intersect {3})| = 0),
+unionSize = (|({1,2} union {2,3})| = 3),
+difference = (({1,2} - {2}) = {1}),
+strictSubset = ({1,1} subset {1,2}),
+strictSupset = ({1,2} supset {2,2})
+
+--
+
+strictEmpty = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(strictEmpty,false)
+
+--
+
+Final model:
+
+letting empty be ({1} - {1})
+find difference: bool
+find disjoint: bool
+find strictEmpty: bool
+find strictSubset: bool
+find strictSupset: bool
+find subsetEmpty: bool
+find unionSize: bool
+
+such that
+
+subsetEmpty,
+WatchedLiteral(strictEmpty,false),
+disjoint,
+unionSize,
+difference,
+strictSubset,
+strictSupset
+
