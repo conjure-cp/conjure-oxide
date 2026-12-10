@@ -1,0 +1,1393 @@
+Model before rewriting:
+
+letting pairs be relation((1,false),(2,true))
+find r: relation (size 1) of (int(1..2) * bool)
+find i: int(0..2)
+find firstRow: relation  of (bool)
+find row: relation  of (bool)
+find count: int(0..2)
+find different: bool
+find present: bool
+
+such that
+
+row = r(i, _),
+r(1, _) = firstRow,
+count = |r(i, _)|,
+different = (pairs(i, _) != row),
+present = ((true) in r(i, _))
+
+--
+
+row
+   ~~> select_representation ([("ReprGeneral", 10000)])
+row
+new variables:
+  find row#as_set_1: set of tuple (bool)
+
+--
+
+r
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r
+new variables:
+  find r#as_set_1: set (size 1) of tuple (int(1..2), bool)
+
+--
+
+r
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r
+
+--
+
+firstRow
+   ~~> select_representation ([("ReprGeneral", 10000)])
+firstRow
+new variables:
+  find firstRow#as_set_1: set of tuple (bool)
+
+--
+
+r
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r
+
+--
+
+row
+   ~~> select_representation ([("ReprGeneral", 10000)])
+row
+
+--
+
+r
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r
+
+--
+
+row = r(i, _),
+r(1, _) = firstRow,
+count = |r(i, _)|,
+different = (relation((1,false),(2,true))(i, _) != row),
+present = ((true) in r(i, _))
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+row = r(i, _),
+r(1, _) = firstRow,
+count = |r(i, _)|,
+different = (relation((1,false),(2,true))(i, _) != row),
+present = ((true) in r(i, _))
+new variables:
+  find firstRow#as_set_1#occurrence_1: bool
+  find firstRow#as_set_1#occurrence_2: bool
+  find r#as_set_1#explicit_1: matrix indexed by [int(1..1)] of tuple (int(1..2), bool)
+  find row#as_set_1#occurrence_1: bool
+  find row#as_set_1#occurrence_2: bool
+new constraints:
+  and([sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)])
+  or([1 <= 1,SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false);int(1..)])
+  and([sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)])
+
+--
+
+row = r(i, _),
+r(1, _) = firstRow,
+count = |r(i, _)|,
+different = (relation((1,false),(2,true))(i, _) != row),
+present = ((true) in r(i, _)),
+and([sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)]),
+true,
+and([sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)])
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+row = r(i, _),
+r(1, _) = firstRow,
+count = |r(i, _)|,
+different = (relation((1,false),(2,true))(i, _) != row),
+present = ((true) in r(i, _)),
+and([sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)]),
+true,
+and([sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)])
+new variables:
+  find r#as_set_1#explicit_1#components_1: tuple (int(1..2), bool)
+
+--
+
+row = r(i, _),
+r(1, _) = firstRow,
+count = |r(i, _)|,
+different = (relation((1,false),(2,true))(i, _) != row),
+present = ((true) in r(i, _)),
+and([sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)]),
+true,
+and([sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)])
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+row = r(i, _),
+r(1, _) = firstRow,
+count = |r(i, _)|,
+different = (relation((1,false),(2,true))(i, _) != row),
+present = ((true) in r(i, _)),
+and([sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)]),
+true,
+and([sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) >= 0,sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) <= 2;int(1..)])
+new variables:
+  find r#as_set_1#explicit_1#components_1#components_1: int(1..2)
+  find r#as_set_1#explicit_1#components_1#components_2: bool
+
+--
+
+row = r(i, _)
+   ~~> lower_relation_projection ([("Base", 8700)])
+and([((false) in row) = or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]),((true) in row) = or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)])
+
+--
+
+r(1, _) = firstRow
+   ~~> lower_relation_projection ([("Base", 8700)])
+and([((1,false) in r) = ((false) in firstRow),((1,true) in r) = ((true) in firstRow);int(1..)])
+
+--
+
+|r(i, _)|
+   ~~> lower_relation_projection ([("Base", 8700)])
+sum([toInt(or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)])),toInt(or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]));int(1..)])
+
+--
+
+relation((1,false),(2,true))(i, _) != row
+   ~~> lower_relation_projection ([("Base", 8700)])
+!(and([and([1 = i,true;int(1..)]) = ((false) in row),and([2 = i,true;int(1..)]) = ((true) in row);int(1..)]))
+
+--
+
+and([1 = i;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+1 = i
+
+--
+
+and([2 = i;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+2 = i
+
+--
+
+(true) in r(i, _)
+   ~~> lower_relation_projection ([("Base", 8700)])
+or([and([(false) = (true),or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)]),and([(true) = (true),or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+
+--
+
+or([and([or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)])
+
+--
+
+and([or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)])
+
+--
+
+(false) in row
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(false) in row#as_set_1
+
+--
+
+row#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+row#as_set_1
+
+--
+
+(false) in row#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+row#as_set_1#occurrence_1
+
+--
+
+(1,false) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(1,false) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(1,false) in r#as_set_1
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 1,SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false);int(1..)]);int(1..)])
+
+--
+
+r#as_set_1#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1
+
+--
+
+or([and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false);int(1..)])
+
+--
+
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false)
+
+--
+
+(2,false) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(2,false) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(2,false) in r#as_set_1
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 1,SafeIndex(r#as_set_1#explicit_1,[1]) = (2,false);int(1..)]);int(1..)])
+
+--
+
+r#as_set_1#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1
+
+--
+
+or([and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,false);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,false);int(1..)])
+
+--
+
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,false);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(r#as_set_1#explicit_1,[1]) = (2,false)
+
+--
+
+(true) in row
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(true) in row#as_set_1
+
+--
+
+row#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+row#as_set_1
+
+--
+
+(true) in row#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+row#as_set_1#occurrence_2
+
+--
+
+(1,true) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(1,true) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(1,true) in r#as_set_1
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 1,SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)]);int(1..)])
+
+--
+
+r#as_set_1#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1
+
+--
+
+or([and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)])
+
+--
+
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true)
+
+--
+
+(2,true) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(2,true) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(2,true) in r#as_set_1
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 1,SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true);int(1..)]);int(1..)])
+
+--
+
+r#as_set_1#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1
+
+--
+
+or([and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true);int(1..)])
+
+--
+
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true)
+
+--
+
+(1,false) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(1,false) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(1,false) in r#as_set_1
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 1,SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false);int(1..)]);int(1..)])
+
+--
+
+r#as_set_1#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1
+
+--
+
+or([and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false);int(1..)])
+
+--
+
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false)
+
+--
+
+(false) in firstRow
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(false) in firstRow#as_set_1
+
+--
+
+firstRow#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+firstRow#as_set_1
+
+--
+
+(false) in firstRow#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+firstRow#as_set_1#occurrence_1
+
+--
+
+(1,true) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(1,true) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(1,true) in r#as_set_1
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 1,SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)]);int(1..)])
+
+--
+
+r#as_set_1#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1
+
+--
+
+or([and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)])
+
+--
+
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true)
+
+--
+
+(true) in firstRow
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(true) in firstRow#as_set_1
+
+--
+
+firstRow#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+firstRow#as_set_1
+
+--
+
+(true) in firstRow#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+firstRow#as_set_1#occurrence_2
+
+--
+
+(1,false) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(1,false) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(1,false) in r#as_set_1
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 1,SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false);int(1..)]);int(1..)])
+
+--
+
+r#as_set_1#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1
+
+--
+
+or([and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false);int(1..)])
+
+--
+
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(r#as_set_1#explicit_1,[1]) = (1,false)
+
+--
+
+(2,false) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(2,false) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(2,false) in r#as_set_1
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 1,SafeIndex(r#as_set_1#explicit_1,[1]) = (2,false);int(1..)]);int(1..)])
+
+--
+
+r#as_set_1#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1
+
+--
+
+or([and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,false);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,false);int(1..)])
+
+--
+
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,false);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(r#as_set_1#explicit_1,[1]) = (2,false)
+
+--
+
+(1,true) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(1,true) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(1,true) in r#as_set_1
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 1,SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)]);int(1..)])
+
+--
+
+r#as_set_1#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1
+
+--
+
+or([and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)])
+
+--
+
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true)
+
+--
+
+(2,true) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(2,true) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(2,true) in r#as_set_1
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 1,SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true);int(1..)]);int(1..)])
+
+--
+
+r#as_set_1#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1
+
+--
+
+or([and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true);int(1..)])
+
+--
+
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true)
+
+--
+
+(false) in row
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(false) in row#as_set_1
+
+--
+
+row#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+row#as_set_1
+
+--
+
+(false) in row#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+row#as_set_1#occurrence_1
+
+--
+
+(true) in row
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(true) in row#as_set_1
+
+--
+
+row#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+row#as_set_1
+
+--
+
+(true) in row#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+row#as_set_1#occurrence_2
+
+--
+
+(1,true) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(1,true) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(1,true) in r#as_set_1
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 1,SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)]);int(1..)])
+
+--
+
+r#as_set_1#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1
+
+--
+
+or([and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)])
+
+--
+
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(r#as_set_1#explicit_1,[1]) = (1,true)
+
+--
+
+(2,true) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(2,true) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(2,true) in r#as_set_1
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 1,SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true);int(1..)]);int(1..)])
+
+--
+
+r#as_set_1#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1
+
+--
+
+or([and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true);int(1..)])
+
+--
+
+and([SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(r#as_set_1#explicit_1,[1]) = (2,true)
+
+--
+
+!(and([(1 = i) = row#as_set_1#occurrence_1,(2 = i) = row#as_set_1#occurrence_2;int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!((1 = i) = row#as_set_1#occurrence_1),!((2 = i) = row#as_set_1#occurrence_2);int(1..)])
+
+--
+
+!((1 = i) = row#as_set_1#occurrence_1)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+(1 = i) != row#as_set_1#occurrence_1
+
+--
+
+!((2 = i) = row#as_set_1#occurrence_2)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+(2 = i) != row#as_set_1#occurrence_2
+
+--
+
+SafeIndex(r#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1 = (1,false)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)])
+
+--
+
+and([1 = i,and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)])
+
+--
+
+SafeIndex(r#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1 = (2,false)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+and([r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)])
+
+--
+
+and([2 = i,and([r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)])
+
+--
+
+SafeIndex(r#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1 = (1,true)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)])
+
+--
+
+and([1 = i,and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)])
+
+--
+
+SafeIndex(r#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1 = (2,true)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+and([r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)])
+
+--
+
+and([2 = i,and([r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)])
+
+--
+
+SafeIndex(r#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1 = (1,false)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)])
+
+--
+
+SafeIndex(r#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1 = (1,true)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)])
+
+--
+
+SafeIndex(r#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1 = (1,false)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)])
+
+--
+
+and([1 = i,and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)])
+
+--
+
+SafeIndex(r#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1 = (2,false)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+and([r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)])
+
+--
+
+and([2 = i,and([r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)])
+
+--
+
+SafeIndex(r#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1 = (1,true)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)])
+
+--
+
+and([1 = i,and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)])
+
+--
+
+SafeIndex(r#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1 = (2,true)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+and([r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)])
+
+--
+
+and([2 = i,and([r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)])
+
+--
+
+SafeIndex(r#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1 = (1,true)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)])
+
+--
+
+and([1 = i,and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)])
+
+--
+
+SafeIndex(r#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1#explicit_1#components_1
+
+--
+
+r#as_set_1#explicit_1#components_1 = (2,true)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+and([r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)])
+
+--
+
+and([2 = i,and([r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)])
+
+--
+
+count = sum([toInt(or([and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)]),and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)]);int(1..)])),toInt(or([and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]),and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]);int(1..)]));int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([__0, __1], count),SumGeq([__0, __1], count);int(1..)])
+new variables:
+  findAux __0: int(0..1)
+  findAux __1: int(0..1)
+new constraints:
+  __0 =aux toInt(or([and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)]),and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)]);int(1..)]))
+  __1 =aux toInt(or([and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]),and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]);int(1..)]))
+
+--
+
+r#as_set_1#explicit_1#components_1#components_2 = true
+   ~~> bool_atom_eq_true ([("Base", 9000)])
+r#as_set_1#explicit_1#components_1#components_2
+
+--
+
+r#as_set_1#explicit_1#components_1#components_2 = true
+   ~~> bool_atom_eq_true ([("Base", 9000)])
+r#as_set_1#explicit_1#components_1#components_2
+
+--
+
+sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) >= 0
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([row#as_set_1#occurrence_1, row#as_set_1#occurrence_2], 0)
+
+--
+
+sum([toInt(row#as_set_1#occurrence_1),toInt(row#as_set_1#occurrence_2);int(1..)]) <= 2
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumLeq([row#as_set_1#occurrence_1, row#as_set_1#occurrence_2], 2)
+
+--
+
+sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) >= 0
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([firstRow#as_set_1#occurrence_1, firstRow#as_set_1#occurrence_2], 0)
+
+--
+
+sum([toInt(firstRow#as_set_1#occurrence_1),toInt(firstRow#as_set_1#occurrence_2);int(1..)]) <= 2
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumLeq([firstRow#as_set_1#occurrence_1, firstRow#as_set_1#occurrence_2], 2)
+
+--
+
+row#as_set_1#occurrence_1 = or([and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)]),and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)]);int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(or([and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)]),and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)]);int(1..)]), row#as_set_1#occurrence_1)
+
+--
+
+1 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,1)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_2 = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false)
+
+--
+
+2 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,2)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_1 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_2 = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false)
+
+--
+
+row#as_set_1#occurrence_2 = or([and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]),and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]);int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(or([and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]),and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]);int(1..)]), row#as_set_1#occurrence_2)
+
+--
+
+1 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,1)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1)
+
+--
+
+2 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,2)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_1 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2)
+
+--
+
+and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)]) = firstRow#as_set_1#occurrence_1
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = false;int(1..)]), firstRow#as_set_1#occurrence_1)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_2 = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false)
+
+--
+
+and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]) = firstRow#as_set_1#occurrence_2
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]), firstRow#as_set_1#occurrence_2)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1)
+
+--
+
+different = or([(1 = i) != row#as_set_1#occurrence_1,(2 = i) != row#as_set_1#occurrence_2;int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(or([(1 = i) != row#as_set_1#occurrence_1,(2 = i) != row#as_set_1#occurrence_2;int(1..)]), different)
+
+--
+
+1 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,1)
+
+--
+
+2 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,2)
+
+--
+
+present = or([and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]),and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]);int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(or([and([1 = i,r#as_set_1#explicit_1#components_1#components_1 = 1,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]),and([2 = i,r#as_set_1#explicit_1#components_1#components_1 = 2,r#as_set_1#explicit_1#components_1#components_2 = true;int(1..)]);int(1..)]), present)
+
+--
+
+1 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,1)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1)
+
+--
+
+2 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,2)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_1 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2)
+
+--
+
+1 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,1)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_2 = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false)
+
+--
+
+2 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,2)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_1 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_2 = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false)
+
+--
+
+1 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,1)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1)
+
+--
+
+2 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,2)
+
+--
+
+r#as_set_1#explicit_1#components_1#components_1 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2)
+
+--
+
+WatchedLiteral(i,1) != row#as_set_1#occurrence_1
+   ~~> flatten_generic ([("Minion", 4200)])
+__2 != row#as_set_1#occurrence_1
+new variables:
+  findAux __2: bool
+new constraints:
+  __2 =aux WatchedLiteral(i,1)
+
+--
+
+__2 =aux WatchedLiteral(i,1)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(WatchedLiteral(i,1), __2)
+
+--
+
+WatchedLiteral(i,2) != row#as_set_1#occurrence_2
+   ~~> flatten_generic ([("Minion", 4200)])
+__3 != row#as_set_1#occurrence_2
+new variables:
+  findAux __3: bool
+new constraints:
+  __3 =aux WatchedLiteral(i,2)
+
+--
+
+__3 =aux WatchedLiteral(i,2)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(WatchedLiteral(i,2), __3)
+
+--
+
+toInt(or([and([WatchedLiteral(i,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false);int(1..)]),and([WatchedLiteral(i,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false);int(1..)]);int(1..)]))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__4)
+new variables:
+  findAux __4: bool
+new constraints:
+  __4 =aux or([and([WatchedLiteral(i,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false);int(1..)]),and([WatchedLiteral(i,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false);int(1..)]);int(1..)])
+
+--
+
+__4 =aux or([and([WatchedLiteral(i,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false);int(1..)]),and([WatchedLiteral(i,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false);int(1..)]);int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(or([and([WatchedLiteral(i,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false);int(1..)]),and([WatchedLiteral(i,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false);int(1..)]);int(1..)]), __4)
+
+--
+
+toInt(or([and([WatchedLiteral(i,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),r#as_set_1#explicit_1#components_1#components_2;int(1..)]),and([WatchedLiteral(i,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2),r#as_set_1#explicit_1#components_1#components_2;int(1..)]);int(1..)]))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__5)
+new variables:
+  findAux __5: bool
+new constraints:
+  __5 =aux or([and([WatchedLiteral(i,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),r#as_set_1#explicit_1#components_1#components_2;int(1..)]),and([WatchedLiteral(i,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2),r#as_set_1#explicit_1#components_1#components_2;int(1..)]);int(1..)])
+
+--
+
+__5 =aux or([and([WatchedLiteral(i,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),r#as_set_1#explicit_1#components_1#components_2;int(1..)]),and([WatchedLiteral(i,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2),r#as_set_1#explicit_1#components_1#components_2;int(1..)]);int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(or([and([WatchedLiteral(i,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),r#as_set_1#explicit_1#components_1#components_2;int(1..)]),and([WatchedLiteral(i,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2),r#as_set_1#explicit_1#components_1#components_2;int(1..)]);int(1..)]), __5)
+
+--
+
+Final model:
+
+letting pairs be relation((1,false),(2,true))
+find r: relation (size 1) of (int(1..2) * bool)
+find i: int(0..2)
+find firstRow: relation  of (bool)
+find row: relation  of (bool)
+find count: int(0..2)
+find different: bool
+find present: bool
+find row#as_set_1: set (representation occurrence) of tuple (bool)
+find r#as_set_1: set (representation explicit, size 1) of tuple (int(1..2), bool)
+find firstRow#as_set_1: set (representation occurrence) of tuple (bool)
+find row#as_set_1#occurrence_1: bool
+find row#as_set_1#occurrence_2: bool
+find r#as_set_1#explicit_1: matrix indexed by [int(1..1)] of tuple (int(1..2), bool)
+find firstRow#as_set_1#occurrence_1: bool
+find firstRow#as_set_1#occurrence_2: bool
+find r#as_set_1#explicit_1#components_1: tuple (int(1..2), bool)
+find r#as_set_1#explicit_1#components_1#components_1: int(1..2)
+find r#as_set_1#explicit_1#components_1#components_2: bool
+findAux __0: int(0..1)
+findAux __1: int(0..1)
+findAux __2: bool
+findAux __3: bool
+findAux __4: bool
+findAux __5: bool
+
+such that
+
+and([Reify(or([and([WatchedLiteral(i,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false);int(1..)]),and([WatchedLiteral(i,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false);int(1..)]);int(1..)]), row#as_set_1#occurrence_1),Reify(or([and([WatchedLiteral(i,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),r#as_set_1#explicit_1#components_1#components_2;int(1..)]),and([WatchedLiteral(i,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2),r#as_set_1#explicit_1#components_1#components_2;int(1..)]);int(1..)]), row#as_set_1#occurrence_2);int(1..)]),
+and([Reify(and([WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false);int(1..)]), firstRow#as_set_1#occurrence_1),Reify(and([WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),r#as_set_1#explicit_1#components_1#components_2;int(1..)]), firstRow#as_set_1#occurrence_2);int(1..)]),
+and([SumLeq([__0, __1], count),SumGeq([__0, __1], count);int(1..)]),
+Reify(or([__2 != row#as_set_1#occurrence_1,__3 != row#as_set_1#occurrence_2;int(1..)]), different),
+Reify(or([and([WatchedLiteral(i,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),r#as_set_1#explicit_1#components_1#components_2;int(1..)]),and([WatchedLiteral(i,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2),r#as_set_1#explicit_1#components_1#components_2;int(1..)]);int(1..)]), present),
+and([SumGeq([row#as_set_1#occurrence_1, row#as_set_1#occurrence_2], 0),SumLeq([row#as_set_1#occurrence_1, row#as_set_1#occurrence_2], 2);int(1..)]),
+true,
+and([SumGeq([firstRow#as_set_1#occurrence_1, firstRow#as_set_1#occurrence_2], 0),SumLeq([firstRow#as_set_1#occurrence_1, firstRow#as_set_1#occurrence_2], 2);int(1..)]),
+__0 =aux toInt(__4),
+__1 =aux toInt(__5),
+Reify(WatchedLiteral(i,1), __2),
+Reify(WatchedLiteral(i,2), __3),
+Reify(or([and([WatchedLiteral(i,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false);int(1..)]),and([WatchedLiteral(i,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_2,false);int(1..)]);int(1..)]), __4),
+Reify(or([and([WatchedLiteral(i,1),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,1),r#as_set_1#explicit_1#components_1#components_2;int(1..)]),and([WatchedLiteral(i,2),WatchedLiteral(r#as_set_1#explicit_1#components_1#components_1,2),r#as_set_1#explicit_1#components_1#components_2;int(1..)]);int(1..)]), __5)
+
