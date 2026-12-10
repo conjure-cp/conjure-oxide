@@ -415,10 +415,19 @@ fn abstract_literal_children_are_locally_evaluable(lit: &AbstractLiteral<Expr>) 
     }
 }
 
-/// Simplify an expression to a constant if possible
-/// Returns:
-/// `None` if the expression cannot be simplified to a constant (e.g. if it contains a variable)
-/// `Some(Const)` if the expression can be simplified to a constant
+/// Multiply integer factors, allowing a zero after an overflowing intermediate product.
+pub(super) fn checked_integer_product(factors: impl IntoIterator<Item = i32>) -> Option<i32> {
+    let mut product = Some(1_i128);
+    for factor in factors {
+        if factor == 0 {
+            return Some(0);
+        }
+        product = product.and_then(|product| product.checked_mul(i128::from(factor)));
+    }
+    i32::try_from(product?).ok()
+}
+
+/// Evaluate a constant expression when its result can be represented as a literal.
 pub fn eval_constant(expr: &Expr) -> Option<Lit> {
     match expr {
         Expr::TypeAnnotation(_, expr, _) | Expr::DomainAnnotation(_, expr, _) => {
@@ -654,7 +663,7 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
         Expr::UnsafeSlice(_, subject, indices) | Expr::SafeSlice(_, subject, indices) => {
             matrix::slice_literal(&eval_constant(subject)?, indices)
         }
-        Expr::Abs(_, e) => un_op::<i32, i32>(|a| a.abs(), e).map(Lit::Int),
+        Expr::Abs(_, e) => unwrap_expr::<i32>(e)?.checked_abs().map(Lit::Int),
         Expr::Eq(_, a, b) => Some(Lit::Bool(equal_constant_literals(
             &eval_constant(a)?,
             &eval_constant(b)?,
@@ -692,34 +701,36 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
         Expr::CatchUndef(_, a, _) => eval_constant(a),
         Expr::Imply(_, a, b) => bin_op::<bool, bool>(|a, b| !a || b, a, b).map(Lit::Bool),
         Expr::Iff(_, a, b) => bin_op::<bool, bool>(|a, b| a == b, a, b).map(Lit::Bool),
-        Expr::Sum(_, exprs) => vec_lit_op::<i32, i32>(|e| e.iter().sum(), exprs).map(Lit::Int),
+        Expr::Sum(_, exprs) => opt_vec_lit_op::<i32, i32>(
+            |values| i32::try_from(values.into_iter().map(i128::from).sum::<i128>()).ok(),
+            exprs,
+        )
+        .map(Lit::Int),
         Expr::Product(_, exprs) => {
-            vec_lit_op::<i32, i32>(|e| e.iter().product(), exprs).map(Lit::Int)
+            opt_vec_lit_op::<i32, i32>(checked_integer_product, exprs).map(Lit::Int)
         }
         Expr::FlatIneq(_, a, b, c) => {
             let a: i32 = a.try_into().ok()?;
             let b: i32 = b.try_into().ok()?;
             let c: i32 = c.try_into().ok()?;
 
-            Some(Lit::Bool(a <= b + c))
+            Some(Lit::Bool(i64::from(a) <= i64::from(b) + i64::from(c)))
         }
         Expr::FlatSumGeq(_, exprs, a) => {
-            let sum = exprs.iter().try_fold(0, |acc, atom: &Atom| {
-                let n: i32 = atom.try_into().ok()?;
-                let acc = acc + n;
-                Some(acc)
+            let sum = exprs.iter().try_fold(0_i128, |acc, atom: &Atom| {
+                let n = i32::try_from(atom).ok()?;
+                Some(acc + i128::from(n))
             })?;
 
-            Some(Lit::Bool(sum >= a.try_into().ok()?))
+            Some(Lit::Bool(sum >= i128::from(i32::try_from(a).ok()?)))
         }
         Expr::FlatSumLeq(_, exprs, a) => {
-            let sum = exprs.iter().try_fold(0, |acc, atom: &Atom| {
-                let n: i32 = atom.try_into().ok()?;
-                let acc = acc + n;
-                Some(acc)
+            let sum = exprs.iter().try_fold(0_i128, |acc, atom: &Atom| {
+                let n = i32::try_from(atom).ok()?;
+                Some(acc + i128::from(n))
             })?;
 
-            Some(Lit::Bool(sum >= a.try_into().ok()?))
+            Some(Lit::Bool(sum <= i128::from(i32::try_from(a).ok()?)))
         }
         Expr::FlatMinEq(_, vars, result) => {
             let min = vars
@@ -782,13 +793,7 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             let b: i32 = b.try_into().ok()?;
             let c: i32 = c.try_into().ok()?;
 
-            if b == 0 {
-                return None;
-            }
-
-            let a = a as f32;
-            let b = b as f32;
-            let div: i32 = (a / b).floor() as i32;
+            let div = super::floor_div(a, b)?;
             Some(Lit::Bool(div == c))
         }
         Expr::Bubble(_, a, b) => bin_op::<bool, bool>(|a, b| a && b, a, b).map(Lit::Bool),
@@ -850,7 +855,7 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
                 return None;
             }
 
-            Some(Lit::Bool(a ^ b == c))
+            a.checked_pow(b as u32).map(|power| Lit::Bool(power == c))
         }
         Expr::MinionWInSet(_, _, _) => None,
         Expr::MinionWInIntervalSet(_, x, intervals) => {
@@ -923,24 +928,26 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
         Expr::FlatWatchedLiteral(_, _, _) => None,
         Expr::AuxDeclaration(_, _, _) => None,
         Expr::Neg(_, a) => match eval_constant(a.as_ref())? {
-            Lit::Int(a) => Some(Lit::Int(-a)),
+            Lit::Int(a) => a.checked_neg().map(Lit::Int),
             _ => None,
         },
         Expr::Factorial(_, a) => match eval_constant(a.as_ref())? {
             Lit::Int(a) => factorial_i32(a).map(Lit::Int),
             _ => None,
         },
-        Expr::Minus(_, a, b) => bin_op::<i32, i32>(|a, b| a - b, a, b).map(Lit::Int),
+        Expr::Minus(_, a, b) => unwrap_expr::<i32>(a)?
+            .checked_sub(unwrap_expr::<i32>(b)?)
+            .map(Lit::Int),
         Expr::FlatMinusEq(_, a, b) => {
             let a: i32 = a.try_into().ok()?;
             let b: i32 = b.try_into().ok()?;
-            Some(Lit::Bool(a == -b))
+            Some(Lit::Bool(i64::from(a) == -i64::from(b)))
         }
         Expr::FlatProductEq(_, a, b, c) => {
             let a: i32 = a.try_into().ok()?;
             let b: i32 = b.try_into().ok()?;
             let c: i32 = c.try_into().ok()?;
-            Some(Lit::Bool(a * b == c))
+            Some(Lit::Bool(i64::from(a) * i64::from(b) == i64::from(c)))
         }
         Expr::FlatWeightedSumLeq(_, cs, vs, total) => {
             let cs: Vec<i32> = cs
@@ -953,9 +960,11 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
                 .collect::<Option<Vec<i32>>>()?;
             let total: i32 = total.try_into().ok()?;
 
-            let sum: i32 = izip!(cs, vs).fold(0, |acc, (c, v)| acc + (c * v));
+            let sum = izip!(cs, vs)
+                .map(|(c, v)| i128::from(c) * i128::from(v))
+                .sum::<i128>();
 
-            Some(Lit::Bool(sum <= total))
+            Some(Lit::Bool(sum <= i128::from(total)))
         }
         Expr::FlatWeightedSumGeq(_, cs, vs, total) => {
             let cs: Vec<i32> = cs
@@ -968,15 +977,17 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
                 .collect::<Option<Vec<i32>>>()?;
             let total: i32 = total.try_into().ok()?;
 
-            let sum: i32 = izip!(cs, vs).fold(0, |acc, (c, v)| acc + (c * v));
+            let sum = izip!(cs, vs)
+                .map(|(c, v)| i128::from(c) * i128::from(v))
+                .sum::<i128>();
 
-            Some(Lit::Bool(sum >= total))
+            Some(Lit::Bool(sum >= i128::from(total)))
         }
         Expr::FlatAbsEq(_, x, y) => {
             let x: i32 = x.try_into().ok()?;
             let y: i32 = y.try_into().ok()?;
 
-            Some(Lit::Bool(x == y.abs()))
+            Some(Lit::Bool(i64::from(x) == i64::from(y).abs()))
         }
         Expr::UnsafePow(_, a, b) | Expr::SafePow(_, a, b) => {
             let a: &Atom = a.try_into().ok()?;
@@ -986,7 +997,7 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             let b: i32 = b.try_into().ok()?;
 
             if (a != 0 || b != 0) && b >= 0 {
-                Some(Lit::Int(a.pow(b as u32)))
+                a.checked_pow(b as u32).map(Lit::Int)
             } else {
                 None
             }
@@ -1015,13 +1026,13 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
         }
         Expr::PairwiseSum(_, a, b) => {
             match (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?) {
-                (Lit::Int(a_int), Lit::Int(b_int)) => Some(Lit::Int(a_int + b_int)),
+                (Lit::Int(a_int), Lit::Int(b_int)) => a_int.checked_add(b_int).map(Lit::Int),
                 _ => None,
             }
         }
         Expr::PairwiseProduct(_, a, b) => {
             match (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?) {
-                (Lit::Int(a_int), Lit::Int(b_int)) => Some(Lit::Int(a_int * b_int)),
+                (Lit::Int(a_int), Lit::Int(b_int)) => a_int.checked_mul(b_int).map(Lit::Int),
                 _ => None,
             }
         }
@@ -1505,6 +1516,46 @@ mod tests {
 
     fn root(exprs: Vec<Expr>) -> Expr {
         Expr::Root(Metadata::new(), exprs)
+    }
+
+    #[test]
+    fn integer_aggregates_fold_only_representable_results() {
+        let sum = |values| Expr::Sum(Metadata::new(), Moo::new(values));
+        assert_eq!(
+            eval_constant(&sum(matrix_expr![int_lit(i32::MAX), int_lit(1)])),
+            None
+        );
+        assert_eq!(
+            eval_constant(&sum(matrix_expr![
+                int_lit(i32::MAX),
+                int_lit(1),
+                int_lit(-1)
+            ])),
+            Some(Lit::Int(i32::MAX))
+        );
+        assert_eq!(checked_integer_product([65536, 65536]), None);
+        assert_eq!(
+            checked_integer_product([i32::MAX; 6].into_iter().chain([0])),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn flattened_integer_constraints_use_mathematical_arithmetic() {
+        let atom = |value| Atom::Literal(Lit::Int(value));
+        let leq = Expr::FlatSumLeq(
+            Metadata::new(),
+            vec![atom(i32::MAX), atom(1)],
+            atom(i32::MAX),
+        );
+        assert_eq!(eval_constant(&leq), Some(Lit::Bool(false)));
+        let pow = Expr::MinionPow(
+            Metadata::new(),
+            atom(2).into(),
+            atom(3).into(),
+            atom(8).into(),
+        );
+        assert_eq!(eval_constant(&pow), Some(Lit::Bool(true)));
     }
 
     #[test]

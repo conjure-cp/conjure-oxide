@@ -435,6 +435,7 @@ pub fn try_lower_bool_atom_eq_true(expr: &Expr) -> Option<Expr> {
     Some(atom.clone())
 }
 
+/// Simplify the parts of an expression that can be evaluated in this mode.
 fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> ApplicationResult {
     // NOTE: If nothing changes, we must return RuleNotApplicable, or the rewriter will try this
     // rule infinitely!
@@ -570,11 +571,11 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         },
         Expr::Sum(m, vec) => {
             let vec = vec.unwrap_list_cow().ok_or(RuleNotApplicable)?;
-            let mut acc = 0;
+            let mut acc = 0_i128;
             let mut n_consts = 0;
             for expr in vec.iter() {
                 if let Expr::Atomic(_, Atom::Literal(Lit::Int(x))) = expr {
-                    acc += *x;
+                    acc += i128::from(*x);
                     n_consts += 1;
                 }
             }
@@ -583,6 +584,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
                 return Err(RuleNotApplicable);
             }
 
+            let acc = i32::try_from(acc).map_err(|_| RuleNotApplicable)?;
             let mut new_vec: Vec<Expr> = vec
                 .iter()
                 .filter(|expr| !matches!(expr, Expr::Atomic(_, Atom::Literal(Lit::Int(_)))))
@@ -602,15 +604,17 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         }
 
         Expr::Product(m, vec) => {
-            let mut acc = 1;
             let mut n_consts = 0;
             let vec = vec.unwrap_list_cow().ok_or(RuleNotApplicable)?;
-            for expr in vec.iter() {
+            let acc = super::eval::checked_integer_product(vec.iter().filter_map(|expr| {
                 if let Expr::Atomic(_, Atom::Literal(Lit::Int(x))) = expr {
-                    acc *= *x;
                     n_consts += 1;
+                    Some(*x)
+                } else {
+                    None
                 }
-            }
+            }))
+            .ok_or(RuleNotApplicable)?;
 
             if n_consts == 0 {
                 return Err(RuleNotApplicable);
