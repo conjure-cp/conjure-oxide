@@ -690,7 +690,7 @@ impl GroundDomain {
                     .unwrap_or(n);
                 let is_regular = attr.is_regular;
 
-                let partitions = if block_lo > block_hi {
+                let partitions = if n > 0 && block_lo > block_hi {
                     vec![]
                 } else {
                     restricted_partitions(&elements, block_lo, block_hi)
@@ -880,6 +880,9 @@ impl GroundDomain {
             }
             GroundDomain::Partition(attr, inner_domain) => {
                 let n = inner_domain.length()?;
+                if n == 0 {
+                    return Ok(u64::from(attr.num_parts.contains(&0)));
+                }
                 let block_lo = attr.part_len.low().copied().unwrap_or(1).max(1) as u64;
                 let block_hi = attr
                     .part_len
@@ -1592,7 +1595,19 @@ impl GroundDomain {
                 ))
             }
             Literal::AbstractLiteral(AbstractLiteral::Partition(_)) => {
-                todo!("Need to figure out how this is going to work")
+                let mut participants = Vec::new();
+                for literal in literals {
+                    let Literal::AbstractLiteral(AbstractLiteral::Partition(parts)) = literal
+                    else {
+                        return Err(DomainOpError::WrongType);
+                    };
+                    participants.extend(parts.iter().flatten().cloned());
+                }
+                let inner = GroundDomain::from_literal_vec(&participants)?;
+                Ok(GroundDomain::Partition(
+                    PartitionAttr::default(),
+                    Moo::new(inner),
+                ))
             }
             Literal::AbstractLiteral(AbstractLiteral::Permutation(_)) => {
                 todo!("Need to figure out how this is going to work")
