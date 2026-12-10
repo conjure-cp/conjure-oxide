@@ -62,6 +62,12 @@ impl Reference {
         self.ptr.domain()
     }
 
+    /// Infer the domain from the declaration or its constant value, if available.
+    pub fn try_domain_of(&self) -> Option<DomainPtr> {
+        self.domain()
+            .or_else(|| self.resolve_constant().map(|literal| literal.domain_of()))
+    }
+
     pub fn resolved_domain(&self) -> Option<Moo<GroundDomain>> {
         self.domain()?.resolve().ok()
     }
@@ -350,15 +356,12 @@ impl CategoryOf for Reference {
 
 impl HasDomain for Reference {
     fn domain_of(&self) -> DomainPtr {
-        self.ptr
-            .domain()
-            .or_else(|| self.resolve_constant().map(|literal| literal.domain_of()))
-            .unwrap_or_else(|| {
-                bug!(
-                    "reference ({name}) should have a domain",
-                    name = self.ptr.name()
-                )
-            })
+        self.try_domain_of().unwrap_or_else(|| {
+            bug!(
+                "reference ({name}) should have a domain",
+                name = self.ptr.name()
+            )
+        })
     }
 }
 

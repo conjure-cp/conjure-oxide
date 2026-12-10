@@ -926,7 +926,8 @@ impl Expression {
                 }
             }
             Expression::InDomain(_, _, _) => Some(Domain::bool()),
-            Expression::Atomic(_, atom) => Some(atom.domain_of()),
+            Expression::Atomic(_, Atom::Reference(reference)) => reference.try_domain_of(),
+            Expression::Atomic(_, Atom::Literal(literal)) => Some(literal.domain_of()),
             Expression::TypeAnnotation(_, expr, _) => expr.domain_of(),
             Expression::DomainAnnotation(_, _, domain) => Some(domain.clone()),
             Expression::Sum(_, e) => sum_domain_of_child(e).or_else(|| {
@@ -1842,10 +1843,14 @@ impl Expression {
 
     /// [`Typeable::return_type`], where the type can be worked out.
     ///
-    /// `return_type` panics for a reference whose declaration has no domain yet -- a value letting
-    /// whose body is not yet a constant, say. Parsers cannot rule those out while building the
-    /// model, so they ask this instead and read `None` as "unknown".
+    /// A reference can have a known type before its domain has been inferred.
+    /// For compound expressions, defer inference if any reference has no domain yet.
     pub fn try_return_type(&self) -> Option<ReturnType> {
+        if matches!(self, Expression::Atomic(_, Atom::Reference(_))) {
+            let ty = self.return_type();
+            return (ty != ReturnType::Unknown).then_some(ty);
+        }
+
         let has_untyped_reference = self.any_expression(|expr| {
             matches!(expr, Expression::Atomic(_, Atom::Reference(reference))
                 if reference.domain().is_none())
@@ -2546,7 +2551,12 @@ impl Typeable for Expression {
             Expression::DominanceRelation(_, _) => ReturnType::Bool,
             Expression::FromSolution(_, expr) => expr.return_type(),
             Expression::Metavar(_, _) => ReturnType::Unknown,
-            Expression::Atomic(_, atom) => atom.return_type(),
+            Expression::Atomic(_, Atom::Reference(reference)) => reference
+                .try_domain_of()
+                .map(|domain| domain.return_type())
+                .or_else(|| reference.with_resolved_expression(|body| body.return_type()))
+                .unwrap_or(ReturnType::Unknown),
+            Expression::Atomic(_, Atom::Literal(literal)) => literal.return_type(),
             Expression::TypeAnnotation(_, _, domain) => domain.return_type(),
             Expression::DomainAnnotation(_, _, domain) => domain.return_type(),
             Expression::Abs(_, _) => ReturnType::Int,
