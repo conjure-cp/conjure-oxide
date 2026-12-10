@@ -47,9 +47,9 @@ fn lower_relation_projection(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
         Expr::Eq(_, a, b) | Expr::Neq(_, a, b)
             if is_symbolic_projection(a) || is_symbolic_projection(b) =>
         {
-            let rows = relation_rows(a, &[])?
+            let rows = relation_rows(a)?
                 .into_iter()
-                .merge_join_by(relation_rows(b, &[])?, |a, b| a.0.essence_cmp(&b.0));
+                .merge_join_by(relation_rows(b)?, |a, b| a.0.essence_cmp(&b.0));
             let equalities = rows
                 .map(|row| match row {
                     EitherOrBoth::Both((_, left), (_, right)) => essence_expr!(&left = &right),
@@ -66,14 +66,14 @@ fn lower_relation_projection(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
             }
         }
         Expr::Card(_, relation) if is_symbolic_projection(relation) => {
-            let counts = relation_rows(relation, &[])?
+            let counts = relation_rows(relation)?
                 .into_iter()
                 .map(|(_, present)| Expr::ToInt(Metadata::new(), Moo::new(present)))
                 .collect_vec();
             Expr::Sum(Metadata::new(), Moo::new(into_matrix_expr![counts]))
         }
         Expr::In(_, member, relation) if is_symbolic_projection(relation) => {
-            let alternatives = relation_rows(relation, &[])?
+            let alternatives = relation_rows(relation)?
                 .into_iter()
                 .map(|(row, present)| {
                     let row = Expr::from(row);
@@ -95,27 +95,35 @@ fn lower_relation_projection(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
 
 type Rows = Vec<(Literal, Expr)>;
 
-/// Return each possible tuple once, in Essence order, with the condition for its membership.
-fn relation_rows(relation: &Expr, fixed: &[Option<Literal>]) -> Result<Rows, ApplicationError> {
-    if let Expr::Atomic(_, Atom::Reference(reference)) = relation
-        && let Some(body) = reference.ptr().as_value_letting()
-    {
-        return relation_rows(&body, fixed);
-    }
-    let mut rows = if let Some(Literal::AbstractLiteral(AbstractLiteral::Relation(rows))) =
-        eval_constant(relation)
-    {
-        rows.into_iter()
-            .map(|row| (Literal::from(AbstractLiteral::Tuple(row)), Expr::from(true)))
-            .collect_vec()
-    } else if let Expr::RelationProj(_, source, pattern) = relation
-        && pattern.iter().any(Option::is_none)
-    {
-        projected_rows(source, pattern)?
-    } else {
-        reference_rows(relation, fixed)?
-    };
+/// Candidate rows may still contain decision expressions in their retained columns.
+type CandidateRows = Vec<(Vec<Expr>, Expr)>;
 
+/// Return each distinct tuple with the condition for its membership, in Essence order.
+fn relation_rows(relation: &Expr) -> Result<Rows, ApplicationError> {
+    let mut rows = Vec::new();
+    for (fields, present) in candidate_rows(relation, &[])? {
+        let choices = fields
+            .iter()
+            .map(|field| {
+                if let Some(value) = eval_constant(field) {
+                    return Ok(vec![(value, None)]);
+                }
+                let domain = field.domain_of().ok_or(RuleNotApplicable)?;
+                let values = domain.values().map_err(|_| RuleNotApplicable)?;
+                Ok(values
+                    .map(|value| {
+                        let literal = Expr::from(value.clone());
+                        (value, Some(essence_expr!(&field = &literal)))
+                    })
+                    .collect_vec())
+            })
+            .collect::<Result<Vec<_>, ApplicationError>>()?;
+        for tuple in choices.into_iter().multi_cartesian_product() {
+            let (fields, guards): (Vec<_>, Vec<_>) = tuple.into_iter().unzip();
+            let guard = guarded_row(present.clone(), guards.into_iter().flatten().collect());
+            rows.push((Literal::from(AbstractLiteral::Tuple(fields)), guard));
+        }
+    }
     rows.sort_by(|a, b| a.0.essence_cmp(&b.0));
     Ok(rows
         .chunk_by(|a, b| a.0.essence_cmp(&b.0).is_eq())
@@ -135,8 +143,53 @@ fn relation_rows(relation: &Expr, fixed: &[Option<Literal>]) -> Result<Rows, App
         .collect())
 }
 
+/// Read source rows before enumerating values, so fixed fields can be compared directly.
+fn candidate_rows(
+    relation: &Expr,
+    fixed: &[Option<Literal>],
+) -> Result<CandidateRows, ApplicationError> {
+    if let Expr::Atomic(_, Atom::Reference(reference)) = relation
+        && let Some(body) = reference.ptr().as_value_letting()
+    {
+        return candidate_rows(&body, fixed);
+    }
+    if let Some(Literal::AbstractLiteral(AbstractLiteral::Relation(rows))) = eval_constant(relation)
+    {
+        return Ok(rows
+            .into_iter()
+            .map(|row| (row.into_iter().map(Expr::from).collect(), Expr::from(true)))
+            .collect());
+    }
+    match relation {
+        Expr::AbstractLiteral(_, AbstractLiteral::Relation(rows))
+            if matches!(relation.definedness(), Definedness::Total) =>
+        {
+            Ok(rows
+                .iter()
+                .map(|row| (row.clone(), Expr::from(true)))
+                .collect())
+        }
+        Expr::RelationProj(_, source, pattern) if pattern.iter().any(Option::is_none) => {
+            projected_rows(source, pattern)
+        }
+        _ => reference_rows(relation, fixed),
+    }
+}
+
+/// A row survives when it is present in the source and all its field comparisons hold.
+fn guarded_row(present: Expr, mut conditions: Vec<Expr>) -> Expr {
+    if conditions.is_empty() {
+        return present;
+    }
+    conditions.push(present);
+    Expr::And(Metadata::new(), Moo::new(into_matrix_expr![conditions]))
+}
+
 /// Retain the wildcard fields of each row that matches the fixed arguments.
-fn projected_rows(source: &Expr, pattern: &[Option<Expr>]) -> Result<Rows, ApplicationError> {
+fn projected_rows(
+    source: &Expr,
+    pattern: &[Option<Expr>],
+) -> Result<CandidateRows, ApplicationError> {
     if pattern
         .iter()
         .flatten()
@@ -149,39 +202,37 @@ fn projected_rows(source: &Expr, pattern: &[Option<Expr>]) -> Result<Rows, Appli
         .map(|key| key.as_ref().and_then(eval_constant))
         .collect_vec();
     let mut rows = Vec::new();
-    'row: for (tuple, present) in relation_rows(source, &fixed)? {
-        let Literal::AbstractLiteral(AbstractLiteral::Tuple(fields)) = tuple else {
-            return Err(RuleNotApplicable);
-        };
+    'row: for (fields, present) in candidate_rows(source, &fixed)? {
         if fields.len() != pattern.len() {
             return Err(RuleNotApplicable);
         }
         let mut retained = Vec::new();
         let mut conditions = Vec::new();
         for ((field, key), constant) in fields.into_iter().zip(pattern).zip(&fixed) {
-            match (key, constant) {
-                (None, _) => retained.push(field),
-                (_, Some(value)) if !field.essence_cmp(value).is_eq() => continue 'row,
-                (_, Some(_)) => (),
-                (Some(key), None) => {
-                    let field = Expr::from(field);
+            if let Some(key) = key {
+                if let Some(constant) = constant
+                    && let Some(value) = eval_constant(&field)
+                {
+                    if !value.essence_cmp(constant).is_eq() {
+                        continue 'row;
+                    }
+                } else {
                     conditions.push(essence_expr!(&field = &key));
                 }
+            } else {
+                retained.push(field);
             }
         }
-        let present = if conditions.is_empty() {
-            present
-        } else {
-            conditions.push(present);
-            Expr::And(Metadata::new(), Moo::new(into_matrix_expr![conditions]))
-        };
-        rows.push((Literal::from(AbstractLiteral::Tuple(retained)), present));
+        rows.push((retained, guarded_row(present, conditions)));
     }
     Ok(rows)
 }
 
 /// Enumerate tuples of a decision relation, restricting constant columns before taking the product.
-fn reference_rows(relation: &Expr, fixed: &[Option<Literal>]) -> Result<Rows, ApplicationError> {
+fn reference_rows(
+    relation: &Expr,
+    fixed: &[Option<Literal>],
+) -> Result<CandidateRows, ApplicationError> {
     let Expr::Atomic(_, Atom::Reference(_)) = relation else {
         return Err(RuleNotApplicable);
     };
@@ -209,13 +260,13 @@ fn reference_rows(relation: &Expr, fixed: &[Option<Literal>]) -> Result<Rows, Ap
         .into_iter()
         .multi_cartesian_product()
         .map(|fields| {
-            let tuple = Literal::from(AbstractLiteral::Tuple(fields));
+            let tuple = Literal::from(AbstractLiteral::Tuple(fields.clone()));
             let present = Expr::In(
                 Metadata::new(),
-                Moo::new(Expr::from(tuple.clone())),
+                Moo::new(Expr::from(tuple)),
                 Moo::new(relation.clone()),
             );
-            (tuple, present)
+            (fields.into_iter().map(Expr::from).collect(), present)
         })
         .collect())
 }

@@ -503,11 +503,9 @@ module.exports = grammar ({
       ")"
     ),
 
-    // Function or sequence application, e.g. `f(1)` or `horizontalLocs[row](index)`. This is
-    // sugar for `image(f, x)`, and is parsed into the same node. Several arguments make a tuple,
-    // so `f(1, 2)` and `f((1, 2))` mean the same thing.
+    // The target type distinguishes function and sequence lookup from relation membership or projection.
     apply_expr: $ => prec.left(seq(
-      field("function", choice($.identifier, $.index_or_slice, $.apply_expr)),
+      field("function", choice($.identifier, $.index_or_slice, $.apply_expr, $.relation_literal)),
       "(",
       commaSep1(field("argument", choice($.arithmetic_expr, $.atom))),
       ")"
