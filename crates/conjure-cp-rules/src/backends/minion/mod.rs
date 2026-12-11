@@ -2464,34 +2464,40 @@ fn introduce_element_from_index(expr: &Expr, symtab: &SymbolTable) -> Applicatio
         }
     };
 
-    // A safe lookup must admit a value even outside the axis. The surrounding
-    // bubble decides whether that value is observed (e.g. under catchUndef).
-    let last = i32::try_from(list.len()).map_err(|_| RuleNotApplicable)?;
-    if last == 0 {
-        return Err(RuleNotApplicable);
-    }
-    let mut position: Expr = index.into();
-    let domain = position
-        .domain_of()
-        .and_then(|domain| domain.resolve().ok());
-    let (low, high) = match domain.as_deref() {
-        Some(GroundDomain::Int(ranges, _)) => (
-            Range::low_of(ranges).copied(),
-            Range::high_of(ranges).copied(),
-        ),
-        Some(GroundDomain::Bool) => (Some(0), Some(1)),
-        _ => (None, None),
+    // A bare Boolean lookup is already a predicate: element evaluates to false
+    // outside the axis. A value definition must still admit an auxiliary value.
+    let index = if matches!(expr, Expr::SafeIndex(..)) {
+        index
+    } else {
+        // A safe lookup must admit a value even outside the axis. The surrounding
+        // bubble decides whether that value is observed (e.g. under catchUndef).
+        let last = i32::try_from(list.len()).map_err(|_| RuleNotApplicable)?;
+        if last == 0 {
+            return Err(RuleNotApplicable);
+        }
+        let mut position: Expr = index.into();
+        let domain = position
+            .domain_of()
+            .and_then(|domain| domain.resolve().ok());
+        let (low, high) = match domain.as_deref() {
+            Some(GroundDomain::Int(ranges, _)) => (
+                Range::low_of(ranges).copied(),
+                Range::high_of(ranges).copied(),
+            ),
+            Some(GroundDomain::Bool) => (Some(0), Some(1)),
+            _ => (None, None),
+        };
+        if low.is_none_or(|low| low < 1) {
+            position = Expr::Max(Metadata::new(), Moo::new(matrix_expr![position, 1.into()]));
+        }
+        if high.is_none_or(|high| high > last) {
+            position = Expr::Min(
+                Metadata::new(),
+                Moo::new(matrix_expr![position, last.into()]),
+            );
+        }
+        flatten_expression_to_atom(position, &mut symtab, &mut top_level_exprs)?
     };
-    if low.is_none_or(|low| low < 1) {
-        position = Expr::Max(Metadata::new(), Moo::new(matrix_expr![position, 1.into()]));
-    }
-    if high.is_none_or(|high| high > last) {
-        position = Expr::Min(
-            Metadata::new(),
-            Moo::new(matrix_expr![position, last.into()]),
-        );
-    }
-    let index = flatten_expression_to_atom(position, &mut symtab, &mut top_level_exprs)?;
 
     let mut atom_list = vec![];
 
