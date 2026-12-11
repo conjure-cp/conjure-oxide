@@ -1,3 +1,4 @@
+use crate::shared::utils::{as_eq_or_neq, eq_or_neq};
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationKind, Domain, Expression as Expr, Literal, Metadata, Moo,
     PartialityAttr, Range, Reference, SymbolTable,
@@ -5,6 +6,57 @@ use conjure_cp::ast::{
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
+
+/// Compare function literals by their sets of key-image pairs.
+#[register_rule("Base", 8700, [Eq, Neq])]
+fn compare_function_literals(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let (lhs, rhs, neq) = as_eq_or_neq(expr)?;
+    let mut guards = Vec::new();
+    let lhs = function_literal_graph(lhs, &mut guards).ok_or(RuleNotApplicable)?;
+    let rhs = function_literal_graph(rhs, &mut guards).ok_or(RuleNotApplicable)?;
+    let comparison = eq_or_neq(neq, lhs, rhs);
+    if guards.is_empty() {
+        return Ok(RuleEffect::pure(comparison));
+    }
+    let defined = Expr::And(
+        Metadata::new(),
+        Moo::new(conjure_cp::into_matrix_expr![guards]),
+    );
+    Ok(RuleEffect::pure(Expr::Bubble(
+        Metadata::new(),
+        Moo::new(comparison),
+        Moo::new(defined),
+    )))
+}
+
+/// The graph of a function literal contains one row per mapping.
+fn function_literal_graph(function: &Expr, guards: &mut Vec<Expr>) -> Option<Expr> {
+    match function {
+        Expr::AbstractLiteral(_, AbstractLiteral::Function(entries)) => {
+            guards.extend(conjure_cp::ast::eval::function_literal_guards(entries));
+            let rows = entries
+                .iter()
+                .map(|(key, image)| vec![key.clone(), image.clone()])
+                .collect();
+            Some(AbstractLiteral::Relation(rows).into())
+        }
+        Expr::Atomic(
+            _,
+            Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Function(entries))),
+        ) => {
+            let rows = entries
+                .iter()
+                .map(|(key, image)| vec![key.clone(), image.clone()])
+                .collect();
+            Some(Literal::from(AbstractLiteral::Relation(rows)).into())
+        }
+        Expr::Atomic(_, Atom::Reference(reference)) => {
+            let body = reference.ptr().as_value_letting()?;
+            function_literal_graph(&body, guards)
+        }
+        _ => None,
+    }
+}
 
 /// A total function defines every element of its argument domain, independently of its values
 /// and of the representation chosen for it.

@@ -9,6 +9,7 @@ pub use as_set::RelationAsSet;
 pub use occurrence::RelationOccurrence;
 pub use packed::RelationPacked;
 
+use crate::shared::utils::{as_eq_or_neq, eq_or_neq};
 use conjure_cp::{
     ast::{AbstractLiteral, Atom, Expression as Expr, Literal, Moo, SymbolTable},
     rule_engine::{
@@ -28,6 +29,15 @@ fn membership_in_relation_literal(expr: &Expr, _: &SymbolTable) -> ApplicationRe
         member.clone(),
         Moo::new(set),
     )))
+}
+
+/// Compare relation literals as sets of rows.
+#[register_rule("Base", 8700, [Eq, Neq])]
+fn compare_relation_literals(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let (lhs, rhs, neq) = as_eq_or_neq(expr)?;
+    let lhs = relation_literal_as_set(lhs).ok_or(RuleNotApplicable)?;
+    let rhs = relation_literal_as_set(rhs).ok_or(RuleNotApplicable)?;
+    Ok(RuleEffect::pure(eq_or_neq(neq, lhs, rhs)))
 }
 
 /// View a relation literal as a set of tuples, including rows with decision fields.
