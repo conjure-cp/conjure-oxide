@@ -286,7 +286,23 @@ where
 
         // Exponentiation has no bit-vector counterpart in Z3, so this one stays integer-only.
         Expression::SafePow(_, a, b) => {
-            binary_op(store, lettings, a, b, |a: Int, b: Int| a.power(b))
+            let mut integer = |operand: &Expression| {
+                coerce_to(expr_to_ast(store, lettings, operand)?, Some(IntTheory::Lia))
+                    .as_int()
+                    .ok_or_else(|| {
+                        SolverError::ModelInvalid(format!("expected an integer operand: {operand}"))
+                    })
+            };
+            let base = integer(a)?;
+            let exponent = integer(b)?;
+            let power: Dynamic = base.power(&exponent).into();
+            // Older Z3 versions give integer exponentiation a real result sort.
+            let value = power
+                .as_int()
+                .or_else(|| power.as_real().map(|r| r.to_int()))
+                .expect("integer exponentiation has an arithmetic result");
+            let valid = Bool::and(&[exponent.ge(0), Bool::or(&[base.ne(0), exponent.ne(0)])]);
+            Ok(valid.ite(&value, &Int::from(0)).into())
         }
 
         // === Expressions involving matrices ===
@@ -532,6 +548,12 @@ fn bv_bounds(
                 if lo < 0 { lo.checked_add(1)? } else { 0 },
                 if hi > 0 { hi.checked_sub(1)? } else { 0 },
             ))
+        }
+        Expression::SafePow(_, base, exponent) => {
+            bv_bounds(base, aliases)?;
+            bv_bounds(exponent, aliases)?;
+            let (lo, hi) = finite_bv_domain_bounds(expr.domain_of()?)?;
+            Some((lo.min(0), hi.max(0)))
         }
         Expression::ToInt(..) => Some((0, 1)),
         Expression::Atomic(..) => finite_bv_domain_bounds(expr.domain_of()?),
