@@ -26,6 +26,8 @@ if [ "$#" -ne 0 ]; then
   exit 2
 fi
 
+# Coverage uses nightly, including Cargo commands launched by the test tools.
+export RUSTUP_TOOLCHAIN=nightly
 
 if ! command -v rustup &> /dev/null 
 then
@@ -52,11 +54,7 @@ fi
 
 # Allow the script to be invoked from any working directory.
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-
-# Setup - enter rust project
-cargo locate-project &>/dev/null || { echo_err "Cannot find a rust project"; usage; exit 1; }
-
-PROJECT_ROOT=$(dirname $(cargo locate-project | jq -r .root 2> /dev/null))
+PROJECT_ROOT=$(pwd -P)
 if [ "$BRANCH_COVERAGE" = 1 ]; then
   BRANCH_REPORT_DIR="$PROJECT_ROOT/target/branch-coverage"
   TARGET_DIR="$BRANCH_REPORT_DIR/build"
@@ -64,8 +62,6 @@ if [ "$BRANCH_COVERAGE" = 1 ]; then
 else
   TARGET_DIR=$(set -o pipefail; cargo metadata --no-deps --format-version 1 | jq -er .target_directory)
 fi
-
-cd "$PROJECT_ROOT"
 
 export CARGO_INCREMENTAL=0
 if [ "$BRANCH_COVERAGE" = 1 ]; then
