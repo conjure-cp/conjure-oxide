@@ -38,7 +38,7 @@ def lcov(text, hit_tag="LH:", found_tag="LF:"):
 
 def coverage_cell(counts):
     hits, found, pct = counts
-    return f"{pct:.2f}% ({hits}/{found})" if found else "—"
+    return f"({hits}/{found}) {pct:.2f}%" if found else "—"
 
 
 def coverage_row(label, main, pr):
