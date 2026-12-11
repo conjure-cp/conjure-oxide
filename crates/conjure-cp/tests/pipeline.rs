@@ -46,7 +46,9 @@ fn minion_compiles_and_solves_source_and_parameters_in_memory() {
 
 #[test]
 fn minion_gcc_options_select_the_propagator_and_preserve_solutions() {
-    let source = "find x, y : int(0..1) such that gcc([x,y], [0,1], [1,1])";
+    let source = "find x, y : int(0..1)
+                  find zeros : int(0..2)
+                  such that gcc([x,y], [0,1], [zeros,1])";
     for (gcc, constraint) in [(MinionGcc::Gcc, "gcc("), (MinionGcc::GccWeak, "gccweak(")] {
         for level in [
             MinionPreprocessingLevel::Gac,
@@ -77,6 +79,7 @@ fn minion_gcc_options_select_the_propagator_and_preserve_solutions() {
                 assert!(solutions.contains(&BTreeMap::from([
                     (Name::user("x"), Literal::Int(x)),
                     (Name::user("y"), Literal::Int(y)),
+                    (Name::user("zeros"), Literal::Int(1)),
                 ])));
             }
         }

@@ -62,8 +62,8 @@ selects `"GAC"` (the default), `"SACBounds_limit"`, or `"None"`. The CLI accepts
 values with `--minion-gcc` and `--minion-preprocessing-level`. Each Minion run records
 both settings in its stats.
 
-The Minion bundled with `minion-sys 0.1.3` (revision `e29bf28c`) can report an invalid
-solution for `gccweak` with variable occurrence counts.
+Oxide pins Minion at `a3e3d670` for the [`gccweak` occurrence-count fix](https://github.com/minion/minion/pull/73).
+The published `minion-sys 0.1.3` (revision `e29bf28c`) can report an invalid solution here.
 Save this as `gccweak.minion` and run `minion -findallsols -preprocess GAC gccweak.minion`
 with that revision:
 
