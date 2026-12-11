@@ -2471,12 +2471,21 @@ fn introduce_element_from_index(expr: &Expr, symtab: &SymbolTable) -> Applicatio
         return Err(RuleNotApplicable);
     }
     let mut position: Expr = index.into();
-    let domain = position.domain_of().ok_or(RuleNotApplicable)?;
-    let ranges = domain.as_int_ground().ok_or(RuleNotApplicable)?;
-    if Range::low_of(ranges).is_none_or(|low| *low < 1) {
+    let domain = position
+        .domain_of()
+        .and_then(|domain| domain.resolve().ok());
+    let (low, high) = match domain.as_deref() {
+        Some(GroundDomain::Int(ranges, _)) => (
+            Range::low_of(ranges).copied(),
+            Range::high_of(ranges).copied(),
+        ),
+        Some(GroundDomain::Bool) => (Some(0), Some(1)),
+        _ => (None, None),
+    };
+    if low.is_none_or(|low| low < 1) {
         position = Expr::Max(Metadata::new(), Moo::new(matrix_expr![position, 1.into()]));
     }
-    if Range::high_of(ranges).is_none_or(|high| *high > last) {
+    if high.is_none_or(|high| high > last) {
         position = Expr::Min(
             Metadata::new(),
             Moo::new(matrix_expr![position, last.into()]),
