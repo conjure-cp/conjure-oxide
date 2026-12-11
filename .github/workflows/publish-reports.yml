@@ -70,15 +70,10 @@ jobs:
 
     - name: Publish report
       if: steps.target.outputs.folder
-      uses: JamesIves/github-pages-deploy-action@v4
+      uses: ./.github/actions/update-reports
       with:
-        repository-name: conjure-cp/conjure-oxide-reports
-        branch: main
-        token: ${{ steps.reports-token.outputs.token }}
-        folder: deploy
-        target-folder: ${{ steps.target.outputs.folder }}
-        commit-message: "Actions: Publish ${{ steps.target.outputs.folder }}"
-        force: false
+        reports-token: ${{ steps.reports-token.outputs.token }}
+        folder: ${{ steps.target.outputs.folder }}
 
     - name: Prepare PR comment
       if: steps.target.outputs.pr
