@@ -35,6 +35,11 @@ against main. The changed-line report is
 available alongside the branch report when `diff-cover` is installed. The PR
 comment also shows how many branch outcomes on added or modified lines were taken.
 
+The RustDoc diff percentage counts documented items among the source-defined
+public items touched by the PR. Changes to an item's declaration, body, or
+attached documentation count, including removal of its documentation. A change to
+a member counts that member. Trait implementations inherit the trait's documentation.
+
 ## How to Improve
 There are numerous way of improving our current code coverage. Below are some some considerations.
 

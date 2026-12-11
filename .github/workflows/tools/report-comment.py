@@ -65,15 +65,14 @@ def changed_line_summary(folder, url):
     return "Line coverage: unavailable"
 
 
-def changed_branch_summary(folder):
-    label = "Branch coverage"
+def changed_count_summary(path, label, empty):
     try:
-        data = json.loads((folder / "diff-branch-coverage.json").read_text())
+        data = json.loads(path.read_text())
         covered, total = int(data["covered"]), int(data["total"])
     except (FileNotFoundError, KeyError, ValueError, TypeError):
         return f"{label}: unavailable"
     if total == 0:
-        return f"{label}: no branches measured"
+        return f"{label}: {empty}"
     return f"{label}: {percent(covered, total):.2f}% ({covered}/{total})"
 
 
@@ -94,6 +93,7 @@ def code_section(folder, url):
             main_branches = None
             baseline_note = f"Main baseline uses a different coverage tool · {link}"
 
+    branches = changed_count_summary(folder / "diff-branch-coverage.json", "Branch coverage", "no branches measured")
     return [
         "## Code Coverage",
         "",
@@ -104,7 +104,7 @@ def code_section(folder, url):
         "### Focusing only on the changed lines",
         "",
         f"- {changed_line_summary(folder, url)}",
-        f"- {changed_branch_summary(folder)}",
+        f"- {branches}",
         "",
         f"[Full report]({url}/index.html) · {baseline_note}",
     ]
@@ -123,11 +123,16 @@ def docs_section(folder, url):
     docs = doc_counts((folder / "index.md").read_text())
     baseline, link = main_baseline("coverage-docs", "index.md")
     main_docs = doc_counts(baseline) if baseline is not None else None
+    changed = changed_count_summary(folder / "diff-doc-coverage.json", "Documented items", "no changed items measured")
     return [
         "## RustDoc Coverage",
         "",
         *TABLE_HEADER,
         coverage_row("Documented items", main_docs, docs),
+        "",
+        "### Focusing only on the changed items",
+        "",
+        f"- {changed}",
         "",
         f"[Full report]({url}/index.html) · {link or 'Main baseline unavailable'}",
     ]
