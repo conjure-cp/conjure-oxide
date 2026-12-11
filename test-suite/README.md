@@ -56,6 +56,31 @@ checks; it retains recording of counts for inspection.
 Solution comparisons remain enabled at every trace level. SAT fixtures with many expanded
 configurations use aggregate tracing to limit snapshot size and recording overhead.
 
+Minion fixtures accept two top-level settings. `minion-gcc` selects the propagator for
+Essence `gcc` constraints (`"gcc"`, the default, or `"gccweak"`). `minion-preprocessing-level`
+selects `"GAC"` (the default), `"SACBounds_limit"`, or `"None"`. The CLI accepts the same
+values with `--minion-gcc` and `--minion-preprocessing-level`. Each Minion run records
+both settings in its stats.
+
+The Minion bundled with `minion-sys 0.1.3` (revision `e29bf28c`) can report an invalid
+solution for `gccweak` with variable occurrence counts.
+Save this as `gccweak.minion` and run `minion -findallsols -preprocess GAC gccweak.minion`
+with that revision:
+
+```text
+MINION 3
+**VARIABLES**
+DISCRETE x[3] {0..2}
+**CONSTRAINTS**
+gccweak(x,[0,1,2],x)
+**EOF**
+```
+
+Minion reports `[1, 1, 0]`. The value 1 occurs twice, so its count must be 2.
+None of the 27 possible assignments satisfies this constraint. Separate count variables can
+also be affected: for `gccweak([a,b],[0,1],[z,1])` with `a,b` in `0..1` and `z` in
+`0..2`, the same binary accepts `a=1, b=0, z=0`.
+
 Exhaustive tests use the `auto` comprehension expander by default, matching the CLI default.
 Configure it explicitly with `comprehension-expander = "auto"`. Accepted oxide timings, statuses,
 and rule counts are recorded in a `[[runs]]` entry in `stats.toml` for each compiled

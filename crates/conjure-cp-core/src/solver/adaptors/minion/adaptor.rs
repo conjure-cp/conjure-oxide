@@ -14,7 +14,7 @@ use minion_sys::{
 use crate::Model as ConjureModel;
 use crate::ast::{self as conjure_ast, Expression, Name};
 use crate::collections::{HashMap, HashMapExt, HashSet};
-use crate::settings::SolverFamily;
+use crate::settings::{MinionPreprocessingLevel, SolverFamily, minion_preprocessing_level};
 use crate::solver::SolverCallback;
 use crate::solver::SolverMutCallback;
 use crate::stats::SolverStats;
@@ -94,6 +94,19 @@ impl From<MinionValueOrder> for ValOrder {
             MinionValueOrder::Ascend => ValOrder::Ascend,
             MinionValueOrder::Descend => ValOrder::Descend,
             MinionValueOrder::Random => ValOrder::Random,
+        }
+    }
+}
+
+impl From<MinionPreprocessingLevel> for Propagation {
+    fn from(level: MinionPreprocessingLevel) -> Self {
+        Self {
+            level: match level {
+                MinionPreprocessingLevel::None => PropLevel::None,
+                MinionPreprocessingLevel::Gac => PropLevel::Gac,
+                MinionPreprocessingLevel::SacBoundsLimit => PropLevel::SacBounds,
+            },
+            limit: level == MinionPreprocessingLevel::SacBoundsLimit,
         }
     }
 }
@@ -265,12 +278,7 @@ impl SolverAdaptor for Minion {
                 var_order,
                 randomise_order,
                 val_order: self.value_order.map_or_else(ValOrder::default, Into::into),
-                // SavileRow's default. Minion's own default is no
-                // preprocessing at all, which is much weaker.
-                preprocess: Propagation {
-                    level: PropLevel::SacBounds,
-                    limit: true,
-                },
+                preprocess: minion_preprocessing_level().into(),
                 time_limit: self.timeout.map(wall_time_limit),
                 ..Default::default()
             },

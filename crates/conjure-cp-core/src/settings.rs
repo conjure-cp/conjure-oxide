@@ -572,9 +572,38 @@ thread_local! {
     static CURRENT_SOLVER_FAMILY: Cell<Option<SolverFamily>> = const { Cell::new(None) };
 }
 
+/// Minion propagator for the Essence `gcc` constraint.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MinionGcc {
+    #[default]
+    Gcc,
+    #[value(name = "gccweak")]
+    GccWeak,
+}
+
+/// Propagation performed before Minion starts search.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum, Deserialize, Serialize)]
+pub enum MinionPreprocessingLevel {
+    #[serde(rename = "None", alias = "none")]
+    #[value(name = "None")]
+    None,
+    #[default]
+    #[serde(rename = "GAC", alias = "gac")]
+    #[value(name = "GAC")]
+    Gac,
+    #[serde(rename = "SACBounds_limit", alias = "sacbounds_limit")]
+    #[value(name = "SACBounds_limit")]
+    SacBoundsLimit,
+}
+
 pub const DEFAULT_MINION_DISCRETE_THRESHOLD: usize = 10;
 
 thread_local! {
+    static MINION_GCC: Cell<MinionGcc> = const { Cell::new(MinionGcc::Gcc) };
+    static MINION_PREPROCESSING_LEVEL: Cell<MinionPreprocessingLevel> =
+        const { Cell::new(MinionPreprocessingLevel::Gac) };
+
     /// Thread-local setting controlling when Minion int domains are emitted as `DISCRETE`.
     ///
     /// If an int domain size is <= this threshold, the Minion adaptor uses `DISCRETE`; otherwise
@@ -652,6 +681,22 @@ pub fn ints_need_representation() -> bool {
         try_current_solver_family(),
         Some(SolverFamily::Sat | SolverFamily::Z3)
     )
+}
+
+pub fn set_minion_gcc(gcc: MinionGcc) {
+    MINION_GCC.with(|current| current.set(gcc));
+}
+
+pub fn minion_gcc() -> MinionGcc {
+    MINION_GCC.with(Cell::get)
+}
+
+pub fn set_minion_preprocessing_level(level: MinionPreprocessingLevel) {
+    MINION_PREPROCESSING_LEVEL.with(|current| current.set(level));
+}
+
+pub fn minion_preprocessing_level() -> MinionPreprocessingLevel {
+    MINION_PREPROCESSING_LEVEL.with(Cell::get)
 }
 
 /// Pins Minion's domain threshold, or leaves it to the modelling heuristic.
@@ -757,6 +802,8 @@ struct SavedSettings {
     all_choices: AllChoicesState,
     responses: VecDeque<usize>,
     minion_discrete_threshold: Option<usize>,
+    minion_gcc: MinionGcc,
+    minion_preprocessing_level: MinionPreprocessingLevel,
     element_encoding: Option<crate::ast::sat_decision::ElementEncoding>,
     table_encoding: Option<crate::ast::sat_decision::TableEncoding>,
     alldifferent_encoding: Option<crate::ast::sat_decision::AllDifferentEncoding>,
@@ -781,6 +828,8 @@ impl SavedSettings {
             all_choices: HEURISTIC_ALL_CHOICES.with(|state| state.borrow().clone()),
             responses: HEURISTIC_RESPONSES.with(|state| state.borrow().clone()),
             minion_discrete_threshold: MINION_DISCRETE_THRESHOLD.with(Cell::get),
+            minion_gcc: minion_gcc(),
+            minion_preprocessing_level: minion_preprocessing_level(),
             element_encoding: ELEMENT_ENCODING.with(Cell::get),
             table_encoding: TABLE_ENCODING.with(Cell::get),
             alldifferent_encoding: ALLDIFFERENT_ENCODING.with(Cell::get),
@@ -803,7 +852,9 @@ impl SavedSettings {
         HEURISTIC_RANDOM_STATE.with(|current| current.set(self.random_state));
         HEURISTIC_ALL_CHOICES.with(|current| *current.borrow_mut() = self.all_choices);
         HEURISTIC_RESPONSES.with(|current| *current.borrow_mut() = self.responses);
-        MINION_DISCRETE_THRESHOLD.with(|current| current.set(self.minion_discrete_threshold));
+        set_minion_discrete_threshold(self.minion_discrete_threshold);
+        set_minion_gcc(self.minion_gcc);
+        set_minion_preprocessing_level(self.minion_preprocessing_level);
         ELEMENT_ENCODING.with(|current| current.set(self.element_encoding));
         TABLE_ENCODING.with(|current| current.set(self.table_encoding));
         ALLDIFFERENT_ENCODING.with(|current| current.set(self.alldifferent_encoding));
@@ -1087,6 +1138,8 @@ mod saved_settings_tests {
         begin_heuristic_all_choices(vec![1, 0]);
         next_heuristic_all_index(&["left", "right"]);
         set_minion_discrete_threshold(Some(123));
+        set_minion_gcc(MinionGcc::GccWeak);
+        set_minion_preprocessing_level(MinionPreprocessingLevel::SacBoundsLimit);
         set_element_encoding(Some(ElementEncoding::Support));
         set_table_encoding(Some(TableEncoding::Mdd));
         set_alldifferent_encoding(Some(AllDifferentEncoding::ValueAmo));
@@ -1115,6 +1168,8 @@ mod saved_settings_tests {
                 clear_heuristic_responses();
                 begin_heuristic_all_choices(vec![]);
                 set_minion_discrete_threshold(None);
+                set_minion_gcc(MinionGcc::Gcc);
+                set_minion_preprocessing_level(MinionPreprocessingLevel::None);
                 set_element_encoding(None);
                 set_table_encoding(None);
                 set_alldifferent_encoding(None);

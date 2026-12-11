@@ -5,7 +5,7 @@ use crate::ast::{
     self as conjure_ast, Atom, Expression, HasDomain, Moo, Name, OptimiseDirection, Range,
 };
 use crate::collections::{HashMap, HashSet, HashSetExt};
-use crate::settings::{SolverFamily, select_minion_discrete_threshold};
+use crate::settings::{MinionGcc, SolverFamily, minion_gcc, select_minion_discrete_threshold};
 use crate::solver::SolverError::{
     ModelFeatureNotImplemented, ModelFeatureNotSupported, ModelInvalid,
 };
@@ -681,7 +681,7 @@ fn parse_expr_following_lettings(
                 Moo::unwrap_or_clone(vars_expr),
                 Moo::unwrap_or_clone(values_expr),
                 Moo::unwrap_or_clone(counts_expr),
-                false,
+                minion_gcc(),
             )
         }
         conjure_ast::Expression::GccWeak(_metadata, vars_expr, values_expr, counts_expr) => {
@@ -689,7 +689,7 @@ fn parse_expr_following_lettings(
                 Moo::unwrap_or_clone(vars_expr),
                 Moo::unwrap_or_clone(values_expr),
                 Moo::unwrap_or_clone(counts_expr),
-                true,
+                MinionGcc::GccWeak,
             )
         }
         conjure_ast::Expression::MinionDivEqUndefZero(_metadata, a, b, c) => {
@@ -977,7 +977,7 @@ fn parse_gcc_constraint(
     vars_expr: conjure_ast::Expression,
     values_expr: conjure_ast::Expression,
     counts_expr: conjure_ast::Expression,
-    weak: bool,
+    gcc: MinionGcc,
 ) -> Result<minion_ast::Constraint, SolverError> {
     let vars = parse_expr_matrix_vars(vars_expr, "gcc", "vars")?;
     let values = parse_expr_matrix_constants(values_expr, "gcc", "values")?;
@@ -989,10 +989,9 @@ fn parse_gcc_constraint(
         ));
     }
 
-    Ok(if weak {
-        minion_ast::Constraint::GccWeak(vars, values, counts)
-    } else {
-        minion_ast::Constraint::Gcc(vars, values, counts)
+    Ok(match gcc {
+        MinionGcc::Gcc => minion_ast::Constraint::Gcc(vars, values, counts),
+        MinionGcc::GccWeak => minion_ast::Constraint::GccWeak(vars, values, counts),
     })
 }
 

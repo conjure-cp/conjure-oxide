@@ -19,7 +19,10 @@ use crate::defaults::DEFAULT_RULE_SETS;
 use crate::instantiate::{instantiate_model, validate_instantiation_conditions};
 use crate::parse::tree_sitter::errors::ParseErrorCollection;
 use crate::rule_engine::{get_rules, resolve_rule_sets, rewrite_model};
-use crate::settings::{self, Channelling, Heuristic, QuantifiedExpander, Rewriter, SolverFamily};
+use crate::settings::{
+    self, Channelling, Heuristic, MinionGcc, MinionPreprocessingLevel, QuantifiedExpander,
+    Rewriter, SolverFamily,
+};
 use crate::solutions::{SolutionCollectionTimings, SolutionOptions, get_solutions_with_timings};
 use crate::solver::Solver;
 use crate::solver::adaptors::*;
@@ -69,6 +72,10 @@ pub struct Config {
     pub alldifferent_encoding: Option<AllDifferentEncoding>,
     /// Optional Minion discrete-domain span threshold.
     pub minion_discrete_threshold: Option<usize>,
+    /// Minion propagator for Essence `gcc` constraints.
+    pub minion_gcc: MinionGcc,
+    /// Propagation performed before Minion search.
+    pub minion_preprocessing_level: MinionPreprocessingLevel,
     /// Optional Minion search orders.
     pub minion_varorder: Option<MinionVariableOrder>,
     /// Optional Minion value ordering.
@@ -105,6 +112,8 @@ impl Default for Config {
             table_encoding: None,
             alldifferent_encoding: None,
             minion_discrete_threshold: None,
+            minion_gcc: MinionGcc::default(),
+            minion_preprocessing_level: MinionPreprocessingLevel::default(),
             minion_varorder: None,
             minion_valorder: None,
             #[cfg(any(
@@ -136,6 +145,8 @@ impl Config {
         settings::set_comprehension_expander(self.comprehension_expander);
         settings::set_current_solver_family(self.solver);
         settings::set_minion_discrete_threshold(self.minion_discrete_threshold);
+        settings::set_minion_gcc(self.minion_gcc);
+        settings::set_minion_preprocessing_level(self.minion_preprocessing_level);
         settings::set_heuristic(self.heuristic);
         settings::set_heuristic_seed(self.seed);
         settings::set_heuristic_responses(self.responses.clone());

@@ -1,5 +1,6 @@
 //! Execution statistics shared by the CLI and exhaustive tests.
 
+use conjure_cp::settings::{MinionGcc, MinionPreprocessingLevel};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -132,6 +133,10 @@ pub struct RecordedRunStats {
     pub representations: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minion_discrete_threshold: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minion_gcc: Option<MinionGcc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minion_preprocessing_level: Option<MinionPreprocessingLevel>,
     pub sat_encoding_amo: Vec<String>,
     pub sat_encoding_cardinality: Vec<String>,
     pub sat_encoding_pb: Vec<String>,

@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use conjure_cp::ast::{AbstractLiteral, Literal, Name};
 use conjure_cp::pipeline::{Config, Pipeline};
-use conjure_cp::settings::{self, QuantifiedExpander, SolverFamily};
+use conjure_cp::settings::{
+    self, MinionGcc, MinionPreprocessingLevel, QuantifiedExpander, SolverFamily,
+};
 use conjure_cp::solutions::SolutionOptions;
 use conjure_cp_rules as _;
 
@@ -40,6 +42,45 @@ fn solve_parameterised(solver: SolverFamily) {
 #[test]
 fn minion_compiles_and_solves_source_and_parameters_in_memory() {
     solve_parameterised(SolverFamily::Minion);
+}
+
+#[test]
+fn minion_gcc_options_select_the_propagator_and_preserve_solutions() {
+    let source = "find x, y : int(0..1) such that gcc([x,y], [0,1], [1,1])";
+    for (gcc, constraint) in [(MinionGcc::Gcc, "gcc("), (MinionGcc::GccWeak, "gccweak(")] {
+        for level in [
+            MinionPreprocessingLevel::Gac,
+            MinionPreprocessingLevel::None,
+            MinionPreprocessingLevel::SacBoundsLimit,
+        ] {
+            let pipeline = Pipeline::new(Config {
+                minion_gcc: gcc,
+                minion_preprocessing_level: level,
+                ..Default::default()
+            })
+            .unwrap();
+            let file = tempfile::NamedTempFile::new().unwrap();
+            let model = pipeline.compile(source, None).unwrap();
+            let solutions = pipeline
+                .solve(
+                    model,
+                    &SolutionOptions {
+                        solver_input_file: Some(file.path().to_path_buf()),
+                        ..all_solutions()
+                    },
+                )
+                .unwrap();
+            let input = std::fs::read_to_string(file.path()).unwrap();
+            assert!(input.lines().any(|line| line.starts_with(constraint)));
+            assert_eq!(solutions.len(), 2);
+            for (x, y) in [(0, 1), (1, 0)] {
+                assert!(solutions.contains(&BTreeMap::from([
+                    (Name::user("x"), Literal::Int(x)),
+                    (Name::user("y"), Literal::Int(y)),
+                ])));
+            }
+        }
+    }
 }
 
 fn check_constant_models(solver: SolverFamily) {
