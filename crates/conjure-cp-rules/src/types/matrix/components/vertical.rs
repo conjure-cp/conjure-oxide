@@ -4,7 +4,7 @@ use crate::shared::representation_prelude::matrix::{flatten, unflatten_matrix};
 use crate::shared::utils::{as_eq_or_neq, collect_eq_or_neq, eval_to_usize, to_aux_var_in};
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationKind, DomainPtr, Expression, GroundDomain, Literal, Metadata,
-    Moo, Range, Reference, SymbolTable, eval_constant,
+    Moo, Range, Reference, SymbolTable, eval_constant, matrix,
 };
 use conjure_cp::bug::UnwrapOrBug;
 use conjure_cp::into_matrix_expr;
@@ -40,7 +40,7 @@ fn matrix_components_var_eq_var(expr: &Expression, _: &SymbolTable) -> Applicati
     else {
         return Err(RuleNotApplicable);
     };
-    if left_indices != right_indices {
+    if !matrix::same_index_domains(left_indices, right_indices) {
         return Err(RuleNotApplicable);
     }
     let left = left
@@ -66,25 +66,33 @@ fn matrix_components_var_eq_var(expr: &Expression, _: &SymbolTable) -> Applicati
 #[register_rule("ReprMatrixComponents", 9400, [Eq, Neq])]
 fn matrix_components_var_eq_literal(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     let (lhs, rhs, neq) = as_eq_or_neq(expr)?;
-    let Some((components, literal)) =
-        [(&lhs, &rhs), (&rhs, &lhs)]
-            .into_iter()
-            .find_map(|(variable, literal)| {
-                let Expression::Atomic(_, Atom::Reference(reference)) = variable else {
-                    return None;
-                };
-                let components = reference.get_repr_as::<MatrixComponents>()?;
-                let Literal::AbstractLiteral(literal @ AbstractLiteral::Matrix(..)) =
-                    eval_constant(literal)?
-                else {
-                    return None;
-                };
-                Some((components, literal))
-            })
+    let Some((components, literal, same_indices)) = [(&lhs, &rhs), (&rhs, &lhs)]
+        .into_iter()
+        .find_map(|(variable, literal)| {
+            let Expression::Atomic(_, Atom::Reference(reference)) = variable else {
+                return None;
+            };
+            let components = reference.get_repr_as::<MatrixComponents>()?;
+            let variable_indices = matrix::bound_index_domains_of_expr(variable)?;
+            let Literal::AbstractLiteral(literal @ AbstractLiteral::Matrix(..)) =
+                eval_constant(literal)?
+            else {
+                return None;
+            };
+            let literal_indices = matrix::literal_index_domains(&literal)?;
+            Some((
+                components,
+                literal,
+                matrix::same_index_domains(&variable_indices, &literal_indices),
+            ))
+        })
     else {
         return Err(RuleNotApplicable);
     };
 
+    if !same_indices {
+        return Ok(Reduction::pure(neq.into()));
+    }
     let values = flatten(&literal).cloned().collect::<Vec<_>>();
     if components.elements.len() != values.len() {
         return Err(RuleNotApplicable);

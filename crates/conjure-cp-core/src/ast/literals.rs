@@ -1,4 +1,4 @@
-mod matrix_index;
+pub(super) mod matrix_index;
 
 use funcmap::FuncMap;
 use itertools::Itertools;
@@ -96,6 +96,7 @@ fn literal_kind(literal: &Literal) -> u8 {
     }
 }
 
+/// Compare compound values recursively, including the index labels of matrices.
 fn abstract_literal_essence_cmp(
     lhs: &AbstractLiteral<Literal>,
     rhs: &AbstractLiteral<Literal>,
@@ -106,7 +107,12 @@ fn abstract_literal_essence_cmp(
             sorted_slice_cmp(lhs, rhs, Literal::essence_cmp)
         }
         (AbstractLiteral::Matrix(lhs, lhs_index), AbstractLiteral::Matrix(rhs, rhs_index)) => {
-            literal_slice_cmp(lhs, rhs).then_with(|| matrix_index::compare(lhs_index, rhs_index))
+            literal_slice_cmp(lhs, rhs).then_with(|| {
+                matrix_index::compare(
+                    &super::matrix::bound_index_domain_from_length(lhs_index.clone(), lhs.len()),
+                    &super::matrix::bound_index_domain_from_length(rhs_index.clone(), rhs.len()),
+                )
+            })
         }
         (AbstractLiteral::Tuple(lhs), AbstractLiteral::Tuple(rhs))
         | (AbstractLiteral::Sequence(lhs), AbstractLiteral::Sequence(rhs)) => {
@@ -332,20 +338,11 @@ pub enum AbstractLiteral<T: AbstractLiteralValue> {
     Permutation(Vec<Vec<T>>),
 }
 
-// TODO: use HasDomain instead once Expression::domain_of returns Domain not Option<Domain>
-fn union_item_domains(item_domains: Vec<DomainPtr>, literal_kind: &str) -> Option<DomainPtr> {
-    let mut item_domain_iter = item_domains.into_iter();
-    let first_item = item_domain_iter.next()?;
-
-    Some(
-        item_domain_iter
-            .try_fold(first_item, |x, y| x.union(&y))
-            .unwrap_or_else(|error| {
-                bug!(
-                    "taking the union of all item domains of a {literal_kind} literal should succeed: {error}"
-                )
-            }),
-    )
+/// Infer a common domain when the items can be described by one Essence domain.
+fn union_item_domains(item_domains: Vec<DomainPtr>) -> Option<DomainPtr> {
+    let mut domains = item_domains.into_iter();
+    let first = domains.next()?;
+    domains.try_fold(first, |lhs, rhs| lhs.union(&rhs)).ok()
 }
 
 impl AbstractLiteral<Expression> {
@@ -366,7 +363,7 @@ impl AbstractLiteral<Expression> {
                     .collect::<Option<Vec<DomainPtr>>>()?;
 
                 // union all item domains together
-                let item_domain = union_item_domains(item_domains, "set")?;
+                let item_domain = union_item_domains(item_domains)?;
 
                 let values = items.iter().map(eval_constant).collect::<Option<Vec<_>>>();
                 let high = i64::try_from(items.len()).ok()?;
@@ -395,7 +392,7 @@ impl AbstractLiteral<Expression> {
                     .collect::<Option<Vec<DomainPtr>>>()?;
 
                 // union all item domains together
-                let item_domain = union_item_domains(item_domains, "mset")?;
+                let item_domain = union_item_domains(item_domains)?;
 
                 let occurrence = if cardinality == 0 {
                     Range::Single(0)
@@ -416,7 +413,7 @@ impl AbstractLiteral<Expression> {
 
                 // Get the union of all domains in the sequence.
                 // i.e. if <(1..3), (1..3), (5), (8..9)> then seq dom is (1..3, 5, 8..9)
-                let item_domain = union_item_domains(item_domains, "sequence")?;
+                let item_domain = union_item_domains(item_domains)?;
 
                 // The literal's own length is its size: without it nothing downstream can tell
                 // how many positions the sequence has.
@@ -440,7 +437,7 @@ impl AbstractLiteral<Expression> {
                 let item_domain = if item_domains.is_empty() {
                     Domain::empty(ReturnType::Unknown)
                 } else {
-                    union_item_domains(item_domains, "partition")?
+                    union_item_domains(item_domains)?
                 };
 
                 Some(Domain::partition(
@@ -459,7 +456,7 @@ impl AbstractLiteral<Expression> {
                     .map(|x| x.domain_of())
                     .collect::<Option<Vec<DomainPtr>>>()?;
 
-                let item_domain = union_item_domains(item_domains, "permutation")?;
+                let item_domain = union_item_domains(item_domains)?;
 
                 Some(Domain::permutation(
                     PermutationAttr::<Int>::default(),
@@ -472,7 +469,7 @@ impl AbstractLiteral<Expression> {
                     .iter()
                     .map(Expression::domain_of)
                     .collect::<Option<Vec<_>>>()?;
-                let item_domain = union_item_domains(item_domains, "matrix")?;
+                let item_domain = union_item_domains(item_domains)?;
 
                 // Combine the dimensions of literal rows, including constant-folded rows.
                 // A lookup over matrix-valued expressions selects a whole matrix element.
@@ -1260,199 +1257,49 @@ impl From<AbstractLiteral<Literal>> for Literal {
 }
 
 impl AbstractLiteral<Expression> {
-    /// If all the elements are literals, returns this as an AbstractLiteral<Literal>.
-    /// Otherwise, returns `None`.
+    /// Convert a compound expression whose elements are already literals.
     pub fn into_literals(self) -> Option<AbstractLiteral<Literal>> {
-        match self {
-            AbstractLiteral::Set(elements) => {
-                let literals = elements
+        self.into_literals_with(|expr| match expr {
+            Expression::Atomic(_, Atom::Literal(value)) => Some(value),
+            Expression::AbstractLiteral(_, literal) => Some(literal.into_literals()?.into()),
+            _ => None,
+        })
+    }
+
+    /// Convert the elements of a compound literal using the caller's evaluator.
+    pub(super) fn into_literals_with(
+        self,
+        value: impl Fn(Expression) -> Option<Literal>,
+    ) -> Option<AbstractLiteral<Literal>> {
+        use AbstractLiteral as A;
+        let row =
+            |items: Vec<Expression>| items.into_iter().map(&value).collect::<Option<Vec<_>>>();
+        let rows =
+            |items: Vec<Vec<Expression>>| items.into_iter().map(row).collect::<Option<Vec<_>>>();
+        let field = |f: Field<Expression>| {
+            Some(Field {
+                name: f.name,
+                value: value(f.value)?,
+            })
+        };
+        Some(match self {
+            A::Set(items) => A::Set(row(items)?),
+            A::MSet(items) => A::MSet(row(items)?),
+            A::Matrix(items, index) => A::Matrix(row(items)?, index.resolve().ok()?),
+            A::Tuple(items) => A::Tuple(row(items)?),
+            A::Record(fields) => A::Record(fields.into_iter().map(field).collect::<Option<_>>()?),
+            A::Sequence(items) => A::Sequence(row(items)?),
+            A::Function(entries) => A::Function(
+                entries
                     .into_iter()
-                    .map(|expr| match expr {
-                        Expression::Atomic(_, Atom::Literal(lit)) => Some(lit),
-                        Expression::AbstractLiteral(_, abslit) => {
-                            Some(Literal::AbstractLiteral(abslit.into_literals()?))
-                        }
-                        _ => None,
-                    })
-                    .collect::<Option<Vec<_>>>()?;
-                Some(AbstractLiteral::Set(literals))
-            }
-            AbstractLiteral::MSet(elements) => {
-                let literals = elements
-                    .into_iter()
-                    .map(|expr| match expr {
-                        Expression::Atomic(_, Atom::Literal(lit)) => Some(lit),
-                        Expression::AbstractLiteral(_, abslit) => {
-                            Some(Literal::AbstractLiteral(abslit.into_literals()?))
-                        }
-                        _ => None,
-                    })
-                    .collect::<Option<Vec<_>>>()?;
-                Some(AbstractLiteral::MSet(literals))
-            }
-            AbstractLiteral::Partition(elems) => {
-                // want to ascertain if every elem in Vec<Vec<Expr>> is a literal. If any are not, return none
-                // otherwise confirm it is an abslit<lit>
-                let mut partition: Vec<Vec<_>> = Vec::new();
-
-                for part in elems {
-                    let literals = part
-                        .into_iter()
-                        .map(|expr| match expr {
-                            Expression::Atomic(_, Atom::Literal(lit)) => Some(lit),
-                            Expression::AbstractLiteral(_, abslit) => {
-                                Some(Literal::AbstractLiteral(abslit.into_literals()?))
-                            }
-                            _ => None,
-                        })
-                        .collect::<Option<Vec<_>>>()?;
-
-                    partition.push(literals);
-                }
-
-                Some(AbstractLiteral::Partition(partition))
-            }
-            AbstractLiteral::Permutation(elems) => {
-                let mut permutation: Vec<Vec<_>> = Vec::new();
-
-                for cycle in elems {
-                    let literals = cycle
-                        .into_iter()
-                        .map(|expr| match expr {
-                            Expression::Atomic(_, Atom::Literal(lit)) => Some(lit),
-                            Expression::AbstractLiteral(_, abslit) => {
-                                Some(Literal::AbstractLiteral(abslit.into_literals()?))
-                            }
-                            _ => None,
-                        })
-                        .collect::<Option<Vec<_>>>()?;
-
-                    permutation.push(literals);
-                }
-
-                Some(AbstractLiteral::Permutation(permutation))
-            }
-            AbstractLiteral::Matrix(items, domain) => {
-                let mut literals = vec![];
-                for item in items {
-                    let literal = match item {
-                        Expression::Atomic(_, Atom::Literal(lit)) => Some(lit),
-                        Expression::AbstractLiteral(_, abslit) => {
-                            Some(Literal::AbstractLiteral(abslit.into_literals()?))
-                        }
-                        _ => None,
-                    }?;
-                    literals.push(literal);
-                }
-
-                Some(AbstractLiteral::Matrix(literals, domain.resolve().ok()?))
-            }
-            AbstractLiteral::Sequence(elements) => {
-                let literals = elements
-                    .into_iter()
-                    .map(|expr| match expr {
-                        Expression::Atomic(_, Atom::Literal(lit)) => Some(lit),
-                        Expression::AbstractLiteral(_, abslit) => {
-                            Some(Literal::AbstractLiteral(abslit.into_literals()?))
-                        }
-                        _ => None,
-                    })
-                    .collect::<Option<Vec<_>>>()?;
-                Some(AbstractLiteral::Sequence(literals))
-            }
-            AbstractLiteral::Tuple(items) => {
-                let mut literals = vec![];
-                for item in items {
-                    let literal = match item {
-                        Expression::Atomic(_, Atom::Literal(lit)) => Some(lit),
-                        Expression::AbstractLiteral(_, abslit) => {
-                            Some(Literal::AbstractLiteral(abslit.into_literals()?))
-                        }
-                        _ => None,
-                    }?;
-                    literals.push(literal);
-                }
-
-                Some(AbstractLiteral::Tuple(literals))
-            }
-            AbstractLiteral::Record(entries) => {
-                let mut literals = vec![];
-                for entry in entries {
-                    let literal = match entry.value {
-                        Expression::Atomic(_, Atom::Literal(lit)) => Some(lit),
-                        Expression::AbstractLiteral(_, abslit) => {
-                            Some(Literal::AbstractLiteral(abslit.into_literals()?))
-                        }
-                        _ => None,
-                    }?;
-
-                    literals.push((entry.name, literal));
-                }
-                Some(AbstractLiteral::Record(
-                    literals
-                        .into_iter()
-                        .map(|(name, literal)| Field {
-                            name,
-                            value: literal,
-                        })
-                        .collect(),
-                ))
-            }
-            AbstractLiteral::Function(entries) => {
-                let mut literals = vec![];
-                for (e1, e2) in entries {
-                    let literal1 = match e1 {
-                        Expression::Atomic(_, Atom::Literal(lit)) => Some(lit),
-                        Expression::AbstractLiteral(_, abslit) => {
-                            Some(Literal::AbstractLiteral(abslit.into_literals()?))
-                        }
-                        _ => None,
-                    }?;
-
-                    let literal2 = match e2 {
-                        Expression::Atomic(_, Atom::Literal(lit)) => Some(lit),
-                        Expression::AbstractLiteral(_, abslit) => {
-                            Some(Literal::AbstractLiteral(abslit.into_literals()?))
-                        }
-                        _ => None,
-                    }?;
-
-                    literals.push((literal1, literal2));
-                }
-
-                Some(AbstractLiteral::Function(literals))
-            }
-            AbstractLiteral::Variant(entry) => {
-                let literal = match entry.value.clone() {
-                    Expression::Atomic(_, Atom::Literal(lit)) => Some(lit),
-                    Expression::AbstractLiteral(_, abslit) => {
-                        Some(Literal::AbstractLiteral(abslit.into_literals()?))
-                    }
-                    _ => None,
-                }?;
-                Some(AbstractLiteral::Variant(Moo::new(Field {
-                    name: entry.name.clone(),
-                    value: literal,
-                })))
-            }
-            AbstractLiteral::Relation(tuples) => {
-                let mut literal_tuples = Vec::with_capacity(tuples.len());
-                for fields in tuples {
-                    let literals = fields
-                        .into_iter()
-                        .map(|expr| match expr {
-                            Expression::Atomic(_, Atom::Literal(lit)) => Some(lit),
-                            Expression::AbstractLiteral(_, abslit) => {
-                                Some(Literal::AbstractLiteral(abslit.into_literals()?))
-                            }
-                            _ => None,
-                        })
-                        .collect::<Option<Vec<_>>>()?;
-                    literal_tuples.push(literals);
-                }
-                Some(AbstractLiteral::Relation(literal_tuples))
-            }
-        }
+                    .map(|(k, v)| Some((value(k)?, value(v)?)))
+                    .collect::<Option<_>>()?,
+            ),
+            A::Variant(f) => A::Variant(Moo::new(field(Moo::unwrap_or_clone(f))?)),
+            A::Partition(parts) => A::Partition(rows(parts)?),
+            A::Relation(tuples) => A::Relation(rows(tuples)?),
+            A::Permutation(cycles) => A::Permutation(rows(cycles)?),
+        })
     }
 }
 

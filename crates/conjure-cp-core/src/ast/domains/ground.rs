@@ -958,6 +958,7 @@ impl GroundDomain {
             .map_err(|_| DomainOpError::TooLarge)
     }
 
+    /// Whether the literal belongs to this domain.
     pub fn contains(&self, lit: &Literal) -> Result<bool, DomainOpError> {
         // not adding a generic wildcard condition for all domains, so that this gives a compile
         // error when a domain is added.
@@ -1052,7 +1053,14 @@ impl GroundDomain {
                             panic!("a matrix should have at least one index domain");
                         };
 
-                        if *current_index_domain != *idx_domain {
+                        let realised =
+                            matrix::bound_index_domain_from_length(idx_domain.clone(), elems.len());
+                        if !crate::ast::literals::matrix_index::compare(
+                            current_index_domain,
+                            &realised,
+                        )
+                        .is_eq()
+                        {
                             return Ok(false);
                         };
 

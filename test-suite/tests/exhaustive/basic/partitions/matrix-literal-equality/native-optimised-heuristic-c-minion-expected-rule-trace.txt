@@ -1,0 +1,3965 @@
+Model before rewriting:
+
+find x: int(1..2)
+find equal: bool
+find scalar: bool
+find shifted: bool
+find unequal: bool
+
+such that
+
+equal = (partition({[x;int(2)]}) = partition({[1;int(2)]})),
+unequal = (partition({[1;int(2)]}) != partition({[x;int(2)]})),
+shifted = (partition({[x;int(2)]}) = partition({[1;int(3)]})),
+scalar = (partition({x}, {3}) = partition({3}, {1}))
+
+--
+
+partition({[x;int(2)]}) = partition({[1;int(2)]})
+   ~~> partition_eq ([("Base", 8700)])
+parts(partition({[x;int(2)]})) = parts(partition({[1;int(2)]}))
+
+--
+
+parts(partition({[x;int(2)]})) = parts(partition({[1;int(2)]}))
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([(parts(partition({[x;int(2)]})) subsetEq parts(partition({[1;int(2)]}))),(parts(partition({[1;int(2)]})) subsetEq parts(partition({[x;int(2)]})));int(1..)])
+
+--
+
+parts(partition({[x;int(2)]}))
+   ~~> parts_of_literal ([("Base", 8800)])
+{{[x;int(2)]}}
+
+--
+
+parts(partition({[1;int(2)]}))
+   ~~> parts_of_literal ([("Base", 8800)])
+{{[1;int(2)]}}
+
+--
+
+parts(partition({[1;int(2)]}))
+   ~~> parts_of_literal ([("Base", 8800)])
+{{[1;int(2)]}}
+
+--
+
+parts(partition({[x;int(2)]}))
+   ~~> parts_of_literal ([("Base", 8800)])
+{{[x;int(2)]}}
+
+--
+
+partition({[x;int(2)]}) = partition({[1;int(3)]})
+   ~~> partition_eq ([("Base", 8700)])
+parts(partition({[x;int(2)]})) = parts(partition({[1;int(3)]}))
+
+--
+
+parts(partition({[x;int(2)]})) = parts(partition({[1;int(3)]}))
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([(parts(partition({[x;int(2)]})) subsetEq parts(partition({[1;int(3)]}))),(parts(partition({[1;int(3)]})) subsetEq parts(partition({[x;int(2)]})));int(1..)])
+
+--
+
+parts(partition({[x;int(2)]}))
+   ~~> parts_of_literal ([("Base", 8800)])
+{{[x;int(2)]}}
+
+--
+
+parts(partition({[1;int(3)]}))
+   ~~> parts_of_literal ([("Base", 8800)])
+{{[1;int(3)]}}
+
+--
+
+parts(partition({[1;int(3)]}))
+   ~~> parts_of_literal ([("Base", 8800)])
+{{[1;int(3)]}}
+
+--
+
+parts(partition({[x;int(2)]}))
+   ~~> parts_of_literal ([("Base", 8800)])
+{{[x;int(2)]}}
+
+--
+
+partition({[1;int(2)]}) != partition({[x;int(2)]})
+   ~~> partition_neq ([("Base", 8700)])
+parts(partition({[1;int(2)]})) != parts(partition({[x;int(2)]}))
+
+--
+
+parts(partition({[1;int(2)]}))
+   ~~> parts_of_literal ([("Base", 8800)])
+{{[1;int(2)]}}
+
+--
+
+parts(partition({[x;int(2)]}))
+   ~~> parts_of_literal ([("Base", 8800)])
+{{[x;int(2)]}}
+
+--
+
+partition({x}, {3}) = partition({3}, {1})
+   ~~> partition_eq ([("Base", 8700)])
+parts(partition({x}, {3})) = parts(partition({3}, {1}))
+
+--
+
+parts(partition({x}, {3})) = parts(partition({3}, {1}))
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([(parts(partition({x}, {3})) subsetEq parts(partition({3}, {1}))),(parts(partition({3}, {1})) subsetEq parts(partition({x}, {3})));int(1..)])
+
+--
+
+parts(partition({x}, {3}))
+   ~~> parts_of_literal ([("Base", 8800)])
+{{x},{3}}
+
+--
+
+parts(partition({3}, {1}))
+   ~~> parts_of_literal ([("Base", 8800)])
+{{3},{1}}
+
+--
+
+parts(partition({3}, {1}))
+   ~~> parts_of_literal ([("Base", 8800)])
+{{3},{1}}
+
+--
+
+parts(partition({x}, {3}))
+   ~~> parts_of_literal ([("Base", 8800)])
+{{x},{3}}
+
+--
+
+{{[1;int(2)]}} != {{[x;int(2)]}}
+   ~~> neq_not_eq_sets ([("Base", 8700)])
+!({{[x;int(2)]}} = {{[1;int(2)]}})
+
+--
+
+{{[x;int(2)]}} = {{[1;int(2)]}}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({{[x;int(2)]}} subsetEq {{[1;int(2)]}}),({{[1;int(2)]}} subsetEq {{[x;int(2)]}});int(1..)])
+
+--
+
+({{[x;int(2)]}} subsetEq {{[1;int(2)]}})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {{[1;int(2)]}} | __0 <- {{[x;int(2)]}} ])
+
+--
+
+({{[1;int(2)]}} subsetEq {{[x;int(2)]}})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {{[x;int(2)]}} | __0 <- {{[1;int(2)]}} ])
+
+--
+
+({{[x;int(2)]}} subsetEq {{[1;int(3)]}})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {{[1;int(3)]}} | __0 <- {{[x;int(2)]}} ])
+
+--
+
+({{[1;int(3)]}} subsetEq {{[x;int(2)]}})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {{[x;int(2)]}} | __0 <- {{[1;int(3)]}} ])
+
+--
+
+({{x},{3}} subsetEq {{3},{1}})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {{3},{1}} | __0 <- {{x},{3}} ])
+
+--
+
+({{3},{1}} subsetEq {{x},{3}})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {{x},{3}} | __0 <- {{3},{1}} ])
+
+--
+
+({{[x;int(2)]}} subsetEq {{[1;int(2)]}})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {{[1;int(2)]}} | __0 <- {{[x;int(2)]}} ])
+
+--
+
+({{[1;int(2)]}} subsetEq {{[x;int(2)]}})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {{[x;int(2)]}} | __0 <- {{[1;int(2)]}} ])
+
+--
+
+[ __0 in {{[x;int(2)]}} | __0 <- {{[1;int(2)]}} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]
+
+--
+
+[ __0 in {{[1;int(3)]}} | __0 <- {{[x;int(2)]}} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]
+
+--
+
+[ __0 in {{[x;int(2)]}} | __0 <- {{[1;int(3)]}} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]
+
+--
+
+[ __0 in {{3},{1}} | __0 <- {{x},{3}} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]
+
+--
+
+[ __0 in {{x},{3}} | __0 <- {{3},{1}} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]
+
+--
+
+[ __0 in {{[1;int(2)]}} | __0 <- {{[x;int(2)]}} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]
+
+--
+
+[ __0 in {{[1;int(2)]}} | __0 <- {{[x;int(2)]}} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]
+
+--
+
+[ __0 in {{[x;int(2)]}} | __0 <- {{[1;int(2)]}} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]
+
+--
+
+!(and([and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ])),!(and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]));int(1..)])
+
+--
+
+equal = and([and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal)
+
+--
+
+unequal = or([!(and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ])),!(and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]));int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(or([!(and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ])),!(and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]));int(1..)]), unequal)
+
+--
+
+shifted = and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted)
+
+--
+
+scalar = and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar)
+
+--
+
+!(and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__0)
+new variables:
+  findAux __0: bool
+new constraints:
+  __0 =aux and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ])
+
+--
+
+__0 =aux and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]), __0)
+
+--
+
+!(and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__1)
+new variables:
+  findAux __1: bool
+new constraints:
+  __1 =aux and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ])
+
+--
+
+__1 =aux and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]), __1)
+
+--
+
+!(__0)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__0,false)
+
+--
+
+!(__1)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__1,false)
+
+--
+
+[ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!({[2;int(2)]} in {{[x;int(2)]}});int(1..)]
+new variables:
+  findAux __2: set (size 1) of matrix indexed by [int(2)] of int(2)
+
+--
+
+and([!({[2;int(2)]} in {{[x;int(2)]}});int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+!({[2;int(2)]} in {{[x;int(2)]}})
+
+--
+
+Reify(and([and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(!({[2;int(2)]} in {{[x;int(2)]}}), __0),
+Reify(and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]), __1)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(!({[2;int(2)]} in {{[x;int(2)]}}), __0),
+Reify(and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]), __1)
+new variables:
+  findAux __2#occurrence_1: bool
+new constraints:
+  sum([toInt(__2#occurrence_1);int(1..)]) = 1
+
+--
+
+sum([toInt(__2#occurrence_1);int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+toInt(__2#occurrence_1)
+
+--
+
+{[2;int(2)]} in {{[x;int(2)]}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{[2;int(2)]} = {[x;int(2)]};int(1..)])
+
+--
+
+or([{[2;int(2)]} = {[x;int(2)]};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+{[2;int(2)]} = {[x;int(2)]}
+
+--
+
+{[2;int(2)]} = {[x;int(2)]}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({[2;int(2)]} subsetEq {[x;int(2)]}),({[x;int(2)]} subsetEq {[2;int(2)]});int(1..)])
+
+--
+
+({[2;int(2)]} subsetEq {[x;int(2)]})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {[x;int(2)]} | __0 <- {[2;int(2)]} ])
+
+--
+
+({[x;int(2)]} subsetEq {[2;int(2)]})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {[2;int(2)]} | __0 <- {[x;int(2)]} ])
+
+--
+
+[ __0 in {[x;int(2)]} | __0 <- {[2;int(2)]} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]
+
+--
+
+[ __0 in {[2;int(2)]} | __0 <- {[x;int(2)]} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]
+
+--
+
+!(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]),and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ])),!(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]));int(1..)])
+
+--
+
+!(and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__3)
+new variables:
+  findAux __3: bool
+new constraints:
+  __3 =aux and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ])
+
+--
+
+__3 =aux and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]), __3)
+
+--
+
+!(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__4)
+new variables:
+  findAux __4: bool
+new constraints:
+  __4 =aux and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ])
+
+--
+
+__4 =aux and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __4)
+
+--
+
+!(__3)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__3,false)
+
+--
+
+!(__4)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__4,false)
+
+--
+
+[ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[[2;int(2)] in {[x;int(2)]};int(1..)]
+new variables:
+  findAux __5: matrix indexed by [int(2)] of int(2)
+
+--
+
+and([[2;int(2)] in {[x;int(2)]};int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+[2;int(2)] in {[x;int(2)]}
+
+--
+
+Reify(and([and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify([2;int(2)] in {[x;int(2)]}, __3),
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __4)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify([2;int(2)] in {[x;int(2)]}, __3),
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __4)
+new variables:
+  findAux __5#components_1: int(2)
+
+--
+
+[2;int(2)] in {[x;int(2)]}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([[2;int(2)] = [x;int(2)];int(1..)])
+
+--
+
+or([[2;int(2)] = [x;int(2)];int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+[2;int(2)] = [x;int(2)]
+
+--
+
+[2;int(2)] = [x;int(2)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+and([[2;int(2)][2] = [x;int(2)][2];int(1..)])
+
+--
+
+and([2 = [x;int(2)][2];int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+2 = [x;int(2)][2]
+
+--
+
+[x;int(2)][2]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([x;int(2)],[2])
+
+--
+
+2 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,2)
+
+--
+
+[ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[{[1;int(2)]} in {{[x;int(2)]}};int(1..)]
+new variables:
+  findAux __6: set (size 1) of matrix indexed by [int(2)] of int(1)
+
+--
+
+and([{[1;int(2)]} in {{[x;int(2)]}};int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+{[1;int(2)]} in {{[x;int(2)]}}
+
+--
+
+Reify(and([and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify({[1;int(2)]} in {{[x;int(2)]}}, __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __4)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify({[1;int(2)]} in {{[x;int(2)]}}, __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __4)
+new variables:
+  findAux __6#occurrence_1: bool
+new constraints:
+  sum([toInt(__6#occurrence_1);int(1..)]) = 1
+
+--
+
+sum([toInt(__6#occurrence_1);int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+toInt(__6#occurrence_1)
+
+--
+
+{[1;int(2)]} in {{[x;int(2)]}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{[1;int(2)]} = {[x;int(2)]};int(1..)])
+
+--
+
+or([{[1;int(2)]} = {[x;int(2)]};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+{[1;int(2)]} = {[x;int(2)]}
+
+--
+
+{[1;int(2)]} = {[x;int(2)]}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({[1;int(2)]} subsetEq {[x;int(2)]}),({[x;int(2)]} subsetEq {[1;int(2)]});int(1..)])
+
+--
+
+({[1;int(2)]} subsetEq {[x;int(2)]})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {[x;int(2)]} | __0 <- {[1;int(2)]} ])
+
+--
+
+({[x;int(2)]} subsetEq {[1;int(2)]})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {[1;int(2)]} | __0 <- {[x;int(2)]} ])
+
+--
+
+[ __0 in {[x;int(2)]} | __0 <- {[1;int(2)]} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]
+
+--
+
+[ __0 in {[1;int(2)]} | __0 <- {[x;int(2)]} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]
+
+--
+
+[ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!([1;int(2)] in {[x;int(2)]});int(1..)]
+new variables:
+  findAux __7: matrix indexed by [int(2)] of int(1)
+
+--
+
+and([!([1;int(2)] in {[x;int(2)]});int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+!([1;int(2)] in {[x;int(2)]})
+
+--
+
+Reify(and([and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(!([1;int(2)] in {[x;int(2)]}), __4),
+toInt(__6#occurrence_1) = 1
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([and([ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(!([1;int(2)] in {[x;int(2)]}), __4),
+toInt(__6#occurrence_1) = 1
+new variables:
+  findAux __7#components_1: int(1)
+
+--
+
+[1;int(2)] in {[x;int(2)]}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([[1;int(2)] = [x;int(2)];int(1..)])
+
+--
+
+or([[1;int(2)] = [x;int(2)];int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+[1;int(2)] = [x;int(2)]
+
+--
+
+!([1;int(2)] = [x;int(2)])
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__8)
+new variables:
+  findAux __8: bool
+new constraints:
+  __8 =aux [1;int(2)] = [x;int(2)]
+
+--
+
+__8 =aux [1;int(2)] = [x;int(2)]
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify([1;int(2)] = [x;int(2)], __8)
+
+--
+
+!(__8)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__8,false)
+
+--
+
+[1;int(2)] = [x;int(2)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+and([[1;int(2)][2] = [x;int(2)][2];int(1..)])
+
+--
+
+and([1 = [x;int(2)][2];int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+1 = [x;int(2)][2]
+
+--
+
+[x;int(2)][2]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([x;int(2)],[2])
+
+--
+
+1 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,1)
+
+--
+
+[ __0 in {{[1;int(2)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!({[2;int(2)]} in {{[x;int(2)]}});int(1..)]
+new variables:
+  findAux __9: set (size 1) of matrix indexed by [int(2)] of int(2)
+
+--
+
+and([!({[2;int(2)]} in {{[x;int(2)]}});int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+!({[2;int(2)]} in {{[x;int(2)]}})
+
+--
+
+Reify(and([!({[2;int(2)]} in {{[x;int(2)]}}),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([!({[2;int(2)]} in {{[x;int(2)]}}),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8)
+new variables:
+  findAux __9#occurrence_1: bool
+new constraints:
+  sum([toInt(__9#occurrence_1);int(1..)]) = 1
+
+--
+
+sum([toInt(__9#occurrence_1);int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+toInt(__9#occurrence_1)
+
+--
+
+{[2;int(2)]} in {{[x;int(2)]}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{[2;int(2)]} = {[x;int(2)]};int(1..)])
+
+--
+
+or([{[2;int(2)]} = {[x;int(2)]};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+{[2;int(2)]} = {[x;int(2)]}
+
+--
+
+{[2;int(2)]} = {[x;int(2)]}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({[2;int(2)]} subsetEq {[x;int(2)]}),({[x;int(2)]} subsetEq {[2;int(2)]});int(1..)])
+
+--
+
+({[2;int(2)]} subsetEq {[x;int(2)]})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {[x;int(2)]} | __0 <- {[2;int(2)]} ])
+
+--
+
+({[x;int(2)]} subsetEq {[2;int(2)]})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {[2;int(2)]} | __0 <- {[x;int(2)]} ])
+
+--
+
+[ __0 in {[x;int(2)]} | __0 <- {[2;int(2)]} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]
+
+--
+
+[ __0 in {[2;int(2)]} | __0 <- {[x;int(2)]} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]
+
+--
+
+!(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]),and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ])),!(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]));int(1..)])
+
+--
+
+!(and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__10)
+new variables:
+  findAux __10: bool
+new constraints:
+  __10 =aux and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ])
+
+--
+
+__10 =aux and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]), __10)
+
+--
+
+!(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__11)
+new variables:
+  findAux __11: bool
+new constraints:
+  __11 =aux and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ])
+
+--
+
+__11 =aux and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __11)
+
+--
+
+!(__10)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__10,false)
+
+--
+
+!(__11)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__11,false)
+
+--
+
+[ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[[2;int(2)] in {[x;int(2)]};int(1..)]
+new variables:
+  findAux __12: matrix indexed by [int(2)] of int(2)
+
+--
+
+and([[2;int(2)] in {[x;int(2)]};int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+[2;int(2)] in {[x;int(2)]}
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify([2;int(2)] in {[x;int(2)]}, __10),
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __11)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify([2;int(2)] in {[x;int(2)]}, __10),
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __11)
+new variables:
+  findAux __12#components_1: int(2)
+
+--
+
+[2;int(2)] in {[x;int(2)]}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([[2;int(2)] = [x;int(2)];int(1..)])
+
+--
+
+or([[2;int(2)] = [x;int(2)];int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+[2;int(2)] = [x;int(2)]
+
+--
+
+[2;int(2)] = [x;int(2)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+and([[2;int(2)][2] = [x;int(2)][2];int(1..)])
+
+--
+
+and([2 = [x;int(2)][2];int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+2 = [x;int(2)][2]
+
+--
+
+[x;int(2)][2]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([x;int(2)],[2])
+
+--
+
+2 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,2)
+
+--
+
+[ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!([1;int(2)] in {[x;int(2)]});int(1..)]
+new variables:
+  findAux __13: matrix indexed by [int(2)] of int(1)
+
+--
+
+and([!([1;int(2)] in {[x;int(2)]});int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+!([1;int(2)] in {[x;int(2)]})
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(!([1;int(2)] in {[x;int(2)]}), __11)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(!([1;int(2)] in {[x;int(2)]}), __11)
+new variables:
+  findAux __13#components_1: int(1)
+
+--
+
+[1;int(2)] in {[x;int(2)]}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([[1;int(2)] = [x;int(2)];int(1..)])
+
+--
+
+or([[1;int(2)] = [x;int(2)];int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+[1;int(2)] = [x;int(2)]
+
+--
+
+!([1;int(2)] = [x;int(2)])
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__14)
+new variables:
+  findAux __14: bool
+new constraints:
+  __14 =aux [1;int(2)] = [x;int(2)]
+
+--
+
+__14 =aux [1;int(2)] = [x;int(2)]
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify([1;int(2)] = [x;int(2)], __14)
+
+--
+
+!(__14)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__14,false)
+
+--
+
+[1;int(2)] = [x;int(2)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+and([[1;int(2)][2] = [x;int(2)][2];int(1..)])
+
+--
+
+and([1 = [x;int(2)][2];int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+1 = [x;int(2)][2]
+
+--
+
+[x;int(2)][2]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([x;int(2)],[2])
+
+--
+
+1 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,1)
+
+--
+
+[ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(2)] of int(1), __0 in {{[1;int(2)]}} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[{[1;int(2)]} in {{[x;int(2)]}};int(1..)]
+new variables:
+  findAux __15: set (size 1) of matrix indexed by [int(2)] of int(1)
+
+--
+
+and([{[1;int(2)]} in {{[x;int(2)]}};int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+{[1;int(2)]} in {{[x;int(2)]}}
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),{[1;int(2)]} in {{[x;int(2)]}};int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),{[1;int(2)]} in {{[x;int(2)]}};int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14)
+new variables:
+  findAux __15#occurrence_1: bool
+new constraints:
+  sum([toInt(__15#occurrence_1);int(1..)]) = 1
+
+--
+
+sum([toInt(__15#occurrence_1);int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+toInt(__15#occurrence_1)
+
+--
+
+{[1;int(2)]} in {{[x;int(2)]}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{[1;int(2)]} = {[x;int(2)]};int(1..)])
+
+--
+
+or([{[1;int(2)]} = {[x;int(2)]};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+{[1;int(2)]} = {[x;int(2)]}
+
+--
+
+{[1;int(2)]} = {[x;int(2)]}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({[1;int(2)]} subsetEq {[x;int(2)]}),({[x;int(2)]} subsetEq {[1;int(2)]});int(1..)])
+
+--
+
+and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),and([({[1;int(2)]} subsetEq {[x;int(2)]}),({[x;int(2)]} subsetEq {[1;int(2)]});int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),({[1;int(2)]} subsetEq {[x;int(2)]}),({[x;int(2)]} subsetEq {[1;int(2)]});int(1..)])
+
+--
+
+({[1;int(2)]} subsetEq {[x;int(2)]})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {[x;int(2)]} | __0 <- {[1;int(2)]} ])
+
+--
+
+({[x;int(2)]} subsetEq {[1;int(2)]})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {[1;int(2)]} | __0 <- {[x;int(2)]} ])
+
+--
+
+[ __0 in {[x;int(2)]} | __0 <- {[1;int(2)]} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]
+
+--
+
+[ __0 in {[1;int(2)]} | __0 <- {[x;int(2)]} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]
+
+--
+
+[ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[[1;int(2)] in {[x;int(2)]};int(1..)]
+new variables:
+  findAux __16: matrix indexed by [int(2)] of int(1)
+
+--
+
+and([[1;int(2)] in {[x;int(2)]};int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+[1;int(2)] in {[x;int(2)]}
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),[1;int(2)] in {[x;int(2)]},and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),[1;int(2)] in {[x;int(2)]},and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1
+new variables:
+  findAux __16#components_1: int(1)
+
+--
+
+[1;int(2)] in {[x;int(2)]}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([[1;int(2)] = [x;int(2)];int(1..)])
+
+--
+
+or([[1;int(2)] = [x;int(2)];int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+[1;int(2)] = [x;int(2)]
+
+--
+
+[1;int(2)] = [x;int(2)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+and([[1;int(2)][2] = [x;int(2)][2];int(1..)])
+
+--
+
+and([1 = [x;int(2)][2];int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+1 = [x;int(2)][2]
+
+--
+
+[x;int(2)][2]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([x;int(2)],[2])
+
+--
+
+1 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,1)
+
+--
+
+[ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!([2;int(2)] in {[x;int(2)]});int(1..)]
+new variables:
+  findAux __17: matrix indexed by [int(2)] of int(2)
+
+--
+
+and([!([2;int(2)] in {[x;int(2)]});int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+!([2;int(2)] in {[x;int(2)]})
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),!([2;int(2)] in {[x;int(2)]});int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),!([2;int(2)] in {[x;int(2)]});int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([and([ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1
+new variables:
+  findAux __17#components_1: int(2)
+
+--
+
+[2;int(2)] in {[x;int(2)]}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([[2;int(2)] = [x;int(2)];int(1..)])
+
+--
+
+or([[2;int(2)] = [x;int(2)];int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+[2;int(2)] = [x;int(2)]
+
+--
+
+!([2;int(2)] = [x;int(2)])
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__18)
+new variables:
+  findAux __18: bool
+new constraints:
+  __18 =aux [2;int(2)] = [x;int(2)]
+
+--
+
+__18 =aux [2;int(2)] = [x;int(2)]
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify([2;int(2)] = [x;int(2)], __18)
+
+--
+
+!(__18)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__18,false)
+
+--
+
+[2;int(2)] = [x;int(2)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+and([[2;int(2)][2] = [x;int(2)][2];int(1..)])
+
+--
+
+and([2 = [x;int(2)][2];int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+2 = [x;int(2)][2]
+
+--
+
+[x;int(2)][2]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([x;int(2)],[2])
+
+--
+
+2 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,2)
+
+--
+
+[ __0 in {{[1;int(3)]}} | __0 : set (size 1) of matrix indexed by [int(2)] of int(1..2), __0 in {{[x;int(2)]}} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!({[1;int(2)]} in {{[x;int(2)]}}),!({[2;int(2)]} in {{[x;int(2)]}});int(1..)]
+new variables:
+  findAux __19: set (size 1) of matrix indexed by [int(2)] of int(1)
+  findAux __20: set (size 1) of matrix indexed by [int(2)] of int(2)
+
+--
+
+and([and([!({[1;int(2)]} in {{[x;int(2)]}}),!({[2;int(2)]} in {{[x;int(2)]}});int(1..)]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([!({[1;int(2)]} in {{[x;int(2)]}}),!({[2;int(2)]} in {{[x;int(2)]}}),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)])
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([!({[1;int(2)]} in {{[x;int(2)]}}),!({[2;int(2)]} in {{[x;int(2)]}}),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([!({[1;int(2)]} in {{[x;int(2)]}}),!({[2;int(2)]} in {{[x;int(2)]}}),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18)
+new variables:
+  findAux __19#occurrence_1: bool
+  findAux __20#occurrence_1: bool
+new constraints:
+  sum([toInt(__19#occurrence_1);int(1..)]) = 1
+  sum([toInt(__20#occurrence_1);int(1..)]) = 1
+
+--
+
+sum([toInt(__20#occurrence_1);int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+toInt(__20#occurrence_1)
+
+--
+
+sum([toInt(__19#occurrence_1);int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+toInt(__19#occurrence_1)
+
+--
+
+{[1;int(2)]} in {{[x;int(2)]}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{[1;int(2)]} = {[x;int(2)]};int(1..)])
+
+--
+
+or([{[1;int(2)]} = {[x;int(2)]};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+{[1;int(2)]} = {[x;int(2)]}
+
+--
+
+{[1;int(2)]} = {[x;int(2)]}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({[1;int(2)]} subsetEq {[x;int(2)]}),({[x;int(2)]} subsetEq {[1;int(2)]});int(1..)])
+
+--
+
+{[2;int(2)]} in {{[x;int(2)]}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{[2;int(2)]} = {[x;int(2)]};int(1..)])
+
+--
+
+or([{[2;int(2)]} = {[x;int(2)]};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+{[2;int(2)]} = {[x;int(2)]}
+
+--
+
+{[2;int(2)]} = {[x;int(2)]}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({[2;int(2)]} subsetEq {[x;int(2)]}),({[x;int(2)]} subsetEq {[2;int(2)]});int(1..)])
+
+--
+
+({[1;int(2)]} subsetEq {[x;int(2)]})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {[x;int(2)]} | __0 <- {[1;int(2)]} ])
+
+--
+
+({[x;int(2)]} subsetEq {[1;int(2)]})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {[1;int(2)]} | __0 <- {[x;int(2)]} ])
+
+--
+
+({[2;int(2)]} subsetEq {[x;int(2)]})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {[x;int(2)]} | __0 <- {[2;int(2)]} ])
+
+--
+
+({[x;int(2)]} subsetEq {[2;int(2)]})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {[2;int(2)]} | __0 <- {[x;int(2)]} ])
+
+--
+
+[ __0 in {[x;int(2)]} | __0 <- {[1;int(2)]} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]
+
+--
+
+[ __0 in {[1;int(2)]} | __0 <- {[x;int(2)]} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]
+
+--
+
+[ __0 in {[x;int(2)]} | __0 <- {[2;int(2)]} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]
+
+--
+
+[ __0 in {[2;int(2)]} | __0 <- {[x;int(2)]} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]
+
+--
+
+!(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ])),!(and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]));int(1..)])
+
+--
+
+!(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]),and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ])),!(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]));int(1..)])
+
+--
+
+!(and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__21)
+new variables:
+  findAux __21: bool
+new constraints:
+  __21 =aux and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ])
+
+--
+
+__21 =aux and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]), __21)
+
+--
+
+!(and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__22)
+new variables:
+  findAux __22: bool
+new constraints:
+  __22 =aux and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ])
+
+--
+
+__22 =aux and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]), __22)
+
+--
+
+!(and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__23)
+new variables:
+  findAux __23: bool
+new constraints:
+  __23 =aux and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ])
+
+--
+
+__23 =aux and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __23)
+
+--
+
+!(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__24)
+new variables:
+  findAux __24: bool
+new constraints:
+  __24 =aux and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ])
+
+--
+
+__24 =aux and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __24)
+
+--
+
+!(__21)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__21,false)
+
+--
+
+!(__22)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__22,false)
+
+--
+
+!(__24)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__24,false)
+
+--
+
+!(__23)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__23,false)
+
+--
+
+[ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[[1;int(2)] in {[x;int(2)]};int(1..)]
+new variables:
+  findAux __25: matrix indexed by [int(2)] of int(1)
+
+--
+
+and([[1;int(2)] in {[x;int(2)]};int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+[1;int(2)] in {[x;int(2)]}
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([or([WatchedLiteral(__21,false),WatchedLiteral(__23,false);int(1..)]),or([WatchedLiteral(__22,false),WatchedLiteral(__24,false);int(1..)]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify([1;int(2)] in {[x;int(2)]}, __21),
+Reify(and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]), __22),
+Reify(and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __23),
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __24)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([or([WatchedLiteral(__21,false),WatchedLiteral(__23,false);int(1..)]),or([WatchedLiteral(__22,false),WatchedLiteral(__24,false);int(1..)]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify([1;int(2)] in {[x;int(2)]}, __21),
+Reify(and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]), __22),
+Reify(and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __23),
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __24)
+new variables:
+  findAux __25#components_1: int(1)
+
+--
+
+[1;int(2)] in {[x;int(2)]}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([[1;int(2)] = [x;int(2)];int(1..)])
+
+--
+
+or([[1;int(2)] = [x;int(2)];int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+[1;int(2)] = [x;int(2)]
+
+--
+
+[1;int(2)] = [x;int(2)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+and([[1;int(2)][2] = [x;int(2)][2];int(1..)])
+
+--
+
+and([1 = [x;int(2)][2];int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+1 = [x;int(2)][2]
+
+--
+
+[x;int(2)][2]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([x;int(2)],[2])
+
+--
+
+1 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,1)
+
+--
+
+[ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(2), __0 in {[2;int(2)]} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[[2;int(2)] in {[x;int(2)]};int(1..)]
+new variables:
+  findAux __26: matrix indexed by [int(2)] of int(2)
+
+--
+
+and([[2;int(2)] in {[x;int(2)]};int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+[2;int(2)] in {[x;int(2)]}
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([or([WatchedLiteral(__21,false),WatchedLiteral(__23,false);int(1..)]),or([WatchedLiteral(__22,false),WatchedLiteral(__24,false);int(1..)]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify([2;int(2)] in {[x;int(2)]}, __22),
+Reify(and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __23),
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __24)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([or([WatchedLiteral(__21,false),WatchedLiteral(__23,false);int(1..)]),or([WatchedLiteral(__22,false),WatchedLiteral(__24,false);int(1..)]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify([2;int(2)] in {[x;int(2)]}, __22),
+Reify(and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __23),
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __24)
+new variables:
+  findAux __26#components_1: int(2)
+
+--
+
+[2;int(2)] in {[x;int(2)]}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([[2;int(2)] = [x;int(2)];int(1..)])
+
+--
+
+or([[2;int(2)] = [x;int(2)];int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+[2;int(2)] = [x;int(2)]
+
+--
+
+[2;int(2)] = [x;int(2)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+and([[2;int(2)][2] = [x;int(2)][2];int(1..)])
+
+--
+
+and([2 = [x;int(2)][2];int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+2 = [x;int(2)][2]
+
+--
+
+[x;int(2)][2]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([x;int(2)],[2])
+
+--
+
+2 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,2)
+
+--
+
+[ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!([2;int(2)] in {[x;int(2)]});int(1..)]
+new variables:
+  findAux __27: matrix indexed by [int(2)] of int(2)
+
+--
+
+and([!([2;int(2)] in {[x;int(2)]});int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+!([2;int(2)] in {[x;int(2)]})
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([or([WatchedLiteral(__21,false),WatchedLiteral(__23,false);int(1..)]),or([WatchedLiteral(__22,false),WatchedLiteral(__24,false);int(1..)]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(!([2;int(2)] in {[x;int(2)]}), __23),
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __24)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([or([WatchedLiteral(__21,false),WatchedLiteral(__23,false);int(1..)]),or([WatchedLiteral(__22,false),WatchedLiteral(__24,false);int(1..)]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(!([2;int(2)] in {[x;int(2)]}), __23),
+Reify(and([ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]), __24)
+new variables:
+  findAux __27#components_1: int(2)
+
+--
+
+[2;int(2)] in {[x;int(2)]}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([[2;int(2)] = [x;int(2)];int(1..)])
+
+--
+
+or([[2;int(2)] = [x;int(2)];int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+[2;int(2)] = [x;int(2)]
+
+--
+
+!([2;int(2)] = [x;int(2)])
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__28)
+new variables:
+  findAux __28: bool
+new constraints:
+  __28 =aux [2;int(2)] = [x;int(2)]
+
+--
+
+__28 =aux [2;int(2)] = [x;int(2)]
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify([2;int(2)] = [x;int(2)], __28)
+
+--
+
+!(__28)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__28,false)
+
+--
+
+[2;int(2)] = [x;int(2)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+and([[2;int(2)][2] = [x;int(2)][2];int(1..)])
+
+--
+
+and([2 = [x;int(2)][2];int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+2 = [x;int(2)][2]
+
+--
+
+[x;int(2)][2]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([x;int(2)],[2])
+
+--
+
+2 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,2)
+
+--
+
+[ __0 in {[2;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!([1;int(2)] in {[x;int(2)]});int(1..)]
+new variables:
+  findAux __29: matrix indexed by [int(2)] of int(1)
+
+--
+
+and([!([1;int(2)] in {[x;int(2)]});int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+!([1;int(2)] in {[x;int(2)]})
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([or([WatchedLiteral(__21,false),WatchedLiteral(__23,false);int(1..)]),or([WatchedLiteral(__22,false),WatchedLiteral(__24,false);int(1..)]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(!([1;int(2)] in {[x;int(2)]}), __24),
+Reify(WatchedLiteral(x,2), __28)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([or([WatchedLiteral(__21,false),WatchedLiteral(__23,false);int(1..)]),or([WatchedLiteral(__22,false),WatchedLiteral(__24,false);int(1..)]),and([ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(!([1;int(2)] in {[x;int(2)]}), __24),
+Reify(WatchedLiteral(x,2), __28)
+new variables:
+  findAux __29#components_1: int(1)
+
+--
+
+[1;int(2)] in {[x;int(2)]}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([[1;int(2)] = [x;int(2)];int(1..)])
+
+--
+
+or([[1;int(2)] = [x;int(2)];int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+[1;int(2)] = [x;int(2)]
+
+--
+
+!([1;int(2)] = [x;int(2)])
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__30)
+new variables:
+  findAux __30: bool
+new constraints:
+  __30 =aux [1;int(2)] = [x;int(2)]
+
+--
+
+__30 =aux [1;int(2)] = [x;int(2)]
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify([1;int(2)] = [x;int(2)], __30)
+
+--
+
+!(__30)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__30,false)
+
+--
+
+[1;int(2)] = [x;int(2)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+and([[1;int(2)][2] = [x;int(2)][2];int(1..)])
+
+--
+
+and([1 = [x;int(2)][2];int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+1 = [x;int(2)][2]
+
+--
+
+[x;int(2)][2]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([x;int(2)],[2])
+
+--
+
+1 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,1)
+
+--
+
+[ __0 in {{[x;int(2)]}} | __0 : set of matrix indexed by [int(3)] of int(1), __0 in {{[1;int(3)]}} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[{[1;int(3)]} in {{[x;int(2)]}};int(1..)]
+new variables:
+  findAux __31: set (size 1) of matrix indexed by [int(3)] of int(1)
+
+--
+
+and([{[1;int(3)]} in {{[x;int(2)]}};int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+{[1;int(3)]} in {{[x;int(2)]}}
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([or([WatchedLiteral(__21,false),WatchedLiteral(__23,false);int(1..)]),or([WatchedLiteral(__22,false),WatchedLiteral(__24,false);int(1..)]),{[1;int(3)]} in {{[x;int(2)]}};int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(WatchedLiteral(__30,false), __24),
+Reify(WatchedLiteral(x,2), __28),
+Reify(WatchedLiteral(x,1), __30)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([or([WatchedLiteral(__21,false),WatchedLiteral(__23,false);int(1..)]),or([WatchedLiteral(__22,false),WatchedLiteral(__24,false);int(1..)]),{[1;int(3)]} in {{[x;int(2)]}};int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(WatchedLiteral(__30,false), __24),
+Reify(WatchedLiteral(x,2), __28),
+Reify(WatchedLiteral(x,1), __30)
+new variables:
+  findAux __31#occurrence_1: bool
+new constraints:
+  sum([toInt(__31#occurrence_1);int(1..)]) = 1
+
+--
+
+sum([toInt(__31#occurrence_1);int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+toInt(__31#occurrence_1)
+
+--
+
+{[1;int(3)]} in {{[x;int(2)]}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{[1;int(3)]} = {[x;int(2)]};int(1..)])
+
+--
+
+or([{[1;int(3)]} = {[x;int(2)]};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+{[1;int(3)]} = {[x;int(2)]}
+
+--
+
+{[1;int(3)]} = {[x;int(2)]}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({[1;int(3)]} subsetEq {[x;int(2)]}),({[x;int(2)]} subsetEq {[1;int(3)]});int(1..)])
+
+--
+
+and([or([WatchedLiteral(__21,false),WatchedLiteral(__23,false);int(1..)]),or([WatchedLiteral(__22,false),WatchedLiteral(__24,false);int(1..)]),and([({[1;int(3)]} subsetEq {[x;int(2)]}),({[x;int(2)]} subsetEq {[1;int(3)]});int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([or([WatchedLiteral(__21,false),WatchedLiteral(__23,false);int(1..)]),or([WatchedLiteral(__22,false),WatchedLiteral(__24,false);int(1..)]),({[1;int(3)]} subsetEq {[x;int(2)]}),({[x;int(2)]} subsetEq {[1;int(3)]});int(1..)])
+
+--
+
+({[1;int(3)]} subsetEq {[x;int(2)]})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {[x;int(2)]} | __0 <- {[1;int(3)]} ])
+
+--
+
+({[x;int(2)]} subsetEq {[1;int(3)]})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {[1;int(3)]} | __0 <- {[x;int(2)]} ])
+
+--
+
+[ __0 in {[x;int(2)]} | __0 <- {[1;int(3)]} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(3)] of int(1), __0 in {[1;int(3)]} ]
+
+--
+
+[ __0 in {[1;int(3)]} | __0 <- {[x;int(2)]} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {[1;int(3)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]
+
+--
+
+[ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(3)] of int(1), __0 in {[1;int(3)]} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[[1;int(3)] in {[x;int(2)]};int(1..)]
+new variables:
+  findAux __32: matrix indexed by [int(3)] of int(1)
+
+--
+
+and([[1;int(3)] in {[x;int(2)]};int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+[1;int(3)] in {[x;int(2)]}
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([or([WatchedLiteral(__21,false),WatchedLiteral(__23,false);int(1..)]),or([WatchedLiteral(__22,false),WatchedLiteral(__24,false);int(1..)]),[1;int(3)] in {[x;int(2)]},and([ __0 in {[1;int(3)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(WatchedLiteral(__30,false), __24),
+Reify(WatchedLiteral(x,2), __28),
+Reify(WatchedLiteral(x,1), __30),
+toInt(__31#occurrence_1) = 1
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(and([or([WatchedLiteral(__21,false),WatchedLiteral(__23,false);int(1..)]),or([WatchedLiteral(__22,false),WatchedLiteral(__24,false);int(1..)]),[1;int(3)] in {[x;int(2)]},and([ __0 in {[1;int(3)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), shifted),
+Reify(and([and([ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(WatchedLiteral(__30,false), __24),
+Reify(WatchedLiteral(x,2), __28),
+Reify(WatchedLiteral(x,1), __30),
+toInt(__31#occurrence_1) = 1
+new variables:
+  findAux __32#components_1: int(1)
+
+--
+
+[1;int(3)] in {[x;int(2)]}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([[1;int(3)] = [x;int(2)];int(1..)])
+
+--
+
+or([[1;int(3)] = [x;int(2)];int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+[1;int(3)] = [x;int(2)]
+
+--
+
+[1;int(3)] = [x;int(2)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+false
+
+--
+
+[ __0 in {{3},{1}} | __0 : set of int(1..3), __0 in {{x},{3}} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!({} in {{x},{3}}),!({2} in {{x},{3}}),!({1,2} in {{x},{3}}),!({1,3} in {{x},{3}}),!({2,3} in {{x},{3}}),!({1,2,3} in {{x},{3}});int(1..)]
+new variables:
+  findAux __33: set (size 0) of empty(?)
+  findAux __34: set (size 1) of int(2)
+  findAux __35: set (size 2) of int(1..2)
+  findAux __36: set (size 2) of int(1, 3)
+  findAux __37: set (size 2) of int(2..3)
+  findAux __38: set (size 3) of int(1..3)
+
+--
+
+and([and([!({} in {{x},{3}}),!({2} in {{x},{3}}),!({1,2} in {{x},{3}}),!({1,3} in {{x},{3}}),!({2,3} in {{x},{3}}),!({1,2,3} in {{x},{3}});int(1..)]),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([!({} in {{x},{3}}),!({2} in {{x},{3}}),!({1,2} in {{x},{3}}),!({1,3} in {{x},{3}}),!({2,3} in {{x},{3}}),!({1,2,3} in {{x},{3}}),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)])
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(false, shifted),
+Reify(and([!({} in {{x},{3}}),!({2} in {{x},{3}}),!({1,2} in {{x},{3}}),!({1,3} in {{x},{3}}),!({2,3} in {{x},{3}}),!({1,2,3} in {{x},{3}}),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(WatchedLiteral(__30,false), __24),
+Reify(WatchedLiteral(x,2), __28),
+Reify(WatchedLiteral(x,1), __30),
+toInt(__31#occurrence_1) = 1
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(false, shifted),
+Reify(and([!({} in {{x},{3}}),!({2} in {{x},{3}}),!({1,2} in {{x},{3}}),!({1,3} in {{x},{3}}),!({2,3} in {{x},{3}}),!({1,2,3} in {{x},{3}}),and([ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(WatchedLiteral(__30,false), __24),
+Reify(WatchedLiteral(x,2), __28),
+Reify(WatchedLiteral(x,1), __30),
+toInt(__31#occurrence_1) = 1
+new variables:
+  findAux __34#occurrence_1: bool
+  findAux __35#occurrence_1: bool
+  findAux __35#occurrence_2: bool
+  findAux __36#occurrence_1: bool
+  findAux __36#occurrence_2: bool
+  findAux __37#occurrence_1: bool
+  findAux __37#occurrence_2: bool
+  findAux __38#occurrence_1: bool
+  findAux __38#occurrence_2: bool
+  findAux __38#occurrence_3: bool
+new constraints:
+  sum([;int(1..)]) = 0
+  sum([toInt(__34#occurrence_1);int(1..)]) = 1
+  sum([toInt(__35#occurrence_1),toInt(__35#occurrence_2);int(1..)]) = 2
+  sum([toInt(__36#occurrence_1),toInt(__36#occurrence_2);int(1..)]) = 2
+  sum([toInt(__37#occurrence_1),toInt(__37#occurrence_2);int(1..)]) = 2
+  sum([toInt(__38#occurrence_1),toInt(__38#occurrence_2),toInt(__38#occurrence_3);int(1..)]) = 3
+
+--
+
+sum([toInt(__34#occurrence_1);int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+toInt(__34#occurrence_1)
+
+--
+
+{} in {{x},{3}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{} = {x},{} = {3};int(1..)])
+
+--
+
+or([{} = {x};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+{} = {x}
+
+--
+
+{} = {x}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({} subsetEq {x}),({x} subsetEq {});int(1..)])
+
+--
+
+{1,2} in {{x},{3}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{1,2} = {x},{1,2} = {3};int(1..)])
+
+--
+
+or([{1,2} = {x};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+{1,2} = {x}
+
+--
+
+{1,2} = {x}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({1,2} subsetEq {x}),({x} subsetEq {1,2});int(1..)])
+
+--
+
+{2,3} in {{x},{3}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{2,3} = {x},{2,3} = {3};int(1..)])
+
+--
+
+or([{2,3} = {x};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+{2,3} = {x}
+
+--
+
+{2,3} = {x}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({2,3} subsetEq {x}),({x} subsetEq {2,3});int(1..)])
+
+--
+
+{2} in {{x},{3}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{2} = {x},{2} = {3};int(1..)])
+
+--
+
+or([{2} = {x};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+{2} = {x}
+
+--
+
+{2} = {x}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({2} subsetEq {x}),({x} subsetEq {2});int(1..)])
+
+--
+
+{1,3} in {{x},{3}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{1,3} = {x},{1,3} = {3};int(1..)])
+
+--
+
+or([{1,3} = {x};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+{1,3} = {x}
+
+--
+
+{1,3} = {x}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({1,3} subsetEq {x}),({x} subsetEq {1,3});int(1..)])
+
+--
+
+{1,2,3} in {{x},{3}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{1,2,3} = {x},{1,2,3} = {3};int(1..)])
+
+--
+
+or([{1,2,3} = {x};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+{1,2,3} = {x}
+
+--
+
+{1,2,3} = {x}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({1,2,3} subsetEq {x}),({x} subsetEq {1,2,3});int(1..)])
+
+--
+
+({} subsetEq {x})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {x} | __0 <- {} ])
+
+--
+
+({x} subsetEq {})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {} | __0 <- {x} ])
+
+--
+
+({1,2} subsetEq {x})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {x} | __0 <- {1,2} ])
+
+--
+
+({x} subsetEq {1,2})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {1,2} | __0 <- {x} ])
+
+--
+
+({1,3} subsetEq {x})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {x} | __0 <- {1,3} ])
+
+--
+
+({x} subsetEq {1,3})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {1,3} | __0 <- {x} ])
+
+--
+
+({2,3} subsetEq {x})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {x} | __0 <- {2,3} ])
+
+--
+
+({x} subsetEq {2,3})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {2,3} | __0 <- {x} ])
+
+--
+
+({1,2,3} subsetEq {x})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {x} | __0 <- {1,2,3} ])
+
+--
+
+({x} subsetEq {1,2,3})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {1,2,3} | __0 <- {x} ])
+
+--
+
+({2} subsetEq {x})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {x} | __0 <- {2} ])
+
+--
+
+({x} subsetEq {2})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {2} | __0 <- {x} ])
+
+--
+
+and([and([ __0 in {} | __0 <- {x} ]);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+and([ __0 in {} | __0 <- {x} ])
+
+--
+
+[ __0 in {} | __0 <- {x} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {} | __0 : int(1..2), __0 in {x} ]
+
+--
+
+[ __0 in {x} | __0 <- {1,2} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {x} | __0 : int(1..2), __0 in {1,2} ]
+
+--
+
+[ __0 in {1,2} | __0 <- {x} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {1,2} | __0 : int(1..2), __0 in {x} ]
+
+--
+
+[ __0 in {x} | __0 <- {1,3} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {x} | __0 : int(1, 3), __0 in {1,3} ]
+
+--
+
+[ __0 in {1,3} | __0 <- {x} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {1,3} | __0 : int(1..2), __0 in {x} ]
+
+--
+
+[ __0 in {x} | __0 <- {2,3} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {x} | __0 : int(2..3), __0 in {2,3} ]
+
+--
+
+[ __0 in {2,3} | __0 <- {x} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {2,3} | __0 : int(1..2), __0 in {x} ]
+
+--
+
+[ __0 in {x} | __0 <- {1,2,3} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {x} | __0 : int(1..3), __0 in {1,2,3} ]
+
+--
+
+[ __0 in {1,2,3} | __0 <- {x} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {1,2,3} | __0 : int(1..2), __0 in {x} ]
+
+--
+
+[ __0 in {x} | __0 <- {2} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {x} | __0 : int(2), __0 in {2} ]
+
+--
+
+[ __0 in {2} | __0 <- {x} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {2} | __0 : int(1..2), __0 in {x} ]
+
+--
+
+!(and([and([ __0 in {x} | __0 : int(2), __0 in {2} ]),and([ __0 in {2} | __0 : int(1..2), __0 in {x} ]);int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(and([ __0 in {x} | __0 : int(2), __0 in {2} ])),!(and([ __0 in {2} | __0 : int(1..2), __0 in {x} ]));int(1..)])
+
+--
+
+!(and([and([ __0 in {x} | __0 : int(1..2), __0 in {1,2} ]),and([ __0 in {1,2} | __0 : int(1..2), __0 in {x} ]);int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(and([ __0 in {x} | __0 : int(1..2), __0 in {1,2} ])),!(and([ __0 in {1,2} | __0 : int(1..2), __0 in {x} ]));int(1..)])
+
+--
+
+!(and([and([ __0 in {x} | __0 : int(1, 3), __0 in {1,3} ]),and([ __0 in {1,3} | __0 : int(1..2), __0 in {x} ]);int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(and([ __0 in {x} | __0 : int(1, 3), __0 in {1,3} ])),!(and([ __0 in {1,3} | __0 : int(1..2), __0 in {x} ]));int(1..)])
+
+--
+
+!(and([and([ __0 in {x} | __0 : int(2..3), __0 in {2,3} ]),and([ __0 in {2,3} | __0 : int(1..2), __0 in {x} ]);int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(and([ __0 in {x} | __0 : int(2..3), __0 in {2,3} ])),!(and([ __0 in {2,3} | __0 : int(1..2), __0 in {x} ]));int(1..)])
+
+--
+
+!(and([and([ __0 in {x} | __0 : int(1..3), __0 in {1,2,3} ]),and([ __0 in {1,2,3} | __0 : int(1..2), __0 in {x} ]);int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(and([ __0 in {x} | __0 : int(1..3), __0 in {1,2,3} ])),!(and([ __0 in {1,2,3} | __0 : int(1..2), __0 in {x} ]));int(1..)])
+
+--
+
+sum([toInt(__35#occurrence_1),toInt(__35#occurrence_2);int(1..)]) = 2
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([__35#occurrence_1, __35#occurrence_2], 2),SumGeq([__35#occurrence_1, __35#occurrence_2], 2);int(1..)])
+
+--
+
+sum([toInt(__36#occurrence_1),toInt(__36#occurrence_2);int(1..)]) = 2
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([__36#occurrence_1, __36#occurrence_2], 2),SumGeq([__36#occurrence_1, __36#occurrence_2], 2);int(1..)])
+
+--
+
+sum([toInt(__37#occurrence_1),toInt(__37#occurrence_2);int(1..)]) = 2
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([__37#occurrence_1, __37#occurrence_2], 2),SumGeq([__37#occurrence_1, __37#occurrence_2], 2);int(1..)])
+
+--
+
+sum([toInt(__38#occurrence_1),toInt(__38#occurrence_2),toInt(__38#occurrence_3);int(1..)]) = 3
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3),SumGeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3);int(1..)])
+
+--
+
+!(and([ __0 in {} | __0 : int(1..2), __0 in {x} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__39)
+new variables:
+  findAux __39: bool
+new constraints:
+  __39 =aux and([ __0 in {} | __0 : int(1..2), __0 in {x} ])
+
+--
+
+__39 =aux and([ __0 in {} | __0 : int(1..2), __0 in {x} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {} | __0 : int(1..2), __0 in {x} ]), __39)
+
+--
+
+!(and([ __0 in {x} | __0 : int(2), __0 in {2} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__40)
+new variables:
+  findAux __40: bool
+new constraints:
+  __40 =aux and([ __0 in {x} | __0 : int(2), __0 in {2} ])
+
+--
+
+__40 =aux and([ __0 in {x} | __0 : int(2), __0 in {2} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {x} | __0 : int(2), __0 in {2} ]), __40)
+
+--
+
+!(and([ __0 in {x} | __0 : int(1..2), __0 in {1,2} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__41)
+new variables:
+  findAux __41: bool
+new constraints:
+  __41 =aux and([ __0 in {x} | __0 : int(1..2), __0 in {1,2} ])
+
+--
+
+__41 =aux and([ __0 in {x} | __0 : int(1..2), __0 in {1,2} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {x} | __0 : int(1..2), __0 in {1,2} ]), __41)
+
+--
+
+!(and([ __0 in {x} | __0 : int(1, 3), __0 in {1,3} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__42)
+new variables:
+  findAux __42: bool
+new constraints:
+  __42 =aux and([ __0 in {x} | __0 : int(1, 3), __0 in {1,3} ])
+
+--
+
+__42 =aux and([ __0 in {x} | __0 : int(1, 3), __0 in {1,3} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {x} | __0 : int(1, 3), __0 in {1,3} ]), __42)
+
+--
+
+!(and([ __0 in {x} | __0 : int(2..3), __0 in {2,3} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__43)
+new variables:
+  findAux __43: bool
+new constraints:
+  __43 =aux and([ __0 in {x} | __0 : int(2..3), __0 in {2,3} ])
+
+--
+
+__43 =aux and([ __0 in {x} | __0 : int(2..3), __0 in {2,3} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {x} | __0 : int(2..3), __0 in {2,3} ]), __43)
+
+--
+
+!(and([ __0 in {x} | __0 : int(1..3), __0 in {1,2,3} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__44)
+new variables:
+  findAux __44: bool
+new constraints:
+  __44 =aux and([ __0 in {x} | __0 : int(1..3), __0 in {1,2,3} ])
+
+--
+
+__44 =aux and([ __0 in {x} | __0 : int(1..3), __0 in {1,2,3} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {x} | __0 : int(1..3), __0 in {1,2,3} ]), __44)
+
+--
+
+!(and([ __0 in {2} | __0 : int(1..2), __0 in {x} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__45)
+new variables:
+  findAux __45: bool
+new constraints:
+  __45 =aux and([ __0 in {2} | __0 : int(1..2), __0 in {x} ])
+
+--
+
+__45 =aux and([ __0 in {2} | __0 : int(1..2), __0 in {x} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {2} | __0 : int(1..2), __0 in {x} ]), __45)
+
+--
+
+!(and([ __0 in {1,2} | __0 : int(1..2), __0 in {x} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__46)
+new variables:
+  findAux __46: bool
+new constraints:
+  __46 =aux and([ __0 in {1,2} | __0 : int(1..2), __0 in {x} ])
+
+--
+
+__46 =aux and([ __0 in {1,2} | __0 : int(1..2), __0 in {x} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {1,2} | __0 : int(1..2), __0 in {x} ]), __46)
+
+--
+
+!(and([ __0 in {1,3} | __0 : int(1..2), __0 in {x} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__47)
+new variables:
+  findAux __47: bool
+new constraints:
+  __47 =aux and([ __0 in {1,3} | __0 : int(1..2), __0 in {x} ])
+
+--
+
+__47 =aux and([ __0 in {1,3} | __0 : int(1..2), __0 in {x} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {1,3} | __0 : int(1..2), __0 in {x} ]), __47)
+
+--
+
+!(and([ __0 in {2,3} | __0 : int(1..2), __0 in {x} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__48)
+new variables:
+  findAux __48: bool
+new constraints:
+  __48 =aux and([ __0 in {2,3} | __0 : int(1..2), __0 in {x} ])
+
+--
+
+__48 =aux and([ __0 in {2,3} | __0 : int(1..2), __0 in {x} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {2,3} | __0 : int(1..2), __0 in {x} ]), __48)
+
+--
+
+!(and([ __0 in {1,2,3} | __0 : int(1..2), __0 in {x} ]))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__49)
+new variables:
+  findAux __49: bool
+new constraints:
+  __49 =aux and([ __0 in {1,2,3} | __0 : int(1..2), __0 in {x} ])
+
+--
+
+__49 =aux and([ __0 in {1,2,3} | __0 : int(1..2), __0 in {x} ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in {1,2,3} | __0 : int(1..2), __0 in {x} ]), __49)
+
+--
+
+!(__39)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__39,false)
+
+--
+
+!(__40)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__40,false)
+
+--
+
+!(__41)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__41,false)
+
+--
+
+!(__46)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__46,false)
+
+--
+
+!(__42)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__42,false)
+
+--
+
+!(__47)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__47,false)
+
+--
+
+!(__43)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__43,false)
+
+--
+
+!(__48)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__48,false)
+
+--
+
+!(__44)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__44,false)
+
+--
+
+!(__49)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__49,false)
+
+--
+
+!(__45)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__45,false)
+
+--
+
+[ __0 in {} | __0 : int(1..2), __0 in {x} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!(1 in {x}),!(2 in {x});int(1..)]
+new variables:
+  findAux __50: int(1)
+  findAux __51: int(2)
+
+--
+
+1 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([1 = x;int(1..)])
+
+--
+
+or([1 = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+1 = x
+
+--
+
+!(1 = x)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+1 != x
+
+--
+
+2 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([2 = x;int(1..)])
+
+--
+
+or([2 = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+2 = x
+
+--
+
+!(2 = x)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+2 != x
+
+--
+
+[ __0 in {x} | __0 : int(2), __0 in {2} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[2 in {x};int(1..)]
+new variables:
+  findAux __52: int(2)
+
+--
+
+and([2 in {x};int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+2 in {x}
+
+--
+
+2 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([2 = x;int(1..)])
+
+--
+
+or([2 = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+2 = x
+
+--
+
+2 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,2)
+
+--
+
+[ __0 in {x} | __0 : int(1, 3), __0 in {1,3} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[1 in {x},3 in {x};int(1..)]
+new variables:
+  findAux __53: int(1)
+  findAux __54: int(3)
+
+--
+
+1 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([1 = x;int(1..)])
+
+--
+
+or([1 = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+1 = x
+
+--
+
+3 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([3 = x;int(1..)])
+
+--
+
+[ __0 in {x} | __0 : int(2..3), __0 in {2,3} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[2 in {x},3 in {x};int(1..)]
+new variables:
+  findAux __55: int(2)
+  findAux __56: int(3)
+
+--
+
+2 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([2 = x;int(1..)])
+
+--
+
+or([2 = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+2 = x
+
+--
+
+3 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([3 = x;int(1..)])
+
+--
+
+[ __0 in {x} | __0 : int(1..3), __0 in {1,2,3} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[1 in {x},2 in {x},3 in {x};int(1..)]
+new variables:
+  findAux __57: int(1)
+  findAux __58: int(2)
+  findAux __59: int(3)
+
+--
+
+1 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([1 = x;int(1..)])
+
+--
+
+or([1 = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+1 = x
+
+--
+
+3 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([3 = x;int(1..)])
+
+--
+
+2 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([2 = x;int(1..)])
+
+--
+
+or([2 = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+2 = x
+
+--
+
+[ __0 in {2} | __0 : int(1..2), __0 in {x} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!(1 in {x});int(1..)]
+new variables:
+  findAux __60: int(1)
+
+--
+
+and([!(1 in {x});int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+!(1 in {x})
+
+--
+
+1 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([1 = x;int(1..)])
+
+--
+
+or([1 = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+1 = x
+
+--
+
+!(1 = x)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+1 != x
+
+--
+
+[ __0 in {1,2} | __0 : int(1..2), __0 in {x} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[true;int(1..)]
+
+--
+
+[ __0 in {1,3} | __0 : int(1..2), __0 in {x} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!(2 in {x});int(1..)]
+new variables:
+  findAux __61: int(2)
+
+--
+
+and([!(2 in {x});int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+!(2 in {x})
+
+--
+
+2 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([2 = x;int(1..)])
+
+--
+
+or([2 = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+2 = x
+
+--
+
+!(2 = x)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+2 != x
+
+--
+
+[ __0 in {2,3} | __0 : int(1..2), __0 in {x} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!(1 in {x});int(1..)]
+new variables:
+  findAux __62: int(1)
+
+--
+
+and([!(1 in {x});int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+!(1 in {x})
+
+--
+
+1 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([1 = x;int(1..)])
+
+--
+
+or([1 = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+1 = x
+
+--
+
+!(1 = x)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+1 != x
+
+--
+
+[ __0 in {1,2,3} | __0 : int(1..2), __0 in {x} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[true;int(1..)]
+
+--
+
+[ __0 in {x} | __0 : int(1..2), __0 in {1,2} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[1 in {x},2 in {x};int(1..)]
+new variables:
+  findAux __63: int(1)
+  findAux __64: int(2)
+
+--
+
+1 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([1 = x;int(1..)])
+
+--
+
+or([1 = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+1 = x
+
+--
+
+2 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([2 = x;int(1..)])
+
+--
+
+or([2 = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+2 = x
+
+--
+
+1 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,1)
+
+--
+
+2 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,2)
+
+--
+
+[ __0 in {{x},{3}} | __0 : set of int(1, 3), __0 in {{3},{1}} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[{1} in {{x},{3}},{3} in {{x},{3}};int(1..)]
+new variables:
+  findAux __65: set (size 1) of int(1)
+  findAux __66: set (size 1) of int(3)
+
+--
+
+and([WatchedLiteral(__39,false),or([WatchedLiteral(__40,false),WatchedLiteral(__45,false);int(1..)]),or([WatchedLiteral(__41,false),WatchedLiteral(__46,false);int(1..)]),or([WatchedLiteral(__42,false),WatchedLiteral(__47,false);int(1..)]),or([WatchedLiteral(__43,false),WatchedLiteral(__48,false);int(1..)]),or([WatchedLiteral(__44,false),WatchedLiteral(__49,false);int(1..)]),and([{1} in {{x},{3}},{3} in {{x},{3}};int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([WatchedLiteral(__39,false),or([WatchedLiteral(__40,false),WatchedLiteral(__45,false);int(1..)]),or([WatchedLiteral(__41,false),WatchedLiteral(__46,false);int(1..)]),or([WatchedLiteral(__42,false),WatchedLiteral(__47,false);int(1..)]),or([WatchedLiteral(__43,false),WatchedLiteral(__48,false);int(1..)]),or([WatchedLiteral(__44,false),WatchedLiteral(__49,false);int(1..)]),{1} in {{x},{3}},{3} in {{x},{3}};int(1..)])
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(false, shifted),
+Reify(and([WatchedLiteral(__39,false),or([WatchedLiteral(__40,false),WatchedLiteral(__45,false);int(1..)]),or([WatchedLiteral(__41,false),WatchedLiteral(__46,false);int(1..)]),or([WatchedLiteral(__42,false),WatchedLiteral(__47,false);int(1..)]),or([WatchedLiteral(__43,false),WatchedLiteral(__48,false);int(1..)]),or([WatchedLiteral(__44,false),WatchedLiteral(__49,false);int(1..)]),{1} in {{x},{3}},{3} in {{x},{3}};int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(WatchedLiteral(__30,false), __24),
+Reify(WatchedLiteral(x,2), __28),
+Reify(WatchedLiteral(x,1), __30),
+toInt(__31#occurrence_1) = 1,
+true,
+toInt(__34#occurrence_1) = 1,
+and([SumLeq([__35#occurrence_1, __35#occurrence_2], 2),SumGeq([__35#occurrence_1, __35#occurrence_2], 2);int(1..)]),
+and([SumLeq([__36#occurrence_1, __36#occurrence_2], 2),SumGeq([__36#occurrence_1, __36#occurrence_2], 2);int(1..)]),
+and([SumLeq([__37#occurrence_1, __37#occurrence_2], 2),SumGeq([__37#occurrence_1, __37#occurrence_2], 2);int(1..)]),
+and([SumLeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3),SumGeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3);int(1..)]),
+Reify(and([1 != x,2 != x;int(1..)]), __39),
+Reify(WatchedLiteral(x,2), __40),
+Reify(and([WatchedLiteral(x,1),WatchedLiteral(x,2);int(1..)]), __41),
+Reify(false, __42),
+Reify(false, __43),
+Reify(false, __44),
+Reify(1 != x, __45),
+Reify(true, __46),
+Reify(2 != x, __47),
+Reify(1 != x, __48),
+Reify(true, __49)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(false, shifted),
+Reify(and([WatchedLiteral(__39,false),or([WatchedLiteral(__40,false),WatchedLiteral(__45,false);int(1..)]),or([WatchedLiteral(__41,false),WatchedLiteral(__46,false);int(1..)]),or([WatchedLiteral(__42,false),WatchedLiteral(__47,false);int(1..)]),or([WatchedLiteral(__43,false),WatchedLiteral(__48,false);int(1..)]),or([WatchedLiteral(__44,false),WatchedLiteral(__49,false);int(1..)]),{1} in {{x},{3}},{3} in {{x},{3}};int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([and([ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]),and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(WatchedLiteral(__30,false), __24),
+Reify(WatchedLiteral(x,2), __28),
+Reify(WatchedLiteral(x,1), __30),
+toInt(__31#occurrence_1) = 1,
+true,
+toInt(__34#occurrence_1) = 1,
+and([SumLeq([__35#occurrence_1, __35#occurrence_2], 2),SumGeq([__35#occurrence_1, __35#occurrence_2], 2);int(1..)]),
+and([SumLeq([__36#occurrence_1, __36#occurrence_2], 2),SumGeq([__36#occurrence_1, __36#occurrence_2], 2);int(1..)]),
+and([SumLeq([__37#occurrence_1, __37#occurrence_2], 2),SumGeq([__37#occurrence_1, __37#occurrence_2], 2);int(1..)]),
+and([SumLeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3),SumGeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3);int(1..)]),
+Reify(and([1 != x,2 != x;int(1..)]), __39),
+Reify(WatchedLiteral(x,2), __40),
+Reify(and([WatchedLiteral(x,1),WatchedLiteral(x,2);int(1..)]), __41),
+Reify(false, __42),
+Reify(false, __43),
+Reify(false, __44),
+Reify(1 != x, __45),
+Reify(true, __46),
+Reify(2 != x, __47),
+Reify(1 != x, __48),
+Reify(true, __49)
+new variables:
+  findAux __65#occurrence_1: bool
+  findAux __66#occurrence_1: bool
+new constraints:
+  sum([toInt(__65#occurrence_1);int(1..)]) = 1
+  sum([toInt(__66#occurrence_1);int(1..)]) = 1
+
+--
+
+sum([toInt(__66#occurrence_1);int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+toInt(__66#occurrence_1)
+
+--
+
+sum([toInt(__65#occurrence_1);int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+toInt(__65#occurrence_1)
+
+--
+
+{1} in {{x},{3}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{1} = {x},{1} = {3};int(1..)])
+
+--
+
+or([{1} = {x};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+{1} = {x}
+
+--
+
+{1} = {x}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([({1} subsetEq {x}),({x} subsetEq {1});int(1..)])
+
+--
+
+and([WatchedLiteral(__39,false),or([WatchedLiteral(__40,false),WatchedLiteral(__45,false);int(1..)]),or([WatchedLiteral(__41,false),WatchedLiteral(__46,false);int(1..)]),or([WatchedLiteral(__42,false),WatchedLiteral(__47,false);int(1..)]),or([WatchedLiteral(__43,false),WatchedLiteral(__48,false);int(1..)]),or([WatchedLiteral(__44,false),WatchedLiteral(__49,false);int(1..)]),and([({1} subsetEq {x}),({x} subsetEq {1});int(1..)]),{3} in {{x},{3}};int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([WatchedLiteral(__39,false),or([WatchedLiteral(__40,false),WatchedLiteral(__45,false);int(1..)]),or([WatchedLiteral(__41,false),WatchedLiteral(__46,false);int(1..)]),or([WatchedLiteral(__42,false),WatchedLiteral(__47,false);int(1..)]),or([WatchedLiteral(__43,false),WatchedLiteral(__48,false);int(1..)]),or([WatchedLiteral(__44,false),WatchedLiteral(__49,false);int(1..)]),({1} subsetEq {x}),({x} subsetEq {1}),{3} in {{x},{3}};int(1..)])
+
+--
+
+({1} subsetEq {x})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {x} | __0 <- {1} ])
+
+--
+
+({x} subsetEq {1})
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in {1} | __0 <- {x} ])
+
+--
+
+{3} in {{x},{3}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([{3} = {x},{3} = {3};int(1..)])
+
+--
+
+[ __0 in {x} | __0 <- {1} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {x} | __0 : int(1), __0 in {1} ]
+
+--
+
+[ __0 in {1} | __0 <- {x} ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ __0 in {1} | __0 : int(1..2), __0 in {x} ]
+
+--
+
+[ __0 in {x} | __0 : int(1), __0 in {1} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[1 in {x};int(1..)]
+new variables:
+  findAux __67: int(1)
+
+--
+
+and([1 in {x};int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+1 in {x}
+
+--
+
+1 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([1 = x;int(1..)])
+
+--
+
+or([1 = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+1 = x
+
+--
+
+1 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,1)
+
+--
+
+[ __0 in {[x;int(2)]} | __0 : matrix indexed by [int(2)] of int(1), __0 in {[1;int(2)]} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[[1;int(2)] in {[x;int(2)]};int(1..)]
+new variables:
+  findAux __68: matrix indexed by [int(2)] of int(1)
+
+--
+
+and([[1;int(2)] in {[x;int(2)]};int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+[1;int(2)] in {[x;int(2)]}
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(false, shifted),
+Reify(and([WatchedLiteral(__39,false),or([WatchedLiteral(__40,false),WatchedLiteral(__45,false);int(1..)]),or([WatchedLiteral(__41,false),WatchedLiteral(__46,false);int(1..)]),or([WatchedLiteral(__42,false),WatchedLiteral(__47,false);int(1..)]),or([WatchedLiteral(__43,false),WatchedLiteral(__48,false);int(1..)]),or([WatchedLiteral(__44,false),WatchedLiteral(__49,false);int(1..)]),WatchedLiteral(x,1),and([ __0 in {1} | __0 : int(1..2), __0 in {x} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([[1;int(2)] in {[x;int(2)]},and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(WatchedLiteral(__30,false), __24),
+Reify(WatchedLiteral(x,2), __28),
+Reify(WatchedLiteral(x,1), __30),
+toInt(__31#occurrence_1) = 1,
+true,
+toInt(__34#occurrence_1) = 1,
+and([SumLeq([__35#occurrence_1, __35#occurrence_2], 2),SumGeq([__35#occurrence_1, __35#occurrence_2], 2);int(1..)]),
+and([SumLeq([__36#occurrence_1, __36#occurrence_2], 2),SumGeq([__36#occurrence_1, __36#occurrence_2], 2);int(1..)]),
+and([SumLeq([__37#occurrence_1, __37#occurrence_2], 2),SumGeq([__37#occurrence_1, __37#occurrence_2], 2);int(1..)]),
+and([SumLeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3),SumGeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3);int(1..)]),
+Reify(and([1 != x,2 != x;int(1..)]), __39),
+Reify(WatchedLiteral(x,2), __40),
+Reify(and([WatchedLiteral(x,1),WatchedLiteral(x,2);int(1..)]), __41),
+Reify(false, __42),
+Reify(false, __43),
+Reify(false, __44),
+Reify(1 != x, __45),
+Reify(true, __46),
+Reify(2 != x, __47),
+Reify(1 != x, __48),
+Reify(true, __49),
+toInt(__65#occurrence_1) = 1,
+toInt(__66#occurrence_1) = 1
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(false, shifted),
+Reify(and([WatchedLiteral(__39,false),or([WatchedLiteral(__40,false),WatchedLiteral(__45,false);int(1..)]),or([WatchedLiteral(__41,false),WatchedLiteral(__46,false);int(1..)]),or([WatchedLiteral(__42,false),WatchedLiteral(__47,false);int(1..)]),or([WatchedLiteral(__43,false),WatchedLiteral(__48,false);int(1..)]),or([WatchedLiteral(__44,false),WatchedLiteral(__49,false);int(1..)]),WatchedLiteral(x,1),and([ __0 in {1} | __0 : int(1..2), __0 in {x} ]);int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([[1;int(2)] in {[x;int(2)]},and([ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(WatchedLiteral(__30,false), __24),
+Reify(WatchedLiteral(x,2), __28),
+Reify(WatchedLiteral(x,1), __30),
+toInt(__31#occurrence_1) = 1,
+true,
+toInt(__34#occurrence_1) = 1,
+and([SumLeq([__35#occurrence_1, __35#occurrence_2], 2),SumGeq([__35#occurrence_1, __35#occurrence_2], 2);int(1..)]),
+and([SumLeq([__36#occurrence_1, __36#occurrence_2], 2),SumGeq([__36#occurrence_1, __36#occurrence_2], 2);int(1..)]),
+and([SumLeq([__37#occurrence_1, __37#occurrence_2], 2),SumGeq([__37#occurrence_1, __37#occurrence_2], 2);int(1..)]),
+and([SumLeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3),SumGeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3);int(1..)]),
+Reify(and([1 != x,2 != x;int(1..)]), __39),
+Reify(WatchedLiteral(x,2), __40),
+Reify(and([WatchedLiteral(x,1),WatchedLiteral(x,2);int(1..)]), __41),
+Reify(false, __42),
+Reify(false, __43),
+Reify(false, __44),
+Reify(1 != x, __45),
+Reify(true, __46),
+Reify(2 != x, __47),
+Reify(1 != x, __48),
+Reify(true, __49),
+toInt(__65#occurrence_1) = 1,
+toInt(__66#occurrence_1) = 1
+new variables:
+  findAux __68#components_1: int(1)
+
+--
+
+[1;int(2)] in {[x;int(2)]}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([[1;int(2)] = [x;int(2)];int(1..)])
+
+--
+
+or([[1;int(2)] = [x;int(2)];int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+[1;int(2)] = [x;int(2)]
+
+--
+
+[1;int(2)] = [x;int(2)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+and([[1;int(2)][2] = [x;int(2)][2];int(1..)])
+
+--
+
+and([1 = [x;int(2)][2];int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+1 = [x;int(2)][2]
+
+--
+
+[x;int(2)][2]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([x;int(2)],[2])
+
+--
+
+1 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,1)
+
+--
+
+[ __0 in {1} | __0 : int(1..2), __0 in {x} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!(2 in {x});int(1..)]
+new variables:
+  findAux __69: int(2)
+
+--
+
+and([!(2 in {x});int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+!(2 in {x})
+
+--
+
+2 in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([2 = x;int(1..)])
+
+--
+
+or([2 = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+2 = x
+
+--
+
+!(2 = x)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+2 != x
+
+--
+
+[ __0 in {[1;int(2)]} | __0 : matrix indexed by [int(2)] of int(1..2), __0 in {[x;int(2)]} ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!([2;int(2)] in {[x;int(2)]});int(1..)]
+new variables:
+  findAux __70: matrix indexed by [int(2)] of int(2)
+
+--
+
+and([!([2;int(2)] in {[x;int(2)]});int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+!([2;int(2)] in {[x;int(2)]})
+
+--
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(false, shifted),
+Reify(and([WatchedLiteral(__39,false),or([WatchedLiteral(__40,false),WatchedLiteral(__45,false);int(1..)]),or([WatchedLiteral(__41,false),WatchedLiteral(__46,false);int(1..)]),or([WatchedLiteral(__42,false),WatchedLiteral(__47,false);int(1..)]),or([WatchedLiteral(__43,false),WatchedLiteral(__48,false);int(1..)]),or([WatchedLiteral(__44,false),WatchedLiteral(__49,false);int(1..)]),WatchedLiteral(x,1),2 != x;int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([WatchedLiteral(x,1),!([2;int(2)] in {[x;int(2)]});int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(WatchedLiteral(__30,false), __24),
+Reify(WatchedLiteral(x,2), __28),
+Reify(WatchedLiteral(x,1), __30),
+toInt(__31#occurrence_1) = 1,
+true,
+toInt(__34#occurrence_1) = 1,
+and([SumLeq([__35#occurrence_1, __35#occurrence_2], 2),SumGeq([__35#occurrence_1, __35#occurrence_2], 2);int(1..)]),
+and([SumLeq([__36#occurrence_1, __36#occurrence_2], 2),SumGeq([__36#occurrence_1, __36#occurrence_2], 2);int(1..)]),
+and([SumLeq([__37#occurrence_1, __37#occurrence_2], 2),SumGeq([__37#occurrence_1, __37#occurrence_2], 2);int(1..)]),
+and([SumLeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3),SumGeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3);int(1..)]),
+Reify(and([1 != x,2 != x;int(1..)]), __39),
+Reify(WatchedLiteral(x,2), __40),
+Reify(and([WatchedLiteral(x,1),WatchedLiteral(x,2);int(1..)]), __41),
+Reify(false, __42),
+Reify(false, __43),
+Reify(false, __44),
+Reify(1 != x, __45),
+Reify(true, __46),
+Reify(2 != x, __47),
+Reify(1 != x, __48),
+Reify(true, __49),
+toInt(__65#occurrence_1) = 1,
+toInt(__66#occurrence_1) = 1
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(false, shifted),
+Reify(and([WatchedLiteral(__39,false),or([WatchedLiteral(__40,false),WatchedLiteral(__45,false);int(1..)]),or([WatchedLiteral(__41,false),WatchedLiteral(__46,false);int(1..)]),or([WatchedLiteral(__42,false),WatchedLiteral(__47,false);int(1..)]),or([WatchedLiteral(__43,false),WatchedLiteral(__48,false);int(1..)]),or([WatchedLiteral(__44,false),WatchedLiteral(__49,false);int(1..)]),WatchedLiteral(x,1),2 != x;int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([WatchedLiteral(x,1),!([2;int(2)] in {[x;int(2)]});int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(WatchedLiteral(__30,false), __24),
+Reify(WatchedLiteral(x,2), __28),
+Reify(WatchedLiteral(x,1), __30),
+toInt(__31#occurrence_1) = 1,
+true,
+toInt(__34#occurrence_1) = 1,
+and([SumLeq([__35#occurrence_1, __35#occurrence_2], 2),SumGeq([__35#occurrence_1, __35#occurrence_2], 2);int(1..)]),
+and([SumLeq([__36#occurrence_1, __36#occurrence_2], 2),SumGeq([__36#occurrence_1, __36#occurrence_2], 2);int(1..)]),
+and([SumLeq([__37#occurrence_1, __37#occurrence_2], 2),SumGeq([__37#occurrence_1, __37#occurrence_2], 2);int(1..)]),
+and([SumLeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3),SumGeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3);int(1..)]),
+Reify(and([1 != x,2 != x;int(1..)]), __39),
+Reify(WatchedLiteral(x,2), __40),
+Reify(and([WatchedLiteral(x,1),WatchedLiteral(x,2);int(1..)]), __41),
+Reify(false, __42),
+Reify(false, __43),
+Reify(false, __44),
+Reify(1 != x, __45),
+Reify(true, __46),
+Reify(2 != x, __47),
+Reify(1 != x, __48),
+Reify(true, __49),
+toInt(__65#occurrence_1) = 1,
+toInt(__66#occurrence_1) = 1
+new variables:
+  findAux __70#components_1: int(2)
+
+--
+
+[2;int(2)] in {[x;int(2)]}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([[2;int(2)] = [x;int(2)];int(1..)])
+
+--
+
+or([[2;int(2)] = [x;int(2)];int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+[2;int(2)] = [x;int(2)]
+
+--
+
+!([2;int(2)] = [x;int(2)])
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__71)
+new variables:
+  findAux __71: bool
+new constraints:
+  __71 =aux [2;int(2)] = [x;int(2)]
+
+--
+
+__71 =aux [2;int(2)] = [x;int(2)]
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify([2;int(2)] = [x;int(2)], __71)
+
+--
+
+!(__71)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__71,false)
+
+--
+
+[2;int(2)] = [x;int(2)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+and([[2;int(2)][2] = [x;int(2)][2];int(1..)])
+
+--
+
+and([2 = [x;int(2)][2];int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+2 = [x;int(2)][2]
+
+--
+
+[x;int(2)][2]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([x;int(2)],[2])
+
+--
+
+2 = x
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,2)
+
+--
+
+Final model:
+
+find x: int(1..2)
+find equal: bool
+find scalar: bool
+find shifted: bool
+find unequal: bool
+findAux __0: bool
+findAux __1: bool
+findAux __2: set (representation occurrence, size 1) of matrix indexed by [int(2)] of int(2)
+findAux __2#occurrence_1: bool
+findAux __3: bool
+findAux __4: bool
+findAux __5: matrix indexed by [int(2)] of int(2)
+findAux __5#components_1: int(2)
+findAux __6: set (representation occurrence, size 1) of matrix indexed by [int(2)] of int(1)
+findAux __6#occurrence_1: bool
+findAux __7: matrix indexed by [int(2)] of int(1)
+findAux __7#components_1: int(1)
+findAux __8: bool
+findAux __9: set (representation occurrence, size 1) of matrix indexed by [int(2)] of int(2)
+findAux __9#occurrence_1: bool
+findAux __10: bool
+findAux __11: bool
+findAux __12: matrix indexed by [int(2)] of int(2)
+findAux __12#components_1: int(2)
+findAux __13: matrix indexed by [int(2)] of int(1)
+findAux __13#components_1: int(1)
+findAux __14: bool
+findAux __15: set (representation occurrence, size 1) of matrix indexed by [int(2)] of int(1)
+findAux __15#occurrence_1: bool
+findAux __16: matrix indexed by [int(2)] of int(1)
+findAux __16#components_1: int(1)
+findAux __17: matrix indexed by [int(2)] of int(2)
+findAux __17#components_1: int(2)
+findAux __18: bool
+findAux __19: set (representation occurrence, size 1) of matrix indexed by [int(2)] of int(1)
+findAux __20: set (representation occurrence, size 1) of matrix indexed by [int(2)] of int(2)
+findAux __19#occurrence_1: bool
+findAux __20#occurrence_1: bool
+findAux __21: bool
+findAux __22: bool
+findAux __23: bool
+findAux __24: bool
+findAux __25: matrix indexed by [int(2)] of int(1)
+findAux __25#components_1: int(1)
+findAux __26: matrix indexed by [int(2)] of int(2)
+findAux __26#components_1: int(2)
+findAux __27: matrix indexed by [int(2)] of int(2)
+findAux __27#components_1: int(2)
+findAux __28: bool
+findAux __29: matrix indexed by [int(2)] of int(1)
+findAux __29#components_1: int(1)
+findAux __30: bool
+findAux __31: set (representation occurrence, size 1) of matrix indexed by [int(3)] of int(1)
+findAux __31#occurrence_1: bool
+findAux __32: matrix indexed by [int(3)] of int(1)
+findAux __32#components_1: int(1)
+findAux __33: set (representation occurrence, size 0) of empty(?)
+findAux __34: set (representation occurrence, size 1) of int(2)
+findAux __35: set (representation occurrence, size 2) of int(1..2)
+findAux __36: set (representation occurrence, size 2) of int(1, 3)
+findAux __37: set (representation occurrence, size 2) of int(2..3)
+findAux __38: set (representation occurrence, size 3) of int(1..3)
+findAux __34#occurrence_1: bool
+findAux __35#occurrence_1: bool
+findAux __35#occurrence_2: bool
+findAux __36#occurrence_1: bool
+findAux __36#occurrence_2: bool
+findAux __37#occurrence_1: bool
+findAux __37#occurrence_2: bool
+findAux __38#occurrence_1: bool
+findAux __38#occurrence_2: bool
+findAux __38#occurrence_3: bool
+findAux __39: bool
+findAux __40: bool
+findAux __41: bool
+findAux __42: bool
+findAux __43: bool
+findAux __44: bool
+findAux __45: bool
+findAux __46: bool
+findAux __47: bool
+findAux __48: bool
+findAux __49: bool
+findAux __50: int(1)
+findAux __51: int(2)
+findAux __52: int(2)
+findAux __53: int(1)
+findAux __54: int(3)
+findAux __55: int(2)
+findAux __56: int(3)
+findAux __57: int(1)
+findAux __58: int(2)
+findAux __59: int(3)
+findAux __60: int(1)
+findAux __61: int(2)
+findAux __62: int(1)
+findAux __63: int(1)
+findAux __64: int(2)
+findAux __65: set (representation occurrence, size 1) of int(1)
+findAux __66: set (representation occurrence, size 1) of int(3)
+findAux __65#occurrence_1: bool
+findAux __66#occurrence_1: bool
+findAux __67: int(1)
+findAux __68: matrix indexed by [int(2)] of int(1)
+findAux __68#components_1: int(1)
+findAux __69: int(2)
+findAux __70: matrix indexed by [int(2)] of int(2)
+findAux __70#components_1: int(2)
+findAux __71: bool
+
+such that
+
+Reify(and([or([WatchedLiteral(__10,false),WatchedLiteral(__11,false);int(1..)]),WatchedLiteral(x,1),WatchedLiteral(__18,false);int(1..)]), equal),
+Reify(or([WatchedLiteral(__0,false),WatchedLiteral(__1,false);int(1..)]), unequal),
+Reify(false, shifted),
+Reify(and([WatchedLiteral(__39,false),or([WatchedLiteral(__40,false),WatchedLiteral(__45,false);int(1..)]),or([WatchedLiteral(__41,false),WatchedLiteral(__46,false);int(1..)]),or([WatchedLiteral(__42,false),WatchedLiteral(__47,false);int(1..)]),or([WatchedLiteral(__43,false),WatchedLiteral(__48,false);int(1..)]),or([WatchedLiteral(__44,false),WatchedLiteral(__49,false);int(1..)]),WatchedLiteral(x,1),2 != x;int(1..)]), scalar),
+Reify(or([WatchedLiteral(__3,false),WatchedLiteral(__4,false);int(1..)]), __0),
+Reify(and([WatchedLiteral(x,1),WatchedLiteral(__71,false);int(1..)]), __1),
+toInt(__2#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __3),
+Reify(WatchedLiteral(__8,false), __4),
+toInt(__6#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __8),
+toInt(__9#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __10),
+Reify(WatchedLiteral(__14,false), __11),
+Reify(WatchedLiteral(x,1), __14),
+toInt(__15#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __18),
+toInt(__19#occurrence_1) = 1,
+toInt(__20#occurrence_1) = 1,
+Reify(WatchedLiteral(x,1), __21),
+Reify(WatchedLiteral(x,2), __22),
+Reify(WatchedLiteral(__28,false), __23),
+Reify(WatchedLiteral(__30,false), __24),
+Reify(WatchedLiteral(x,2), __28),
+Reify(WatchedLiteral(x,1), __30),
+toInt(__31#occurrence_1) = 1,
+true,
+toInt(__34#occurrence_1) = 1,
+and([SumLeq([__35#occurrence_1, __35#occurrence_2], 2),SumGeq([__35#occurrence_1, __35#occurrence_2], 2);int(1..)]),
+and([SumLeq([__36#occurrence_1, __36#occurrence_2], 2),SumGeq([__36#occurrence_1, __36#occurrence_2], 2);int(1..)]),
+and([SumLeq([__37#occurrence_1, __37#occurrence_2], 2),SumGeq([__37#occurrence_1, __37#occurrence_2], 2);int(1..)]),
+and([SumLeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3),SumGeq([__38#occurrence_1, __38#occurrence_2, __38#occurrence_3], 3);int(1..)]),
+Reify(and([1 != x,2 != x;int(1..)]), __39),
+Reify(WatchedLiteral(x,2), __40),
+Reify(and([WatchedLiteral(x,1),WatchedLiteral(x,2);int(1..)]), __41),
+Reify(false, __42),
+Reify(false, __43),
+Reify(false, __44),
+Reify(1 != x, __45),
+Reify(true, __46),
+Reify(2 != x, __47),
+Reify(1 != x, __48),
+Reify(true, __49),
+toInt(__65#occurrence_1) = 1,
+toInt(__66#occurrence_1) = 1,
+Reify(WatchedLiteral(x,2), __71)
+

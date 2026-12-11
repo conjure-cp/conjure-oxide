@@ -72,73 +72,7 @@ b#array_1#bv_1
 
 a#array_1#lia_1 != b#array_1#bv_1
    ~~> flatten_matrix_eq_neq ([("Base", 3000)])
-or([a#array_1#lia_1[1] != b#array_1#bv_1[1],a#array_1#lia_1[2] != b#array_1#bv_1[2],a#array_1#lia_1[3] != b#array_1#bv_1[3];int(1..)])
-
---
-
-a#array_1#lia_1[1]
-   ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(a#array_1#lia_1,[1]) @ false}
-
---
-
-b#array_1#bv_1[1]
-   ~~> index_to_bubble ([("Bubble", 6000)])
-SafeIndex(b#array_1#bv_1,[1])
-
---
-
-a#array_1#lia_1[2]
-   ~~> index_to_bubble ([("Bubble", 6000)])
-SafeIndex(a#array_1#lia_1,[2])
-
---
-
-b#array_1#bv_1[2]
-   ~~> index_to_bubble ([("Bubble", 6000)])
-SafeIndex(b#array_1#bv_1,[2])
-
---
-
-a#array_1#lia_1[3]
-   ~~> index_to_bubble ([("Bubble", 6000)])
-SafeIndex(a#array_1#lia_1,[3])
-
---
-
-b#array_1#bv_1[3]
-   ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(b#array_1#bv_1,[3]) @ false}
-
---
-
-{SafeIndex(a#array_1#lia_1,[1]) @ false} != SafeIndex(b#array_1#bv_1,[1])
-   ~~> bubble_up ([("Bubble", 8800)])
-{SafeIndex(a#array_1#lia_1,[1]) != SafeIndex(b#array_1#bv_1,[1]) @ false}
-
---
-
-{SafeIndex(a#array_1#lia_1,[1]) != SafeIndex(b#array_1#bv_1,[1]) @ false}
-   ~~> expand_bubble ([("Bubble", 8900)])
-and([SafeIndex(a#array_1#lia_1,[1]) != SafeIndex(b#array_1#bv_1,[1]),false;int(1..)])
-
---
-
-SafeIndex(a#array_1#lia_1,[3]) != {SafeIndex(b#array_1#bv_1,[3]) @ false}
-   ~~> bubble_up ([("Bubble", 8800)])
-{SafeIndex(a#array_1#lia_1,[3]) != SafeIndex(b#array_1#bv_1,[3]) @ false}
-
---
-
-{SafeIndex(a#array_1#lia_1,[3]) != SafeIndex(b#array_1#bv_1,[3]) @ false}
-   ~~> expand_bubble ([("Bubble", 8900)])
-and([SafeIndex(a#array_1#lia_1,[3]) != SafeIndex(b#array_1#bv_1,[3]),false;int(1..)])
-
---
-
-or([SafeIndex(a#array_1#lia_1,[2]) != SafeIndex(b#array_1#bv_1,[2]);int(1..)])
-   ~~> remove_unit_vector_or ([("Base", 8800)])
-SafeIndex(a#array_1#lia_1,[2]) != SafeIndex(b#array_1#bv_1,[2])
+true
 
 --
 
@@ -153,5 +87,5 @@ find b#array_1#bv_1: matrix indexed by [int(1..2)] of int(1..2)
 
 such that
 
-SafeIndex(a#array_1#lia_1,[2]) != SafeIndex(b#array_1#bv_1,[2])
+true
 

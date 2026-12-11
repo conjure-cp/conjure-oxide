@@ -536,15 +536,10 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
         Expr::Atomic(_, Atom::Reference(reference)) => {
             reference.resolve_constant().map(normalise_constant_set)
         }
-        Expr::AbstractLiteral(_, AbstractLiteral::Function(entries)) => {
-            let mappings = entries
-                .iter()
-                .map(constant_mapping)
-                .collect::<Option<Vec<_>>>()?;
-            Some(Lit::AbstractLiteral(AbstractLiteral::Function(mappings)))
-        }
-        Expr::AbstractLiteral(_, a) => Some(normalise_constant_set(Lit::AbstractLiteral(
-            a.clone().into_literals()?,
+        Expr::AbstractLiteral(_, literal) => Some(normalise_constant_set(Lit::AbstractLiteral(
+            literal
+                .clone()
+                .into_literals_with(|expr| eval_constant(&expr))?,
         ))),
         Expr::Comprehension(_, comprehension) => {
             eval_constant_comprehension(comprehension.as_ref())

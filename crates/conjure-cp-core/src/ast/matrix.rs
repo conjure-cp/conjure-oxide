@@ -136,6 +136,19 @@ pub fn partial_flatten<T: MatrixValue>(n: usize, matrix: AbstractLiteral<T>) -> 
         .unwrap_or_else(|e| bug!("Not a matrix: {e}"))
 }
 
+/// Get the realised index labels in each dimension of a literal matrix.
+pub fn literal_index_domains(matrix: &AbstractLiteral<Literal>) -> Option<Vec<Moo<GroundDomain>>> {
+    let shape = shape_of(matrix)?;
+    Some(
+        shape
+            .idx_doms
+            .into_iter()
+            .zip(shape.dims)
+            .map(|(domain, len)| bound_index_domain_from_length(domain, len))
+            .collect(),
+    )
+}
+
 /// Flattens a multi-dimensional matrix into a one-dimensional slice of its elements.
 /// The elements are returned in row-major ordering (see [`enumerate_indices`]).
 /// The elements are borrowed; To consume the matrix and return owned values, see [flatten_owned].
@@ -337,13 +350,8 @@ pub fn num_elements(index_domains: &[Moo<GroundDomain>]) -> Result<u64, DomainOp
 pub fn flatten_enumerate(
     matrix: AbstractLiteral<Literal>,
 ) -> impl Iterator<Item = (Vec<Literal>, Literal)> {
-    let shape = shape_of(&matrix).unwrap_or_else(|| bug!("Expected matrix, got: {matrix}"));
-    let index_domains: Vec<Moo<GroundDomain>> = shape
-        .idx_doms
-        .into_iter()
-        .zip(shape.dims)
-        .map(|(domain, len)| bound_index_domain_from_length(domain, len))
-        .collect();
+    let index_domains =
+        literal_index_domains(&matrix).unwrap_or_else(|| bug!("Expected matrix, got: {matrix}"));
     izip!(enumerate_indices(index_domains), flatten_owned(matrix))
 }
 
@@ -415,6 +423,15 @@ pub fn bound_index_domains_of_expr(expr: &Expr) -> Option<Vec<Moo<GroundDomain>>
             .map(|(domain, len)| bound_index_domain_from_length(domain, len))
             .collect(),
     )
+}
+
+/// Whether two matrix shapes have the same index labels in each dimension.
+pub fn same_index_domains(lhs: &[Moo<GroundDomain>], rhs: &[Moo<GroundDomain>]) -> bool {
+    lhs.len() == rhs.len()
+        && lhs
+            .iter()
+            .zip(rhs)
+            .all(|(a, b)| super::literals::matrix_index::compare(a, b).is_eq())
 }
 
 /// Select the index domains retained by the open dimensions of a slice.
@@ -528,21 +545,49 @@ fn expr_matrix_dimension_lengths(expr: &Expr) -> Option<Vec<usize>> {
     Some(shape_of_matrix_expr(expr)?.dims)
 }
 
-/// Cap unbounded integer index domains to the given matrix dimension length.
-#[inline]
-fn bound_index_domain_from_length(mut domain: Moo<GroundDomain>, len: usize) -> Moo<GroundDomain> {
-    match Moo::make_mut(&mut domain) {
-        GroundDomain::Int(ranges, _) if ranges.len() == 1 && len > 0 => {
-            ranges[0] = match &ranges[0] {
-                Range::UnboundedR(start) => Range::Bounded(*start, start + (len as i32 - 1)),
-                Range::Unbounded | Range::UnboundedL(_) => Range::Bounded(1, len as i32),
-                Range::Bounded(low, high) => Range::Bounded(*low, *high),
-                Range::Single(value) => Range::Single(*value),
-            };
-            domain
-        }
-        _ => domain,
+/// Bound an open integer axis to the labels used by a matrix literal.
+pub(crate) fn bound_index_domain_from_length(
+    domain: Moo<GroundDomain>,
+    len: usize,
+) -> Moo<GroundDomain> {
+    let GroundDomain::Int(ranges, representation) = domain.as_ref() else {
+        return domain;
+    };
+    if ranges.iter().all(Range::is_finite) {
+        return domain;
     }
+
+    // A single axis without a lower bound uses the usual one-based list indices.
+    let ranges = match ranges.as_slice() {
+        [Range::Unbounded | Range::UnboundedL(_)] => vec![Range::UnboundedR(1)],
+        ranges if ranges.iter().all(|r| r.low().is_some()) => {
+            let nonempty = ranges
+                .iter()
+                .filter(|r| !r.is_empty())
+                .cloned()
+                .collect_vec();
+            Range::squeeze(&nonempty)
+        }
+        _ => return domain,
+    };
+    let mut remaining = len as u64;
+    let mut bounded = Vec::new();
+    for range in ranges.iter().sorted_by_key(|r| r.low()) {
+        if remaining == 0 {
+            break;
+        }
+        let low = *range.low().expect("integer axis has a lower bound");
+        let high = range.high().copied().unwrap_or(i32::MAX);
+        if low <= high {
+            let count = remaining.min((i64::from(high) - i64::from(low) + 1) as u64);
+            bounded.push(Range::Bounded(
+                low,
+                (i64::from(low) + count as i64 - 1) as i32,
+            ));
+            remaining -= count;
+        }
+    }
+    Moo::new(GroundDomain::Int(bounded, representation.clone()))
 }
 
 /// Things that can appear inside a matrix.

@@ -5,7 +5,8 @@ use crate::ast::{
 };
 use std::cmp::Ordering;
 
-pub(super) fn compare(lhs: &GroundDomain, rhs: &GroundDomain) -> Ordering {
+/// Compare index labels independently of their spelling and representation preferences.
+pub(in crate::ast) fn compare(lhs: &GroundDomain, rhs: &GroundDomain) -> Ordering {
     if lhs == rhs {
         return Ordering::Equal;
     }
