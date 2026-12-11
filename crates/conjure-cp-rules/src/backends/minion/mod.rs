@@ -2464,6 +2464,26 @@ fn introduce_element_from_index(expr: &Expr, symtab: &SymbolTable) -> Applicatio
         }
     };
 
+    // A safe lookup must admit a value even outside the axis. The surrounding
+    // bubble decides whether that value is observed (e.g. under catchUndef).
+    let last = i32::try_from(list.len()).map_err(|_| RuleNotApplicable)?;
+    if last == 0 {
+        return Err(RuleNotApplicable);
+    }
+    let mut position: Expr = index.into();
+    let domain = position.domain_of().ok_or(RuleNotApplicable)?;
+    let ranges = domain.as_int_ground().ok_or(RuleNotApplicable)?;
+    if Range::low_of(ranges).is_none_or(|low| *low < 1) {
+        position = Expr::Max(Metadata::new(), Moo::new(matrix_expr![position, 1.into()]));
+    }
+    if Range::high_of(ranges).is_none_or(|high| *high > last) {
+        position = Expr::Min(
+            Metadata::new(),
+            Moo::new(matrix_expr![position, last.into()]),
+        );
+    }
+    let index = flatten_expression_to_atom(position, &mut symtab, &mut top_level_exprs)?;
+
     let mut atom_list = vec![];
 
     for elem in list {
