@@ -8,16 +8,22 @@ echo_err () {
 }
 
 usage () { 
-  echo_err 'coverage.sh'
+  echo_err 'coverage.sh [--branch]'
   echo_err ''
   echo_err 'Generate code coverage reports for the repository.'
-  echo_err 'This generates target/debug/coverage/lcov.info (for editors) and target/debug/coverage/index.html.'
+  echo_err 'This generates target/debug/lcov.info (for editors) and target/debug/coverage/index.html.'
   echo_err 'If diff-cover is available, also generates target/debug/coverage/diff-coverage.html for changed lines.'
+  echo_err 'With --branch, uses cargo-llvm-cov and writes HTML and LCOV to target/branch-coverage.'
 }
 
-if [ "$1" == "-h" ] || [ "$1" == "--help" ]; then
+BRANCH_COVERAGE=0
+case "${1:-}" in
+  -h|--help) usage; exit 0 ;;
+  --branch) BRANCH_COVERAGE=1; shift ;;
+esac
+if [ "$#" -ne 0 ]; then
   usage
-  exit 0
+  exit 2
 fi
 
 
@@ -51,42 +57,46 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 cargo locate-project &>/dev/null || { echo_err "Cannot find a rust project"; usage; exit 1; }
 
 PROJECT_ROOT=$(dirname $(cargo locate-project | jq -r .root 2> /dev/null))
-TARGET_DIR=$(cargo metadata --format-version 1 | jq -r .target_directory)
+if [ "$BRANCH_COVERAGE" = 1 ]; then
+  BRANCH_REPORT_DIR="$PROJECT_ROOT/target/branch-coverage"
+  TARGET_DIR="$BRANCH_REPORT_DIR/build"
+  export CARGO_TARGET_DIR="$TARGET_DIR"
+else
+  TARGET_DIR=$(set -o pipefail; cargo metadata --no-deps --format-version 1 | jq -er .target_directory)
+fi
 
 cd "$PROJECT_ROOT"
 
-if ! rustup component list --installed | grep -Eq 'llvm-tools-preview|llvm-tools'; then
-  rustup component add llvm-tools-preview
+export CARGO_INCREMENTAL=0
+if [ "$BRANCH_COVERAGE" = 1 ]; then
+  if ! command -v cargo-llvm-cov &> /dev/null; then
+    echo_err 'Install cargo-llvm-cov with cargo install cargo-llvm-cov --locked.'
+    exit 1
+  fi
+  # Read branch counts directly from LLVM. grcov treats LLVM's zero counts as hits.
+  COVERAGE_ENV=$(cargo +nightly llvm-cov show-env --export-prefix --branch --doctests)
+  eval "$COVERAGE_ENV"
+  cargo +nightly llvm-cov clean --workspace
+else
+  if ! rustup component list --installed | grep -Eq 'llvm-tools-preview|llvm-tools'; then
+    rustup component add llvm-tools-preview
+  fi
+  if ! command -v grcov &> /dev/null; then
+    echo_err "info: installing grcov"
+    cargo install grcov --locked
+  fi
+  export RUSTFLAGS="$RUSTFLAGS -Cinstrument-coverage"
+  export RUSTDOCFLAGS="$RUSTDOCFLAGS -C instrument-coverage -Zunstable-options --persist-doctests target/debug/doctestbins"
+
+  # Cached raw profiles can be incompatible and cause extra output on stderr.
+  rm -rf "${TARGET_DIR}/coverage"
+  export LLVM_PROFILE_FILE="${TARGET_DIR}/coverage/conjure-oxide-%p-%m.profraw"
+  mkdir -p "${TARGET_DIR}/coverage"
 fi
-
-if ! command -v grcov &> /dev/null; then
-  echo_err "info: installing grcov"
-  cargo install grcov --locked
-fi
-
-
-# Uses rust's source code instrument-based coverage, processed by grcov.
-# See: 
-# https://doc.rust-lang.org/rustc/instrument-coverage.html
-# https://github.com/mozilla/grcov
-
-export CARGO_INCREMENTAL=0 
-export RUSTFLAGS="$RUSTFLAGS -Cinstrument-coverage"
-export RUSTDOCFLAGS="$RUSTDOCFLAGS -C instrument-coverage -Zunstable-options --persist-doctests target/debug/doctestbins"
 CARGO_FEATURE_ARGS=()
 if [[ -n "${CARGO_FEATURES:-}" ]]; then
   read -r -a CARGO_FEATURE_ARGS <<< "$CARGO_FEATURES"
 fi
-# According to https://doc.rust-lang.org/beta/rustc/instrument-coverage.html#running-the-instrumented-binary-to-generate-raw-coverage-profiling-data
-# If give a path to the LLVM_PROFILE_FILE envvar, you can ensure that the passed directory
-# is created automatically to place all profiling files there. 
-# This was done to avoid the presence of 80+ files in the project's root directory.
-# Clear stale profraw data first. Restored caches can contain incompatible raw
-# profiles from previous runs, which makes the LLVM runtime print merge errors to
-# stderr and breaks custom tests that assert exact stderr.
-rm -rf "${TARGET_DIR}/coverage"
-export LLVM_PROFILE_FILE="${TARGET_DIR}/coverage/conjure-oxide-%p-%m.profraw"
-mkdir -p "${TARGET_DIR}/coverage"
 # Custom tests resolve conjure-oxide binaries from PATH; during coverage we want
 # them to use the freshly built instrumented debug binary for both names.
 export PATH="${TARGET_DIR}/debug:${PATH}"
@@ -131,6 +141,12 @@ cargo +nightly test --workspace --doc "${CARGO_FEATURE_ARGS[@]}"
 python3 tools/nextest.py +nightly --workspace "${CARGO_FEATURE_ARGS[@]}"
 
 echo_err "info: generating coverage reports"
+if [ "$BRANCH_COVERAGE" = 1 ]; then
+  cargo +nightly llvm-cov report --branch --doctests --html --output-dir "$BRANCH_REPORT_DIR"
+  cargo +nightly llvm-cov report --branch --doctests --lcov --output-path "$BRANCH_REPORT_DIR/lcov.info"
+  exit 0
+fi
+
 grcov "${TARGET_DIR}/coverage" -s . --binary-path ./target/debug -t html\
   "${GRCOV_IGNORE_FLAGS[@]}" ${GRCOV_EXCLUDE_FLAG}\
   -o ./target/debug/coverage || { echo_err "fatal: html coverage generation failed" ; exit 1; }

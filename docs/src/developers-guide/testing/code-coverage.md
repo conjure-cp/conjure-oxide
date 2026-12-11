@@ -22,6 +22,14 @@ There are two ways of interrogating code coverage:
 
 The second option (the coverage script) gives a much more verbose breakdown for _which_ areas of the repo are starved of testing, breaking down to each and every line.
 
+### Branch Coverage
+
+Install `cargo-llvm-cov` with `cargo install cargo-llvm-cov --locked` and
+install the matching LLVM tools with `rustup component add llvm-tools-preview --toolchain nightly`.
+Run `./tools/coverage.sh --branch` and open `target/branch-coverage/html/index.html`.
+The HTML report shows execution counts for each branch outcome.
+Use `target/branch-coverage/lcov.info` for editors that support LCOV.
+
 ## How to Improve
 There are numerous way of improving our current code coverage. Below are some some considerations.
 
