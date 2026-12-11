@@ -43,6 +43,10 @@ fn remove_dimension_from_matrix_indexing(expr: &Expr, _: &SymbolTable) -> Applic
 }
 
 /// Addresses a Boolean-indexed literal by the integer position of false or true.
+///
+/// ```text
+/// [x, y; bool][b] ~~> [x, y; int(0..1)][toInt(b)]
+/// ```
 #[register_rule("Base", 8900, [SafeIndex])]
 fn lower_boolean_literal_index(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::SafeIndex(_, subject, indices) = expr else {
