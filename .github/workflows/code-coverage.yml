@@ -77,9 +77,14 @@ jobs:
       run: rustup update ${{ env.rust_release }} && rustup default ${{ env.rust_release }}
 
     - name: Install LLVM coverage tools
+      env:
+        LLVM_COV_VERSION: '0.9.4'
       run: |
         rustup component add llvm-tools-preview --toolchain nightly
-        cargo +nightly install cargo-llvm-cov --version 0.9.4 --locked
+        # The cache restores Cargo binaries without their installation records.
+        if [[ "$(cargo +nightly llvm-cov --version 2>/dev/null)" != "cargo-llvm-cov $LLVM_COV_VERSION" ]]; then
+          cargo +nightly install cargo-llvm-cov --version "$LLVM_COV_VERSION" --locked --force
+        fi
 
     - name: Install diff-cover
       run: python3 -m pip install --upgrade pip diff-cover
