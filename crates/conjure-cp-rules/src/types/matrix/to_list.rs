@@ -12,7 +12,8 @@ use conjure_cp::rule_engine::{
 ///
 /// A matrix can be converted to a list if:
 ///
-///  1. It has a contiguous domain `int(1..n)`, or is a named list indexed by `int(1..)`.
+///  1. It has a contiguous domain `int(1..n)`, is a named list indexed by `int(1..)`,
+///     or its parent aggregates the entries independently of their index labels.
 ///
 ///  2. It is a matrix literal or a value-letting alias of one, rather than a find reference.
 ///
@@ -69,16 +70,22 @@ fn matrix_to_list(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
             return (child, false);
         };
 
-        let Some(ranges) = domain.as_int() else {
+        let aggregate = matches!(
+            expr,
+            Expr::Sum(..)
+                | Expr::Product(..)
+                | Expr::Min(..)
+                | Expr::Max(..)
+                | Expr::And(..)
+                | Expr::Or(..)
+        );
+        if !aggregate
+            && !matches!(domain.as_int(), Some(ranges) if matches!(
+                ranges[..], [Range::Bounded(IntVal::Const(1), _) | Range::UnboundedR(IntVal::Const(1))]
+            ))
+        {
             return (child, false);
-        };
-
-        // Named lists also need materialising for operators that consume their elements.
-        let [Range::Bounded(IntVal::Const(1), _) | Range::UnboundedR(IntVal::Const(1))] =
-            ranges[..]
-        else {
-            return (child, false);
-        };
+        }
 
         (
             into_matrix_expr![elems;Domain::int_ground(vec![Range::UnboundedR(1)])],
