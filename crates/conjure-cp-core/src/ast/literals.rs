@@ -499,7 +499,25 @@ impl AbstractLiteral<Expression> {
                     })
                     .collect::<Option<Vec<_>>>()?,
             )),
-            AbstractLiteral::Function(_) => None,
+            AbstractLiteral::Function(entries) => {
+                let (from, to) = if let Some(((key, image), rest)) = entries.split_first() {
+                    let mut from = key.domain_of()?;
+                    let mut to = image.domain_of()?;
+                    for (key, image) in rest {
+                        from = from.union(&key.domain_of()?).ok()?;
+                        to = to.union(&image.domain_of()?).ok()?;
+                    }
+                    (from, to)
+                } else {
+                    let empty = Domain::empty(ReturnType::Unknown);
+                    (empty.clone(), empty)
+                };
+                Some(Domain::function(
+                    super::FuncAttr::<Int>::default(),
+                    from,
+                    to,
+                ))
+            }
             AbstractLiteral::Variant(_) => None,
             AbstractLiteral::Relation(rows) => {
                 let (first, rest) = rows.split_first()?;

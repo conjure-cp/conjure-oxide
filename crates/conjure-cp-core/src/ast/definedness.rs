@@ -34,6 +34,12 @@ impl Expression {
                 if entries.is_empty())
     }
 
+    /// Whether a function literal has mappings that may disagree at the same key.
+    pub(super) fn has_function_literal_guard(&self) -> bool {
+        matches!(self, Self::AbstractLiteral(_, AbstractLiteral::Function(entries))
+            if super::eval::function_literal_guards(entries).next().is_some())
+    }
+
     /// Inspect definedness through value lettings. An unexpanded comprehension remains unknown.
     pub fn definedness(&self) -> Definedness {
         self.inspect_definedness(&mut HashMap::new())
@@ -102,6 +108,7 @@ impl Expression {
             {
                 Definedness::Unknown
             }
+            _ if self.has_function_literal_guard() => Definedness::Unknown,
             _ if self.is_empty_function_image() => Definedness::Undefined,
             Self::Image(_, subject, argument) if image_can_be_undefined(subject, argument) => {
                 Definedness::Unknown

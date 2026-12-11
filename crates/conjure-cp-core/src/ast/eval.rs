@@ -452,6 +452,34 @@ fn constant_mapping((key, image): &(Expr, Expr)) -> Option<(Lit, Lit)> {
     Some((eval_constant(key)?, eval_constant(image)?))
 }
 
+/// Conditions under which mappings with possibly equal keys agree on their image.
+pub fn function_literal_guards(entries: &[(Expr, Expr)]) -> impl Iterator<Item = Expr> {
+    entries
+        .iter()
+        .enumerate()
+        .flat_map(move |(i, (key, image))| {
+            entries[..i]
+                .iter()
+                .filter_map(move |(other_key, other_image)| {
+                    if image == other_image
+                        || eval_constant(key)
+                            .zip(eval_constant(other_key))
+                            .is_some_and(|(a, b)| !a.essence_cmp(&b).is_eq())
+                    {
+                        return None;
+                    }
+                    let equal = |a: &Expr, b: &Expr| {
+                        Expr::Eq(Metadata::new(), Moo::new(a.clone()), Moo::new(b.clone()))
+                    };
+                    Some(Expr::Imply(
+                        Metadata::new(),
+                        Moo::new(equal(key, other_key)),
+                        Moo::new(equal(image, other_image)),
+                    ))
+                })
+        })
+}
+
 /// Check that constant mappings with equal keys have equal images.
 pub fn validate_function_literal(entries: &[(Expr, Expr)]) -> anyhow::Result<()> {
     if entries.len() < 2 {

@@ -93,7 +93,7 @@ fn expand_membership(member: &Expr, elements: Vec<Expr>) -> RuleEffect {
 }
 
 /// The elements of a set written out in full, in either the literal or the expression form.
-fn set_literal_elements(collection: &Expr) -> Option<Vec<Expr>> {
+pub(super) fn set_literal_elements(collection: &Expr) -> Option<Vec<Expr>> {
     match collection {
         Expr::Atomic(
             _,
@@ -105,6 +105,10 @@ fn set_literal_elements(collection: &Expr) -> Option<Vec<Expr>> {
                 .collect(),
         ),
         Expr::AbstractLiteral(_, AbstractLiteral::Set(elements)) => Some(elements.clone()),
+        Expr::Atomic(_, Atom::Reference(reference)) => {
+            let body = reference.ptr().as_value_letting()?;
+            set_literal_elements(&body)
+        }
         _ => None,
     }
 }

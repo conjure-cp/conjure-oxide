@@ -309,6 +309,21 @@ fn unwrap_set_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     };
 
+    // For two literals, subsetEq can compare the listed elements directly.
+    let literal_set = |set: &Expr| {
+        matches!(
+            set,
+            Expr::AbstractLiteral(_, AbstractLiteral::Set(_))
+                | Expr::Atomic(
+                    _,
+                    Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Set(_)))
+                )
+        )
+    };
+    if literal_set(a) && literal_set(b) {
+        return Err(RuleNotApplicable);
+    }
+
     let dom_a = a
         .domain_of()
         .and_then(|d| d.resolve().ok())
@@ -337,7 +352,8 @@ fn unwrap_set_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
                 (true, true) => Ok(essence_expr!("(&lit in &a) <-> (&lit in &b)")),
                 (true, false) => Ok(essence_expr!("!(&lit in &a)")),
                 (false, true) => Ok(essence_expr!("!(&lit in &b)")),
-                (false, false) => unreachable!(),
+                // A union of tuple domains can also contain combinations absent from both.
+                (false, false) => Ok(true.into()),
             }
         })
         .collect::<Result<Vec<_>, _>>()?;

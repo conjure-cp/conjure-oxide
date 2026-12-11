@@ -66,6 +66,10 @@ fn is_semantically_safe(expr: &Expr) -> bool {
             return false;
         }
 
+        if expr.has_function_literal_guard() {
+            return false;
+        }
+
         // Applying a partial function is undefined outside the positions it defines, so it has to
         // keep its undefinedness until a bubble discharges it.
         if let Expr::Image(_, subject, argument) = expr
@@ -371,6 +375,7 @@ fn simplify_reflexive_comparison(x: &Expr, y: &Expr) -> Option<(bool, bool)> {
     None
 }
 
+/// Fold reflexive comparisons only when the operand is defined.
 fn simplify_reflexive_comparison_with_mode(
     x: &Expr,
     y: &Expr,
@@ -378,7 +383,9 @@ fn simplify_reflexive_comparison_with_mode(
 ) -> Option<(bool, bool)> {
     match mode {
         PartialEvalMode::Deep => simplify_reflexive_comparison(x, y),
-        PartialEvalMode::Local => x.identical_atom_to(y).then_some((true, false)),
+        PartialEvalMode::Local => {
+            (x.identical_atom_to(y) && is_semantically_safe(x)).then_some((true, false))
+        }
     }
 }
 
