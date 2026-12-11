@@ -1,0 +1,135 @@
+Model before rewriting:
+
+find x: int(1..2)
+find m: matrix indexed by [int(2)] of int(1..2)
+find same: bool
+find shiftedEq: bool
+find shiftedNeq: bool
+find varSame: bool
+find varShiftedEq: bool
+find varShiftedNeq: bool
+
+such that
+
+same = ([x;int(2..)] = [1;int(2)]),
+shiftedEq = ([x;int(2)] = [1;int(3)]),
+shiftedNeq = ([x;int(2)] != [1;int(3)]),
+varShiftedEq = (m = [1;int(3)]),
+varShiftedNeq = (m != [1;int(3)]),
+varSame = (m = [1;int(2..)])
+
+--
+
+m
+   ~~> select_representation ([("ReprGeneral", 10000)])
+m
+new variables:
+  find m#components_1: int(1..2)
+
+--
+
+m = [1;int(2..)]
+   ~~> matrix_components_var_eq_literal ([("ReprMatrixComponents", 9400)])
+and([m#components_1 = 1;int(1..)])
+
+--
+
+and([m#components_1 = 1;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+m#components_1 = 1
+
+--
+
+same = ([x;int(2..)] = [1;int(2)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify([x;int(2..)] = [1;int(2)], same)
+
+--
+
+shiftedEq = ([x;int(2)] = [1;int(3)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify([x;int(2)] = [1;int(3)], shiftedEq)
+
+--
+
+shiftedNeq = ([x;int(2)] != [1;int(3)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify([x;int(2)] != [1;int(3)], shiftedNeq)
+
+--
+
+varShiftedEq = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(varShiftedEq,false)
+
+--
+
+varSame = (m#components_1 = 1)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(m#components_1 = 1, varSame)
+
+--
+
+m#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(m#components_1,1)
+
+--
+
+[x;int(2..)] = [1;int(2)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+and([[x;int(2..)][2] = [1;int(2)][2];int(1..)])
+
+--
+
+and([[x;int(2..)][2] = 1;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+[x;int(2..)][2] = 1
+
+--
+
+[x;int(2..)][2]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([x;int(2..)],[2])
+
+--
+
+x = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,1)
+
+--
+
+[x;int(2)] = [1;int(3)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+false
+
+--
+
+[x;int(2)] != [1;int(3)]
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+true
+
+--
+
+Final model:
+
+find x: int(1..2)
+find m: matrix indexed by [int(2)] of int(1..2)
+find same: bool
+find shiftedEq: bool
+find shiftedNeq: bool
+find varSame: bool
+find varShiftedEq: bool
+find varShiftedNeq: bool
+find m#components_1: int(1..2)
+
+such that
+
+Reify(WatchedLiteral(x,1), same),
+Reify(false, shiftedEq),
+Reify(true, shiftedNeq),
+WatchedLiteral(varShiftedEq,false),
+varShiftedNeq,
+Reify(WatchedLiteral(m#components_1,1), varSame)
+
