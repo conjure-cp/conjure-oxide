@@ -262,7 +262,6 @@ find y#occurrence_3: bool
 find y#occurrence_4: bool
 find y#occurrence_5: bool
 find y#occurrence_6: bool
-findAux __0: int(1)
 
 such that
 
@@ -396,13 +395,19 @@ or([!(x#occurrence_5);int(1..)])
 
 ({1} subsetEq x)
    ~~> subseteq_set ([("Base", 8700)])
-and([ __0 in x | __0 <- {1} ])
+and([1 in x;int(1..)])
 
 --
 
-[ __0 in x | __0 <- {1} ]
-   ~~> lower_set_expression_generator ([("Base", 8600)])
-[ __0 in x | __0 : int(1), __0 in {1} ]
+1 in x
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+x#occurrence_1
+
+--
+
+and([x#occurrence_1;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+x#occurrence_1
 
 --
 
@@ -478,26 +483,6 @@ WatchedLiteral(x#occurrence_5,false)
 
 --
 
-[ __0 in x | __0 : int(1), __0 in {1} ]
-   ~~> expand_comprehension_native ([("Base", 2000)])
-[1 in x;int(1..)]
-new variables:
-  findAux __0: int(1)
-
---
-
-1 in x
-   ~~> membership_occurrence ([("ReprGeneral", 9500)])
-x#occurrence_1
-
---
-
-and([x#occurrence_1;int(1..)])
-   ~~> remove_unit_vector_and ([("Base", 8800)])
-x#occurrence_1
-
---
-
 Final model:
 
 find x: set (representation occurrence) of int(1..5)
@@ -513,7 +498,6 @@ find y#occurrence_3: bool
 find y#occurrence_4: bool
 find y#occurrence_5: bool
 find y#occurrence_6: bool
-findAux __0: int(1)
 
 such that
 

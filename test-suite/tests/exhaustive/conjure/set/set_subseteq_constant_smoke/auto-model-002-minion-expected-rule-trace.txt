@@ -20,13 +20,31 @@ new constraints:
 
 ({1,2} subsetEq y)
    ~~> subseteq_set ([("Base", 8700)])
-and([ __0 in y | __0 <- {1,2} ])
+and([1 in y,2 in y;int(1..)])
 
 --
 
-[ __0 in y | __0 <- {1,2} ]
-   ~~> lower_set_expression_generator ([("Base", 8600)])
-[ __0 in y | __0 : int(1..2), __0 in {1,2} ]
+1 in y
+   ~~> membership_packed ([("ReprGeneral", 9500)])
+(y#packed_1 / 1) % 2 = 1
+
+--
+
+2 in y
+   ~~> membership_packed ([("ReprGeneral", 9500)])
+(y#packed_1 / 2) % 2 = 1
+
+--
+
+(y#packed_1 / 2)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(y#packed_1, 2) @ 2 != 0}
+
+--
+
+(y#packed_1 / 1)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(y#packed_1, 1) @ 1 != 0}
 
 --
 
@@ -87,6 +105,18 @@ and([ __0 in y | __0 <- {1,2} ])
 (y#packed_1 / 16)
    ~~> div_to_bubble ([("Bubble", 6000)])
 {SafeDiv(y#packed_1, 16) @ 16 != 0}
+
+--
+
+SafeDiv(y#packed_1, 1) % 2
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(y#packed_1, 1),2) @ 2 != 0}
+
+--
+
+SafeDiv(y#packed_1, 2) % 2
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(y#packed_1, 2),2) @ 2 != 0}
 
 --
 
@@ -406,92 +436,47 @@ DivEq(y#packed_1, 1, __19)
 
 --
 
-[ __0 in y | __0 : int(1..2), __0 in {1,2} ]
-   ~~> expand_comprehension_native ([("Base", 2000)])
-[1 in y,2 in y;int(1..)]
-new variables:
-  findAux __20: int(1)
-  findAux __21: int(2)
-
---
-
-1 in y
-   ~~> membership_packed ([("ReprGeneral", 9500)])
-(y#packed_1 / 1) % 2 = 1
-
---
-
-2 in y
-   ~~> membership_packed ([("ReprGeneral", 9500)])
-(y#packed_1 / 2) % 2 = 1
-
---
-
-(y#packed_1 / 2)
-   ~~> div_to_bubble ([("Bubble", 6000)])
-{SafeDiv(y#packed_1, 2) @ 2 != 0}
-
---
-
-(y#packed_1 / 1)
-   ~~> div_to_bubble ([("Bubble", 6000)])
-{SafeDiv(y#packed_1, 1) @ 1 != 0}
-
---
-
-SafeDiv(y#packed_1, 1) % 2
-   ~~> mod_to_bubble ([("Bubble", 6000)])
-{SafeMod(SafeDiv(y#packed_1, 1),2) @ 2 != 0}
-
---
-
-SafeDiv(y#packed_1, 2) % 2
-   ~~> mod_to_bubble ([("Bubble", 6000)])
-{SafeMod(SafeDiv(y#packed_1, 2),2) @ 2 != 0}
-
---
-
 SafeMod(SafeDiv(y#packed_1, 2),2)
    ~~> flatten_generic ([("Minion", 4200)])
-SafeMod(__22,2)
+SafeMod(__20,2)
 new variables:
-  findAux __22: int(0..15)
+  findAux __20: int(0..15)
 new constraints:
-  __22 =aux SafeDiv(y#packed_1, 2)
+  __20 =aux SafeDiv(y#packed_1, 2)
 
 --
 
-__22 =aux SafeDiv(y#packed_1, 2)
+__20 =aux SafeDiv(y#packed_1, 2)
    ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(y#packed_1, 2, __22)
+DivEq(y#packed_1, 2, __20)
 
 --
 
-SafeMod(__22,2) = 1
+SafeMod(__20,2) = 1
    ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__22, 2, 1)
+ModEq(__20, 2, 1)
 
 --
 
 SafeMod(SafeDiv(y#packed_1, 1),2)
    ~~> flatten_generic ([("Minion", 4200)])
-SafeMod(__23,2)
+SafeMod(__21,2)
 new variables:
-  findAux __23: int(0..31)
+  findAux __21: int(0..31)
 new constraints:
-  __23 =aux SafeDiv(y#packed_1, 1)
+  __21 =aux SafeDiv(y#packed_1, 1)
 
 --
 
-__23 =aux SafeDiv(y#packed_1, 1)
+__21 =aux SafeDiv(y#packed_1, 1)
    ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(y#packed_1, 1, __23)
+DivEq(y#packed_1, 1, __21)
 
 --
 
-SafeMod(__23,2) = 1
+SafeMod(__21,2) = 1
    ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__23, 2, 1)
+ModEq(__21, 2, 1)
 
 --
 
@@ -519,14 +504,12 @@ findAux __16: int(0..7)
 findAux __17: int(0..3)
 findAux __18: int(0..1)
 findAux __19: int(0..31)
-findAux __20: int(1)
-findAux __21: int(2)
-findAux __22: int(0..15)
-findAux __23: int(0..31)
+findAux __20: int(0..15)
+findAux __21: int(0..31)
 
 such that
 
-and([ModEq(__23, 2, 1),ModEq(__22, 2, 1);int(1..)]),
+and([ModEq(__21, 2, 1),ModEq(__20, 2, 1);int(1..)]),
 and([SumGeq([__0, __1, __2, __3, __4], 0),SumLeq([__5, __6, __7, __8, __9], 5);int(1..)]),
 ModEq(__19, 2, __0),
 ModEq(__10, 2, __1),
@@ -548,6 +531,6 @@ DivEq(y#packed_1, 4, __16),
 DivEq(y#packed_1, 8, __17),
 DivEq(y#packed_1, 16, __18),
 DivEq(y#packed_1, 1, __19),
-DivEq(y#packed_1, 2, __22),
-DivEq(y#packed_1, 1, __23)
+DivEq(y#packed_1, 2, __20),
+DivEq(y#packed_1, 1, __21)
 
