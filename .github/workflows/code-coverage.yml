@@ -66,19 +66,18 @@ jobs:
           ~/.cargo/registry/index/
           ~/.cargo/registry/cache/
           ~/.cargo/git/db/
-          target/
+          target/branch-coverage/build/
           ~/conjure
-        key: codecov--${{ env.os }}--${{ env.rust_release }}--${{ env.compiler_profile }}--${{ github.event.repository.updated_at }}
-        restore-keys: codecov--${{ env.os }}--${{ env.rust_release }}--${{ env.compiler_profile }}
-
-    - name: Clean coverage output
-      run: |
-        rm -rf target/coverage
-        rm -rf target/debug/coverage
-        rm -f target/debug/diff-cover.lcov target/debug/lcov.info
+        key: codecov-branch--${{ env.os }}--${{ env.rust_release }}--${{ env.compiler_profile }}--${{ github.event.repository.updated_at }}
+        restore-keys: codecov-branch--${{ env.os }}--${{ env.rust_release }}--${{ env.compiler_profile }}
 
     - name: Install rust
       run: rustup update ${{ env.rust_release }} && rustup default ${{ env.rust_release }}
+
+    - name: Install LLVM coverage tools
+      run: |
+        rustup component add llvm-tools-preview --toolchain nightly
+        cargo +nightly install cargo-llvm-cov --version 0.9.4 --locked
 
     - name: Install diff-cover
       run: python3 -m pip install --upgrade pip diff-cover
@@ -94,13 +93,13 @@ jobs:
         BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || 'origin/main' }}
         DIFF_COVER_FAIL_UNDER: 0
       run: |
-        ./tools/coverage.sh
+        ./tools/coverage.sh --branch
 
     - name: Prepare deploy folder
       run: |
         mkdir -p deploy/
-        cp -r target/debug/coverage/* deploy/     # html
-        cp target/debug/lcov.info deploy/         # keep lcov for inspection
+        cp -r target/branch-coverage/html/. deploy/
+        cp target/branch-coverage/lcov.info deploy/
 
     - name: Upload report
       uses: actions/upload-artifact@v7
@@ -119,6 +118,6 @@ jobs:
           ~/.cargo/registry/index/
           ~/.cargo/registry/cache/
           ~/.cargo/git/db/
-          target/
+          target/branch-coverage/build/
           ~/conjure
-        key: codecov--${{ env.os }}--${{ env.rust_release }}--${{ env.compiler_profile }}--${{ github.event.repository.updated_at }}
+        key: codecov-branch--${{ env.os }}--${{ env.rust_release }}--${{ env.compiler_profile }}--${{ github.event.repository.updated_at }}
