@@ -22,6 +22,35 @@ fn is_partition(e: &Expr) -> bool {
     matches!(e.return_type(), ReturnType::Partition(_))
 }
 
+/// The parts of a partition literal are the sets written inside it.
+#[register_rule("Base", 8800, [Parts])]
+fn parts_of_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Parts(_, partition) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let result: Expr = match partition.as_ref() {
+        Expr::AbstractLiteral(_, AbstractLiteral::Partition(parts)) => AbstractLiteral::Set(
+            parts
+                .iter()
+                .map(|part| AbstractLiteral::Set(part.clone()).into())
+                .collect(),
+        )
+        .into(),
+        Expr::Atomic(
+            _,
+            Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Partition(parts))),
+        ) => Literal::AbstractLiteral(AbstractLiteral::Set(
+            parts
+                .iter()
+                .map(|part| Literal::AbstractLiteral(AbstractLiteral::Set(part.clone())))
+                .collect(),
+        ))
+        .into(),
+        _ => return Err(RuleNotApplicable),
+    };
+    Ok(RuleEffect::pure(result))
+}
+
 /// `x = y` for partitions ⟺ `parts(x) = parts(y)`; the existing generic set-equality rule
 /// finishes the job once both sides are set-typed. Mirrors Conjure's `partition-eq`.
 #[register_rule("Base", 8700, [Eq])]
