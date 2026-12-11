@@ -295,12 +295,16 @@ where
             };
             let base = integer(a)?;
             let exponent = integer(b)?;
-            let power: Dynamic = base.power(&exponent).into();
-            // Older Z3 versions give integer exponentiation a real result sort.
-            let value = power
-                .as_int()
-                .or_else(|| power.as_real().map(|r| r.to_int()))
-                .expect("integer exponentiation has an arithmetic result");
+            let value = if let Some((_, upper)) = bv_bounds(b, &mut HashSet::new()) {
+                bounded_power(&base, &exponent, upper)
+            } else {
+                let power: Dynamic = base.power(&exponent).into();
+                // Older Z3 versions give integer exponentiation a real result sort.
+                power
+                    .as_int()
+                    .or_else(|| power.as_real().map(|r| r.to_int()))
+                    .expect("integer exponentiation has an arithmetic result")
+            };
             let valid = Bool::and(&[exponent.ge(0), Bool::or(&[base.ne(0), exponent.ne(0)])]);
             Ok(valid.ite(&value, &Int::from(0)).into())
         }
@@ -428,6 +432,23 @@ fn bv_floor_div(a: BV, b: BV) -> BV {
     let inexact = remainder.eq(&zero).not();
     let quotient = Bool::and(&[signs_differ, inexact]).ite(&truncated.bvsub(&one), &truncated);
     b.eq(&zero).ite(&zero, &quotient)
+}
+
+/// Raises an integer to a bounded non-negative exponent by repeated squaring.
+/// Z3 can return unknown for its native power operator with a symbolic exponent.
+fn bounded_power(base: &Int, exponent: &Int, mut upper: i32) -> Int {
+    let mut result = Int::from(1);
+    let mut factor = base.clone();
+    let mut remaining = exponent.clone();
+    while upper > 0 {
+        result = remaining.modulo(2).eq(1).ite(&(&result * &factor), &result);
+        upper /= 2;
+        if upper > 0 {
+            factor = &factor * &factor;
+            remaining = remaining.div(2);
+        }
+    }
+    result
 }
 
 /// Folds a non-empty slice of bit-vectors with a binary operation.
