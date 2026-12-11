@@ -57,17 +57,17 @@ def changed_line_summary(url):
             covered = max(0, total - int(data["total_num_violations"]))
             changed = int(data.get("num_changed_lines", 0))
             pct = float(data["total_percent_covered"])
-            label = f"[Changed-line coverage]({url}/diff-coverage.html)"
+            label = f"[Line coverage]({url}/diff-coverage.html)"
             if total:
                 return f"{label}: {pct:.2f}% ({covered}/{total} measured, {changed} changed)"
             return f"{label}: 0 of {changed} changed lines measured"
         except (KeyError, ValueError, TypeError):
             pass
-    return "Changed-line coverage: unavailable"
+    return "Line coverage: unavailable"
 
 
 def changed_branch_summary():
-    label = "Branch coverage on changed lines"
+    label = "Branch coverage"
     try:
         data = json.loads(Path("deploy/diff-branch-coverage.json").read_text())
         covered, total = int(data["covered"]), int(data["total"])
@@ -103,6 +103,8 @@ def code_comment(url):
         "| --- | ---: | ---: | ---: |",
         coverage_row("Line coverage", main_lines, pr_lines),
         coverage_row("Branch coverage", main_branches, pr_branches),
+        "",
+        "### Focusing only on the changed lines",
         "",
         f"- {changed_line_summary(url)}",
         f"- {changed_branch_summary()}",
