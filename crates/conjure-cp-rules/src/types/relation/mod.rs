@@ -3,6 +3,7 @@ pub(crate) mod binary_attrs;
 mod common;
 mod occurrence;
 mod packed;
+mod projection;
 
 pub use as_set::RelationAsSet;
 pub use occurrence::RelationOccurrence;
@@ -21,19 +22,38 @@ fn membership_in_relation_literal(expr: &Expr, _: &SymbolTable) -> ApplicationRe
     let Expr::In(metadata, member, relation) = expr else {
         return Err(RuleNotApplicable);
     };
-    let Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Relation(rows)))) =
-        relation.as_ref()
-    else {
-        return Err(RuleNotApplicable);
-    };
-    let tuples = rows
-        .iter()
-        .map(|row| Literal::from(AbstractLiteral::Tuple(row.clone())))
-        .collect();
-    let set = Expr::from(Literal::from(AbstractLiteral::Set(tuples)));
+    let set = relation_literal_as_set(relation).ok_or(RuleNotApplicable)?;
     Ok(RuleEffect::pure(Expr::In(
         metadata.clone(),
         member.clone(),
         Moo::new(set),
     )))
+}
+
+/// View a relation literal as a set of tuples, including rows with decision fields.
+fn relation_literal_as_set(relation: &Expr) -> Option<Expr> {
+    match relation {
+        Expr::Atomic(
+            _,
+            Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Relation(rows))),
+        ) => {
+            let tuples = rows
+                .iter()
+                .map(|row| Literal::from(AbstractLiteral::Tuple(row.clone())))
+                .collect();
+            Some(Expr::from(Literal::from(AbstractLiteral::Set(tuples))))
+        }
+        Expr::AbstractLiteral(_, AbstractLiteral::Relation(rows)) => {
+            let tuples = rows
+                .iter()
+                .map(|row| Expr::from(AbstractLiteral::Tuple(row.clone())))
+                .collect();
+            Some(Expr::from(AbstractLiteral::Set(tuples)))
+        }
+        Expr::Atomic(_, Atom::Reference(reference)) => {
+            let body = reference.ptr().as_value_letting()?;
+            relation_literal_as_set(&body)
+        }
+        _ => None,
+    }
 }

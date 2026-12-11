@@ -1,0 +1,681 @@
+Model before rewriting:
+
+find r: relation (size 2) of (int(1..2) * bool)
+find i: int(0..2)
+letting both be relation((1,false),(1,true))
+letting slice be r(i, _)
+letting alias be slice
+find n: int(0..2)
+find trues: int(0..2)
+find contained: bool
+find hasMore: bool
+
+such that
+
+n = |alias|,
+trues = sum([ toInt(p[1]) | p <- alias ]),
+contained = (r(1, _) subsetEq alias),
+hasMore = or([ toInt(p[1]) > n | p <- both(1, _) ])
+
+--
+
+r
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r
+new variables:
+  find r#as_set_1: set (size 2) of tuple (int(1..2), bool)
+
+--
+
+r
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r
+
+--
+
+n = |alias|,
+trues = sum([ toInt(p[1]) | p <- alias ]),
+contained = (r(1, _) subsetEq alias),
+hasMore = or([ toInt(p[1]) > n | p <- both(1, _) ])
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+n = |alias|,
+trues = sum([ toInt(p[1]) | p <- alias ]),
+contained = (r(1, _) subsetEq alias),
+hasMore = or([ toInt(p[1]) > n | p <- both(1, _) ])
+new variables:
+  find r#as_set_1#occurrence_1: bool
+  find r#as_set_1#occurrence_2: bool
+  find r#as_set_1#occurrence_3: bool
+  find r#as_set_1#occurrence_4: bool
+new constraints:
+  sum([toInt(r#as_set_1#occurrence_1),toInt(r#as_set_1#occurrence_2),toInt(r#as_set_1#occurrence_3),toInt(r#as_set_1#occurrence_4);int(1..)]) = 2
+
+--
+
+|alias|
+   ~~> lower_relation_projection ([("Base", 8700)])
+sum([toInt(or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)])),toInt(or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]));int(1..)])
+
+--
+
+(r(1, _) subsetEq alias)
+   ~~> subseteq_set ([("Base", 8700)])
+and([ __0 in alias | __0 <- r(1, _) ])
+
+--
+
+(1,false) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(1,false) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(1,false) in r#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+r#as_set_1#occurrence_1
+
+--
+
+(2,false) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(2,false) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(2,false) in r#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+r#as_set_1#occurrence_3
+
+--
+
+(1,true) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(1,true) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(1,true) in r#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+r#as_set_1#occurrence_2
+
+--
+
+(2,true) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(2,true) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(2,true) in r#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+r#as_set_1#occurrence_4
+
+--
+
+[ toInt(p[1]) | p <- alias ]
+   ~~> lower_computed_relation_generator ([("Base", 8600)])
+[ toInt(p[1]) | p : tuple (bool), p in alias ]
+
+--
+
+[ __0 in alias | __0 <- r(1, _) ]
+   ~~> lower_computed_relation_generator ([("Base", 8600)])
+[ __0 in alias | __0 : tuple (bool), __0 in r(1, _) ]
+
+--
+
+[ toInt(p[1]) > n | p <- both(1, _) ]
+   ~~> lower_computed_relation_generator ([("Base", 8600)])
+[ toInt(p[1]) > n | p : tuple (bool), p in both(1, _) ]
+
+--
+
+n = sum([toInt(or([and([1 = i,r#as_set_1#occurrence_1;int(1..)]),and([2 = i,r#as_set_1#occurrence_3;int(1..)]);int(1..)])),toInt(or([and([1 = i,r#as_set_1#occurrence_2;int(1..)]),and([2 = i,r#as_set_1#occurrence_4;int(1..)]);int(1..)]));int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([__0, __1], n),SumGeq([__0, __1], n);int(1..)])
+new variables:
+  findAux __0: int(0..1)
+  findAux __1: int(0..1)
+new constraints:
+  __0 =aux toInt(or([and([1 = i,r#as_set_1#occurrence_1;int(1..)]),and([2 = i,r#as_set_1#occurrence_3;int(1..)]);int(1..)]))
+  __1 =aux toInt(or([and([1 = i,r#as_set_1#occurrence_2;int(1..)]),and([2 = i,r#as_set_1#occurrence_4;int(1..)]);int(1..)]))
+
+--
+
+sum([toInt(r#as_set_1#occurrence_1),toInt(r#as_set_1#occurrence_2),toInt(r#as_set_1#occurrence_3),toInt(r#as_set_1#occurrence_4);int(1..)]) = 2
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([r#as_set_1#occurrence_1, r#as_set_1#occurrence_2, r#as_set_1#occurrence_3, r#as_set_1#occurrence_4], 2),SumGeq([r#as_set_1#occurrence_1, r#as_set_1#occurrence_2, r#as_set_1#occurrence_3, r#as_set_1#occurrence_4], 2);int(1..)])
+
+--
+
+contained = and([ __0 in alias | __0 : tuple (bool), __0 in r(1, _) ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(and([ __0 in alias | __0 : tuple (bool), __0 in r(1, _) ]), contained)
+
+--
+
+hasMore = or([ toInt(p[1]) > n | p : tuple (bool), p in both(1, _) ])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(or([ toInt(p[1]) > n | p : tuple (bool), p in both(1, _) ]), hasMore)
+
+--
+
+1 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,1)
+
+--
+
+2 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,2)
+
+--
+
+1 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,1)
+
+--
+
+2 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,2)
+
+--
+
+toInt(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_1;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_3;int(1..)]);int(1..)]))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__2)
+new variables:
+  findAux __2: bool
+new constraints:
+  __2 =aux or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_1;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_3;int(1..)]);int(1..)])
+
+--
+
+__2 =aux or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_1;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_3;int(1..)]);int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_1;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_3;int(1..)]);int(1..)]), __2)
+
+--
+
+toInt(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)]))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__3)
+new variables:
+  findAux __3: bool
+new constraints:
+  __3 =aux or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)])
+
+--
+
+__3 =aux or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)]), __3)
+
+--
+
+[ toInt(p[1]) | p : tuple (bool), p in alias ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[product([toInt(tuple(true) in alias),1;int(1..)]);int(1..)]
+
+--
+
+sum([product([toInt(tuple(true) in alias),1;int(1..)]);int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+product([toInt(tuple(true) in alias),1;int(1..)])
+
+--
+
+product([toInt(tuple(true) in alias),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(tuple(true) in alias);int(1..)])
+
+--
+
+product([toInt(tuple(true) in alias);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(tuple(true) in alias)
+
+--
+
+tuple(true) in alias
+   ~~> lower_relation_projection ([("Base", 8700)])
+or([and([tuple(false) = tuple(true),or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)]),and([tuple(true) = tuple(true),or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+
+--
+
+or([and([or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)])
+
+--
+
+and([or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)])
+
+--
+
+(1,true) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(1,true) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(1,true) in r#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+r#as_set_1#occurrence_2
+
+--
+
+(2,true) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(2,true) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(2,true) in r#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+r#as_set_1#occurrence_4
+
+--
+
+1 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,1)
+
+--
+
+2 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,2)
+
+--
+
+toInt(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)]))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__4)
+new variables:
+  findAux __4: bool
+new constraints:
+  __4 =aux or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)])
+
+--
+
+__4 =aux or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)]), __4)
+
+--
+
+[ __0 in alias | __0 : tuple (bool), __0 in r(1, _) ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[(tuple(false) in r(1, _)) -> (and([tuple(false) in alias;int(1..)])),(tuple(true) in r(1, _)) -> (and([tuple(true) in alias;int(1..)]));int(1..)]
+new variables:
+  findAux __5: tuple (bool)
+  findAux __6: tuple (bool)
+
+--
+
+and([SumLeq([__0, __1], n),SumGeq([__0, __1], n);int(1..)]),
+trues = toInt(__4),
+Reify(and([(tuple(false) in r(1, _)) -> (and([tuple(false) in alias;int(1..)])),(tuple(true) in r(1, _)) -> (and([tuple(true) in alias;int(1..)]));int(1..)]), contained),
+Reify(or([ toInt(p[1]) > n | p : tuple (bool), p in both(1, _) ]), hasMore),
+and([SumLeq([r#as_set_1#occurrence_1, r#as_set_1#occurrence_2, r#as_set_1#occurrence_3, r#as_set_1#occurrence_4], 2),SumGeq([r#as_set_1#occurrence_1, r#as_set_1#occurrence_2, r#as_set_1#occurrence_3, r#as_set_1#occurrence_4], 2);int(1..)]),
+__0 =aux toInt(__2),
+__1 =aux toInt(__3),
+Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_1;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_3;int(1..)]);int(1..)]), __2),
+Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)]), __3),
+Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)]), __4)
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+and([SumLeq([__0, __1], n),SumGeq([__0, __1], n);int(1..)]),
+trues = toInt(__4),
+Reify(and([(tuple(false) in r(1, _)) -> (and([tuple(false) in alias;int(1..)])),(tuple(true) in r(1, _)) -> (and([tuple(true) in alias;int(1..)]));int(1..)]), contained),
+Reify(or([ toInt(p[1]) > n | p : tuple (bool), p in both(1, _) ]), hasMore),
+and([SumLeq([r#as_set_1#occurrence_1, r#as_set_1#occurrence_2, r#as_set_1#occurrence_3, r#as_set_1#occurrence_4], 2),SumGeq([r#as_set_1#occurrence_1, r#as_set_1#occurrence_2, r#as_set_1#occurrence_3, r#as_set_1#occurrence_4], 2);int(1..)]),
+__0 =aux toInt(__2),
+__1 =aux toInt(__3),
+Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_1;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_3;int(1..)]);int(1..)]), __2),
+Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)]), __3),
+Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)]), __4)
+new variables:
+  findAux __5#components_1: bool
+  findAux __6#components_1: bool
+
+--
+
+and([tuple(false) in alias;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+tuple(false) in alias
+
+--
+
+and([tuple(true) in alias;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+tuple(true) in alias
+
+--
+
+tuple(false) in r(1, _)
+   ~~> lower_relation_projection ([("Base", 8700)])
+or([and([tuple(false) = tuple(false),(1,false) in r;int(1..)]),and([tuple(true) = tuple(false),(1,true) in r;int(1..)]);int(1..)])
+
+--
+
+or([and([(1,false) in r;int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([(1,false) in r;int(1..)])
+
+--
+
+and([(1,false) in r;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+(1,false) in r
+
+--
+
+tuple(false) in alias
+   ~~> lower_relation_projection ([("Base", 8700)])
+or([and([tuple(false) = tuple(false),or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)]),and([tuple(true) = tuple(false),or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+
+--
+
+or([and([or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)])
+
+--
+
+and([or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)])
+
+--
+
+tuple(true) in r(1, _)
+   ~~> lower_relation_projection ([("Base", 8700)])
+or([and([tuple(false) = tuple(true),(1,false) in r;int(1..)]),and([tuple(true) = tuple(true),(1,true) in r;int(1..)]);int(1..)])
+
+--
+
+or([and([(1,true) in r;int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([(1,true) in r;int(1..)])
+
+--
+
+and([(1,true) in r;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+(1,true) in r
+
+--
+
+tuple(true) in alias
+   ~~> lower_relation_projection ([("Base", 8700)])
+or([and([tuple(false) = tuple(true),or([and([1 = i,(1,false) in r;int(1..)]),and([2 = i,(2,false) in r;int(1..)]);int(1..)]);int(1..)]),and([tuple(true) = tuple(true),or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+
+--
+
+or([and([or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)])
+
+--
+
+and([or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+or([and([1 = i,(1,true) in r;int(1..)]),and([2 = i,(2,true) in r;int(1..)]);int(1..)])
+
+--
+
+(1,false) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(1,false) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(1,false) in r#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+r#as_set_1#occurrence_1
+
+--
+
+(1,false) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(1,false) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(1,false) in r#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+r#as_set_1#occurrence_1
+
+--
+
+(2,false) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(2,false) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(2,false) in r#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+r#as_set_1#occurrence_3
+
+--
+
+(1,true) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(1,true) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(1,true) in r#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+r#as_set_1#occurrence_2
+
+--
+
+(1,true) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(1,true) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(1,true) in r#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+r#as_set_1#occurrence_2
+
+--
+
+(2,true) in r
+   ~~> membership_relation_as_set ([("Base", 8650)])
+(2,true) in r#as_set_1
+
+--
+
+r#as_set_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+r#as_set_1
+
+--
+
+(2,true) in r#as_set_1
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+r#as_set_1#occurrence_4
+
+--
+
+(r#as_set_1#occurrence_1) -> (or([and([1 = i,r#as_set_1#occurrence_1;int(1..)]),and([2 = i,r#as_set_1#occurrence_3;int(1..)]);int(1..)]))
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(or([and([1 = i,r#as_set_1#occurrence_1;int(1..)]),and([2 = i,r#as_set_1#occurrence_3;int(1..)]);int(1..)]), r#as_set_1#occurrence_1)
+
+--
+
+1 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,1)
+
+--
+
+2 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,2)
+
+--
+
+(r#as_set_1#occurrence_2) -> (or([and([1 = i,r#as_set_1#occurrence_2;int(1..)]),and([2 = i,r#as_set_1#occurrence_4;int(1..)]);int(1..)]))
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(or([and([1 = i,r#as_set_1#occurrence_2;int(1..)]),and([2 = i,r#as_set_1#occurrence_4;int(1..)]);int(1..)]), r#as_set_1#occurrence_2)
+
+--
+
+1 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,1)
+
+--
+
+2 = i
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(i,2)
+
+--
+
+[ toInt(p[1]) > n | p : tuple (bool), p in both(1, _) ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[0 > n,1 > n;int(1..)]
+
+--
+
+0 > n
+   ~~> gt_to_geq ([("Minion", 8400)])
+sum([0,-1;int(1..)]) >= n
+
+--
+
+1 > n
+   ~~> gt_to_geq ([("Minion", 8400)])
+sum([1,-1;int(1..)]) >= n
+
+--
+
+-1 >= n
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(n, -1, 0)
+
+--
+
+0 >= n
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(n, 0, 0)
+
+--
+
+Final model:
+
+find r: relation (size 2) of (int(1..2) * bool)
+find i: int(0..2)
+letting both be relation((1,false),(1,true))
+letting slice be r(i, _)
+letting alias be slice
+find n: int(0..2)
+find trues: int(0..2)
+find contained: bool
+find hasMore: bool
+find r#as_set_1: set (representation occurrence, size 2) of tuple (int(1..2), bool)
+find r#as_set_1#occurrence_1: bool
+find r#as_set_1#occurrence_2: bool
+find r#as_set_1#occurrence_3: bool
+find r#as_set_1#occurrence_4: bool
+findAux __0: int(0..1)
+findAux __1: int(0..1)
+findAux __2: bool
+findAux __3: bool
+findAux __4: bool
+findAux __5: tuple (bool)
+findAux __6: tuple (bool)
+findAux __5#components_1: bool
+findAux __6#components_1: bool
+
+such that
+
+and([SumLeq([__0, __1], n),SumGeq([__0, __1], n);int(1..)]),
+trues = toInt(__4),
+Reify(and([ReifyImply(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_1;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_3;int(1..)]);int(1..)]), r#as_set_1#occurrence_1),ReifyImply(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)]), r#as_set_1#occurrence_2);int(1..)]), contained),
+Reify(or([Ineq(n, -1, 0),Ineq(n, 0, 0);int(1..)]), hasMore),
+and([SumLeq([r#as_set_1#occurrence_1, r#as_set_1#occurrence_2, r#as_set_1#occurrence_3, r#as_set_1#occurrence_4], 2),SumGeq([r#as_set_1#occurrence_1, r#as_set_1#occurrence_2, r#as_set_1#occurrence_3, r#as_set_1#occurrence_4], 2);int(1..)]),
+__0 =aux toInt(__2),
+__1 =aux toInt(__3),
+Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_1;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_3;int(1..)]);int(1..)]), __2),
+Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)]), __3),
+Reify(or([and([WatchedLiteral(i,1),r#as_set_1#occurrence_2;int(1..)]),and([WatchedLiteral(i,2),r#as_set_1#occurrence_4;int(1..)]);int(1..)]), __4)
+

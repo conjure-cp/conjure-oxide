@@ -1,0 +1,13 @@
+language Essence 1.3
+letting pairs be relation((1,false),(2,true))
+find r : relation (size 1) of (int(1..2) * bool)
+find i : int(0..2)
+find row, firstRow : relation of (bool)
+find count : int(0..2)
+find different, present : bool
+such that
+    row = r(i,_),
+    r(1,_) = firstRow,
+    count = |r(i,_)|,
+    different = (pairs(i,_) != row),
+    present = (tuple(true) in r(i,_))

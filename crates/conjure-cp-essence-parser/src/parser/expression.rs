@@ -1,7 +1,7 @@
 use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::errors::{FatalParseError, RecoverableParseError};
 use crate::parser::ParseContext;
-use crate::parser::atom::{parse_atom, parse_table_operand};
+use crate::parser::atom::{parse_atom, parse_table_operand, type_accepts};
 use crate::parser::comprehension::parse_quantifier_or_aggregate_expr;
 use crate::parser::domain::parse_domain;
 use crate::parser::global_constraints::{
@@ -194,6 +194,7 @@ fn parse_arithmetic_expression(
     }
 }
 
+/// Choose the operand context for a comparison.
 fn parse_comparison_expression(
     ctx: &mut ParseContext,
     node: &Node,
@@ -221,8 +222,8 @@ fn parse_comparison_expression(
             parse_binary_expression(ctx, &inner)
         }
         "set_comparison" => {
-            // Set comparisons require set operands (except 'in', which is hadled later)
-            ctx.typechecking_context = TypecheckingContext::Set;
+            // Membership and containment both admit several collection types.
+            ctx.typechecking_context = TypecheckingContext::Unknown;
             parse_binary_expression(ctx, &inner)
         }
         "sequence_comparison" => {
@@ -621,6 +622,7 @@ fn parse_unary_expression(
     }
 }
 
+/// Parse the operands in the type context of their operator.
 pub fn parse_binary_expression(
     ctx: &mut ParseContext,
     node: &Node,
@@ -631,11 +633,6 @@ pub fn parse_binary_expression(
     let op_str = &ctx.source_code[op_node.start_byte()..op_node.end_byte()];
 
     let saved_ctx = ctx.typechecking_context;
-
-    // Special handling for 'in' operator, as the left operand doesn't have to be a set
-    if op_str == "in" {
-        ctx.typechecking_context = TypecheckingContext::Unknown
-    }
 
     // Minus spells both arithmetic subtraction and set difference, so neither operand can be held
     // to the arithmetic context until the operand types say which one this is.
@@ -659,13 +656,6 @@ pub fn parse_binary_expression(
     // so it needs the same operand-matching check.
     if matches!(op_str, "=" | "!=" | "<" | "<=" | ">" | ">=") {
         ctx.typechecking_context = inferred_context_from_expression(&left);
-    }
-
-    // 'in's right operand is the container, which need not be a set (mset/sequence-via-toSet/
-    // relation/etc all support membership too); the grammar's "set_comparison" node kind sets
-    // `saved_ctx` to `Set` unconditionally, which only the left operand's override above escapes.
-    if op_str == "in" {
-        ctx.typechecking_context = TypecheckingContext::Unknown;
     }
 
     if op_str == "-" {
@@ -705,6 +695,24 @@ pub fn parse_binary_expression(
                 ));
                 return Ok(None);
             }
+        }
+    }
+
+    if matches!(op_str, "subset" | "subsetEq" | "supset" | "supsetEq") {
+        use ReturnType::{Function, MSet, Relation, Set, Unknown};
+        let lhs = left.try_return_type().unwrap_or(Unknown);
+        let rhs = right.try_return_type().unwrap_or(Unknown);
+        let collection =
+            |ty: &ReturnType| matches!(ty, Set(_) | MSet(_) | Function(..) | Relation(_) | Unknown);
+        if !collection(&lhs)
+            || !collection(&rhs)
+            || !(type_accepts(&lhs, &rhs) || type_accepts(&rhs, &lhs))
+        {
+            ctx.record_error(RecoverableParseError::new(
+                format!("{op_str} expects two compatible sets, multisets, functions or relations, got {lhs} and {rhs}"),
+                Some(node.range()),
+            ));
+            return Ok(None);
         }
     }
 

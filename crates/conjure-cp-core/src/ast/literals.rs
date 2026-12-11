@@ -504,7 +504,22 @@ impl AbstractLiteral<Expression> {
             )),
             AbstractLiteral::Function(_) => None,
             AbstractLiteral::Variant(_) => None,
-            AbstractLiteral::Relation(_) => None,
+            AbstractLiteral::Relation(rows) => {
+                let (first, rest) = rows.split_first()?;
+                let mut columns = first
+                    .iter()
+                    .map(Expression::domain_of)
+                    .collect::<Option<Vec<_>>>()?;
+                for row in rest {
+                    if row.len() != columns.len() {
+                        return None;
+                    }
+                    for (column, field) in columns.iter_mut().zip(row) {
+                        *column = column.union(&field.domain_of()?).ok()?;
+                    }
+                }
+                Some(Domain::relation(super::RelAttr::<Int>::default(), columns))
+            }
         }
     }
 }
@@ -765,6 +780,9 @@ where
             AbstractLiteral::Matrix(elems, index_domain) => {
                 let elems_str: String = elems.iter().map(|x| format!("{x}")).join(",");
                 write!(f, "[{elems_str};{index_domain}]")
+            }
+            AbstractLiteral::Tuple(elems) if let [only] = elems.as_slice() => {
+                write!(f, "tuple({only})")
             }
             AbstractLiteral::Tuple(elems) => {
                 let elems_str: String = elems.iter().map(|x| format!("{x}")).join(",");
