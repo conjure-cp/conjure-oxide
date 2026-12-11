@@ -52,6 +52,7 @@ in
     lockFile = ./Cargo.lock;
     # One hash for each git revision in Cargo.lock.
     outputHashes = {
+      "minion-sys-0.1.3" = "sha256-D50w57yKTHTTpzpWtHMPYbCLR1ysLDqXOXK2n7iOi/E=";
       "tree-sitter-0.28.0" = "sha256-kNFE6y8g0dpprkUAbDjVb+vAeqP1dwbMH5DXnTFCYIQ=";
       "uniplate-0.4.6" = "sha256-QL+Zd+LKbPr/KVtSFxIxeHk5wNJHtCQMsjA1HVluw8U=";
     };
