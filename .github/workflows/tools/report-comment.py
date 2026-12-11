@@ -4,8 +4,9 @@ import json
 import os
 import re
 from pathlib import Path
-from urllib.error import URLError
-from urllib.request import urlopen
+
+
+TABLE_HEADER = ["| Metric | Main | This PR | Diff |", "| --- | ---: | ---: | ---: |"]
 
 
 def main_baseline(report, filename):
@@ -13,14 +14,12 @@ def main_baseline(report, filename):
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         return None, None
     repo = f"{os.environ['GITHUB_REPOSITORY_OWNER']}/conjure-oxide-reports"
-    path = f"{revision}/main/{report}/{filename}"
-    url = f"https://raw.githubusercontent.com/{repo}/{path}"
-    link = f"[baseline at `{revision[:7]}`](https://github.com/{repo}/blob/{path})"
-    try:
-        with urlopen(url, timeout=15) as response:
-            return response.read().decode("utf-8"), link
-    except (URLError, TimeoutError):
+    path = Path("main") / report / filename
+    baseline = Path("reports") / path
+    if not baseline.is_file():
         return None, None
+    link = f"[baseline at `{revision[:7]}`](https://github.com/{repo}/blob/{revision}/{path})"
+    return baseline.read_text(), link
 
 
 def percent(count, total):
@@ -48,8 +47,8 @@ def coverage_row(label, main, pr):
     return f"| {label} | {main_cell} | {coverage_cell(pr)} | {delta} |"
 
 
-def changed_line_summary(url):
-    diff = Path("deploy/diff-coverage.json")
+def changed_line_summary(folder, url):
+    diff = folder / "diff-coverage.json"
     if diff.is_file():
         try:
             data = json.loads(diff.read_text())
@@ -66,10 +65,10 @@ def changed_line_summary(url):
     return "Line coverage: unavailable"
 
 
-def changed_branch_summary():
+def changed_branch_summary(folder):
     label = "Branch coverage"
     try:
-        data = json.loads(Path("deploy/diff-branch-coverage.json").read_text())
+        data = json.loads((folder / "diff-branch-coverage.json").read_text())
         covered, total = int(data["covered"]), int(data["total"])
     except (FileNotFoundError, KeyError, ValueError, TypeError):
         return f"{label}: unavailable"
@@ -78,8 +77,8 @@ def changed_branch_summary():
     return f"{label}: {percent(covered, total):.2f}% ({covered}/{total})"
 
 
-def code_comment(url):
-    coverage = Path("deploy/lcov.info").read_text()
+def code_section(folder, url):
+    coverage = (folder / "coverage-totals.txt").read_text()
     pr_lines = lcov(coverage)
     pr_branches = lcov(coverage, "BRH:", "BRF:")
     baseline, link = main_baseline("coverage-code", "coverage-totals.txt")
@@ -96,54 +95,52 @@ def code_comment(url):
             baseline_note = f"Main baseline uses a different coverage tool · {link}"
 
     return [
-        "<!-- coverage-code-report -->",
         "## Code Coverage",
         "",
-        "| Metric | Main | This PR | Diff |",
-        "| --- | ---: | ---: | ---: |",
+        *TABLE_HEADER,
         coverage_row("Line coverage", main_lines, pr_lines),
         coverage_row("Branch coverage", main_branches, pr_branches),
         "",
         "### Focusing only on the changed lines",
         "",
-        f"- {changed_line_summary(url)}",
-        f"- {changed_branch_summary()}",
+        f"- {changed_line_summary(folder, url)}",
+        f"- {changed_branch_summary(folder)}",
         "",
         f"[Full report]({url}/index.html) · {baseline_note}",
     ]
 
 
 def doc_counts(text):
-    examples = docs = total = 0
-    for line in text.splitlines():
-        match = re.search(r"--\s*(\d+)/(\d+)/(\d+)", line)
-        if match:
-            e, d, t = map(int, match.groups())
-            examples += e
-            docs += d
-            total += t
-    return examples, docs, total
+    docs = total = 0
+    # Older summaries used examples/documented/total. The last two counts are the same.
+    for documented, items in re.findall(r"documented -- (?:\d+/)?(\d+)/(\d+)\s*$", text, re.MULTILINE):
+        docs += int(documented)
+        total += int(items)
+    return docs, total, percent(docs, total)
 
 
-def doc_summary(counts):
-    examples, docs, total = counts
-    return (f"{percent(docs, total):.2f}% documented, {percent(examples, total):.2f}% with examples "
-            f"({examples}/{docs}/{total})")
-
-
-def docs_comment(url):
-    counts = doc_counts(Path("deploy/index.md").read_text())
-    lines = ["<!-- coverage-docs-report -->", "## RustDoc Coverage", "", f"Report: {url}/index.html",
-             "", f"This PR: {doc_summary(counts)}"]
+def docs_section(folder, url):
+    docs = doc_counts((folder / "index.md").read_text())
     baseline, link = main_baseline("coverage-docs", "index.md")
-    if baseline is None:
-        lines.append("Main baseline: unavailable")
-    else:
-        main = doc_counts(baseline)
-        examples_delta = percent(counts[0], counts[2]) - percent(main[0], main[2])
-        docs_delta = percent(counts[1], counts[2]) - percent(main[1], main[2])
-        lines.extend([f"Main: {doc_summary(main)} · {link}",
-                      f"Delta: docs {docs_delta:+.2f} pp, examples {examples_delta:+.2f} pp"])
+    main_docs = doc_counts(baseline) if baseline is not None else None
+    return [
+        "## RustDoc Coverage",
+        "",
+        *TABLE_HEADER,
+        coverage_row("Documented items", main_docs, docs),
+        "",
+        f"[Full report]({url}/index.html) · {link or 'Main baseline unavailable'}",
+    ]
+
+
+def coverage_comment(root, pr_folder, head_sha):
+    lines = ["<!-- coverage-report -->"]
+    for report, section in [("coverage-code", code_section), ("coverage-docs", docs_section)]:
+        path = pr_folder / report
+        folder = Path("reports") / path
+        revision = folder / "source-revision.txt"
+        if revision.is_file() and revision.read_text().strip() == head_sha:
+            lines.extend(["", *section(folder, f"{root}/{path}")])
     return lines
 
 
@@ -153,10 +150,8 @@ if __name__ == "__main__":
     url = f"{root}/{os.environ['REPORT_FOLDER']}"
     if report == "book":
         lines = ["<!-- docs-book-report -->", "## Book Preview", "", f"Preview: {url}/"]
-    elif report == "coverage-code":
-        lines = code_comment(url)
-    elif report == "coverage-docs":
-        lines = docs_comment(url)
+    elif report in ("coverage-code", "coverage-docs"):
+        lines = coverage_comment(root, Path(os.environ["REPORT_FOLDER"]).parent, os.environ["HEAD_SHA"])
     else:
         raise ValueError(f"Unknown report: {report}")
     print("\n".join(lines))

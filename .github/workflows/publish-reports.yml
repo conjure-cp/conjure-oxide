@@ -57,6 +57,12 @@ jobs:
         fi
         test -f deploy/index.html
 
+    - name: Record the PR revision for this coverage report
+      if: steps.target.outputs.pr && startsWith(steps.target.outputs.report, 'coverage-')
+      env:
+        HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      run: echo "$HEAD_SHA" > deploy/source-revision.txt
+
     - name: Create reports app token
       if: steps.target.outputs.folder
       id: reports-token
@@ -80,12 +86,10 @@ jobs:
       env:
         REPORT: ${{ steps.target.outputs.report }}
         REPORT_FOLDER: ${{ steps.target.outputs.folder }}
-        GH_TOKEN: ${{ github.token }}
+        HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
       run: |
-        if [[ "$REPORT" == coverage-* ]]; then
-          BASELINE_REVISION=$(gh api "repos/$GITHUB_REPOSITORY_OWNER/conjure-oxide-reports/git/ref/heads/main" --jq '.object.sha') || BASELINE_REVISION=""
-          export BASELINE_REVISION
-        fi
+        BASELINE_REVISION=$(git -C reports rev-parse HEAD)
+        export BASELINE_REVISION
         python3 -I .github/workflows/tools/report-comment.py > "$RUNNER_TEMP/report-comment.md"
 
     - name: Create PR comment token
@@ -109,10 +113,14 @@ jobs:
           const fs = require('node:fs');
           const body = fs.readFileSync(process.env.RUNNER_TEMP + '/report-comment.md', 'utf8');
           const [marker] = body.split('\n');
+          // Reuse the bot's existing coverage comment and retire any old per-report duplicates.
+          const markers = marker === '<!-- coverage-report -->'
+            ? [marker, '<!-- coverage-code-report -->', '<!-- coverage-docs-report -->']
+            : [marker];
           const issue = {...context.repo, issue_number: Number(process.env.PR_NUMBER)};
           const comments = await github.paginate(github.rest.issues.listComments, {...issue, per_page: 100});
           const [current, ...duplicates] = comments.filter(c =>
-            c.user.login === process.env.BOT && c.body?.startsWith(marker + '\n')
+            c.user.login === process.env.BOT && markers.includes(c.body?.split('\n', 1)[0])
           ).reverse();
           if (current) {
             await github.rest.issues.updateComment({...context.repo, comment_id: current.id, body});
