@@ -10,6 +10,7 @@ on:
     - test-suite/**
     - tools/nextest.py
     - tools/coverage.sh
+    - .github/workflows/tools/lcov-totals.awk
     - .github/workflows/code-coverage.yml
   push:
     branches:
@@ -22,6 +23,7 @@ on:
     - test-suite/**
     - tools/nextest.py
     - tools/coverage.sh
+    - .github/workflows/tools/lcov-totals.awk
     - .github/workflows/code-coverage.yml
     - .github/workflows/doc-coverage.yml
     - .github/workflows/rustdoc.yml
@@ -75,9 +77,14 @@ jobs:
       run: rustup update ${{ env.rust_release }} && rustup default ${{ env.rust_release }}
 
     - name: Install LLVM coverage tools
+      env:
+        LLVM_COV_VERSION: '0.9.4'
       run: |
         rustup component add llvm-tools-preview --toolchain nightly
-        cargo +nightly install cargo-llvm-cov --version 0.9.4 --locked
+        # The cache restores Cargo binaries without their installation records.
+        if [[ "$(cargo +nightly llvm-cov --version 2>/dev/null)" != "cargo-llvm-cov $LLVM_COV_VERSION" ]]; then
+          cargo +nightly install cargo-llvm-cov --version "$LLVM_COV_VERSION" --locked --force
+        fi
 
     - name: Install diff-cover
       run: python3 -m pip install --upgrade pip diff-cover
@@ -99,7 +106,8 @@ jobs:
       run: |
         mkdir -p deploy/
         cp -r target/branch-coverage/html/. deploy/
-        cp target/branch-coverage/lcov.info deploy/
+        # Keep the artifact filename understood by older publishers, but send only four totals.
+        awk -f .github/workflows/tools/lcov-totals.awk target/branch-coverage/lcov.info > deploy/lcov.info
 
     - name: Upload report
       uses: actions/upload-artifact@v7
