@@ -55,11 +55,11 @@ def changed_line_summary(url):
             data = json.loads(diff.read_text())
             total = int(data["total_num_lines"])
             covered = max(0, total - int(data["total_num_violations"]))
-            changed = int(data.get("num_changed_lines", 0))
             pct = float(data["total_percent_covered"])
             label = f"[Line coverage]({url}/diff-coverage.html)"
             if total:
-                return f"{label}: {pct:.2f}% ({covered}/{total} measured, {changed} changed)"
+                return f"{label}: {pct:.2f}% ({covered}/{total})"
+            changed = int(data.get("num_changed_lines", 0))
             return f"{label}: 0 of {changed} changed lines measured"
         except (KeyError, ValueError, TypeError):
             pass
@@ -74,8 +74,8 @@ def changed_branch_summary():
     except (FileNotFoundError, KeyError, ValueError, TypeError):
         return f"{label}: unavailable"
     if total == 0:
-        return f"{label}: no branch outcomes measured"
-    return f"{label}: {percent(covered, total):.2f}% ({covered}/{total} outcomes)"
+        return f"{label}: no branches measured"
+    return f"{label}: {percent(covered, total):.2f}% ({covered}/{total})"
 
 
 def code_comment(url):
