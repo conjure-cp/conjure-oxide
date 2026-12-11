@@ -66,6 +66,18 @@ def changed_line_summary(url):
     return "Changed-line coverage: unavailable"
 
 
+def changed_branch_summary():
+    label = "Branch coverage on changed lines"
+    try:
+        data = json.loads(Path("deploy/diff-branch-coverage.json").read_text())
+        covered, total = int(data["covered"]), int(data["total"])
+    except (FileNotFoundError, KeyError, ValueError, TypeError):
+        return f"{label}: unavailable"
+    if total == 0:
+        return f"{label}: no branch outcomes measured"
+    return f"{label}: {percent(covered, total):.2f}% ({covered}/{total} outcomes)"
+
+
 def code_comment(url):
     coverage = Path("deploy/lcov.info").read_text()
     pr_lines = lcov(coverage)
@@ -92,7 +104,8 @@ def code_comment(url):
         coverage_row("Line coverage", main_lines, pr_lines),
         coverage_row("Branch coverage", main_branches, pr_branches),
         "",
-        changed_line_summary(url),
+        f"- {changed_line_summary(url)}",
+        f"- {changed_branch_summary()}",
         "",
         f"[Full report]({url}/index.html) · {baseline_note}",
     ]

@@ -31,7 +31,8 @@ The HTML report shows execution counts for each branch outcome.
 Use `target/branch-coverage/lcov.info` for editors that support LCOV.
 The Code Coverage workflow publishes the same reports and includes the branch
 coverage percentage in its pull request comment. The changed-line report is
-available alongside the branch report when `diff-cover` is installed.
+available alongside the branch report when `diff-cover` is installed. The PR
+comment also shows how many branch outcomes on added or modified lines were taken.
 
 ## How to Improve
 There are numerous way of improving our current code coverage. Below are some some considerations.
