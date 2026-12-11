@@ -37,43 +37,65 @@ def lcov(text, hit_tag="LH:", found_tag="LF:"):
     return hits, found, percent(hits, found)
 
 
-def code_comment(url):
-    coverage = Path("deploy/lcov.info").read_text()
-    hits, found, pct = lcov(coverage)
-    branch_hits, branch_found, branch_pct = lcov(coverage, "BRH:", "BRF:")
-    lines = ["<!-- coverage-code-report -->", "## Code Coverage", "", f"Report: {url}/index.html"]
+def coverage_cell(counts):
+    hits, found, pct = counts
+    return f"{pct:.2f}% ({hits}/{found})" if found else "—"
+
+
+def coverage_row(label, main, pr):
+    main_cell = coverage_cell(main) if main else "—"
+    delta = f"{pr[2] - main[2]:+.2f} pp" if main and main[1] and pr[1] else "—"
+    return f"| {label} | {main_cell} | {coverage_cell(pr)} | {delta} |"
+
+
+def changed_line_summary(url):
     diff = Path("deploy/diff-coverage.json")
-    diff_line = "Diff coverage: unavailable"
-    diff_report = "Diff report: unavailable (diff-cover not generated)"
     if diff.is_file():
         try:
             data = json.loads(diff.read_text())
             total = int(data["total_num_lines"])
             covered = max(0, total - int(data["total_num_violations"]))
             changed = int(data.get("num_changed_lines", 0))
-            diff_pct = float(data["total_percent_covered"])
-            diff_line = f"Diff: {diff_pct:.2f}% lines ({covered}/{total} measured; {changed} changed)"
-            diff_report = f"Diff report: {url}/diff-coverage.html"
+            pct = float(data["total_percent_covered"])
+            label = f"[Changed-line coverage]({url}/diff-coverage.html)"
+            if total:
+                return f"{label}: {pct:.2f}% ({covered}/{total} measured, {changed} changed)"
+            return f"{label}: 0 of {changed} changed lines measured"
         except (KeyError, ValueError, TypeError):
             pass
-    lines.extend([diff_report, "", f"This PR: {pct:.2f}% lines ({hits}/{found})"])
-    if branch_found:
-        lines.append(f"Branch coverage: {branch_pct:.2f}% ({branch_hits}/{branch_found})")
-    lines.append(diff_line)
+    return "Changed-line coverage: unavailable"
+
+
+def code_comment(url):
+    coverage = Path("deploy/lcov.info").read_text()
+    pr_lines = lcov(coverage)
+    pr_branches = lcov(coverage, "BRH:", "BRF:")
     baseline, link = main_baseline("coverage-code", "coverage-totals.txt")
+    main_lines = main_branches = None
     if baseline is None:
-        lines.append("Main baseline: unavailable")
+        baseline_note = "Main baseline unavailable"
     else:
-        mh, mf, mp = lcov(baseline)
-        mbh, mbf, mbp = lcov(baseline, "BRH:", "BRF:")
-        if bool(branch_found) != bool(mbf):
-            lines.append(f"Main baseline uses a different coverage tool · {link}")
+        main_branches = lcov(baseline, "BRH:", "BRF:")
+        if bool(pr_branches[1]) == bool(main_branches[1]):
+            main_lines = lcov(baseline)
+            baseline_note = link
         else:
-            lines.extend([f"Main: {mp:.2f}% lines ({mh}/{mf}) · {link}", f"Delta vs main: {pct - mp:+.2f} pp"])
-            if branch_found:
-                lines.append(f"Main branch coverage: {mbp:.2f}% ({mbh}/{mbf})")
-                lines.append(f"Branch coverage delta: {branch_pct - mbp:+.2f} pp")
-    return lines
+            main_branches = None
+            baseline_note = f"Main baseline uses a different coverage tool · {link}"
+
+    return [
+        "<!-- coverage-code-report -->",
+        "## Code Coverage",
+        "",
+        "| Metric | Main | This PR | Diff |",
+        "| --- | ---: | ---: | ---: |",
+        coverage_row("Line coverage", main_lines, pr_lines),
+        coverage_row("Branch coverage", main_branches, pr_branches),
+        "",
+        changed_line_summary(url),
+        "",
+        f"[Full report]({url}/index.html) · {baseline_note}",
+    ]
 
 
 def doc_counts(text):
