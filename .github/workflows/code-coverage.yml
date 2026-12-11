@@ -10,6 +10,7 @@ on:
     - test-suite/**
     - tools/nextest.py
     - tools/coverage.sh
+    - .github/workflows/tools/lcov-totals.awk
     - .github/workflows/code-coverage.yml
   push:
     branches:
@@ -22,6 +23,7 @@ on:
     - test-suite/**
     - tools/nextest.py
     - tools/coverage.sh
+    - .github/workflows/tools/lcov-totals.awk
     - .github/workflows/code-coverage.yml
     - .github/workflows/doc-coverage.yml
     - .github/workflows/rustdoc.yml
@@ -99,7 +101,8 @@ jobs:
       run: |
         mkdir -p deploy/
         cp -r target/branch-coverage/html/. deploy/
-        cp target/branch-coverage/lcov.info deploy/
+        # Keep the artifact filename understood by older publishers, but send only four totals.
+        awk -f .github/workflows/tools/lcov-totals.awk target/branch-coverage/lcov.info > deploy/lcov.info
 
     - name: Upload report
       uses: actions/upload-artifact@v7

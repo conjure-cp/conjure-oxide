@@ -60,7 +60,7 @@ def code_comment(url):
     if branch_found:
         lines.append(f"Branch coverage: {branch_pct:.2f}% ({branch_hits}/{branch_found})")
     lines.append(diff_line)
-    baseline, link = main_baseline("coverage-code", "lcov.info")
+    baseline, link = main_baseline("coverage-code", "coverage-totals.txt")
     if baseline is None:
         lines.append("Main baseline: unavailable")
     else:

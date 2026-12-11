@@ -18,6 +18,17 @@ runs:
         path: reports
         token: ${{ inputs.reports-token }}
 
+    - name: Remove previously published LCOV files
+      shell: bash
+      working-directory: reports
+      run: |
+        # Preserve the main baseline even if the first run after upgrade is a cleanup.
+        if [[ -f main/coverage-code/lcov.info ]]; then
+          awk -f ../.github/workflows/tools/lcov-totals.awk main/coverage-code/lcov.info > main/coverage-code/coverage-totals.txt
+          git add -- main/coverage-code/coverage-totals.txt
+        fi
+        git rm -q --ignore-unmatch -- ':(glob)**/lcov.info'
+
     - name: Stage report
       if: inputs.folder != ''
       shell: bash
@@ -25,7 +36,11 @@ runs:
         FOLDER: ${{ inputs.folder }}
       run: |
         mkdir -p "reports/$FOLDER"
-        rsync -a --delete deploy/ "reports/$FOLDER/"
+        rsync -a --delete --exclude=lcov.info deploy/ "reports/$FOLDER/"
+        if [[ -f deploy/lcov.info ]]; then
+          # Older build artifacts contain the full LCOV export.
+          awk -f .github/workflows/tools/lcov-totals.awk deploy/lcov.info > "reports/$FOLDER/coverage-totals.txt"
+        fi
         git -C reports add -f -A -- "$FOLDER"
 
     - name: Fit the staged site within the Pages budget
