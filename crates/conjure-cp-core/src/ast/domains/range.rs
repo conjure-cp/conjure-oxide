@@ -326,11 +326,11 @@ impl<A: Num + Ord + Clone> Range<A> {
         Some(low)
     }
 
-    /// Lowest value from a sequence of ranges
+    /// Highest value from a sequence of ranges.
     pub fn high_of(rngs: &[Range<A>]) -> Option<&A> {
         let mut hi = rngs.first()?.high()?;
         for rng in rngs {
-            hi = Ord::min(hi, rng.low()?);
+            hi = Ord::max(hi, rng.high()?);
         }
         Some(hi)
     }

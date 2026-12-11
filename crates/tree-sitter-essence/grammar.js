@@ -714,9 +714,9 @@ module.exports = grammar ({
     catch_undef_expr: $ => seq(
       "catchUndef",
       "(",
-      field("expression", choice($.arithmetic_expr, $.atom)),
+      field("expression", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom)),
       ",",
-      field("default", choice($.arithmetic_expr, $.atom)),
+      field("default", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom)),
       ")"
     ),
 
@@ -853,7 +853,6 @@ module.exports = grammar ({
     
     arithmetic_expr: $ => prec(3, choice(
       field("toInt_expr", $.toInt_expr),
-      field("catch_undef_expr", $.catch_undef_expr),
       field("negative_expression", $.negative_expr),
       field("absolute_value", $.abs_value),
       field("factorial_expression", $.factorial_expr),
@@ -887,6 +886,7 @@ module.exports = grammar ({
       field("permutation_literal", $.permutation_literal),
       field("set_operation", $.set_operation),
       field("flatten", $.flatten),
+      field("catch_undef_expr", $.catch_undef_expr),
       field("element_id", $.element_id),
       field("table", $.table),
       field("negative_table", $.negative_table),

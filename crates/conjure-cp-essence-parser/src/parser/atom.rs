@@ -21,6 +21,7 @@ use conjure_cp_core::ast::{
 use tree_sitter::Node;
 use ustr::Ustr;
 
+/// Parses an atomic Essence expression.
 pub fn parse_atom(
     ctx: &mut ParseContext,
     node: &Node,
@@ -95,6 +96,7 @@ pub fn parse_atom(
             };
             Ok(Some(Expression::AbstractLiteral(Metadata::new(), abs)))
         }
+        "catch_undef_expr" => parse_catch_undef_expression(ctx, node),
         "flatten" => parse_flatten(ctx, node),
         "element_id" => parse_element_id(ctx, node),
         "table" | "negative_table" | "short_table" => parse_table(ctx, node),
@@ -915,7 +917,7 @@ fn parse_index_or_slice(
 
         // If there are no more indices, return the record field directly
         if idx_nodes.is_empty() {
-            return Ok(typecheck_index_or_slice(
+            return Ok(typecheck_result(
                 ctx,
                 node,
                 collection,
@@ -979,7 +981,7 @@ fn parse_index_or_slice(
         Expression::UnsafeIndex(Metadata::new(), Moo::new(collection), idx_exprs)
     };
 
-    Ok(typecheck_index_or_slice(
+    Ok(typecheck_result(
         ctx,
         node,
         expression,
@@ -988,7 +990,8 @@ fn parse_index_or_slice(
     ))
 }
 
-fn typecheck_index_or_slice(
+/// Checks the scalar or element type expected by the enclosing expression.
+fn typecheck_result(
     ctx: &mut ParseContext,
     node: &Node,
     expression: Expression,
@@ -1292,4 +1295,49 @@ pub(crate) fn parse_int(ctx: &mut ParseContext, node: &Node) -> Option<i32> {
         ));
         None
     }
+}
+
+/// Parses `catchUndef(expression, default)`.
+fn parse_catch_undef_expression(
+    ctx: &mut ParseContext,
+    node: &Node,
+) -> Result<Option<Expression>, FatalParseError> {
+    let Some(expression_node) = field!(recover, ctx, node, "expression") else {
+        return Ok(None);
+    };
+    let Some(default_node) = field!(recover, ctx, node, "default") else {
+        return Ok(None);
+    };
+
+    let mut operand = |node| {
+        let mut operand_ctx = ctx.with_new_symbols(ctx.symbols.clone());
+        operand_ctx.typechecking_context = TypecheckingContext::Unknown;
+        operand_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+        parse_expression(&mut operand_ctx, node)
+    };
+    let Some(expression) = operand(expression_node)? else {
+        return Ok(None);
+    };
+    let Some(default) = operand(default_node)? else {
+        return Ok(None);
+    };
+
+    if let Some(expected @ (ReturnType::Int | ReturnType::Bool)) = expression.try_return_type()
+        && let Some(actual) = default.try_return_type()
+        && actual != ReturnType::Unknown
+        && actual != expected
+    {
+        ctx.record_error(RecoverableParseError::new(
+            format!("Expected a {expected} default, got {actual}"),
+            Some(default_node.range()),
+        ));
+        return Ok(None);
+    }
+    Ok(typecheck_result(
+        ctx,
+        node,
+        Expression::CatchUndef(Metadata::new(), Moo::new(expression), Moo::new(default)),
+        ctx.typechecking_context,
+        ctx.inner_typechecking_context,
+    ))
 }
