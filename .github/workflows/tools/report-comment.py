@@ -27,18 +27,20 @@ def percent(count, total):
     return 100 * count / total if total else 0.0
 
 
-def lcov(text):
+def lcov(text, hit_tag="LH:", found_tag="LF:"):
     hits = found = 0
     for line in text.splitlines():
-        if line.startswith("LH:"):
-            hits += int(line[3:])
-        elif line.startswith("LF:"):
-            found += int(line[3:])
+        if line.startswith(hit_tag):
+            hits += int(line[len(hit_tag):])
+        elif line.startswith(found_tag):
+            found += int(line[len(found_tag):])
     return hits, found, percent(hits, found)
 
 
 def code_comment(url):
-    hits, found, pct = lcov(Path("deploy/lcov.info").read_text())
+    coverage = Path("deploy/lcov.info").read_text()
+    hits, found, pct = lcov(coverage)
+    branch_hits, branch_found, branch_pct = lcov(coverage, "BRH:", "BRF:")
     lines = ["<!-- coverage-code-report -->", "## Code Coverage", "", f"Report: {url}/index.html"]
     diff = Path("deploy/diff-coverage.json")
     diff_line = "Diff coverage: unavailable"
@@ -54,13 +56,23 @@ def code_comment(url):
             diff_report = f"Diff report: {url}/diff-coverage.html"
         except (KeyError, ValueError, TypeError):
             pass
-    lines.extend([diff_report, "", f"This PR: {pct:.2f}% lines ({hits}/{found})", diff_line])
+    lines.extend([diff_report, "", f"This PR: {pct:.2f}% lines ({hits}/{found})"])
+    if branch_found:
+        lines.append(f"Branch coverage: {branch_pct:.2f}% ({branch_hits}/{branch_found})")
+    lines.append(diff_line)
     baseline, link = main_baseline("coverage-code", "lcov.info")
     if baseline is None:
         lines.append("Main baseline: unavailable")
     else:
         mh, mf, mp = lcov(baseline)
-        lines.extend([f"Main: {mp:.2f}% lines ({mh}/{mf}) · {link}", f"Delta vs main: {pct - mp:+.2f} pp"])
+        mbh, mbf, mbp = lcov(baseline, "BRH:", "BRF:")
+        if bool(branch_found) != bool(mbf):
+            lines.append(f"Main baseline uses a different coverage tool · {link}")
+        else:
+            lines.extend([f"Main: {mp:.2f}% lines ({mh}/{mf}) · {link}", f"Delta vs main: {pct - mp:+.2f} pp"])
+            if branch_found:
+                lines.append(f"Main branch coverage: {mbp:.2f}% ({mbh}/{mbf})")
+                lines.append(f"Branch coverage delta: {branch_pct - mbp:+.2f} pp")
     return lines
 
 
