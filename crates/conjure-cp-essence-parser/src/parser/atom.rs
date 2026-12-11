@@ -1309,7 +1309,12 @@ fn parse_catch_undef_expression(
         return Ok(None);
     };
 
-    let mut operand = |node| parse_expression(&mut ctx.with_new_symbols(ctx.symbols.clone()), node);
+    let mut operand = |node| {
+        let mut operand_ctx = ctx.with_new_symbols(ctx.symbols.clone());
+        operand_ctx.typechecking_context = TypecheckingContext::Unknown;
+        operand_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+        parse_expression(&mut operand_ctx, node)
+    };
     let Some(expression) = operand(expression_node)? else {
         return Ok(None);
     };
