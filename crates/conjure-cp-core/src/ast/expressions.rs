@@ -450,9 +450,13 @@ pub enum Expression {
     #[compatible(JsonInput)]
     Gcc(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
 
+    /// Minion's strong propagator for a lowered global cardinality constraint.
+    #[compatible(Minion)]
+    MinionGcc(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
+
     /// Minion `gccweak(vars, values, counts)` — weaker propagation variant of `gcc`.
     #[compatible(Minion)]
-    GccWeak(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
+    MinionGccWeak(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
 
     /// Binary subtraction operator
     ///
@@ -1116,7 +1120,9 @@ impl Expression {
             | Expression::ShortTable(_, _, _) => Some(Domain::bool()),
             Expression::AtLeast(_, _, _, _) => Some(Domain::bool()),
             Expression::AtMost(_, _, _, _) => Some(Domain::bool()),
-            Expression::Gcc(_, _, _, _) | Expression::GccWeak(_, _, _, _) => Some(Domain::bool()),
+            Expression::Gcc(_, _, _, _)
+            | Expression::MinionGcc(_, _, _, _)
+            | Expression::MinionGccWeak(_, _, _, _) => Some(Domain::bool()),
             Expression::FlatWatchedLiteral(_, _, _) => Some(Domain::bool()),
             Expression::MinionReify(_, _, _) => Some(Domain::bool()),
             Expression::MinionReifyImply(_, _, _) => Some(Domain::bool()),
@@ -1499,7 +1505,8 @@ impl Expression {
             AtLeast,
             AtMost,
             Gcc,
-            GccWeak,
+            MinionGcc,
+            MinionGccWeak,
             Active,
             ToSet,
             ToMSet,
@@ -2253,7 +2260,10 @@ impl Expression {
             Expression::Gcc(_, vars, values, counts) => {
                 write!(f, "globalCardinality({vars}, {values}, {counts})")
             }
-            Expression::GccWeak(_, vars, values, counts) => {
+            Expression::MinionGcc(_, vars, values, counts) => {
+                write!(f, "gcc({vars}, {values}, {counts})")
+            }
+            Expression::MinionGccWeak(_, vars, values, counts) => {
                 write!(f, "gccweak({vars}, {values}, {counts})")
             }
             Expression::Bubble(_, box1, box2) => {
@@ -2624,7 +2634,9 @@ impl Typeable for Expression {
             }
             Expression::AtLeast(_, _, _, _) => ReturnType::Bool,
             Expression::AtMost(_, _, _, _) => ReturnType::Bool,
-            Expression::Gcc(_, _, _, _) | Expression::GccWeak(_, _, _, _) => ReturnType::Bool,
+            Expression::Gcc(_, _, _, _)
+            | Expression::MinionGcc(_, _, _, _)
+            | Expression::MinionGccWeak(_, _, _, _) => ReturnType::Bool,
             Expression::Bubble(_, inner, _) => inner.return_type(),
             Expression::FlatWatchedLiteral(_, _, _) => ReturnType::Bool,
             Expression::MinionReify(_, _, _) => ReturnType::Bool,
@@ -2985,7 +2997,8 @@ impl Expression {
             | Expression::AtLeast(_, m1, m2, m3)
             | Expression::AtMost(_, m1, m2, m3)
             | Expression::Gcc(_, m1, m2, m3)
-            | Expression::GccWeak(_, m1, m2, m3) => {
+            | Expression::MinionGcc(_, m1, m2, m3)
+            | Expression::MinionGccWeak(_, m1, m2, m3) => {
                 f(m1);
                 f(m2);
                 f(m3);
@@ -3317,7 +3330,8 @@ impl Expression {
             | Expression::AtLeast(_, m1, m2, m3)
             | Expression::AtMost(_, m1, m2, m3)
             | Expression::Gcc(_, m1, m2, m3)
-            | Expression::GccWeak(_, m1, m2, m3) => {
+            | Expression::MinionGcc(_, m1, m2, m3)
+            | Expression::MinionGccWeak(_, m1, m2, m3) => {
                 child_hash(child_hashes).hash(&mut hasher);
                 child_hash(child_hashes).hash(&mut hasher);
                 child_hash(child_hashes).hash(&mut hasher);

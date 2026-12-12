@@ -155,7 +155,8 @@ fn collect_discrete_required_variables(conjure_model: &ConjureModel) -> HashSet<
     {
         match expr {
             Expression::Gcc(_, vars_expr, _, _)
-            | Expression::GccWeak(_, vars_expr, _, _)
+            | Expression::MinionGcc(_, vars_expr, _, _)
+            | Expression::MinionGccWeak(_, vars_expr, _, _)
             | Expression::AtMost(_, vars_expr, _, _)
             | Expression::AtLeast(_, vars_expr, _, _) => {
                 vars.extend(references_in_expression(Moo::unwrap_or_clone(vars_expr)));
@@ -676,7 +677,8 @@ fn parse_expr_following_lettings(
                 Moo::unwrap_or_clone(counts_expr),
             )
         }
-        conjure_ast::Expression::Gcc(_metadata, vars_expr, values_expr, counts_expr) => {
+        conjure_ast::Expression::Gcc(_metadata, vars_expr, values_expr, counts_expr)
+        | conjure_ast::Expression::MinionGcc(_metadata, vars_expr, values_expr, counts_expr) => {
             parse_gcc_constraint(
                 Moo::unwrap_or_clone(vars_expr),
                 Moo::unwrap_or_clone(values_expr),
@@ -684,7 +686,7 @@ fn parse_expr_following_lettings(
                 false,
             )
         }
-        conjure_ast::Expression::GccWeak(_metadata, vars_expr, values_expr, counts_expr) => {
+        conjure_ast::Expression::MinionGccWeak(_metadata, vars_expr, values_expr, counts_expr) => {
             parse_gcc_constraint(
                 Moo::unwrap_or_clone(vars_expr),
                 Moo::unwrap_or_clone(values_expr),

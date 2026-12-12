@@ -31,11 +31,11 @@ use conjure_cp::context::Context;
 use conjure_cp::instantiate::{instantiate_model, validate_instantiation_conditions};
 use conjure_cp::rule_engine::resolve_rule_sets;
 use conjure_cp::settings::{
-    Channelling, Heuristic, HeuristicChoice, QuantifiedExpander, Rewriter, SolverFamily,
-    begin_heuristic_all_choices, heuristic_all_choices, set_channelling,
+    Channelling, Heuristic, HeuristicChoice, MinionPreprocessingLevel, QuantifiedExpander,
+    Rewriter, SolverFamily, begin_heuristic_all_choices, heuristic_all_choices, set_channelling,
     set_comprehension_expander, set_current_rewriter, set_current_solver_family,
     set_default_rule_trace_enabled, set_heuristic, set_heuristic_seed,
-    set_minion_discrete_threshold, set_rule_attempt_trace_enabled,
+    set_minion_discrete_threshold, set_minion_preprocessing_level, set_rule_attempt_trace_enabled,
     set_rule_trace_aggregates_enabled, set_rule_trace_enabled,
 };
 use conjure_cp_cli::utils::conjure::{
@@ -77,6 +77,7 @@ struct RunCase<'a> {
     comprehension_expander: QuantifiedExpander,
     solver: SolverFamily,
     extra_rule_sets: &'a [String],
+    minion_preprocessing_level: MinionPreprocessingLevel,
     heuristic: Heuristic,
     channelling: Channelling,
     seed: u64,
@@ -568,6 +569,7 @@ fn exhaustive_test_inner_with_status(
                                     comprehension_expander,
                                     solver,
                                     extra_rule_sets: &config.extra_rule_sets,
+                                    minion_preprocessing_level: config.minion_preprocessing_level,
                                     heuristic,
                                     channelling,
                                     seed,
@@ -892,6 +894,7 @@ fn exhaustive_test_inner(
     set_comprehension_expander(comprehension_expander);
     set_current_solver_family(solver_fam);
     set_minion_discrete_threshold(Some(minion_discrete_threshold));
+    set_minion_preprocessing_level(run_case.minion_preprocessing_level);
     set_heuristic(run_case.heuristic);
     set_heuristic_seed(run_case.seed);
     set_channelling(run_case.channelling);
@@ -1083,6 +1086,7 @@ fn model_run_identity(
     threshold: usize,
     limit: NumberOfSolutions,
 ) -> RecordedRunStats {
+    let is_minion = run.solver == SolverFamily::Minion;
     RecordedRunStats {
         rewriter: run.rewriter.to_string(),
         comprehension_expander: run.comprehension_expander.to_string(),
@@ -1092,7 +1096,8 @@ fn model_run_identity(
         solver_seed: run.solver_seed,
         solver: run.solver.as_str().to_owned(),
         case_name: run.case_name.to_owned(),
-        minion_discrete_threshold: (run.solver == SolverFamily::Minion).then_some(threshold),
+        minion_discrete_threshold: is_minion.then_some(threshold),
+        minion_preprocessing_level: is_minion.then_some(run.minion_preprocessing_level),
         solution_limit: limit.as_solver_limit(),
         status: "ok".to_owned(),
         ..Default::default()
@@ -1551,6 +1556,7 @@ fn try_capture_oxide_minion(
     set_comprehension_expander(run_case.comprehension_expander);
     set_current_solver_family(run_case.solver);
     set_minion_discrete_threshold(Some(minion_discrete_threshold));
+    set_minion_preprocessing_level(run_case.minion_preprocessing_level);
     set_heuristic(run_case.heuristic);
     set_heuristic_seed(run_case.seed);
     set_channelling(run_case.channelling);

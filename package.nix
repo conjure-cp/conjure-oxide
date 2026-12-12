@@ -4,6 +4,7 @@
   lib,
   makeRustPlatform,
   clangStdenv,
+  fetchgit,
   makeWrapper,
   pkg-config,
   writeShellScriptBin,
@@ -17,6 +18,9 @@ let
     cargo = rustToolchain;
     rustc = rustToolchain;
   };
+
+  minion = (lib.importTOML ./crates/conjure-cp-core/Cargo.toml).dependencies.minion-sys;
+  minionHash = "sha256-D50w57yKTHTTpzpWtHMPYbCLR1ysLDqXOXK2n7iOi/E=";
 
   # `git_version!()` runs `git -C <crate> describe` while compiling, but the sandbox has no .git
   # directory, so this stand-in answers with `gitVersion` instead.
@@ -52,9 +56,17 @@ in
     lockFile = ./Cargo.lock;
     # One hash for each git revision in Cargo.lock.
     outputHashes = {
+      "minion-sys-0.1.3" = minionHash;
       "tree-sitter-0.28.0" = "sha256-kNFE6y8g0dpprkUAbDjVb+vAeqP1dwbMH5DXnTFCYIQ=";
       "uniplate-0.4.6" = "sha256-QL+Zd+LKbPr/KVtSFxIxeHk5wNJHtCQMsjA1HVluw8U=";
     };
+  };
+
+  # Cargo vendoring copies only minion-sys. Its build script also needs the sibling C++ sources.
+  MINION_SRC = fetchgit {
+    url = minion.git;
+    inherit (minion) rev;
+    hash = minionHash;
   };
 
   # What `make build-release` builds, with the default features.

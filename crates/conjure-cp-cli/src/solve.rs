@@ -12,6 +12,7 @@ use conjure_cp::Model;
 use conjure_cp::ast::SatEncodingDecision;
 use conjure_cp::instantiate::{instantiate_model, validate_instantiation_conditions};
 use conjure_cp::pipeline::Pipeline;
+use conjure_cp::settings::SolverFamily;
 use conjure_cp::solutions::SolutionOptions;
 use conjure_cp_cli::stats::{
     RecordedRunConfig, RecordedRunStats, StatsFormat, replace_config_run_stats,
@@ -245,6 +246,7 @@ fn run_solve(
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "input".to_owned());
 
+        let is_minion = global_args.solver == SolverFamily::Minion;
         let mut row = RecordedRunStats {
             rewriter: config.rewriter.clone(),
             comprehension_expander: config.comprehension_expander.clone(),
@@ -254,6 +256,7 @@ fn run_solve(
             solver_seed: config.solver_seed,
             solver: config.solver.clone(),
             minion_discrete_threshold: global_args.minion_discrete_threshold,
+            minion_preprocessing_level: is_minion.then_some(global_args.minion_preprocessing_level),
 
             case_name,
             model_index: 0,
