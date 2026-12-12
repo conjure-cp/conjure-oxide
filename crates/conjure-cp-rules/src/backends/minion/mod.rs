@@ -1374,7 +1374,7 @@ fn gcc_to_minion_gccweak(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Gcc(meta, vars, values, counts) = expr else {
         return Err(RuleNotApplicable);
     };
-    Ok(RuleEffect::pure(Expr::GccWeak(
+    Ok(RuleEffect::pure(Expr::MinionGccWeak(
         meta.clone(),
         vars.clone(),
         values.clone(),
@@ -1383,7 +1383,7 @@ fn gcc_to_minion_gccweak(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 }
 
 /// Unwraps `flatten(m)` operands in global cardinality constraints.
-#[register_rule("Minion", 4050, [AtMost, AtLeast, MinionGcc, GccWeak])]
+#[register_rule("Minion", 4050, [AtMost, AtLeast, MinionGcc, MinionGccWeak])]
 fn unwrap_flatten_in_global_cardinality(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     match expr {
         Expr::AtMost(meta, vars, counts, values) => {
@@ -1419,11 +1419,11 @@ fn unwrap_flatten_in_global_cardinality(expr: &Expr, _: &SymbolTable) -> Applica
                 counts.clone(),
             )))
         }
-        Expr::GccWeak(meta, vars, values, counts) => {
+        Expr::MinionGccWeak(meta, vars, values, counts) => {
             let Some(vars) = unwrap_flatten_operand(vars) else {
                 return Err(RuleNotApplicable);
             };
-            Ok(RuleEffect::pure(Expr::GccWeak(
+            Ok(RuleEffect::pure(Expr::MinionGccWeak(
                 meta.clone(),
                 vars,
                 values.clone(),
@@ -1483,7 +1483,7 @@ fn alldifferent_except_to_gccweak(expr: &Expr, symbols: &SymbolTable) -> Applica
         .collect_vec();
 
     Ok(RuleEffect::new(
-        Expr::GccWeak(
+        Expr::MinionGccWeak(
             Metadata::new(),
             Moo::new(into_matrix_expr![es]),
             Moo::new(into_matrix_expr![value_exprs]),
@@ -1569,7 +1569,7 @@ fn alldifferent_variable_except(expr: &Expr, symbols: &SymbolTable) -> Applicati
         counts.push(count);
         literals.push(value);
     }
-    let definition = Expr::GccWeak(
+    let definition = Expr::MinionGccWeak(
         Metadata::new(),
         Moo::new(into_matrix_expr![inputs.into_owned()]),
         Moo::new(into_matrix_expr![literals]),

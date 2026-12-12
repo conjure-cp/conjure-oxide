@@ -36,13 +36,13 @@ pub(super) fn matrix_entries(expression: &Expr) -> Option<Vec<Expr>> {
 }
 
 /// Count equality indicators, keeping the entire constraint Boolean for reified uses.
-#[register_rule("SAT", 18500, [AtMost, AtLeast, Gcc, GccWeak])]
+#[register_rule("SAT", 18500, [AtMost, AtLeast, Gcc, MinionGccWeak])]
 fn occurrence_counts(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let (vars, counts, values) = match expr {
         Expr::AtMost(_, vars, counts, values) | Expr::AtLeast(_, vars, counts, values) => {
             (vars, counts, values)
         }
-        Expr::Gcc(_, vars, values, counts) | Expr::GccWeak(_, vars, values, counts) => {
+        Expr::Gcc(_, vars, values, counts) | Expr::MinionGccWeak(_, vars, values, counts) => {
             (vars, counts, values)
         }
         _ => return Err(RuleNotApplicable),

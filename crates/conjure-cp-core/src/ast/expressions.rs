@@ -456,7 +456,8 @@ pub enum Expression {
 
     /// Minion `gccweak(vars, values, counts)` — weaker propagation variant of `gcc`.
     #[compatible(Minion)]
-    GccWeak(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
+    #[serde(alias = "GccWeak")]
+    MinionGccWeak(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
 
     /// Binary subtraction operator
     ///
@@ -1122,7 +1123,7 @@ impl Expression {
             Expression::AtMost(_, _, _, _) => Some(Domain::bool()),
             Expression::Gcc(_, _, _, _)
             | Expression::MinionGcc(_, _, _, _)
-            | Expression::GccWeak(_, _, _, _) => Some(Domain::bool()),
+            | Expression::MinionGccWeak(_, _, _, _) => Some(Domain::bool()),
             Expression::FlatWatchedLiteral(_, _, _) => Some(Domain::bool()),
             Expression::MinionReify(_, _, _) => Some(Domain::bool()),
             Expression::MinionReifyImply(_, _, _) => Some(Domain::bool()),
@@ -1506,7 +1507,7 @@ impl Expression {
             AtMost,
             Gcc,
             MinionGcc,
-            GccWeak,
+            MinionGccWeak,
             Active,
             ToSet,
             ToMSet,
@@ -2263,7 +2264,7 @@ impl Expression {
             Expression::MinionGcc(_, vars, values, counts) => {
                 write!(f, "gcc({vars}, {values}, {counts})")
             }
-            Expression::GccWeak(_, vars, values, counts) => {
+            Expression::MinionGccWeak(_, vars, values, counts) => {
                 write!(f, "gccweak({vars}, {values}, {counts})")
             }
             Expression::Bubble(_, box1, box2) => {
@@ -2636,7 +2637,7 @@ impl Typeable for Expression {
             Expression::AtMost(_, _, _, _) => ReturnType::Bool,
             Expression::Gcc(_, _, _, _)
             | Expression::MinionGcc(_, _, _, _)
-            | Expression::GccWeak(_, _, _, _) => ReturnType::Bool,
+            | Expression::MinionGccWeak(_, _, _, _) => ReturnType::Bool,
             Expression::Bubble(_, inner, _) => inner.return_type(),
             Expression::FlatWatchedLiteral(_, _, _) => ReturnType::Bool,
             Expression::MinionReify(_, _, _) => ReturnType::Bool,
@@ -2998,7 +2999,7 @@ impl Expression {
             | Expression::AtMost(_, m1, m2, m3)
             | Expression::Gcc(_, m1, m2, m3)
             | Expression::MinionGcc(_, m1, m2, m3)
-            | Expression::GccWeak(_, m1, m2, m3) => {
+            | Expression::MinionGccWeak(_, m1, m2, m3) => {
                 f(m1);
                 f(m2);
                 f(m3);
@@ -3331,7 +3332,7 @@ impl Expression {
             | Expression::AtMost(_, m1, m2, m3)
             | Expression::Gcc(_, m1, m2, m3)
             | Expression::MinionGcc(_, m1, m2, m3)
-            | Expression::GccWeak(_, m1, m2, m3) => {
+            | Expression::MinionGccWeak(_, m1, m2, m3) => {
                 child_hash(child_hashes).hash(&mut hasher);
                 child_hash(child_hashes).hash(&mut hasher);
                 child_hash(child_hashes).hash(&mut hasher);
