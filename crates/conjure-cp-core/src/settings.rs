@@ -575,13 +575,16 @@ thread_local! {
 /// Propagation performed before Minion starts search.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum, Deserialize, Serialize)]
 pub enum MinionPreprocessingLevel {
+    /// Skip preprocessing after initial propagation.
     #[serde(rename = "None", alias = "none")]
     #[value(name = "None")]
     None,
+    /// Run all propagators to a fixed point.
     #[default]
     #[serde(rename = "GAC", alias = "gac")]
     #[value(name = "GAC")]
     Gac,
+    /// Probe each variable’s bounds, limiting repeated checks when progress is slow.
     #[serde(rename = "SACBounds_limit", alias = "sacbounds_limit")]
     #[value(name = "SACBounds_limit")]
     SacBoundsLimit,
@@ -672,10 +675,12 @@ pub fn ints_need_representation() -> bool {
     )
 }
 
+/// Sets the Minion preprocessing level for the current thread.
 pub fn set_minion_preprocessing_level(level: MinionPreprocessingLevel) {
     MINION_PREPROCESSING_LEVEL.with(|current| current.set(level));
 }
 
+/// Returns the Minion preprocessing level for the current thread.
 pub fn minion_preprocessing_level() -> MinionPreprocessingLevel {
     MINION_PREPROCESSING_LEVEL.with(Cell::get)
 }

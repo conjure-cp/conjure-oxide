@@ -136,6 +136,7 @@ pub struct RecordedRunStats {
     /// Older snapshots recorded a single GCC setting for the entire run.
     #[serde(rename = "minion-gcc", skip_serializing)]
     pub legacy_minion_gcc: Option<String>,
+    /// Preprocessing level selected for this run when the solver is Minion.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minion_preprocessing_level: Option<MinionPreprocessingLevel>,
     pub sat_encoding_amo: Vec<String>,
