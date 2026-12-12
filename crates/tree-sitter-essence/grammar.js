@@ -188,7 +188,7 @@ module.exports = grammar({
         "indexed",
         "by",
         "[",
-        field("index_domain_list", commaSep1($.domain)),
+        commaSep1(field("index_domain_list", $.domain)),
         "]",
         "of",
         field("value_domain", $.domain),
@@ -346,12 +346,12 @@ module.exports = grammar({
       seq(
         "relation",
         "(",
-        optional(field("tuple", commaSep1($.relation_literal_tuple))),
+        optional(commaSep1(field("tuple", $.relation_literal_tuple))),
         ")",
       ),
 
     relation_literal_tuple: ($) =>
-      seq("(", field("element", commaSep1($.expression)), ")"),
+      seq("(", commaSep1(field("element", $.expression)), ")"),
 
     // e.g. partition(), partition({1}), partition({1,3},{6}). Each part is itself a set literal.
     partition_literal: ($) =>
@@ -526,9 +526,11 @@ module.exports = grammar({
           optional(
             seq(
               ",",
-              field(
-                "lettings_and_conditions",
-                commaSep1(choice($.condition, $.comprehension_letting)),
+              commaSep1(
+                choice(
+                  field("condition", $.expression),
+                  field("letting", $.comprehension_letting),
+                ),
               ),
             ),
           ),
@@ -549,8 +551,6 @@ module.exports = grammar({
           ),
         ),
       ),
-
-    condition: ($) => field("expression", $.expression),
 
     tuple_literal: ($) =>
       prec(

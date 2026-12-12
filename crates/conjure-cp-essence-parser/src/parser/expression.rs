@@ -8,8 +8,9 @@ use crate::parser::{ParseContext, parse_ident, parse_name};
 use crate::util::{collect, field, map_children_by_field, map_named_children};
 
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
+use conjure_cp_core::ast::comprehension::{Comprehension, ComprehensionQualifier};
 use conjure_cp_core::ast::{
-    AbstractLiteral, Atom, Domain, Expression, Field, IntVal, Metadata, Moo, Name, Range, Reference,
+    AbstractLiteral, Atom, DeclarationPtr, Domain, Expression, Field, IntVal, Metadata, Moo, Name, Range, Reference, SymbolTablePtr,
 };
 use conjure_cp_core::{domain_int, matrix_expr, range};
 use tree_sitter::Node;
@@ -76,13 +77,13 @@ static BUILTIN_TABLE: LazyLock<HashMap<&'static str, Builtin>> = LazyLock::new(|
 });
 
 pub fn parse_expression(ctx: &mut ParseContext, node: &Node) -> Result<Expression, ParseError> {
-    let span = ctx.add_span(&node);
+    let span = ctx.add_span(node);
     let m = Metadata::with_span_id(span);
 
-    let expr = match node.kind() {
+    let expr = match dbg!(node.kind()) {
         // basics
         "identifier" => {
-            let reference = parse_reference(ctx, &node)?;
+            let reference = parse_reference(ctx, node)?;
             Expression::Atomic(m, Atom::Reference(reference))
         }
         "sub_expr" => {
@@ -91,11 +92,11 @@ pub fn parse_expression(ctx: &mut ParseContext, node: &Node) -> Result<Expressio
         }
         // literals
         "constant" => {
-            let lit = parse_constant(ctx, &node)?;
+            let lit = parse_constant(ctx, node)?;
             Expression::Atomic(m, Atom::Literal(lit))
         }
         "tuple_literal" => {
-            let elems = parse_child_expressions(ctx, &node)?;
+            let elems = parse_child_expressions(ctx, node)?;
             Expression::AbstractLiteral(m, AbstractLiteral::Tuple(elems))
         }
         "matrix_literal" => {
@@ -106,15 +107,15 @@ pub fn parse_expression(ctx: &mut ParseContext, node: &Node) -> Result<Expressio
             Expression::AbstractLiteral(m, AbstractLiteral::Matrix(elems?, index_domain?))
         }
         "set_literal" => {
-            let elems = parse_child_expressions(ctx, &node)?;
+            let elems = parse_child_expressions(ctx, node)?;
             Expression::AbstractLiteral(m, AbstractLiteral::Set(elems))
         }
         "mset_literal" => {
-            let elems = parse_child_expressions(ctx, &node)?;
+            let elems = parse_child_expressions(ctx, node)?;
             Expression::AbstractLiteral(m, AbstractLiteral::MSet(elems))
         }
         "sequence_literal" => {
-            let elems = parse_child_expressions(ctx, &node)?;
+            let elems = parse_child_expressions(ctx, node)?;
             Expression::AbstractLiteral(m, AbstractLiteral::Sequence(elems))
         }
         "function_literal" => {
@@ -168,7 +169,7 @@ pub fn parse_expression(ctx: &mut ParseContext, node: &Node) -> Result<Expressio
             Expression::AbstractLiteral(m, AbstractLiteral::Permutation(cycles))
         }
         // binary operations
-        "binary_expr" => parse_binary_expression(ctx, &node, m)?,
+        "binary_expr" => parse_binary_expression(ctx, node, m)?,
         // unary operations
         "not_expr" => {
             let inner = field(node, "expression").and_then(|n| parse_expression(ctx, &n))?;
@@ -234,7 +235,9 @@ pub fn parse_expression(ctx: &mut ParseContext, node: &Node) -> Result<Expressio
             todo!()
         }
         "comprehension_expr" => {
-            // let return_expression = parse_expression(ctx, field!(node, "expression"))?;
+            let symbols = SymbolTablePtr::with_parent(ctx.symbols.clone());
+            let return_expression =
+                field(node, "expression").and_then(|f| parse_expression(ctx, &f));
             // let cursor = &mut node.walk();
             // let qualifiers = node.children_by_field_name("generator", cursor).map(|n| {
             //     let variables = parse_pattern_bindings(ctx, &field!(n, "variable"))?;
@@ -251,16 +254,26 @@ pub fn parse_expression(ctx: &mut ParseContext, node: &Node) -> Result<Expressio
             //     Ok::<_, FatalParseError>(())
             // });
             //
-            // Expression::Comprehension(
-            //     m,
-            //     moo(Comprehension {
-            //         return_expression,
-            //         qualifiers: todo!(),
-            //         skip_operator: todo!(),
-            //         symbols: todo!(),
-            //     }),
-            // )
-            todo!()
+            let generators = map_children_by_field(node, "generator", |n| {
+                let bindings =
+                    field(&n, "variable").and_then(|v| parse_pattern_bindings(ctx, &v))?;
+
+                symbols.read().gen_sym()
+                let name = Name::Machine()
+                if let Some(domain) = n.child_by_field_name("domain") {
+                    symbols.write().insert(DeclarationPtr::new_value_letting());
+                    // ComprehensionQualifier::Generator()
+                }
+            });
+            Expression::Comprehension(
+                m,
+                moo(Comprehension {
+                    return_expression: return_expression?,
+                    qualifiers: todo!(),
+                    skip_operator: None,
+                    symbols,
+                }),
+            )
         }
         "type_annotation" => {
             let expr = field(node, "left").and_then(|n| parse_expression(ctx, &n));
@@ -323,7 +336,7 @@ fn parse_child_expressions(
 }
 
 fn parse_reference(ctx: &mut ParseContext, node: &Node) -> Result<Reference, ParseError> {
-    let name = parse_name(ctx, &node);
+    let name = dbg!(parse_name(ctx, node));
     let symbols = ctx.symbols.write();
     let Some(decl) = symbols.lookup(&name) else {
         ctx.record_error(RecoverableParseError::new(todo!(), Some(node.range())));
@@ -335,7 +348,7 @@ fn parse_reference(ctx: &mut ParseContext, node: &Node) -> Result<Reference, Par
 fn parse_pattern_bindings(
     ctx: &mut ParseContext,
     node: &Node,
-) -> Result<Vec<(Name, Vec<i32>)>, FatalParseError> {
+) -> Result<Vec<(Name, Vec<i32>)>, ParseError> {
     let mut bindings = vec![];
     collect_pattern_bindings(ctx, node, vec![], &mut bindings)?;
     Ok(bindings)
@@ -353,7 +366,7 @@ fn collect_pattern_bindings(
     node: &Node,
     path: Vec<i32>,
     bindings: &mut Vec<(Name, Vec<i32>)>,
-) -> Result<Option<()>, FatalParseError> {
+) -> Result<Option<()>, ParseError> {
     for (i, child) in node.named_children(&mut node.walk()).enumerate() {
         match child.kind() {
             "identifier" => bindings.push((parse_name(ctx, &child), path.clone())),
@@ -375,8 +388,8 @@ fn parse_function_application(
     node: &Node,
     meta: Metadata,
 ) -> Result<Expression, ParseError> {
-    let args = map_children_by_field(&node, "argument", |n| parse_expression(ctx, &n));
-    let fn_node = field(&node, "function");
+    let args = map_children_by_field(node, "argument", |n| parse_expression(ctx, &n));
+    let fn_node = field(node, "function");
 
     let (args, fn_node) = (args?, fn_node?);
     let n_args = args.len() as u32;
@@ -477,7 +490,7 @@ pub fn parse_binary_expression(
         "/\\"         => Expression::And         (meta, moo(matrix_expr![left, right; domain_int!(1..)])),
         "\\/"         => Expression::Or          (meta, moo(matrix_expr![left, right; domain_int!(1..)])),
 
-        "-"           => Expression::Difference  (meta, moo(left), moo(right)),
+        "-"           => Expression::Minus       (meta, moo(left), moo(right)),
         "/"           => Expression::UnsafeDiv   (meta, moo(left), moo(right)),
         "%"           => Expression::UnsafeMod   (meta, moo(left), moo(right)),
         "**"          => Expression::UnsafePow   (meta, moo(left), moo(right)),

@@ -13,7 +13,7 @@ mod expression_domains;
 mod expressions;
 mod function_domains;
 mod integer_arithmetic;
-mod literals;
+pub mod literals;
 pub mod matrix;
 mod metadata;
 mod model;

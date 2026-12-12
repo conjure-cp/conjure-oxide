@@ -20,10 +20,10 @@ use tree_sitter::Node;
 
 /// Parse an Essence variable domain into its Conjure AST representation.
 pub fn parse_domain(ctx: &mut ParseContext, node: &Node) -> Result<DomainPtr, ParseError> {
-    let span = ctx.add_span(&node);
+    let span = ctx.add_span(node);
     let m = Metadata::with_span_id(span);
 
-    let domain = match node.kind() {
+    let domain = match dbg!(node.kind()) {
         "bool_domain" => Domain::bool(),
         "int_domain" => {
             let ranges = node
