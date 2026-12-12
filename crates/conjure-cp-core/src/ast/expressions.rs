@@ -456,7 +456,6 @@ pub enum Expression {
 
     /// Minion `gccweak(vars, values, counts)` — weaker propagation variant of `gcc`.
     #[compatible(Minion)]
-    #[serde(alias = "GccWeak")]
     MinionGccWeak(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
 
     /// Binary subtraction operator
