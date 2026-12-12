@@ -4,8 +4,8 @@ use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 
 use clap_complete::Shell;
 use conjure_cp::settings::{
-    Channelling, DEFAULT_HEURISTIC_SEED, Heuristic, MinionGcc, MinionPreprocessingLevel,
-    QuantifiedExpander, Rewriter, SolverFamily,
+    Channelling, DEFAULT_HEURISTIC_SEED, Heuristic, MinionPreprocessingLevel, QuantifiedExpander,
+    Rewriter, SolverFamily,
 };
 use conjure_cp::solver::adaptors::{MinionValueOrder, MinionVariableOrder, SatBackend};
 use git_version::git_version;
@@ -269,10 +269,6 @@ pub struct GlobalArgs {
     )]
     pub minion_discrete_threshold: Option<usize>,
 
-    /// Choose the Minion propagator for Essence `gcc` constraints.
-    #[arg(long, global = true, value_enum, default_value_t, help_heading = MODELLING_HELP_HEADING)]
-    pub minion_gcc: MinionGcc,
-
     /// Choose the propagation level applied before Minion search.
     #[arg(long, global = true, value_enum, ignore_case = true, default_value_t, help_heading = CONFIGURATION_HELP_HEADING)]
     pub minion_preprocessing_level: MinionPreprocessingLevel,
@@ -352,7 +348,6 @@ impl GlobalArgs {
             table_encoding: self.table_encoding,
             alldifferent_encoding: self.alldifferent_encoding,
             minion_discrete_threshold: self.minion_discrete_threshold,
-            minion_gcc: self.minion_gcc,
             minion_preprocessing_level: self.minion_preprocessing_level,
             minion_varorder: self.minion_varorder,
             minion_valorder: self.minion_valorder,

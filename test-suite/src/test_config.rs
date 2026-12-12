@@ -1,8 +1,7 @@
 #![allow(unused)]
 
 use conjure_cp::settings::{
-    Channelling, Heuristic, MinionGcc, MinionPreprocessingLevel, QuantifiedExpander, Rewriter,
-    SolverFamily,
+    Channelling, Heuristic, MinionPreprocessingLevel, QuantifiedExpander, Rewriter, SolverFamily,
 };
 #[path = "../../crates/conjure-cp-cli/src/stats.rs"]
 mod stats;
@@ -356,9 +355,6 @@ pub struct TestConfig {
     )]
     pub minion_discrete_threshold: usize,
 
-    #[serde(rename = "minion-gcc")]
-    pub minion_gcc: MinionGcc,
-
     #[serde(rename = "minion-preprocessing-level")]
     pub minion_preprocessing_level: MinionPreprocessingLevel,
 
@@ -429,7 +425,6 @@ impl Default for TestConfig {
             solver_options: BTreeMap::new(),
             extra_rule_sets: Vec::new(),
             minion_discrete_threshold: default_minion_discrete_threshold(),
-            minion_gcc: MinionGcc::default(),
             minion_preprocessing_level: MinionPreprocessingLevel::default(),
             skip_conjure_validation: String::new(),
             number_of_solutions: NumberOfSolutions::All,

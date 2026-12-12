@@ -256,7 +256,6 @@ fn run_solve(
             solver_seed: config.solver_seed,
             solver: config.solver.clone(),
             minion_discrete_threshold: global_args.minion_discrete_threshold,
-            minion_gcc: is_minion.then_some(global_args.minion_gcc),
             minion_preprocessing_level: is_minion.then_some(global_args.minion_preprocessing_level),
 
             case_name,

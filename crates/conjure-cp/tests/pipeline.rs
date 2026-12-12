@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use conjure_cp::ast::{AbstractLiteral, Literal, Name};
 use conjure_cp::pipeline::{Config, Pipeline};
 use conjure_cp::settings::{
-    self, MinionGcc, MinionPreprocessingLevel, QuantifiedExpander, SolverFamily,
+    self, Heuristic, MinionPreprocessingLevel, QuantifiedExpander, SolverFamily,
 };
 use conjure_cp::solutions::SolutionOptions;
 use conjure_cp_rules as _;
@@ -45,24 +45,41 @@ fn minion_compiles_and_solves_source_and_parameters_in_memory() {
 }
 
 #[test]
-fn minion_gcc_options_select_the_propagator_and_preserve_solutions() {
+fn minion_gcc_rules_select_the_propagator_and_preserve_solutions() {
     let source = "find x, y : int(0..1)
                   find zeros : int(0..2)
                   such that gcc([x,y], [0,1], [zeros,1])";
-    for (gcc, constraint) in [(MinionGcc::Gcc, "gcc("), (MinionGcc::GccWeak, "gccweak(")] {
+    for (heuristic, choice, constraint) in [
+        (Heuristic::Compact, 0, "gcc("),
+        (Heuristic::All, 0, "gcc("),
+        (Heuristic::All, 1, "gccweak("),
+    ] {
         for level in [
             MinionPreprocessingLevel::Gac,
             MinionPreprocessingLevel::None,
             MinionPreprocessingLevel::SacBoundsLimit,
         ] {
             let pipeline = Pipeline::new(Config {
-                minion_gcc: gcc,
+                heuristic,
+                minion_discrete_threshold: Some(10),
                 minion_preprocessing_level: level,
                 ..Default::default()
             })
             .unwrap();
             let file = tempfile::NamedTempFile::new().unwrap();
-            let model = pipeline.compile(source, None).unwrap();
+            let model = pipeline.with_settings(|| {
+                settings::begin_heuristic_all_choices(vec![choice]);
+                let model = pipeline.compile(source, None).unwrap();
+                if heuristic == Heuristic::All {
+                    let decisions = settings::heuristic_all_choices();
+                    assert_eq!(decisions.len(), 1);
+                    assert_eq!(
+                        decisions[0].options,
+                        ["gcc_to_minion_gcc", "gcc_to_minion_gccweak"]
+                    );
+                }
+                model
+            });
             let solutions = pipeline
                 .solve(
                     model,

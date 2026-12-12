@@ -56,11 +56,13 @@ checks; it retains recording of counts for inspection.
 Solution comparisons remain enabled at every trace level. SAT fixtures with many expanded
 configurations use aggregate tracing to limit snapshot size and recording overhead.
 
-Minion fixtures accept two top-level settings. `minion-gcc` selects the propagator for
-Essence `gcc` constraints (`"gcc"`, the default, or `"gccweak"`). `minion-preprocessing-level`
-selects `"GAC"` (the default), `"SACBounds_limit"`, or `"None"`. The CLI accepts the same
-values with `--minion-gcc` and `--minion-preprocessing-level`. Each Minion run records
-both settings in its stats.
+For an Essence `gcc` constraint, two equally applicable Minion rules produce `gcc`
+or `gccweak`. Compact (`-h c`) selects `gcc`. Exhaustive fixtures with `heuristic = "x"`
+enumerate both for each occurrence.
+
+The top-level fixture setting `minion-preprocessing-level` selects `"GAC"` (the
+default), `"SACBounds_limit"`, or `"None"`. The CLI accepts the same values with
+`--minion-preprocessing-level`. Each Minion run records the level in its stats.
 
 Oxide pins Minion at `a3e3d670` for the [`gccweak` occurrence-count fix](https://github.com/minion/minion/pull/73).
 The published `minion-sys 0.1.3` (revision `e29bf28c`) can report an invalid solution here.
