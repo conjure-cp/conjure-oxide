@@ -575,7 +575,7 @@ thread_local! {
 /// Propagation performed before Minion starts search.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum, Deserialize, Serialize)]
 pub enum MinionPreprocessingLevel {
-    /// Skip preprocessing after initial propagation.
+    /// Use only the initial propagation.
     #[serde(rename = "None", alias = "none")]
     #[value(name = "None")]
     None,
@@ -584,7 +584,7 @@ pub enum MinionPreprocessingLevel {
     #[serde(rename = "GAC", alias = "gac")]
     #[value(name = "GAC")]
     Gac,
-    /// Probe each variable’s bounds, limiting repeated checks when progress is slow.
+    /// Try each variable at its lower and upper bounds for a limited number of passes.
     #[serde(rename = "SACBounds_limit", alias = "sacbounds_limit")]
     #[value(name = "SACBounds_limit")]
     SacBoundsLimit,
