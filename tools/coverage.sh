@@ -190,6 +190,10 @@ if command -v python3 &> /dev/null; then
         --fail-under "$DIFF_COVER_FAIL_UNDER" \
         --format "html:$REPORT_HTML_DIR/diff-coverage.html,json:$REPORT_HTML_DIR/diff-coverage.json" \
         "$DIFF_COVER_LCOV"
+      if [ "$BRANCH_COVERAGE" = 1 ]; then
+        python3 tools/diff-branch-coverage.py "$BASE_REF" "$DIFF_COVER_LCOV" \
+          > "$REPORT_HTML_DIR/diff-branch-coverage.json"
+      fi
       echo_err "info: diff-only coverage report generated to $REPORT_HTML_DIR/diff-coverage.html"
     else
       echo_err "info: base ref '${BASE_REF}' not found; skipping diff-only coverage"

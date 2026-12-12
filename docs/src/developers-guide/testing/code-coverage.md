@@ -29,9 +29,16 @@ install the matching LLVM tools with `rustup component add llvm-tools-preview --
 Run `./tools/coverage.sh --branch` and open `target/branch-coverage/html/index.html`.
 The HTML report shows execution counts for each branch outcome.
 Use `target/branch-coverage/lcov.info` for editors that support LCOV.
-The Code Coverage workflow publishes the same reports and includes the branch
-coverage percentage in its pull request comment. The changed-line report is
-available alongside the branch report when `diff-cover` is installed.
+Code coverage and RustDoc coverage share one pull request comment. The tables
+compare line coverage, branch coverage, and the percentage of documented items
+against main. The changed-line report is
+available alongside the branch report when `diff-cover` is installed. The PR
+comment also shows how many branch outcomes on added or modified lines were taken.
+
+The RustDoc diff percentage counts documented items among the source-defined
+public items touched by the PR. Changes to an item's declaration, body, or
+attached documentation count, including removal of its documentation. A change to
+a member counts that member. Trait implementations inherit the trait's documentation.
 
 ## How to Improve
 There are numerous way of improving our current code coverage. Below are some some considerations.
