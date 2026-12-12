@@ -47,7 +47,7 @@ Alternatively, define the index domain as follows:
 
 ```essence
 letting x be [0,1; int(1..2)]
-letting y be [[1, 2], [3, 4]; int(1..2), int(1..2)]
+letting y be [[1, 2; int(1..2)], [3, 4; int(1..2)]; int(1..2)]
 ```
 
 ## Matrix Operations

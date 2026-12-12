@@ -28,7 +28,7 @@ However, note that this type has no non-active variants, unless they are specifi
 
 ```essence
 letting A be domain variant { first: bool, second: int(0..10), third: set of int }
-letting a: A be variant { second: 5 }
+letting a: A be variant { second = 5 }
 ```
 
 ## Operators
@@ -43,7 +43,7 @@ Returns true if field `f` is currently the field active in variant `v`.
 
 ```essence
 letting V be domain variant { first: bool, second: int(0..10), third: set of int }
-letting a: V be variant { second: 5 }
+letting a: V be variant { second = 5 }
 
 letting is_first_active be active(a, first)
 $ is_first_active = false
@@ -59,5 +59,5 @@ $ is_second_active = true
 <NameDomainPair> ::= <Identifier> ":" <Domain>
 
 <VariantLiteral> ::= "variant" "{" <NameValuePair> "}"
-<NameValuePair> ::= <Identifier> ":" <Expression>
+<NameValuePair> ::= <Identifier> "=" <Expression>
 ```

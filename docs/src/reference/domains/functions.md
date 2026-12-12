@@ -46,10 +46,10 @@ letting months be new type enum { ... }
 letting daysInMonth be function (January -> 31, February -> 28, March -> 31, ...)
 ```
 
-Functions may also supply more than one mapping per input:
+Functions may not supply more than one output per input. To get around this, we can define a function which returns a set of possible outputs for any given input.
 
 ```essence
-letting sqrt be function(1 --> 1, 1 --> -1, 4 --> 2, 4 --> -2)
+letting sqrt be function(1 --> {1, -1}, 4 --> {2, -2})
 ```
 
 ## Function Operations
@@ -60,7 +60,7 @@ User-defined functions can be applied just like built-in functions.
 
 ```essence
 given myFunc: function int --> int
-find b: int(1..10) = myFunc(3)
+find b: int(1..10) such that b = myFunc(3)
 ```
 
 ### `image`
@@ -88,7 +88,7 @@ Applies function `f` to value `x`, returning the set of codomain values (i.e. se
 Returns the empty set if `f(x)` is not defined.
 
 ```essence
-given sqrt function: int --> int
+given sqrt: function int --> int
 letting a be imageSet(sqrt, 4)
 $ a = {2, -2}
 ```
@@ -104,9 +104,9 @@ Applies the function `f` in reverse.
 Returns the set containing every value `y` for which `f(y) = x`.
 
 ```essence
-given addOne function: int --> int
+given addOne: function int --> int
 letting a be preImage(addOne, 5)
-$ a = 4
+$ a = {4}
 ```
 
 ### `inverse`
@@ -118,8 +118,8 @@ inverse(f1: function T --> V, f2: function V --> T): bool
 Returns true if functions `f1` and `f2` are the inverse of each other.
 
 ```essence
-given addOne function: int --> int
-given subtractOne function: int --> int
+given addOne: function int --> int
+given subtractOne: function int --> int
 letting a be inverse(addOne, subtractOne)
 $ a = true
 ```

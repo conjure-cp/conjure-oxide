@@ -24,7 +24,7 @@ Essence does not currently support multi-line comments.
 
 ## Parameter File(s)
 
-A parameter file is an Essence file containing [`letting` statements](reference/statements/letting.md) **only**. Passing one or more parameter files to Conjure Oxide will bind all parameter files' `letting`s to their respective `given` statements in the problem specification.
+A parameter file is an Essence file containing [`letting` statements](reference/statements/letting.md) **only**. Passing a parameter file to Conjure Oxide will bind the parameter file's `letting`s to the respective `given` statements in the problem specification.
 
 ```essence
 $ problem.essence

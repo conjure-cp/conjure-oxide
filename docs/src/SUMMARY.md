@@ -56,6 +56,7 @@
   - [Comprehensions](reference/expressions/comprehensions.md)
   - [Comparison](reference/expressions/comparison.md)
   - [Aggregates & Quantifiers](reference/expressions/aggregates-and-quantifiers.md)
+  - [Collections](reference/expressions/collections.md)
 
 # Contributor's Guide
 

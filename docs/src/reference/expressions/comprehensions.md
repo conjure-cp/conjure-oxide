@@ -20,7 +20,7 @@ Comprehensions may iterate over a list to produce their output values.
 The following generator takes the elements of `[1, 2, 3]`, and adds 1 to each:
 
 ```essence
-letting a be [x + 1 | i <- [1, 2, 3]]
+letting a be [i + 1 | i <- [1, 2, 3]]
 $ a = [2, 3, 4]
 ```
 
@@ -31,7 +31,7 @@ Comprehensions may also accept domains as the generator source using `:`.
 The following comprehension `b` is equivalent to `a`:
 
 ```essence
-letting b be [x + 1 | i : int(1..3)]
+letting b be [i + 1 | i : int(1..3)]
 $ b = [2, 3, 4]
 ```
 
@@ -57,11 +57,11 @@ Comprehensions may also define conditions upon which the generator values are in
 
 ```essence
 $ returns the even integers from 1-10.
-letting e be [x | x: int(1..10), x % 2 == 0]
+letting e be [x | x: int(1..10), x % 2 = 0]
 $ e = [2, 4, 6, 8, 10]
 
 $ returns the squares of integers 1-6, excluding 3^2 and 5^2.
-letting f be [x * x | x: int(1..6), x != 3, x != 7]
+letting f be [x * x | x: int(1..6), x != 3, x != 5]
 $ f = [1, 4, 16, 36]
 ```
 
