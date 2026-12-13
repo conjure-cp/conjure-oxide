@@ -172,6 +172,41 @@ one representation per variable, and `yes` permits multiple channelled represent
 Exhaustive-test configurations can use `channelling = "uniform"` with `heuristic = "x"` to
 exercise the available combinations without choosing independently for each integer variable.
 
+### Branching order with Minion
+
+Use `branching on` to put some finds first in the search order.
+
+```essence
+find x, y : bool
+branching on [y]
+```
+
+With `--minion-varorder static`, Minion branches on `y` first and then on `x`.
+Asking for all solutions gives all four assignments. An empty list leaves
+both finds in the search.
+
+Change `find x, y : bool` to two declarations to enumerate only `y`.
+
+```essence
+findAux x : bool
+find y : bool
+branching on [y]
+```
+
+This gives two solutions. Minion finds one value of `x` for each value of `y`.
+
+We can branch on an expression as well. For example, to try values for
+the second entry of a matrix first, we can write
+
+```essence
+find x : matrix indexed by [int(1..2)] of bool
+branching on [x[2]]
+```
+
+With static variable ordering the first two solutions have `x[2] = false`.
+We still get all four solutions. A computed expression needs a finite
+scalar domain and cannot depend on a `findAux` variable.
+
 ### SAT Solver
 
 Use `--solver sat` and select a compiled backend with `--sat-backend cadical` or `--sat-backend batsat`.
