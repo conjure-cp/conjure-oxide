@@ -190,33 +190,9 @@ m#array_1#lia_1[i#lia_1]
 
 --
 
-catchUndef({SafeIndex(m#array_1#lia_1,[i#lia_1]) @ __inDomain(i#lia_1,int(-2, 3))}, i#lia_1)
-   ~~> catch_undef_bubble ([("Base", 8901)])
-[i#lia_1,SafeIndex(m#array_1#lia_1,[i#lia_1]);int(0..1)][toInt(__inDomain(i#lia_1,int(-2, 3)))]
-
---
-
-[i#lia_1,SafeIndex(m#array_1#lia_1,[i#lia_1]);int(0..1)][toInt(__inDomain(i#lia_1,int(-2, 3)))]
-   ~~> index_to_bubble ([("Bubble", 6000)])
-SafeIndex([i#lia_1,SafeIndex(m#array_1#lia_1,[i#lia_1]);int(0..1)],[toInt(__inDomain(i#lia_1,int(-2, 3)))])
-
---
-
 [0,1;int(1..2)][j#lia_1]
    ~~> index_to_bubble ([("Bubble", 6000)])
 {SafeIndex([0,1;int(1..2)],[j#lia_1]) @ __inDomain(j#lia_1,int(1..2))}
-
---
-
-catchUndef({SafeIndex([0,1;int(1..2)],[j#lia_1]) @ __inDomain(j#lia_1,int(1..2))}, j#lia_1)
-   ~~> catch_undef_bubble ([("Base", 8901)])
-[j#lia_1,SafeIndex([0,1;int(1..2)],[j#lia_1]);int(0..1)][toInt(__inDomain(j#lia_1,int(1..2)))]
-
---
-
-[j#lia_1,SafeIndex([0,1;int(1..2)],[j#lia_1]);int(0..1)][toInt(__inDomain(j#lia_1,int(1..2)))]
-   ~~> index_to_bubble ([("Bubble", 6000)])
-SafeIndex([j#lia_1,SafeIndex([0,1;int(1..2)],[j#lia_1]);int(0..1)],[toInt(__inDomain(j#lia_1,int(1..2)))])
 
 --
 
@@ -226,9 +202,33 @@ SafeIndex([j#lia_1,SafeIndex([0,1;int(1..2)],[j#lia_1]);int(0..1)],[toInt(__inDo
 
 --
 
+catchUndef({SafeIndex(m#array_1#lia_1,[i#lia_1]) @ __inDomain(i#lia_1,int(-2, 3))}, i#lia_1)
+   ~~> catch_undef_bubble ([("Base", 8800)])
+[i#lia_1,SafeIndex(m#array_1#lia_1,[i#lia_1]);int(0..1)][toInt(__inDomain(i#lia_1,int(-2, 3)))]
+
+--
+
+catchUndef({SafeIndex([0,1;int(1..2)],[j#lia_1]) @ __inDomain(j#lia_1,int(1..2))}, j#lia_1)
+   ~~> catch_undef_bubble ([("Base", 8800)])
+[j#lia_1,SafeIndex([0,1;int(1..2)],[j#lia_1]);int(0..1)][toInt(__inDomain(j#lia_1,int(1..2)))]
+
+--
+
 catchUndef({SafeIndex([3,1,2;int(1..3)],[j#lia_1]) @ __inDomain(j#lia_1,int(1..3))}, j#lia_1)
-   ~~> catch_undef_bubble ([("Base", 8901)])
+   ~~> catch_undef_bubble ([("Base", 8800)])
 [j#lia_1,SafeIndex([3,1,2;int(1..3)],[j#lia_1]);int(0..1)][toInt(__inDomain(j#lia_1,int(1..3)))]
+
+--
+
+[j#lia_1,SafeIndex([0,1;int(1..2)],[j#lia_1]);int(0..1)][toInt(__inDomain(j#lia_1,int(1..2)))]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([j#lia_1,SafeIndex([0,1;int(1..2)],[j#lia_1]);int(0..1)],[toInt(__inDomain(j#lia_1,int(1..2)))])
+
+--
+
+[i#lia_1,SafeIndex(m#array_1#lia_1,[i#lia_1]);int(0..1)][toInt(__inDomain(i#lia_1,int(-2, 3)))]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([i#lia_1,SafeIndex(m#array_1#lia_1,[i#lia_1]);int(0..1)],[toInt(__inDomain(i#lia_1,int(-2, 3)))])
 
 --
 
@@ -238,27 +238,21 @@ SafeIndex([j#lia_1,SafeIndex([3,1,2;int(1..3)],[j#lia_1]);int(0..1)],[toInt(__in
 
 --
 
-SafeIndex([j#lia_1,SafeIndex([0,1;int(1..2)],[j#lia_1]);int(0..1)],[toInt(__inDomain(j#lia_1,int(1..2)))])
-   ~~> shift_matrix_literal_index ([("Base", 5000)])
-SafeIndex([j#lia_1,SafeIndex([0,1;int(1..2)],[j#lia_1]);int(1..)],[sum([toInt(__inDomain(j#lia_1,int(1..2))),1;int(1..)])])
-
---
-
 SafeIndex([i#lia_1,SafeIndex(m#array_1#lia_1,[i#lia_1]);int(0..1)],[toInt(__inDomain(i#lia_1,int(-2, 3)))])
    ~~> shift_matrix_literal_index ([("Base", 5000)])
 SafeIndex([i#lia_1,SafeIndex(m#array_1#lia_1,[i#lia_1]);int(1..)],[sum([toInt(__inDomain(i#lia_1,int(-2, 3))),1;int(1..)])])
 
 --
 
-SafeIndex([j#lia_1,SafeIndex([3,1,2;int(1..3)],[j#lia_1]);int(0..1)],[toInt(__inDomain(j#lia_1,int(1..3)))])
+SafeIndex([j#lia_1,SafeIndex([0,1;int(1..2)],[j#lia_1]);int(0..1)],[toInt(__inDomain(j#lia_1,int(1..2)))])
    ~~> shift_matrix_literal_index ([("Base", 5000)])
-SafeIndex([j#lia_1,SafeIndex([3,1,2;int(1..3)],[j#lia_1]);int(1..)],[sum([toInt(__inDomain(j#lia_1,int(1..3))),1;int(1..)])])
+SafeIndex([j#lia_1,SafeIndex([0,1;int(1..2)],[j#lia_1]);int(1..)],[sum([toInt(__inDomain(j#lia_1,int(1..2))),1;int(1..)])])
 
 --
 
-__inDomain(i#lia_1,int(-2, 3))
-   ~~> flatten_indomain ([("Smt", 1000)])
-or([i#lia_1 = -2,i#lia_1 = 3;int(1..)])
+SafeIndex([j#lia_1,SafeIndex([3,1,2;int(1..3)],[j#lia_1]);int(0..1)],[toInt(__inDomain(j#lia_1,int(1..3)))])
+   ~~> shift_matrix_literal_index ([("Base", 5000)])
+SafeIndex([j#lia_1,SafeIndex([3,1,2;int(1..3)],[j#lia_1]);int(1..)],[sum([toInt(__inDomain(j#lia_1,int(1..3))),1;int(1..)])])
 
 --
 
@@ -271,6 +265,12 @@ or([and([j#lia_1 >= 1,j#lia_1 <= 2;int(1..)]);int(1..)])
 or([and([j#lia_1 >= 1,j#lia_1 <= 2;int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
 and([j#lia_1 >= 1,j#lia_1 <= 2;int(1..)])
+
+--
+
+__inDomain(i#lia_1,int(-2, 3))
+   ~~> flatten_indomain ([("Smt", 1000)])
+or([i#lia_1 = -2,i#lia_1 = 3;int(1..)])
 
 --
 
