@@ -121,37 +121,25 @@ SafeIndex([4,3,2,1;int(1..4)],[catchUndef(x[4], 4)])
 
 x[1]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(x,[1]) @ false}
+{2 @ false}
+
+--
+
+catchUndef({2 @ false}, 1)
+   ~~> catch_undef_bubble ([("Base", 8901)])
+[1,2;int(0..1)][toInt(false)]
 
 --
 
 x[4]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(x,[4]) @ false}
+{2 @ false}
 
 --
 
-catchUndef({SafeIndex(x,[1]) @ false}, 1)
-   ~~> catch_undef_bubble ([("Base", 8800)])
-[1,SafeIndex(x,[1]);int(0..1)][toInt(false)]
-
---
-
-catchUndef({SafeIndex(x,[4]) @ false}, 4)
-   ~~> catch_undef_bubble ([("Base", 8800)])
-[4,SafeIndex(x,[4]);int(0..1)][toInt(false)]
-
---
-
-[1,SafeIndex(x,[1]);int(0..1)][0]
-   ~~> index_to_bubble ([("Bubble", 6000)])
-SafeIndex([1,SafeIndex(x,[1]);int(0..1)],[0])
-
---
-
-[4,SafeIndex(x,[4]);int(0..1)][0]
-   ~~> index_to_bubble ([("Bubble", 6000)])
-SafeIndex([4,SafeIndex(x,[4]);int(0..1)],[0])
+catchUndef({2 @ false}, 4)
+   ~~> catch_undef_bubble ([("Base", 8901)])
+[4,2;int(0..1)][toInt(false)]
 
 --
 
