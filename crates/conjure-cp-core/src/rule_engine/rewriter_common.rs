@@ -393,6 +393,9 @@ pub(crate) fn try_rewrite_value_letting_once<O: RuleAttemptObserver>(
 /// Represents errors that can occur during the model rewriting process.
 #[derive(Debug, Error)]
 pub enum RewriteError {
+    /// Minion needs a finite scalar domain for a computed search variable.
+    #[error("Cannot determine a finite scalar domain for branching expression `{0}`")]
+    BranchingDomainUnavailable(String),
     /// The operand is known but its factorial cannot be stored.
     #[error("{0}! exceeds the 32-bit integer range (largest supported factorial is 12!)")]
     FactorialOverflow(i32),

@@ -18,8 +18,10 @@ use conjure_cp::rule_engine::{
 };
 use conjure_cp::{domain_int, into_matrix_expr, range};
 
+/// Share a computed integer key between the position lookup and its guard.
+/// `f(i + 1) ~~> f(k)` with `k = i + 1` once the argument is safe.
 #[register_rule("Base", 8400, [Image])]
-fn image_function_explicit(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+fn image_function_explicit(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::Image(_, function, arg) = expr else {
         return Err(RuleNotApplicable);
     };
@@ -29,6 +31,24 @@ fn image_function_explicit(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Some(representation) = reference.ptr().get_repr::<FunctionExplicit>() else {
         return Err(RuleNotApplicable);
     };
+    // Share arithmetic expressions only. An encoded integer already represents a
+    // variable, and introducing another variable for it repeats the same rewrite.
+    if matches!(
+        arg.as_ref(),
+        Expr::Sum(..) | Expr::Minus(..) | Expr::Product(..)
+    ) {
+        if !arg.is_safe_resolving_lettings() {
+            return Err(RuleNotApplicable);
+        }
+        let mut symbols = symbols.clone();
+        if let Some((key, definition)) = crate::shared::utils::to_aux_var_in(arg, &mut symbols) {
+            return Ok(RuleEffect::new(
+                Expr::Image(Metadata::new(), function.clone(), Moo::new(Expr::from(key))),
+                vec![definition],
+                symbols,
+            ));
+        }
+    }
     let n = representation.domain_values.len() as i32;
     let domain_value_exprs: Vec<Expr> = representation
         .domain_values

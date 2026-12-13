@@ -527,6 +527,92 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
     eval_constant_inner(expr).map(Lit::normalise_collection)
 }
 
+/// A failed evaluation can also mean an unassigned decision or an unsupported operator.
+/// Only use a fallback when the operands establish that the operation is undefined.
+fn constant_undefined(expr: &Expr) -> bool {
+    match expr {
+        Expr::Atomic(_, Atom::Reference(reference)) => reference
+            .with_alias_body(constant_undefined)
+            .unwrap_or(false),
+        Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) => {
+            constant_undefined(inner)
+        }
+        Expr::Bubble(_, _, guard) => matches!(eval_constant(guard), Some(Lit::Bool(false))),
+        Expr::CatchUndef(_, value, default) => {
+            constant_undefined(value) && constant_undefined(default)
+        }
+        Expr::Neg(_, operand) | Expr::Abs(_, operand) => constant_undefined(operand),
+        Expr::Minus(_, a, b) => constant_undefined(a) || constant_undefined(b),
+        Expr::Sum(_, terms)
+        | Expr::Product(_, terms)
+        | Expr::Min(_, terms)
+        | Expr::Max(_, terms) => {
+            (matches!(expr, Expr::Min(..) | Expr::Max(..)) && terms.list_len() == Some(0))
+                || terms
+                    .unwrap_matrix_unchecked_ref()
+                    .is_some_and(|(items, _)| items.iter().any(constant_undefined))
+        }
+        Expr::UnsafeDiv(_, dividend, divisor) | Expr::UnsafeMod(_, dividend, divisor) => {
+            matches!(eval_constant(divisor), Some(Lit::Int(0)))
+                || constant_undefined(dividend)
+                || constant_undefined(divisor)
+        }
+        Expr::UnsafePow(_, base, exponent) => {
+            constant_undefined(base)
+                || constant_undefined(exponent)
+                || match eval_constant(exponent) {
+                    Some(Lit::Int(0)) => matches!(eval_constant(base), Some(Lit::Int(0))),
+                    Some(Lit::Int(n)) => n < 0,
+                    _ => false,
+                }
+        }
+        Expr::Factorial(_, operand) => {
+            matches!(eval_constant(operand), Some(Lit::Int(n)) if n < 0)
+                || constant_undefined(operand)
+        }
+        Expr::Pred(_, operand) => {
+            unwrap_expr::<EnumVariant>(operand).is_some_and(|v| v.pred().is_none())
+        }
+        Expr::Succ(_, operand) => {
+            unwrap_expr::<EnumVariant>(operand).is_some_and(|v| v.succ().is_none())
+        }
+        Expr::UnsafeIndex(_, subject, indices) => {
+            if constant_undefined(subject) || indices.iter().any(constant_undefined) {
+                return true;
+            }
+            let Some(Lit::AbstractLiteral(matrix @ AbstractLiteral::Matrix(..))) =
+                eval_constant(subject)
+            else {
+                return false;
+            };
+            matrix::literal_index_domains(&matrix).is_some_and(|axes| {
+                axes.len() == indices.len()
+                    && axes.iter().zip(indices).any(|(axis, index)| {
+                        eval_constant(index).is_some_and(|value| axis.contains(&value) == Ok(false))
+                    })
+            })
+        }
+        Expr::Image(_, subject, argument) => {
+            if constant_undefined(subject) || constant_undefined(argument) {
+                return true;
+            }
+            match (eval_constant(subject), eval_constant(argument)) {
+                (Some(Lit::AbstractLiteral(AbstractLiteral::Function(entries))), Some(key)) => {
+                    !entries
+                        .iter()
+                        .any(|(candidate, _)| candidate.essence_eq(&key))
+                }
+                (
+                    Some(Lit::AbstractLiteral(AbstractLiteral::Sequence(entries))),
+                    Some(Lit::Int(i)),
+                ) => i < 1 || i as usize > entries.len(),
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
 /// Evaluate one node. All children go through the same collection normalisation as the root.
 fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
     match expr {
@@ -737,9 +823,13 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
 
             vec_lit_op::<bool, bool>(|e| e.iter().any(|&e| e), es.as_ref()).map(Lit::Bool)
         }
-        // A `catchUndef` still standing at constant-folding time has no bubble to consult, so the
-        // inner expression is total here and the default is unreachable.
-        Expr::CatchUndef(_, a, _) => eval_constant(a),
+        Expr::CatchUndef(_, value, default) => {
+            if constant_undefined(value) {
+                eval_constant(default)
+            } else {
+                eval_constant(value)
+            }
+        }
         Expr::Imply(_, a, b) => bin_op::<bool, bool>(|a, b| !a || b, a, b).map(Lit::Bool),
         Expr::Iff(_, a, b) => bin_op::<bool, bool>(|a, b| a == b, a, b).map(Lit::Bool),
         Expr::Sum(_, exprs) => opt_vec_lit_op::<i32, i32>(
@@ -1004,12 +1094,8 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             Some(Lit::Bool(i64::from(x) == i64::from(y).abs()))
         }
         Expr::UnsafePow(_, a, b) | Expr::SafePow(_, a, b) => {
-            let a: &Atom = a.try_into().ok()?;
-            let a: i32 = a.try_into().ok()?;
-
-            let b: &Atom = b.try_into().ok()?;
-            let b: i32 = b.try_into().ok()?;
-
+            let a = unwrap_expr::<i32>(a)?;
+            let b = unwrap_expr::<i32>(b)?;
             if (a != 0 || b != 0) && b >= 0 {
                 a.checked_pow(b as u32).map(Lit::Int)
             } else {

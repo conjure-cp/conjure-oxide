@@ -12,7 +12,8 @@ use conjure_cp::{
 /// condition, which is exactly what `catchUndef` needs: pick the value where the condition holds
 /// and the default where it does not. A partial default is required only when selected.
 /// An always-undefined expression has no value to select.
-#[register_rule("Base", 8800, [CatchUndef])]
+/// Consume the guard before `expand_bubble` turns an undefined Boolean into false.
+#[register_rule("Base", 8901, [CatchUndef])]
 fn catch_undef_bubble(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::CatchUndef(_, inner, default) = expr else {
         return Err(RuleNotApplicable);

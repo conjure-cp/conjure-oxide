@@ -1,6 +1,6 @@
 use super::RecordComponents;
 use crate::guard;
-use crate::shared::utils::{as_cmp_or_lex_op, as_eq_or_neq, collect_cmp_exprs, collect_eq_or_neq};
+use crate::shared::utils::{as_eq_or_neq, as_ordering_op, collect_cmp_exprs, collect_eq_or_neq};
 use conjure_cp::ast::{
     AbstractLiteral, Atom, Expression as Expr, Literal, Reference, SymbolTable, records::Field,
 };
@@ -88,7 +88,7 @@ fn record_components_var_eq_lit(expr: &Expr, _: &SymbolTable) -> ApplicationResu
 )]
 fn record_components_var_cmp_var(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
-        let Some((lhs, rhs)) = as_cmp_or_lex_op(expr) &&
+        let Some((lhs, rhs)) = as_ordering_op(expr) &&
         let Some(lhs_reference) = comparison_reference(lhs.as_ref()) &&
         let Some(lhs_repr) = lhs_reference.get_repr_as::<RecordComponents>() &&
         let Some(rhs_reference) = comparison_reference(rhs.as_ref()) &&
@@ -114,7 +114,7 @@ fn record_components_var_cmp_var(expr: &Expr, _: &SymbolTable) -> ApplicationRes
 )]
 fn record_components_var_cmp_lit(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
-        let Some((lhs, rhs)) = as_cmp_or_lex_op(expr) &&
+        let Some((lhs, rhs)) = as_ordering_op(expr) &&
         let Some(lhs_reference) = comparison_reference(lhs.as_ref()) &&
         let Some(lhs_repr) = lhs_reference.get_repr_as::<RecordComponents>() &&
         let Some(rhs_fields) = ordered_record_entries(

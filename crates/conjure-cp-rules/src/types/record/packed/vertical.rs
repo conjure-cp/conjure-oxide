@@ -1,7 +1,7 @@
 use super::RecordPacked;
 use crate::guard;
 use crate::shared::utils::{
-    as_cmp_or_lex_op, as_eq_or_neq, collect_cmp_exprs, collect_eq_or_neq, eq_or_neq,
+    as_eq_or_neq, as_ordering_op, collect_cmp_exprs, collect_eq_or_neq, eq_or_neq,
     unpack_literal_digit,
 };
 use crate::types::record::RecordComponents;
@@ -117,7 +117,7 @@ fn record_packed_var_eq_lit(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 )]
 fn record_packed_var_cmp_var(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
-        let Some((lhs, rhs)) = as_cmp_or_lex_op(expr) &&
+        let Some((lhs, rhs)) = as_ordering_op(expr) &&
         let Some(lhs_reference) = comparison_reference(lhs.as_ref()) &&
         let Some(lhs_repr) = lhs_reference.get_repr_as::<RecordPacked>() &&
         let Some(rhs_reference) = comparison_reference(rhs.as_ref()) &&
@@ -152,7 +152,7 @@ fn record_packed_var_cmp_var(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
 )]
 fn record_packed_var_cmp_lit(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
-        let Some((lhs, rhs)) = as_cmp_or_lex_op(expr) &&
+        let Some((lhs, rhs)) = as_ordering_op(expr) &&
         let Some(lhs_reference) = comparison_reference(lhs.as_ref()) &&
         let Some(repr) = lhs_reference.get_repr_as::<RecordPacked>() &&
         let Some(fields) = ordered_record_literals(&repr, rhs.as_ref())

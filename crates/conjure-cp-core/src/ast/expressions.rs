@@ -858,7 +858,8 @@ impl Expression {
             Expression::Metavar(_, _) => None,
             Expression::Comprehension(_, comprehension) => comprehension.domain_of(),
             Expression::RecordField(_, rec, field_name) => {
-                let rec_ents = rec.domain_of()?.as_record()?;
+                let domain = rec.domain_of()?;
+                let rec_ents = domain.as_record().or_else(|| domain.as_variant())?;
                 for ent in rec_ents {
                     if ent.name.eq(field_name) {
                         return Some(ent.value);
@@ -1582,7 +1583,9 @@ impl Expression {
                     | Expression::UnsafeSlice(_, _, _)
                     | Expression::Pred(_, _)
                     | Expression::Succ(_, _)
-            ) || matches!(expr, Expression::Min(_, elements) | Expression::Max(_, elements)
+            ) || matches!(expr, Expression::RecordField(_, subject, _)
+                if matches!(subject.try_return_type(), Some(ReturnType::Variant(_))))
+                || matches!(expr, Expression::Min(_, elements) | Expression::Max(_, elements)
                 if elements.list_len().is_none_or(|length| length == 0))
                 || matches!(expr, Expression::Image(_, subject, argument)
                     if image_can_be_undefined(subject, argument))
@@ -2150,8 +2153,8 @@ impl Expression {
             Expression::Root(_, exprs) => {
                 write!(f, "{}", pretty_expressions_as_top_level(exprs))
             }
-            Expression::DominanceRelation(_, expr) => write!(f, "DominanceRelation({expr})"),
-            Expression::FromSolution(_, expr) => write!(f, "FromSolution({expr})"),
+            Expression::DominanceRelation(_, expr) => write!(f, "dominance relation {expr}"),
+            Expression::FromSolution(_, expr) => write!(f, "fromSolution({expr})"),
             Expression::Metavar(_, name) => write!(f, "&{name}"),
             Expression::Atomic(_, atom @ Atom::Literal(Literal::Int(i))) if *i < 0 => {
                 parent.write(f, Unary, atom)
@@ -2534,7 +2537,7 @@ impl Typeable for Expression {
             Expression::SubsetEq(_, _, _) => ReturnType::Bool,
             Expression::AbstractLiteral(_, lit) => lit.return_type(),
             Expression::RecordField(_, rec, field_name) => {
-                if let ReturnType::Record(ents) = rec.return_type() {
+                if let ReturnType::Record(ents) | ReturnType::Variant(ents) = rec.return_type() {
                     for Field { name, value } in ents {
                         if name.eq(field_name) {
                             return value;

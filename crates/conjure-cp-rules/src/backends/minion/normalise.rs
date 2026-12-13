@@ -62,8 +62,15 @@ fn sum_comparison_to_constant(expr: &Expr, _: &SymbolTable) -> ApplicationResult
     let (Expr::Sum(_, lhs), Expr::Sum(_, rhs)) = (lhs.as_ref(), rhs.as_ref()) else {
         return Err(RuleNotApplicable);
     };
-    let lhs_terms = lhs.unwrap_list_cow().ok_or(RuleNotApplicable)?;
-    let rhs_terms = rhs.unwrap_list_cow().ok_or(RuleNotApplicable)?;
+    // Sum ignores the labels. A bounded matrix may reach this rule before matrix_to_list.
+    fn summands(matrix: &Expr) -> Option<std::borrow::Cow<'_, [Expr]>> {
+        matrix
+            .unwrap_matrix_unchecked_ref()
+            .map(|(terms, _)| std::borrow::Cow::Borrowed(terms))
+            .or_else(|| matrix.unwrap_list_cow())
+    }
+    let lhs_terms = summands(lhs).ok_or(RuleNotApplicable)?;
+    let rhs_terms = summands(rhs).ok_or(RuleNotApplicable)?;
     let mut bound = 0_i64;
     let mut terms = Vec::with_capacity(lhs_terms.len() + rhs_terms.len());
     for (on_right, summands) in [(false, lhs_terms), (true, rhs_terms)] {
@@ -86,7 +93,26 @@ fn sum_comparison_to_constant(expr: &Expr, _: &SymbolTable) -> ApplicationResult
         }
     }
 
-    let bound = i32::try_from(bound).map_err(|_| RuleNotApplicable)?;
+    let Ok(bound) = i32::try_from(bound) else {
+        // The offset can exceed i32 even when both original sums fit.
+        // Fold only if the remaining sum is defined and provably on one side.
+        let (low, high) = sum_bounds(&terms).ok_or(RuleNotApplicable)?;
+        let less = if high < bound {
+            true
+        } else if low > bound {
+            false
+        } else {
+            return Err(RuleNotApplicable);
+        };
+        let result = match expr {
+            Expr::Eq(..) => false,
+            Expr::Neq(..) => true,
+            Expr::Lt(..) | Expr::Leq(..) => less,
+            Expr::Gt(..) | Expr::Geq(..) => !less,
+            _ => return Err(RuleNotApplicable),
+        };
+        return Ok(RuleEffect::pure(result.into()));
+    };
     // Minion lowers strict less-than by subtracting one from the right-hand side.
     if matches!(expr, Expr::Lt(..)) && bound == i32::MIN {
         return Err(RuleNotApplicable);
@@ -101,4 +127,25 @@ fn sum_comparison_to_constant(expr: &Expr, _: &SymbolTable) -> ApplicationResult
         Moo::new(sum),
         Moo::new(Expr::from(bound)),
     )))
+}
+
+/// Accumulate finite bounds in a wider type without dropping a definedness condition.
+fn sum_bounds(terms: &[Expr]) -> Option<(i64, i64)> {
+    use conjure_cp::ast::{GroundDomain, Range};
+    terms.iter().try_fold((0_i64, 0_i64), |(low, high), term| {
+        if !term.is_safe_resolving_lettings() {
+            return None;
+        }
+        let domain = term.domain_of()?.resolve().ok()?;
+        let GroundDomain::Int(ranges, _) = domain.as_ref() else {
+            return None;
+        };
+        if !ranges.iter().all(Range::is_finite) {
+            return None;
+        }
+        Some((
+            low.checked_add(i64::from(*Range::low_of(ranges)?))?,
+            high.checked_add(i64::from(*Range::high_of(ranges)?))?,
+        ))
+    })
 }

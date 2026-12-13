@@ -104,10 +104,25 @@ fn load_symbol_table(
     threshold: usize,
     minion_model: &mut MinionModel,
 ) -> Result<(), SolverError> {
-    if let Some(ref vars) = conjure_model.search_order {
-        let mut search_vars: HashSet<conjure_ast::Name> = HashSet::new();
-
-        // add search vars in order first
+    let mut search_vars: HashSet<conjure_ast::Name> = HashSet::new();
+    let prefix;
+    let order = if let Some(internal) = &conjure_model.search_order {
+        Some(internal)
+    } else if let Some(items) = &conjure_model.branching {
+        prefix = items
+            .iter()
+            .map(|item| match item {
+                Expression::Atomic(_, Atom::Reference(reference)) => Ok(reference.name().clone()),
+                _ => Err(ModelInvalid(format!(
+                    "Unlowered branching expression {item}"
+                ))),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Some(&prefix)
+    } else {
+        None
+    };
+    if let Some(vars) = order {
         for name in vars {
             let decl = conjure_model
                 .symbols()
@@ -137,30 +152,25 @@ fn load_symbol_table(
                 )?;
             }
         }
-
-        // then add the rest as non-search vars
-        for_each_unrepresented_var(conjure_model, |name, var, _decl| {
-            if search_vars.contains(name) {
-                return Ok(());
-            }
-            load_var(name, var, false, discrete_vars, threshold, minion_model)
-        })?;
-    } else {
-        for_each_unrepresented_var(conjure_model, |name, var, decl| {
-            // Machine-named finds and FindAuxiliary (including represented children of auxiliaries)
-            // must not be branched on: they would otherwise create many duplicate user solutions.
-            let is_search_var =
-                !decl.is_find_auxiliary() && !matches!(name, conjure_ast::Name::Machine(_));
-            load_var(
-                name,
-                var,
-                is_search_var,
-                discrete_vars,
-                threshold,
-                minion_model,
-            )
-        })?;
     }
+    // A branching annotation is a prefix. Only internal models supply an
+    // exact search list, in which case every omitted variable is auxiliary.
+    for_each_unrepresented_var(conjure_model, |name, var, decl| {
+        if search_vars.contains(name) {
+            return Ok(());
+        }
+        let is_search_var = conjure_model.search_order.is_none()
+            && !decl.is_find_auxiliary()
+            && !matches!(name, conjure_ast::Name::Machine(_));
+        load_var(
+            name,
+            var,
+            is_search_var,
+            discrete_vars,
+            threshold,
+            minion_model,
+        )
+    })?;
     Ok(())
 }
 

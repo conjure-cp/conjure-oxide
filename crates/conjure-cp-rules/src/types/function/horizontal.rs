@@ -88,7 +88,8 @@ fn defined_total_function(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     ))))
 }
 
-/// Lower a constant scalar function lookup, guarding arguments without a mapping.
+/// Lower a constant function lookup, guarding arguments without a mapping.
+/// Keep structured keys intact for the equality rules of their chosen representation.
 /// `function(Red --> Circle)(x) ~~> Circle @ (x = Red)`.
 #[register_rule("Base", 8400, [Image])]
 fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
@@ -102,16 +103,7 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     else {
         return Err(RuleNotApplicable);
     };
-    if entries.is_empty()
-        || !plain_total_argument(argument)
-        || entries.iter().any(|(key, value)| {
-            !plain_function_key(key)
-                || !matches!(
-                    value,
-                    Literal::Int(_) | Literal::EnumVariant(_) | Literal::Unnamed(_)
-                )
-        })
-    {
+    if entries.is_empty() || !plain_total_argument(argument) {
         return Err(RuleNotApplicable);
     }
     let by_key = conjure_cp::ast::distinct_mappings(entries.iter().collect())
@@ -136,6 +128,7 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     let total = domain.len_usize() == Ok(rows_in_domain.len());
 
     let image_domain = match padding {
+        Literal::Bool(_) => Domain::bool(),
         Literal::Int(_) => Domain::int(
             rows_in_domain
                 .iter()
@@ -150,9 +143,22 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
         Literal::Unnamed(member) => {
             conjure_cp::ast::GroundDomain::UnnamedType(member.ty.clone()).into()
         }
-        _ => return Err(RuleNotApplicable),
+        // Infer the shape from all images, including fields absent from the first one.
+        Literal::AbstractLiteral(_) => expr.domain_of().ok_or(RuleNotApplicable)?,
     };
     let mut symbols = symbols.clone();
+    // Share a computed key across the rows, in particular the result of another lookup.
+    let mut constraints = Vec::new();
+    let key_var;
+    let argument = if let Some((key, definition)) =
+        crate::shared::utils::to_aux_var_in(argument, &mut symbols)
+    {
+        constraints.push(definition);
+        key_var = Moo::new(Expr::from(key));
+        &key_var
+    } else {
+        argument
+    };
     let value = Expr::from(Reference::new(symbols.gen_find_auxiliary(&image_domain)));
     let mut rows = Vec::with_capacity(rows_in_domain.len());
     let mut matches_for_guard = Vec::new();
@@ -199,37 +205,27 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
         ));
         Expr::Bubble(Metadata::new(), Moo::new(value), Moo::new(defined))
     };
-    Ok(RuleEffect::new(
-        result,
-        vec![Expr::Or(
-            Metadata::new(),
-            Moo::new(conjure_cp::into_matrix_expr![rows]),
-        )],
-        symbols,
-    ))
-}
-
-/// Check whether a key can be compared by the generated equalities.
-fn plain_function_key(value: &Literal) -> bool {
-    match value {
-        Literal::Int(_) | Literal::Bool(_) | Literal::EnumVariant(_) | Literal::Unnamed(_) => true,
-        Literal::AbstractLiteral(AbstractLiteral::Tuple(fields)) => {
-            fields.iter().all(plain_function_key)
-        }
-        _ => false,
-    }
+    constraints.push(Expr::Or(
+        Metadata::new(),
+        Moo::new(conjure_cp::into_matrix_expr![rows]),
+    ));
+    Ok(RuleEffect::new(result, constraints, symbols))
 }
 
 /// Check whether an argument can be used in a solver equality and is always defined.
 fn plain_total_argument(argument: &Expr) -> bool {
     match argument {
-        Expr::Atomic(_, Atom::Literal(value)) => plain_function_key(value),
+        Expr::Atomic(_, Atom::Literal(_)) => true,
         Expr::Atomic(_, Atom::Reference(reference)) => matches!(
             &*reference.ptr().kind(),
             DeclarationKind::Find(_) | DeclarationKind::FindAuxiliary(_)
         ),
         Expr::AbstractLiteral(_, AbstractLiteral::Tuple(fields)) => {
             fields.iter().all(plain_total_argument)
+        }
+        // A preceding lookup can leave a guarded choice of keys after bubbling.
+        Expr::SafeIndex(..) | Expr::Sum(..) | Expr::Minus(..) | Expr::Product(..) => {
+            argument.is_safe_resolving_lettings()
         }
         Expr::SATInt(_, _, bits, _) => {
             bits.unwrap_matrix_unchecked_ref().is_some_and(|(bits, _)| {

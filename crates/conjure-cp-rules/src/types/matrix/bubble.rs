@@ -1,4 +1,4 @@
-use conjure_cp::ast::{Atom, DomainPtr, GroundDomain, Metadata, Range, eval_constant};
+use conjure_cp::ast::{Atom, DomainPtr, GroundDomain, Literal, Metadata, Range, eval_constant};
 use conjure_cp::ast::{Expression, Moo, SymbolTable};
 use conjure_cp::rule_engine::{
     ApplicationError, ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect,
@@ -101,7 +101,9 @@ fn index_bubble_condition(
     }
 }
 
-/// Converts an unsafe index to a safe index using a bubble expression.
+/// Guard matrix access and use a value from the element domain for a known miss.
+/// For example, `[1,2][0] ~~> {1 @ false}`. An enclosing lookup can then constrain
+/// the key without emitting a solver constraint on an invalid index.
 #[register_rule("Bubble", 6000, [UnsafeIndex])]
 fn index_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     let Expression::UnsafeIndex(_, subject, indices) = expr else {
@@ -122,7 +124,7 @@ fn index_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     }
 
-    let GroundDomain::Matrix(_, index_domains, _) = domain.as_ref() else {
+    let GroundDomain::Matrix(element, index_domains, _) = domain.as_ref() else {
         bug!(
             "subject of an index expression should have a matrix domain. subject: {:?}, with domain: {:?}",
             subject,
@@ -136,20 +138,32 @@ fn index_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
         "in an index expression, there should be the same number of indices as the subject has index domains"
     );
 
-    let new_expr = Moo::new(Expression::SafeIndex(
-        Metadata::new(),
-        subject.clone(),
-        indices.clone(),
-    ));
+    let index = || Expression::SafeIndex(Metadata::new(), subject.clone(), indices.clone());
+    let Some(condition) = index_bubble_condition(index_domains, indices)? else {
+        return Ok(RuleEffect::pure(index()));
+    };
 
-    match index_bubble_condition(index_domains, indices)? {
-        None => Ok(RuleEffect::pure(Moo::unwrap_or_clone(new_expr))),
-        Some(condition) => Ok(RuleEffect::pure(Expression::Bubble(
-            Metadata::new(),
-            new_expr,
-            Moo::new(condition),
-        ))),
-    }
+    // Some compound domains enumerate eagerly. Only take padding from scalar domains.
+    let value = if matches!(
+        condition,
+        Expression::Atomic(_, Atom::Literal(Literal::Bool(false)))
+    ) && matches!(
+        element.as_ref(),
+        GroundDomain::Bool
+            | GroundDomain::Int(..)
+            | GroundDomain::EnumeratedType(..)
+            | GroundDomain::UnnamedType(..)
+    ) && let Some(value) = element.values().ok().and_then(|mut values| values.next())
+    {
+        Expression::from(value)
+    } else {
+        index()
+    };
+    Ok(RuleEffect::pure(Expression::Bubble(
+        Metadata::new(),
+        Moo::new(value),
+        Moo::new(condition),
+    )))
 }
 
 /// Converts an unsafe slice to a safe slice using a bubble expression.
