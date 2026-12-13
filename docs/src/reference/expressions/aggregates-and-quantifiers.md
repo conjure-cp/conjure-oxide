@@ -47,9 +47,9 @@ There are three aggregates: `sum`, `min` and `max`.
 - `max`: returns the maximum value yielded by applying the expression to every element.
 
 ```essence
-find e : int() such that e = sum i : int(1..3) . i ** 3
-find f : int() such that f = min i in {5, 8, -1, 4} . i
-find g : int() such that g = max i in {5, 8, -1, 4} . i + 1
+find e : int(0..100) such that e = sum i : int(1..3) . i ** 3
+find f : int(-10..10) such that f = min i in {5, 8, -1, 4} . i
+find g : int(-10..10) such that g = max i in {5, 8, -1, 4} . i + 1
 $ e = 36, f = -1, g = 9
 ```
 
