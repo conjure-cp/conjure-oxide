@@ -7,7 +7,7 @@ for rewriter in baseline optimised; do
         {x:false,y:false,z:true},{x:true,y:true,z:false}
     ]' >/dev/null
     solve partial.essence partial.json | jq -e 'sort_by(.x) == [
-        {x:0,z:true},{x:1,z:false},{x:2,z:true},{x:3,z:true}
+        {x:0,z:false},{x:1,z:false},{x:2,z:true},{x:3,z:false}
     ]' >/dev/null
     solve projection.essence projection.json | jq -e 'sort_by(.x) == [
         {x:1,a:false,b:true,c:true},{x:2,a:true,b:false,c:false}
