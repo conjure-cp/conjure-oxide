@@ -5,7 +5,7 @@ for rewriter in baseline optimised; do
     }
     if error=$(solve repeat.essence 2>&1); then exit 1; fi
     echo "$error" | grep -q 'Duplicate branching expression'
-    if error=$(solve aux.essence 2>&1); then exit 1; fi
+    if error=$(solve auxiliary.essence 2>&1); then exit 1; fi
     echo "$error" | grep -q 'findAux'
     solve input.essence | jq -e 'sort == [
         {x:false,y:false},{x:false,y:true},{x:true,y:false},{x:true,y:true}

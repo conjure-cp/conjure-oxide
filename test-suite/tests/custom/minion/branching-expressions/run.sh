@@ -17,6 +17,7 @@ for rewriter in baseline optimised; do
         (0,1,2) as $i | (false,true) as $a | (false,true) as $b | {i:$i,x:[$a,$b]}
     ] | sort)' >/dev/null
     solve variant.essence | jq -e 'sort == ([{v:{A:false}},{v:{A:true}},{v:{B:0}},{v:{B:1}}] | sort)' >/dev/null
-    if solve aux.essence >/dev/null 2>&1; then exit 1; fi
+    if error=$(solve auxiliary.essence 2>&1); then exit 1; fi
+    echo "$error" | grep -q 'findAux'
 done
 echo "All assignments agree."
