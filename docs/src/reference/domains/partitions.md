@@ -42,73 +42,73 @@ letting a be partition({1, 2}, {3}, {4, 5, 6}, {})
 
 ### `together`
 
-```rs
-together(s: set of T, p: partition from T): bool
-```
-
-Returns `true` if a list of elements are all in the same part of the partition.
-
-```essence
-letting x be partition({1, 2}, {3}, {4, 5, 6}, {})
-letting a be together({4, 6}, x)
-$ a = true
-```
+> ```rs
+> together(s: set of T, p: partition from T): bool
+> ```
+>
+> Returns `true` if a list of elements are all in the same part of the partition.
+>
+> ```essence
+> letting x be partition({1, 2}, {3}, {4, 5, 6}, {})
+> letting a be together({4, 6}, x)
+> $ a = true
+> ```
 
 ### `apart`
 
-```rs
-apart(s: set of T, p: partition from T): bool
-```
-
-Returns `true` if a list of elements are _not_ all contained in one part of the partition.
-
-```essence
-letting x be partition({1, 2}, {3}, {4, 5, 6}, {})
-letting a be apart({1, 4, 6}, x)
-$ a = true
-```
+> ```rs
+> apart(s: set of T, p: partition from T): bool
+> ```
+>
+> Returns `true` if a list of elements are _not_ all contained in one part of the partition.
+>
+> ```essence
+> letting x be partition({1, 2}, {3}, {4, 5, 6}, {})
+> letting a be apart({1, 4, 6}, x)
+> $ a = true
+> ```
 
 ### `party`
 
-```rs
-party(e: T, p: partition of T): set of T
-```
-
-Returns the part of partition (as a set) that contains the specified element.
-
-```essence
-letting x be partition({1, 2}, {3}, {4, 5, 6}, {})
-letting a be party(1, x)
-$ a = {1, 2}
-```
+> ```rs
+> party(e: T, p: partition of T): set of T
+> ```
+>
+> Returns the part of partition (as a set) that contains the specified element.
+>
+> ```essence
+> letting x be partition({1, 2}, {3}, {4, 5, 6}, {})
+> letting a be party(1, x)
+> $ a = {1, 2}
+> ```
 
 ### `parts`
 
-```rs
-parts(p: partition from T): set of (set of T);
-```
-
-Takes a partition and returns its set of parts.
-
-```essence
-letting x be partition({1, 2}, {3}, {4, 5, 6}, {})
-letting a be parts(x)
-$ a = {{1, 2}, {3}, {4, 5, 6}, {}}
-```
+> ```rs
+> parts(p: partition from T): set of (set of T);
+> ```
+>
+> Takes a partition and returns its set of parts.
+>
+> ```essence
+> letting x be partition({1, 2}, {3}, {4, 5, 6}, {})
+> letting a be parts(x)
+> $ a = {{1, 2}, {3}, {4, 5, 6}, {}}
+> ```
 
 ### `participants`
 
-```rs
-participants(p: partition from T): set of T;
-```
-
-Returns the union of all parts of a partition.
-
-```essence
-letting x be partition({1, 2}, {3}, {4, 5, 6}, {})
-letting a be participants(x)
-$ a = {1, 2, 3, 4, 5, 6}
-```
+> ```rs
+> participants(p: partition from T): set of T;
+> ```
+>
+> Returns the union of all parts of a partition.
+>
+> ```essence
+> letting x be partition({1, 2}, {3}, {4, 5, 6}, {})
+> letting a be participants(x)
+> $ a = {1, 2, 3, 4, 5, 6}
+> ```
 
 ## BNF
 

@@ -2,7 +2,7 @@
 
 ## Equality Comparison
 
-Equality simply determines whether two values are **structurally** identical.
+Equality determines whether two values are **structurally** identical.
 
 ```essence
 1 = 1                    $ true
@@ -11,24 +11,20 @@ Equality simply determines whether two values are **structurally** identical.
 2 + 2 = 5                $ false
 ```
 
-`a != b` is `true` if `!(a = b)`.
+### Inequality
+
+If `!(a = b)`, then `a != b`.
 
 ## Arithmetic Comparison
 
-The standard arithmetic comparators operate over integers.
-
-```essence
-a <= b
-a >= b
-a < b
-a > b
-```
+The standard arithmetic comparators (`a <= b`, `a >= b`, `a < b`, `a > b`) operate over integers _only_.
 
 ## Lexicographic Comparison
 
 Lexicographic comparisons (e.g. `<=lex`) operate over ordered collections.
 
-TODO complete
+> [!CAUTION]
+> This section is incomplete.
 
 ## BNF
 

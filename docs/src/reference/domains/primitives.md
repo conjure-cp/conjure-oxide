@@ -4,26 +4,24 @@ Essence supports two primitive domains: booleans and integers.
 
 ## Booleans
 
-```essence
-given a: bool
-```
-
 The Boolean domain has values `false` and `true`, ordered as such.
 
 ```essence
+given x: bool
+
 letting a be true
 letting b be false
 ```
 
 ## Integers
 
-Integer domains span over the whole numbers, and can be bounded by a list of ranges.
+Integer domains span over the **whole numbers**.
 
-```bnf
-
+```essence
+given a: int
 ```
 
-A range is either a single integer, or a list of sequential integers with a given lower (inclusive) and upper (inclusive) bound.
+Integer domains can be bounded by a list of **ranges**. A range is either a single integer, or a list of sequential integers with a given lower (inclusive) and upper (inclusive) bound.
 
 ```essence
 given a: int            $ a is any integer
@@ -39,15 +37,11 @@ given i: int(6,2,8..10,9) $ ranges can overlap and be out-of-order
 
 Integer domains are instantiated with values in their range.
 
-```bnf
-
-```
-
 ```essence
 letting a be 100
 letting b be 32
 letting c be 4
-$ etc...
+$ etc.
 ```
 
 ## BNF

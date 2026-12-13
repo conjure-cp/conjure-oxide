@@ -28,32 +28,28 @@ letting b be South
 
 ### `pred`
 
-```rs
-pred(m: member of enum E) -> member of enum E
-```
-
-Returns the member of enum `E` immediately preceding `m`.
-
-_Example:_
-
-```essence
-letting E be new type enum {First, Second, Third}
-find a such that a = pred(Second)
-$ a = First
-```
+> ```essence
+> pred(m: member of enum E) -> member of enum E
+> ```
+>
+> Returns the member of enum `E` immediately preceding `m`.
+>
+> ```essence
+> letting E be new type enum {First, Second, Third}
+> find a such that a = pred(Second)
+> $ a = First
+> ```
 
 ### `succ`
 
-```rs
-succ(m: member of enum E) -> member of enum E
-```
-
-Returns the member of enum `E` immediately succeeding `m`.
-
-_Example:_
-
-```essence
-letting E be new type enum {First, Second, Third}
-find a such that a = succ(Second)
-$ a = Third
-```
+> ```essence
+> succ(m: member of enum E) -> member of enum E
+> ```
+>
+> Returns the member of enum `E` immediately succeeding `m`.
+>
+> ```essence
+> letting E be new type enum {First, Second, Third}
+> find a such that a = succ(Second)
+> $ a = Third
+> ```

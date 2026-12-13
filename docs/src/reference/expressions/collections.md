@@ -11,68 +11,76 @@
 
 Matrices, tuples, records and variants support indexing.
 
+Indexing starts at zero, i.e. `a[0]` is the first element for some collection `a`.
+
+```essence
+letting a be (4, true, [1, 2], false)
+letting b be a[1]
+$ b = true
+```
+
 # Collection Operations
 
 ### `min`
 
-```rs
-min(c: collection of int): int
-```
-
-Returns the minimum integer in collection `c`.
+> ```essence
+> min(c: collection of int): int
+> ```
+>
+> Returns the minimum integer in collection `c`.
 
 ### `max`
 
-```rs
-max(c: collection of int): int
-```
-
-Returns the maximum integer in collection `c`.
+> ```essence
+> max(c: collection of int): int
+> ```
+>
+> Returns the maximum integer in collection `c`.
 
 ### `sum`
 
-```rs
-sum(c: collection of int): int
-```
-
-Returns the sum of all elements in collection `c`.
+> ```essence
+> sum(c: collection of int): int
+> ```
+>
+> Returns the sum of all elements in collection `c`.
 
 ### `product`
 
-```rs
-product(c: collection of int): int
-```
-
-Returns the product of all elements in collection `c`.
+> ```essence
+> product(c: collection of int): int
+> ```
+>
+> Returns the product of all elements in collection `c`.
 
 ### `and`
 
-```rs
-and(c: collection of bool): bool
-```
-
-Returns `true` if all elements in collection `c` evaluate to `true`.
+> ```essence
+> and(c: collection of bool): bool
+> ```
+>
+> Returns `true` if all elements in collection `c` evaluate to `true`.
 
 ### `or`
 
-```rs
-or(c: collection of bool): bool
-```
-
-Returns `true` if any element in collection `c` evaluates to `true`.
+> ```essence
+> or(c: collection of bool): bool
+> ```
+>
+> Returns `true` if any element in collection `c` evaluates to `true`.
 
 ### `allDifferent`
 
-```rs
-allDifferent(c: collection of T): bool
-```
-
-Returns `true` if all elements of collection `c` are different.
+> ```essence
+> allDifferent(c: collection of T): bool
+> ```
+>
+> Returns `true` if all elements of collection `c` are different.
 
 ### `allDifferentExcept`
 
-```rs
-allDifferentExcept(c: collection of T, e: T): bool
-```
-
-Returns `true` if all elements of collection `c` are different, ignoring elements of value `e`.
+> ```essence
+> allDifferentExcept(c: collection of T, e: T): bool
+> ```
+>
+> Returns `true` if all elements of collection `c` are different, ignoring elements of value `e`.

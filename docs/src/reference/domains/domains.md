@@ -1,21 +1,26 @@
 # Domains
 
-A domain is the discrete and finite set of values that a variable or expression can take.
+A **domain** is the discrete set of values that a variable or expression can take.
 
 An instantiation of a domain is known as a **literal**. A literal is a representation of _one_ specific value of a domain.
 
-```bnf
-
-```
-
-| Type     | Domain                                 | Literal                      |
-| -------- | -------------------------------------- | ---------------------------- |
-| Boolean  | `bool`                                 | `true`, `false`              |
-| Integer  | `int`, `int(0..5)`                     | `-5`, `0`, `3`               |
-| Tuple    | `(int, bool, bool)`                    | `(1, false, true)`           |
-| Matrix   | `matrix indexed by [int, int] of bool` | `[true, false, true, false]` |
-| Function | `function int --> set of int`          | `function`                  |
-| Record   | `record (`                             | `[true, false, true, false]` |
+| Type                              | Domain                            | Literal                         |
+| --------------------------------- | --------------------------------- | ------------------------------- |
+| [Boolean](primitives.md#booleans) | `bool`                            | `true` or `false`               |
+| [Integer](primitives.md#booleans) | `int` or `int(0..5)`              | `-5` or `0` or `3`              |
+| [Tuple](tuples.md)                | `(int, bool, bool)`               | `(1, false, true)`              |
+| [Set](sets.md)                    | `set of int`                      | `{ 1, 2, 3 }`                   |
+| [Multi-set](multisets.md)         | `mset of int`                     | `{ 3, 1, 2, 2, 3, 3 }`          |
+| [Matrix](matrices.md)             | `matrix indexed by [int] of bool` | `[true, false, true, false]`    |
+| [Function](functions.md)          | `function int --> int`            | `function (0 --> 1, 1 --> 2)`   |
+| [Record](records.md)              | `record { a: int, b: bool }`      | `record { a = 3, b = true }`    |
+| [Variant](variants.md)            | `variant { a: int, b: bool }`     | `variant { a = 5 }`             |
+| [Relation](relations.md)          | `relation of (int * int)`         | `relation ((1, 3), (2, 5))`     |
+| [Sequence](sequences.md)          | `sequence of int`                 | `sequence (1, 2, 3)`            |
+| [Partition](partitions.md)        | `record (`                        | `[true, false, true, false]`    |
+| [Permutation](permutations.md)    | `record { A: int, B: bool }`      | `record { A = 1, B = true }`    |
+| [Enum](enumerated-types.md)       | `new type enum`                   | `new type enum { Left, Right }` |
+| [Unnamed](unnamed-types.md)       | `new type of size 5`              | N/A                             |
 
 ## BNF
 

@@ -2,9 +2,8 @@
 
 A record is an unordered list of key-value pairs.
 
-A record may not have duplicate keys.
-
-Other languages may refer to this concept as a "struct" (C, C++, Rust, etc.), "dataclass" (Python), or otherwise.
+> [!TIP]
+> Other languages may refer to this concept as a "struct" (C, C++, Rust, etc.), "dataclass" (Python), or otherwise.
 
 ## Record Domains
 
@@ -15,9 +14,8 @@ letting a be domain record {}
 letting b be domain record { A : int(0..1), B : int(0..2), C: set of bool }
 ```
 
-### Record Attributes
-
-Records take no attributes.
+> [!WARNING]
+> A record may **not** have duplicate keys.
 
 ## Record Literals
 

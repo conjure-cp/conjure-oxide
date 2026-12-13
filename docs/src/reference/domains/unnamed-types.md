@@ -2,7 +2,8 @@
 
 We can defines a new type of size `n`, but with no way of referring to any of those values by name.
 
-_This type is an active area of research and implementation; this page is therefore incomplete._
+> [!IMPORTANT]
+> This type is an active area of research and implementation; this page is therefore incomplete.
 
 ## Unnamed Type Declaration
 

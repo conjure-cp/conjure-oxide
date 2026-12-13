@@ -48,15 +48,15 @@ letting b be sequence (true, false, true, true, false, false)
 
 ### `substring`
 
-```essence
-TODO
-```
+> ```essence
+> TODO
+> ```
 
 ### `subsequence`
 
-```essence
-TODO
-```
+> ```essence
+> TODO
+> ```
 
 ## BNF
 

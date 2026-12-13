@@ -1,59 +1,34 @@
 # Boolean Expressions
 
-## Not Expression
+| Syntax    | Operation   |
+| --------- | ----------- |
+| `a /\ b`  | And         |
+| `a \/ b`  | Or          |
+| `a -> b`  | Implication |
+| `a <-> b` | Equivalence |
+| `!a`      | Not         |
 
-`!a` is `true` iff `a` is `false`.
+> [!NOTE]
+> The truth values for operators are defined below.
+>
+> Binary operators:
+>
+> | `a` | `b` | `a /\ b` | `a \/ b` | `a -> b` | `a <-> b` |
+> | --- | --- | -------- | -------- | -------- | --------- |
+> | T   | T   | T        | T        | T        | T         |
+> | T   | F   | F        | T        | F        | F         |
+> | F   | T   | F        | T        | T        | F         |
+> | F   | F   | F        | F        | T        | T         |
+>
+> Unary operators:
+>
+> | `a` | `!a` |
+> | --- | ---- |
+> | T   | F    |
+> | F   | T    |
 
-| `a`     | `!a`    |
-| ------- | ------- |
-| `true`  | `false` |
-| `false` | `true`  |
-
-## And Expression
-
-`a /\ b` is `true` iff both `a` and `b` are `true`.
-
-| `a`     | `b`     | `a /\ b` |
-| ------- | ------- | -------- |
-| `true`  | `true`  | `true`   |
-| `true`  | `false` | `false`  |
-| `false` | `true`  | `false`  |
-| `false` | `false` | `false`  |
-
-## Or Expression
-
-`a \/ b` is `true` iff `a` is `true` or `b` is `true`.
-
-| `a`     | `b`     | `a \/ b` |
-| ------- | ------- | -------- |
-| `true`  | `true`  | `true`   |
-| `true`  | `false` | `true`   |
-| `false` | `true`  | `true`   |
-| `false` | `false` | `false`  |
-
-## Implication Expression
-
-`a -> b` is `true` iff `a` is `false` or `b` is `true`.
-
-| `a`     | `b`     | `a -> b` |
-| ------- | ------- | -------- |
-| `true`  | `true`  | `true`   |
-| `true`  | `false` | `false`  |
-| `false` | `true`  | `true`   |
-| `false` | `false` | `true`   |
-
-## Iff Expression
-
-`a <-> b` is `true` iff both `a` and `b` are `true`, or both `a` and `b` are `false`.
-
-`a <-> b` is logically equivalent to `a = b`, but can **only** be applied to boolean expressions.
-
-| `a`     | `b`     | `a <-> b` |
-| ------- | ------- | --------- |
-| `true`  | `true`  | `true`    |
-| `true`  | `false` | `false`   |
-| `false` | `true`  | `false`   |
-| `false` | `false` | `true`    |
+> [!TIP]
+> `a <-> b` is logically equivalent to `a = b`, but can **only** be applied to boolean expressions.
 
 ## BNF
 

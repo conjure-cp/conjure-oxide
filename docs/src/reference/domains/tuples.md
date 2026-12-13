@@ -14,16 +14,13 @@ given c: tuple (int)
 
 For tuples of at least two elements, a shorthand syntax can be used:
 
-```
+```essence
 given a: (bool, int(0..5), bool)
 given b: (int, (bool, bool))
 ```
 
-Tuples can contain any domain, including other tuples.
-
-### Attributes
-
-Tuples take no attributes.
+> [!NOTE]
+> Tuples can contain any domain, including other tuples.
 
 ## Tuple Literal
 
@@ -37,7 +34,7 @@ letting c be tuple (9)
 
 ...or using the shorthand if there are at least two elements.
 
-```
+```essence
 letting a be (true, 4, false)
 letting b be (10, (true, true))
 ```

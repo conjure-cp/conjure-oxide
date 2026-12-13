@@ -8,23 +8,22 @@ A statement is a unit of code which modifies the constraint model in some way. T
 
 ## Declarations
 
-A declaration gives meaning to an identifier.
+A declaration gives **meaning** to an identifier.
 
-- [`letting`](./letting.md)
-- [`given`](./given.md)
-- [`find`](./find.md)
+- [`letting`](./letting.md) statements assign **values**.
+- [`given`](./given.md) statements are assigned values by a **parameter file**.
+- [`find`](./find.md) statements introduce **decision variables** whose value the solver must determine.
 
-### Statement Order
-
-Every symbol must be declared before it is used, but otherwise statements can be listed in any order.
+> [!NOTE]
+> Identifiers have to be declared before use, so forward references aren't allowed. Apart from that rule, statements can appear in any order.
 
 ## Constraints
 
-A constraint restricts the solution space by requiring some condition be met.
+A constraint restricts the solution space by **requiring some condition be met**.
 
-- [`where`](./where.md)
-- [`such that`](./such-that.md)
-- [`dominance relation`](./dominance-relations.md)
+- [`where`](./where.md) statements impose constraints on **parameter values**.
+- [`such that`](./such-that.md) constraints impose constraints on **decision variables**.
+- [`dominance relation`](./dominance-relations.md) constraints specify the requirements for one solution to be **better than another**.
 
 ## BNF
 

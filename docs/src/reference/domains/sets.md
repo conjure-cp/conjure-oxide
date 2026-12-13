@@ -2,7 +2,8 @@
 
 A set is an unordered collection of distinct values.
 
-A set may not hold more than one of any given value: [multisets](./multisets.md), however, do support this.
+> [!NOTE]
+> A set may not hold more than one of any given value: [multisets](./multisets.md), however, do support this.
 
 ## Set Domains
 
@@ -14,14 +15,17 @@ letting a be set of int
 
 ### Set Attributes
 
-Using contradicting values for the attribute values may result in an empty domain.
+> [!WARNING]
+> Using contradicting attribute values may result in an empty domain.
 
 TODO
 
 ## Set Literals
 
-```bnf
+Set literals are instantiated using curly braces.
 
+```essence
+letting a be {1, 2, 3}
 ```
 
 ## Set Operations
@@ -55,9 +59,11 @@ TODO
 <SetLiteral> ::= "{" [list(<Expression>)] "}"
 
 <SetOperation> ::= <Expression.Set> ("union" | "intersect") <Expression.Set>
+
 <InExpression> ::= <Expression> "in" <Expression.Set>
+
 <SetComparisonExpression> ::= <Expression.Set> "subset"
-                                    | "subsetEq"
-                                    | "supset"
-                                    | "supsetEq") <Expression.Set>
+                                             | "subsetEq"
+                                             | "supset"
+                                             | "supsetEq") <Expression.Set>
 ```

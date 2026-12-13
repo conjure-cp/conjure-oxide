@@ -2,6 +2,9 @@
 
 TODO what is a permutation?
 
+> [!IMPORTANT]
+> This page is a work-in-progress.
+
 ## Permutation Domains
 
 Permutations are declared using the `permutation` specifier.
@@ -31,27 +34,27 @@ TODO these are not well-defined.
 
 ### `permInverse`
 
-```rs
-permInverse(p: permutation of T): permutation of T
-```
-
-Returns the inverse of permutation `p`.
-
-```essence
-TODO example
-```
+> ```essence
+> permInverse(p: permutation of T): permutation of T
+> ```
+>
+> Returns the inverse of permutation `p`.
+>
+> ```essence
+> TODO example
+> ```
 
 ### `compose`
 
-```rs
-compose(p1: permutation of T, p2: permutation of T) -> permutation of T
-```
-
-Returns the composition of permutations `p1` and `p2`.
-
-```essence
-TODO example
-```
+> ```essence
+> compose(p1: permutation of T, p2: permutation of T) -> permutation of T
+> ```
+>
+> Returns the composition of permutations `p1` and `p2`.
+>
+> ```essence
+> TODO example
+> ```
 
 ## BNF
 

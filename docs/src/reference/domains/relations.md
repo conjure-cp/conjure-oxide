@@ -20,7 +20,8 @@ given c: relation of (int * int * int)
 
 ### Relation Attributes
 
-_N.B.: in this section `A ~ B` denotes "`A` is related to `B`", and `A !~ B` denotes `!(A ~ B)`._
+> [!NOTE]
+> In this section `A ~ B` denotes "A is related to B", and `A !~ B` denotes `!(A ~ B)`.
 
 #### Size
 
@@ -73,7 +74,7 @@ A relation literal is written as a list of tuples, which relates elements in the
 ```essence
 $ binary relation domains
 letting a be relation ((1, 1, 0), (1, 0, 1), (0, 1, 1))
-letting b be relation ((true, false), (false, true))
+letting b be relation ((true, false), (false,essence))
 letting c be relation ((true, 3), (false, 5))
 ```
 
