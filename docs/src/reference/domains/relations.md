@@ -74,7 +74,7 @@ A relation literal is written as a list of tuples, which relates elements in the
 ```essence
 $ binary relation domains
 letting a be relation ((1, 1, 0), (1, 0, 1), (0, 1, 1))
-letting b be relation ((true, false), (false,essence))
+letting b be relation ((true, false), (false, true))
 letting c be relation ((true, 3), (false, 5))
 ```
 
