@@ -1828,6 +1828,14 @@ pub fn rewrite_model<'a>(
         .map(|(priority, rules)| RuleGroup::new(*priority, rules.clone()))
         .collect_vec();
 
+    if let Some(objective) = &model.objective {
+        crate::ast::eval::check_factorial_range(&objective.expression)?;
+    }
+    for (_, decl) in model.symbols().iter_local() {
+        if let Some(value) = decl.as_value_letting() {
+            crate::ast::eval::check_factorial_range(&value)?;
+        }
+    }
     let mut model = introduce_objective_auxiliary(model.clone())?;
     if rule_sets.iter().any(|rules| rules.name == "SAT")
         && let Some(objective) = &model.objective
@@ -1902,6 +1910,8 @@ pub fn rewrite_model<'a>(
         );
     }
 
+    // A generator operand can become known only after comprehension expansion.
+    crate::ast::eval::check_factorial_range(model.root())?;
     let run_end = Instant::now();
     rewriter_stats.rewriter_run_time = Some(run_end - run_start);
     model

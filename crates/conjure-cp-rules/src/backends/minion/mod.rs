@@ -167,7 +167,8 @@ fn matrix_row_elements(row: &Expr) -> Option<(Vec<Expr>, DomainPtr)> {
     row.clone().unwrap_matrix_unchecked()
 }
 
-/// Map a variable sparse integer label to its one-based position after bubbling.
+/// Map a sparse integer, enum or unnamed label to its one-based position after bubbling.
+/// `[a,b;Colour(Red,Blue)][i] ~~> [a,b][1 + toInt(i = Blue)]`.
 /// `[a,b,c;int(-2,3,7)][i] ~~> [a,b,c][1 + toInt(i >= 3) + toInt(i >= 7)]`.
 /// The position stays in bounds even when a guard masks an invalid label.
 #[register_rule("Minion", 8900, [SafeIndex])]
@@ -188,17 +189,33 @@ fn index_sparse_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         ) => (values.len(), Some(domain.as_ref())),
         _ => return Err(RuleNotApplicable),
     };
-    let Some(domain @ GroundDomain::Int(ranges, _)) = domain else {
-        return Err(RuleNotApplicable);
+    let domain = domain.ok_or(RuleNotApplicable)?;
+    let nominal = match domain {
+        GroundDomain::Int(ranges, _) if ranges.len() >= 2 => false,
+        GroundDomain::EnumeratedType(..) | GroundDomain::UnnamedType(_) => true,
+        _ => return Err(RuleNotApplicable),
     };
-    if ranges.len() < 2 || domain.len_usize().ok() != Some(len) || eval_constant(index).is_some() {
+    if domain.len_usize().ok() != Some(len) || eval_constant(index).is_some() {
         return Err(RuleNotApplicable);
     }
     let mut terms = vec![Expr::from(1)];
     let index = Moo::new(index.clone());
-    for label in domain.values().map_err(|_| RuleNotApplicable)?.skip(1) {
-        let reached = Expr::Geq(Metadata::new(), index.clone(), Moo::new(label.into()));
-        terms.push(Expr::ToInt(Metadata::new(), Moo::new(reached)));
+    for (offset, label) in domain
+        .values()
+        .map_err(|_| RuleNotApplicable)?
+        .enumerate()
+        .skip(1)
+    {
+        let label = Moo::new(label.into());
+        if nominal {
+            // A restricted enum axis can skip members of the original type.
+            let same = Expr::Eq(Metadata::new(), index.clone(), label);
+            let offset = i32::try_from(offset).map_err(|_| RuleNotApplicable)?;
+            terms.push(conjure_cp::essence_expr!(&offset * toInt(&same)));
+        } else {
+            let reached = Expr::Geq(Metadata::new(), index.clone(), label);
+            terms.push(Expr::ToInt(Metadata::new(), Moo::new(reached)));
+        }
     }
     let position = Expr::Sum(Metadata::new(), Moo::new(into_matrix_expr!(terms)));
     let (values, _) = subject
@@ -2614,14 +2631,27 @@ fn drop_invalid_constant_index_of_safeindex_aux(expr: &Expr, _: &SymbolTable) ->
     )))
 }
 
-/// Converts `__inDomain(a,domain) to w-inintervalset.
-///
-/// This applies if domain is integer and finite.
+/// Convert integer domain checks to `w-inintervalset` and enum checks to membership.
+/// `__inDomain(x,Colour(Red,Blue)) ~~> x = Red \/ x = Blue`.
 #[register_rule("Minion", 4400, [InDomain])]
 fn introduce_wininterval_set_from_indomain(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::InDomain(_, e, domain) = expr else {
         return Err(RuleNotApplicable);
     };
+
+    if let Some(axis @ (GroundDomain::EnumeratedType(..) | GroundDomain::UnnamedType(_))) =
+        domain.as_ground()
+    {
+        let matches = axis
+            .values()
+            .map_err(|_| RuleNotApplicable)?
+            .map(|label| Expr::Eq(Metadata::new(), e.clone(), Moo::new(label.into())))
+            .collect::<Vec<_>>();
+        return Ok(RuleEffect::pure(Expr::Or(
+            Metadata::new(),
+            Moo::new(into_matrix_expr![matches]),
+        )));
+    }
 
     let Expr::Atomic(_, atom @ Atom::Reference(_)) = e.as_ref() else {
         return Err(RuleNotApplicable);

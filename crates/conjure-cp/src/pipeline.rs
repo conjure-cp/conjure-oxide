@@ -270,7 +270,11 @@ impl Pipeline {
         self.with_settings(|| {
             let problem = self.parse(source)?;
             let model = match parameters {
-                Some(parameters) => instantiate_model(problem, self.parse(parameters)?)?,
+                Some(parameters) => {
+                    let bindings =
+                        crate::parse::tree_sitter::parse_parameters(parameters, &problem)?;
+                    instantiate_model(problem, bindings)?
+                }
                 None => {
                     let mut problem = problem;
                     validate_instantiation_conditions(&mut problem)?;

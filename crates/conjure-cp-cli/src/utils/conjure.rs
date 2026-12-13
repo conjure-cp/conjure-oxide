@@ -16,11 +16,10 @@ use tempfile::tempdir;
 
 use crate::utils::json::sort_json_object;
 use crate::utils::simplified_json::{
-    domains_from_model, param_model_from_assignments, params_from_simplified_json_str,
-    solutions_from_simplified_json_str,
+    domains_from_model, instantiate_json_parameters, solutions_from_simplified_json_str,
 };
 use conjure_cp::instantiate::instantiate_model;
-use conjure_cp::parse::tree_sitter::parse_essence_file_native;
+use conjure_cp::parse::tree_sitter::{parse_essence_file_native, parse_parameter_file};
 
 use glob::glob;
 use uniplate::Uniplate;
@@ -170,6 +169,23 @@ pub fn get_solutions_from_conjure_with_stats(
     })
 }
 
+/// Bind Essence or simplified JSON parameters to the parsed problem model.
+pub fn instantiate_parameter_file(
+    problem: conjure_cp::Model,
+    path: &std::path::Path,
+) -> anyhow::Result<conjure_cp::Model> {
+    if path
+        .extension()
+        .is_some_and(|extension| extension == "json")
+    {
+        tracing::info!(target: "conjure::stage", path = %path.display(), "parsing parameter file");
+        return instantiate_json_parameters(problem, &fs::read_to_string(path)?);
+    }
+    let params = parse_parameter_file(path, &problem)?;
+    instantiate_model(problem, params)
+}
+
+/// Resolve find domains before decoding Conjure solutions.
 fn domains_for_conjure_solutions(
     essence_file: &str,
     param_file: Option<&str>,
@@ -177,18 +193,7 @@ fn domains_for_conjure_solutions(
 ) -> Result<BTreeMap<Name, conjure_cp::ast::DomainPtr>, anyhow::Error> {
     let problem = parse_essence_file_native(essence_file, Arc::clone(&context))?;
     let unified = match param_file {
-        Some(param_path) if param_path.ends_with(".json") => {
-            let given_domains = domains_from_model(&problem);
-            let params =
-                params_from_simplified_json_str(&fs::read_to_string(param_path)?, &given_domains)?;
-            let param_model =
-                param_model_from_assignments(params, &given_domains, Arc::clone(&context));
-            instantiate_model(problem, param_model)?
-        }
-        Some(param_path) => {
-            let param_model = parse_essence_file_native(param_path, Arc::clone(&context))?;
-            instantiate_model(problem, param_model)?
-        }
+        Some(param_path) => instantiate_parameter_file(problem, param_path.as_ref())?,
         None => problem,
     };
     Ok(domains_from_model(&unified))

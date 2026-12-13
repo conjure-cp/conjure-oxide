@@ -10,17 +10,18 @@ use std::{
 use clap::ValueHint;
 use conjure_cp::Model;
 use conjure_cp::ast::SatEncodingDecision;
-use conjure_cp::instantiate::{instantiate_model, validate_instantiation_conditions};
+use conjure_cp::instantiate::validate_instantiation_conditions;
 use conjure_cp::pipeline::Pipeline;
 use conjure_cp::settings::SolverFamily;
 use conjure_cp::solutions::SolutionOptions;
 use conjure_cp_cli::stats::{
     RecordedRunConfig, RecordedRunStats, StatsFormat, replace_config_run_stats,
 };
-use conjure_cp_cli::utils::conjure::{solutions_to_essence_with_unnamed_types, solutions_to_json};
+use conjure_cp_cli::utils::conjure::{
+    instantiate_parameter_file, solutions_to_essence_with_unnamed_types, solutions_to_json,
+};
 use conjure_cp_cli::utils::rule_trace::RuleApplicationCounter;
 use conjure_cp_cli::utils::simplified_json::{
-    domains_from_model, param_model_from_assignments, params_from_simplified_json_str,
     solution_to_simplified_json, solutions_to_simplified_json_string,
 };
 
@@ -164,10 +165,7 @@ fn run_solve(
     let unified_model = pipeline.with_settings(|| -> anyhow::Result<Model> {
         let problem_model = pipeline.parse_file(&essence_file)?;
         match param_file {
-            Some(param_file) => {
-                let param_model = parse_param(pipeline, &param_file, &problem_model)?;
-                Ok(instantiate_model(problem_model, param_model)?)
-            }
+            Some(param_file) => instantiate_parameter_file(problem_model, &param_file),
             None => {
                 let mut problem_model = problem_model;
                 validate_instantiation_conditions(&mut problem_model)?;
@@ -183,7 +181,8 @@ fn run_solve(
         .filter_map(|(name, declaration)| {
             declaration
                 .as_unnamed_type()
-                .map(|size| (name.clone(), *size))
+                .and_then(|size| size.unnamed_size().ok())
+                .map(|size| (name.clone(), size))
         })
         .collect::<BTreeMap<_, _>>();
     let rewritten_model = pipeline.rewrite(unified_model)?;
@@ -414,29 +413,6 @@ fn record_model_choices(model: &Model, row: &mut RecordedRunStats) {
         .into_iter()
         .collect();
 }
-/// Parse an Essence or simplified-JSON parameter file.
-pub(crate) fn parse_param(
-    pipeline: &Pipeline,
-    file_path: &Path,
-    problem_model: &Model,
-) -> anyhow::Result<Model> {
-    if file_path
-        .extension()
-        .is_some_and(|extension| extension == "json")
-    {
-        tracing::info!(target: "conjure::stage", path = %file_path.display(), "parsing parameter file");
-        let text = std::fs::read_to_string(file_path)?;
-        let given_domains = domains_from_model(problem_model);
-        let params = params_from_simplified_json_str(&text, &given_domains)?;
-        return Ok(param_model_from_assignments(
-            params,
-            &given_domains,
-            pipeline.context(),
-        ));
-    }
-    pipeline.parse_file(file_path)
-}
-
 /// Solve the rewritten model and record the time spent producing solutions.
 fn run_solver(
     pipeline: &Pipeline,

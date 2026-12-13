@@ -299,14 +299,19 @@ impl UnresolvedDomain {
             UnresolvedDomain::Permutation(attr, inner) => {
                 Ok(GroundDomain::Permutation(attr.resolve()?, inner.resolve()?))
             }
-            UnresolvedDomain::Reference(re) => re
-                .ptr
-                .as_domain_letting()
-                .unwrap_or_else(|| {
-                    bug!("Reference domain should point to domain letting, but got {re}")
-                })
-                .resolve()
-                .map(Moo::unwrap_or_clone),
+            UnresolvedDomain::Reference(re) => {
+                if re
+                    .ptr()
+                    .as_enumerated_type()
+                    .is_some_and(|ty| ty.is_empty())
+                {
+                    return Err(DomainOpError::NotGround);
+                }
+                re.domain()
+                    .ok_or(DomainOpError::NotGround)?
+                    .resolve()
+                    .map(Moo::unwrap_or_clone)
+            }
             UnresolvedDomain::EnumeratedType(et, ranges) => {
                 let ranges: Vec<_> = ranges
                     .clone()
@@ -317,12 +322,12 @@ impl UnresolvedDomain {
                 Ok(GroundDomain::EnumeratedType(et.clone(), ranges))
             }
             UnresolvedDomain::UnnamedType(decl) => {
-                let ut = *decl
+                let ut = decl
                     .ptr
                     .as_unnamed_type()
                     .unwrap_or_else(|| {
                         bug!("Unnamed type domain should point to an unnamed type declaration, but got {decl}")
-                    });
+                    }).unnamed_size()?;
 
                 Ok(GroundDomain::UnnamedType(Moo::new(
                     crate::ast::unnamed::UnnamedType {

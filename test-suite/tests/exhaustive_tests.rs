@@ -2,7 +2,7 @@
 use git_version as _;
 
 use conjure_cp::defaults::DEFAULT_RULE_SETS;
-use conjure_cp::parse::tree_sitter::parse_essence_file_native;
+use conjure_cp::parse::tree_sitter::{parse_essence_file_native, parse_parameter_file};
 use conjure_cp::rule_engine::rewrite_model;
 use conjure_cp::solver::Solver;
 use conjure_cp::solver::adaptors::*;
@@ -1497,6 +1497,7 @@ fn capture_conjure_reference(
     Ok(())
 }
 
+/// Parse the fixture and instantiate its optional parameters.
 fn parse_unified_problem_model(
     path: &str,
     essence_base: &str,
@@ -1526,7 +1527,7 @@ fn parse_unified_problem_model(
             params_from_simplified_json_str(&fs::read_to_string(param_path)?, &domains)?;
         param_model_from_assignments(assignments, &domains, context)
     } else {
-        parse_essence_file_native(param_path, context)?
+        parse_parameter_file(param_path, &problem_model)?
     };
 
     Ok(instantiate_model(problem_model, param_model)?)

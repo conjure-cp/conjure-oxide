@@ -50,7 +50,9 @@ pub fn parse_domain(
             let type_domain = if is_unnamed {
                 decl.domain()
             } else {
-                decl.as_enumerated_type().map(|ty| ty.to_domain())
+                decl.as_enumerated_type()
+                    .filter(|ty| !ty.is_empty())
+                    .map(|ty| ty.to_domain())
             };
             let Some(dom) = type_domain.or_else(|| Domain::reference(decl)) else {
                 ctx.record_error(crate::errors::RecoverableParseError::new(
@@ -1098,22 +1100,17 @@ fn parse_collection_valued_expression(
     let Some(expr) = parsed? else {
         return Ok(None);
     };
-    use conjure_cp_core::ast::Typeable;
-
-    // A comprehension's return type is its *element* type, so the variant has to be recognised
-    // directly rather than asked for its type.
-    if matches!(expr, Expression::Comprehension(_, _)) {
-        return Ok(Some(expr));
+    use conjure_cp_core::ast::ReturnType;
+    let Some(element) = expr.return_type().elem_type() else {
+        return Ok(None);
+    };
+    if !matches!(element, ReturnType::Int | ReturnType::Unknown) {
+        ctx.record_error(RecoverableParseError::new(
+            "Expected a collection of integers in int(...)".to_owned(),
+            Some(node.range()),
+        ));
     }
-
-    Ok(matches!(
-        expr.return_type(),
-        conjure_cp_core::ast::ReturnType::Set(_)
-            | conjure_cp_core::ast::ReturnType::MSet(_)
-            | conjure_cp_core::ast::ReturnType::Matrix(_)
-            | conjure_cp_core::ast::ReturnType::Sequence(_)
-    )
-    .then_some(expr))
+    Ok(Some(expr))
 }
 
 fn parse_enum_domain(

@@ -393,6 +393,9 @@ pub(crate) fn try_rewrite_value_letting_once<O: RuleAttemptObserver>(
 /// Represents errors that can occur during the model rewriting process.
 #[derive(Debug, Error)]
 pub enum RewriteError {
+    /// The operand is known but its factorial cannot be stored.
+    #[error("{0}! exceeds the 32-bit integer range (largest supported factorial is 12!)")]
+    FactorialOverflow(i32),
     #[error(transparent)]
     AliasCycle(#[from] crate::ast::AliasCycle),
     #[error("Could not infer a domain for the optimisation objective: {0}")]

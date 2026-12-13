@@ -461,6 +461,10 @@ impl Display for Model {
         // Enum members are introduced by their type declaration, before any value uses them.
         for (name, decl) in symbols.iter_local() {
             if let DeclarationKind::EnumeratedType(ty) = &*decl.kind() {
+                if ty.is_empty() {
+                    writeln!(f, "given {name} new type enum")?;
+                    continue;
+                }
                 writeln!(
                     f,
                     "letting {name} be new type enum {{{}}}",

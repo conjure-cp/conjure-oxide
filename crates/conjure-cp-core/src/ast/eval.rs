@@ -13,6 +13,24 @@ use std::cmp::Ordering as CmpOrdering;
 
 use super::partial_eval::{run_partial_evaluator, run_partial_evaluator_local};
 
+/// Report factorial overflow separately from undefined negative factorials.
+pub(crate) fn check_factorial_range(expr: &Expr) -> Result<(), crate::rule_engine::RewriteError> {
+    let mut result = Ok(());
+    expr.any_expression(|node| {
+        if let Expr::Factorial(_, arg) = node
+            && let Some(Lit::Int(n)) = eval_constant(arg)
+            && n >= 0
+            && factorial_i32(n).is_none()
+        {
+            result = Err(crate::rule_engine::RewriteError::FactorialOverflow(n));
+            return true;
+        }
+        false
+    });
+    result
+}
+
+/// Compute a factorial if defined and representable.
 pub(crate) fn factorial_i32(n: i32) -> Option<i32> {
     if n < 0 {
         return None;

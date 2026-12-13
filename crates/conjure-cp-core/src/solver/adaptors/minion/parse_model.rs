@@ -381,14 +381,13 @@ fn load_intdomain_var(
             .constraints
             .push(Constraint::WInset(Var::NameRef(str_name.clone()), values));
     }
-    let range = Range::spanning(ranges);
-
-    if ranges.is_empty() {
-        return Err(ModelFeatureNotSupported(format!(
-            "variable {name} has an empty int domain"
-        )));
-    }
-    let (low, high) = range.int_bounds_with_defaults();
+    let (low, high) = if ranges.is_empty() {
+        // Minion needs a variable for references to the find, even in an unsatisfiable model.
+        minion_model.constraints.push(Constraint::False);
+        (0, 0)
+    } else {
+        Range::spanning(ranges).int_bounds_with_defaults()
+    };
 
     let size = i64::from(high) - i64::from(low) + 1;
     let use_discrete = force_discrete || size as u128 <= threshold as u128;
