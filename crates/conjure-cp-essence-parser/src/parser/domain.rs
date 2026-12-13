@@ -210,7 +210,7 @@ fn get_declaration_ptr_from_identifier(
 }
 
 /// The representation named by a domain's `representation` attribute node, as in
-/// `int(representation order, 1..4)` or `matrix (representation packed) indexed by ...`.
+/// `int(representation order, 1..4)` or `matrix (representation components) indexed by ...`.
 fn representation_field(ctx: &ParseContext, domain: Node) -> Option<String> {
     let value = domain
         .child_by_field_name("representation")?

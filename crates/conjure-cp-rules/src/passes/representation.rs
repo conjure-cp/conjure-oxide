@@ -205,8 +205,8 @@ fn select_representation_unconstrained(expr: &Expr, symtab: &SymbolTable) -> App
 
     // Representation initialisation may introduce no constraints and DeclarationPtr clone-on-write
     // updates are not reliably observable through SymbolTable equality. A copied symbol table
-    // records successful initialisation explicitly, so zero-constraint layouts (matrix
-    // components/packed) still dirty the root and expose their auxiliary declarations.
+    // records successful initialisation explicitly, so layouts without constraints
+    // still dirty the root and expose their auxiliary declarations.
     let Some(symbols) = symbols else {
         return Err(RuleNotApplicable);
     };
@@ -258,8 +258,7 @@ fn choose_representation_rule(decl: &DeclarationPtr, symbols: &SymbolTable) -> O
     } else if decl.domain().is_some_and(|dom| is_matrix_domain(&dom)) {
         // A matrix decides its layout first. Whether its integers are held as machine words or as
         // mathematical integers is a question for whatever that layout leaves behind: one variable
-        // per entry under `components`, a single packed integer under `packed`, or the matrix
-        // itself under `array`. Offering both questions at once would make them look like one.
+        // per entry under `components`, or the matrix itself under `array`.
         candidates.retain(|(rule, _)| !is_encoding_repr(*rule));
     }
 
@@ -335,7 +334,7 @@ pub(super) fn representation_fallback_rank(rule: ReprRulePtr) -> usize {
     use crate::types::{
         enumerated::EnumAsInt,
         function::{FunctionAsRelation, FunctionExplicit, FunctionPacked},
-        matrix::{MatrixArray, MatrixComponents, MatrixPacked},
+        matrix::{MatrixArray, MatrixComponents},
         mset::{MSetCounts, MSetOccurrence, MSetPacked, MSetRepetition},
         partition::{PartitionAsSet, PartitionOccurrence, PartitionPacked},
         permutation::PermutationAsFunction,
@@ -363,7 +362,6 @@ pub(super) fn representation_fallback_rank(rule: ReprRulePtr) -> usize {
         SmtBv::id(),
         MatrixArray::id(),
         MatrixComponents::id(),
-        MatrixPacked::id(),
         MSetCounts::id(),
         MSetOccurrence::id(),
         MSetRepetition::id(),
@@ -464,7 +462,7 @@ fn source_has_encoding_repr(decl: &DeclarationPtr) -> bool {
 /// Find a representation already chosen for another declaration with the same domain.
 ///
 /// Any representation the sibling settled on is worth copying, component layouts included: a
-/// matrix chooses between `components`, `packed` and `array`, so `components` is a modelling
+/// matrix chooses between `components` and `array`, so `components` is a modelling
 /// choice like any other rather than a decomposition to see past.
 fn representation_for_identical_domain(
     decl: &DeclarationPtr,
@@ -571,10 +569,8 @@ pub(crate) fn domain_needs_representation(domain: &DomainPtr) -> bool {
 
 /// True if this domain is a matrix one, following domain lettings.
 ///
-/// Every matrix has a layout to choose -- one variable per entry, the whole thing packed into a
-/// single integer, or for a solver with arrays, the whole thing as an array -- so matrices go
-/// through representation selection like any other type, and the heuristic weighs the options
-/// against each other.
+/// A matrix can have one variable per entry or, for solvers with arrays,
+/// one array variable for the whole matrix.
 fn is_matrix_domain(domain: &DomainPtr) -> bool {
     match domain.as_ref() {
         Domain::Ground(gd) => matches!(gd.as_ref(), GroundDomain::Matrix(..)),

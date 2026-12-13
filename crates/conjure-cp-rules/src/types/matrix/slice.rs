@@ -1,11 +1,7 @@
 //! Indexing and slicing a matrix literal.
 //!
-//! Slicing a *variable* is the business of whichever representation that variable was given --
-//! [`MatrixComponents`](super::MatrixComponents) has a rule for it. A matrix *literal* has no
-//! representation to consult, and one turns up whenever a layout has already been decoded back
-//! into an ordinary matrix expression, as [`MatrixPacked`](super::MatrixPacked) does. Without this,
-//! `allDiff(a[..,1])` over a packed matrix reaches the backend with the slice still in it, and
-//! `m[m[2]]` over one indexed from two reaches it counting from the wrong place.
+//! A literal has no representation to consult. Use its index domains to
+//! interpret slices such as `a[..,1]` and nested lookups such as `m[m[2]]`.
 
 use conjure_cp::ast::{
     AbstractLiteral, DomainPtr, Expression as Expr, Literal, Metadata, Moo, SymbolTable,

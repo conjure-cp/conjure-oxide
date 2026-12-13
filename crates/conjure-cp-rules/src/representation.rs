@@ -5,7 +5,7 @@ pub use crate::types::int::{
     IntBinaryOffset, IntBinaryRank, IntBinarySignMagnitude, IntBinaryTwosComplement, IntDirect,
     IntOrder, SmtBv, SmtLia,
 };
-pub use crate::types::matrix::{MatrixArray, MatrixComponents, MatrixPacked};
+pub use crate::types::matrix::{MatrixArray, MatrixComponents};
 pub use crate::types::mset::{MSetCounts, MSetOccurrence, MSetPacked, MSetRepetition};
 pub use crate::types::partition::{PartitionAsSet, PartitionOccurrence, PartitionPacked};
 pub use crate::types::permutation::PermutationAsFunction;

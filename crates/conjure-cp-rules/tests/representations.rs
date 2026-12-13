@@ -8,17 +8,16 @@ use conjure_cp::representation::{ReprAssignment, ReprDomainLevel, ReprRule};
 use conjure_cp::{domain_int, into_matrix, range};
 use conjure_cp_rules::representation::{
     FunctionAsRelation, FunctionExplicit, FunctionPacked, MSetCounts, MSetOccurrence, MSetPacked,
-    MSetRepetition, MatrixComponents, MatrixPacked, PartitionAsSet, PartitionOccurrence,
-    PartitionPacked, PermutationAsFunction, RecordComponents, RecordPacked, RelationAsSet,
-    RelationOccurrence, RelationPacked, SequenceExplicit, SequencePacked, SetExplicit,
-    SetOccurrence, SetPacked, TupleComponents, TuplePacked, VariantComponents, VariantPacked,
+    MSetRepetition, MatrixComponents, PartitionAsSet, PartitionOccurrence, PartitionPacked,
+    PermutationAsFunction, RecordComponents, RecordPacked, RelationAsSet, RelationOccurrence,
+    RelationPacked, SequenceExplicit, SequencePacked, SetExplicit, SetOccurrence, SetPacked,
+    TupleComponents, TuplePacked, VariantComponents, VariantPacked,
 };
 use uniplate::Uniplate;
 
 #[test]
 fn representation_short_names_describe_the_generated_layout() {
     assert_eq!(MatrixComponents::SHORT_NAME, "components");
-    assert_eq!(MatrixPacked::SHORT_NAME, "packed");
     assert_eq!(TupleComponents::SHORT_NAME, "components");
     assert_eq!(SetPacked::SHORT_NAME, "packed");
     assert_eq!(TuplePacked::SHORT_NAME, "packed");
@@ -122,78 +121,6 @@ fn variant_components_and_packed_round_trip() {
     assert_eq!(packed_assignment.packed, Literal::Int(3));
     assert_eq!(packed_assignment.up(), value);
     assert_eq!(VariantPacked::compactness_score(domain).unwrap(), 5);
-}
-
-#[test]
-fn packed_matrix_round_trips_primitive_values_and_weird_indices() {
-    let inner_indices = GroundDomain::Int(
-        vec![
-            conjure_cp::ast::Range::Single(1),
-            conjure_cp::ast::Range::Single(3),
-        ],
-        None,
-    );
-    let domain = Domain::matrix(
-        domain_int!(2..4),
-        vec![Domain::bool(), Domain::from(inner_indices.clone()).into()],
-    );
-    let row = |values| {
-        Literal::AbstractLiteral(AbstractLiteral::Matrix(
-            values,
-            Moo::new(inner_indices.clone()),
-        ))
-    };
-    let value = Literal::AbstractLiteral(AbstractLiteral::Matrix(
-        vec![
-            row(vec![Literal::Int(2), Literal::Int(4)]),
-            row(vec![Literal::Int(3), Literal::Int(2)]),
-        ],
-        Moo::new(GroundDomain::Bool),
-    ));
-
-    let state = <MatrixPacked as ReprRule>::DomainLevel::init(domain.clone()).unwrap();
-    let assignment = state.down(value.clone()).unwrap();
-    assert_eq!(assignment.packed, Literal::Int(21));
-    assert_eq!(assignment.up(), value);
-    assert_eq!(MatrixPacked::compactness_score(domain.clone()).unwrap(), 81);
-
-    let mut symbols = SymbolTable::new();
-    let mut declaration = symbols.gen_find(&domain);
-    let (new_symbols, constraints) = MatrixPacked::init_for(&mut declaration).unwrap();
-    assert_eq!(new_symbols.iter_local().count(), 1);
-    assert!(constraints.is_empty());
-    let decoded = declaration
-        .get_repr::<MatrixPacked>()
-        .unwrap()
-        .decoded_matrix();
-    assert_eq!(
-        decoded
-            .universe()
-            .iter()
-            .filter(|expr| matches!(expr, Expression::SafeIndex(..)))
-            .count(),
-        4
-    );
-}
-
-#[test]
-fn packed_matrix_orders_booleans_false_before_true() {
-    let domain = Domain::matrix(Domain::bool(), vec![domain_int!(1..2)]);
-    let state = <MatrixPacked as ReprRule>::DomainLevel::init(domain).unwrap();
-    assert_eq!(
-        state.values.as_ref(),
-        &[Literal::Bool(false), Literal::Bool(true)]
-    );
-    let value = Literal::AbstractLiteral(AbstractLiteral::Matrix(
-        vec![Literal::Bool(true), Literal::Bool(false)],
-        Moo::new(GroundDomain::Int(
-            vec![conjure_cp::ast::Range::Bounded(1, 2)],
-            None,
-        )),
-    ));
-    let assignment = state.down(value.clone()).unwrap();
-    assert_eq!(assignment.packed, Literal::Int(2));
-    assert_eq!(assignment.up(), value);
 }
 
 #[test]
@@ -1995,8 +1922,7 @@ fn small_domain_round_trips() {
     check!(
         Domain::matrix(Domain::bool(), vec![domain_int!(0..1)]),
         4,
-        MatrixComponents,
-        MatrixPacked
+        MatrixComponents
     );
     check!(
         Domain::tuple(vec![Domain::bool(), pair()]),
