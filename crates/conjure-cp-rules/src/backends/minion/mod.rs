@@ -41,16 +41,21 @@ register_rule_set!("Minion", ("Base"), |f: &SolverFamily| {
     matches!(f, SolverFamily::Minion)
 });
 
-/// Expose named formulae before deciding which operand can be the reification variable.
+/// Expose named Boolean formulae before Minion treats a reference as a variable.
 /// `letting a be (x = 0); y = a ~~> y = (x = 0)` for Boolean equality.
-#[register_rule("Minion", 10050, [Eq, Neq, Iff])]
+/// `letting a be m[i]; toInt(a) ~~> toInt(m[i])` for a Boolean matrix.
+#[register_rule("Minion", 10050, [Eq, Neq, Iff, ToInt / Atomic])]
 fn expose_boolean_operands(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    let (Expr::Eq(_, lhs, rhs) | Expr::Neq(_, lhs, rhs) | Expr::Iff(_, lhs, rhs)) = expr else {
-        return Err(RuleNotApplicable);
-    };
     let formula = |operand: &Expr| match operand {
         Expr::Atomic(_, Atom::Reference(reference)) => reference.boolean_formula_letting_body(),
         _ => None,
+    };
+    if let Expr::ToInt(meta, input) = expr {
+        let body = formula(input).ok_or(RuleNotApplicable)?;
+        return Ok(RuleEffect::pure(Expr::ToInt(meta.clone(), Moo::new(body))));
+    }
+    let (Expr::Eq(_, lhs, rhs) | Expr::Neq(_, lhs, rhs) | Expr::Iff(_, lhs, rhs)) = expr else {
+        return Err(RuleNotApplicable);
     };
     let left = formula(lhs);
     let right = formula(rhs);
