@@ -1,0 +1,953 @@
+Model before rewriting:
+
+find p: partition (representation occurrence) from int(0..1)
+find n: int(1..2)
+find b: bool
+
+such that
+
+n = |parts(p)|,
+b = ({0} in parts(p))
+
+--
+
+p
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p
+new variables:
+  find p#occurrence_1: int(0..2)
+  find p#occurrence_2: matrix indexed by [int(0..1)] of int(1..2)
+  find p#occurrence_3: matrix indexed by [int(1..2)] of int(0..2)
+new constraints:
+  and([ SafeIndex(p#occurrence_2,[i]) <= p#occurrence_1 | i : int(0..1) ])
+  and([ or([ SafeIndex(p#occurrence_2,[j]) = k | j : int(0..1) ]) | k : int(1..2), k <= p#occurrence_1 ])
+  and([ SafeIndex(p#occurrence_3,[k]) = sum([ 1 | j : int(0..1), SafeIndex(p#occurrence_2,[j]) = k ]) | k : int(1..2) ])
+  and([ and([SafeIndex(p#occurrence_3,[k]) >= 0,SafeIndex(p#occurrence_3,[k]) <= 2;int(1..)]) | k : int(1..2), k <= p#occurrence_1 ])
+  and([ (SafeIndex(p#occurrence_2,[i]) > 1) -> (or([ SafeIndex(p#occurrence_2,[j]) = (SafeIndex(p#occurrence_2,[i]) - 1) | j : int(0..1), j < i ])) | i : int(0..1) ])
+
+--
+
+p
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p
+
+--
+
+n = |parts(p)|,
+b = ({0} in parts(p)),
+and([ SafeIndex(p#occurrence_2,[i]) <= p#occurrence_1 | i : int(0..1) ]),
+and([ or([ SafeIndex(p#occurrence_2,[j]) = k | j : int(0..1) ]) | k : int(1..2), k <= p#occurrence_1 ]),
+and([ SafeIndex(p#occurrence_3,[k]) = sum([ 1 | j : int(0..1), SafeIndex(p#occurrence_2,[j]) = k ]) | k : int(1..2) ]),
+and([ and([SafeIndex(p#occurrence_3,[k]) >= 0,SafeIndex(p#occurrence_3,[k]) <= 2;int(1..)]) | k : int(1..2), k <= p#occurrence_1 ]),
+and([ (SafeIndex(p#occurrence_2,[i]) > 1) -> (or([ SafeIndex(p#occurrence_2,[j]) = (SafeIndex(p#occurrence_2,[i]) - 1) | j : int(0..1), j < i ])) | i : int(0..1) ])
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+n = |parts(p)|,
+b = ({0} in parts(p)),
+and([ SafeIndex(p#occurrence_2,[i]) <= p#occurrence_1 | i : int(0..1) ]),
+and([ or([ SafeIndex(p#occurrence_2,[j]) = k | j : int(0..1) ]) | k : int(1..2), k <= p#occurrence_1 ]),
+and([ SafeIndex(p#occurrence_3,[k]) = sum([ 1 | j : int(0..1), SafeIndex(p#occurrence_2,[j]) = k ]) | k : int(1..2) ]),
+and([ and([SafeIndex(p#occurrence_3,[k]) >= 0,SafeIndex(p#occurrence_3,[k]) <= 2;int(1..)]) | k : int(1..2), k <= p#occurrence_1 ]),
+and([ (SafeIndex(p#occurrence_2,[i]) > 1) -> (or([ SafeIndex(p#occurrence_2,[j]) = (SafeIndex(p#occurrence_2,[i]) - 1) | j : int(0..1), j < i ])) | i : int(0..1) ])
+new variables:
+  find p#occurrence_2#components_1: int(1..2)
+  find p#occurrence_2#components_2: int(1..2)
+  find p#occurrence_3#components_1: int(0..2)
+  find p#occurrence_3#components_2: int(0..2)
+
+--
+
+|parts(p)|
+   ~~> partition_part_count ([("Base", 8800)])
+p#occurrence_1
+
+--
+
+{0} in parts(p)
+   ~~> partition_grouping_by_part_number ([("Base", 8800)])
+and([and([({0} subsetEq {0,1}),or([0 in {0},1 in {0};int(1..)]);int(1..)]),or([and([(0 in {0}) = (SafeIndex(p#occurrence_2,[0]) = 1),(1 in {0}) = (SafeIndex(p#occurrence_2,[1]) = 1);int(1..)]),and([(0 in {0}) = (SafeIndex(p#occurrence_2,[0]) = 2),(1 in {0}) = (SafeIndex(p#occurrence_2,[1]) = 2);int(1..)]);int(1..)]);int(1..)])
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+and([or([and([true = (SafeIndex(p#occurrence_2,[0]) = 1),false = (SafeIndex(p#occurrence_2,[1]) = 1);int(1..)]),and([true = (SafeIndex(p#occurrence_2,[0]) = 2),false = (SafeIndex(p#occurrence_2,[1]) = 2);int(1..)]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+or([and([true = (SafeIndex(p#occurrence_2,[0]) = 1),false = (SafeIndex(p#occurrence_2,[1]) = 1);int(1..)]),and([true = (SafeIndex(p#occurrence_2,[0]) = 2),false = (SafeIndex(p#occurrence_2,[1]) = 2);int(1..)]);int(1..)])
+
+--
+
+SafeIndex(p#occurrence_2,[0])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_1
+
+--
+
+SafeIndex(p#occurrence_2,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_2
+
+--
+
+SafeIndex(p#occurrence_2,[0])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_1
+
+--
+
+SafeIndex(p#occurrence_2,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_2
+
+--
+
+b = or([and([true = (p#occurrence_2#components_1 = 1),false = (p#occurrence_2#components_2 = 1);int(1..)]),and([true = (p#occurrence_2#components_1 = 2),false = (p#occurrence_2#components_2 = 2);int(1..)]);int(1..)])
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(or([and([true = (p#occurrence_2#components_1 = 1),false = (p#occurrence_2#components_2 = 1);int(1..)]),and([true = (p#occurrence_2#components_1 = 2),false = (p#occurrence_2#components_2 = 2);int(1..)]);int(1..)]), b)
+
+--
+
+true = (p#occurrence_2#components_1 = 1)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(p#occurrence_2#components_1 = 1, true)
+
+--
+
+false = (p#occurrence_2#components_2 = 1)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(p#occurrence_2#components_2 = 1, false)
+
+--
+
+true = (p#occurrence_2#components_1 = 2)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(p#occurrence_2#components_1 = 2, true)
+
+--
+
+false = (p#occurrence_2#components_2 = 2)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(p#occurrence_2#components_2 = 2, false)
+
+--
+
+p#occurrence_2#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p#occurrence_2#components_1,1)
+
+--
+
+p#occurrence_2#components_2 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p#occurrence_2#components_2,1)
+
+--
+
+p#occurrence_2#components_1 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p#occurrence_2#components_1,2)
+
+--
+
+p#occurrence_2#components_2 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p#occurrence_2#components_2,2)
+
+--
+
+[ SafeIndex(p#occurrence_2,[i]) <= p#occurrence_1 | i : int(0..1) ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[SafeIndex(p#occurrence_2,[0]) <= p#occurrence_1,SafeIndex(p#occurrence_2,[1]) <= p#occurrence_1;int(1..)]
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+SafeIndex(p#occurrence_2,[0])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_1
+
+--
+
+SafeIndex(p#occurrence_2,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_2
+
+--
+
+p#occurrence_2#components_1 <= p#occurrence_1
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(p#occurrence_2#components_1, p#occurrence_1, 0)
+
+--
+
+p#occurrence_2#components_2 <= p#occurrence_1
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(p#occurrence_2#components_2, p#occurrence_1, 0)
+
+--
+
+[ and([SafeIndex(p#occurrence_3,[k]) >= 0,SafeIndex(p#occurrence_3,[k]) <= 2;int(1..)]) | k : int(1..2), k <= p#occurrence_1 ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[(1 <= p#occurrence_1) -> (and([and([SafeIndex(p#occurrence_3,[1]) >= 0,SafeIndex(p#occurrence_3,[1]) <= 2;int(1..)]);int(1..)])),(2 <= p#occurrence_1) -> (and([and([SafeIndex(p#occurrence_3,[2]) >= 0,SafeIndex(p#occurrence_3,[2]) <= 2;int(1..)]);int(1..)]));int(1..)]
+
+--
+
+p#occurrence_3
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_3
+
+--
+
+p#occurrence_3
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_3
+
+--
+
+p#occurrence_3
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_3
+
+--
+
+p#occurrence_3
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_3
+
+--
+
+and([and([SafeIndex(p#occurrence_3,[1]) >= 0,SafeIndex(p#occurrence_3,[1]) <= 2;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([SafeIndex(p#occurrence_3,[1]) >= 0,SafeIndex(p#occurrence_3,[1]) <= 2;int(1..)])
+
+--
+
+and([and([SafeIndex(p#occurrence_3,[2]) >= 0,SafeIndex(p#occurrence_3,[2]) <= 2;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([SafeIndex(p#occurrence_3,[2]) >= 0,SafeIndex(p#occurrence_3,[2]) <= 2;int(1..)])
+
+--
+
+SafeIndex(p#occurrence_3,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_3#components_2
+
+--
+
+SafeIndex(p#occurrence_3,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_3#components_2
+
+--
+
+SafeIndex(p#occurrence_3,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_3#components_1
+
+--
+
+SafeIndex(p#occurrence_3,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_3#components_1
+
+--
+
+(1 <= p#occurrence_1) -> (and([p#occurrence_3#components_1 >= 0,p#occurrence_3#components_1 <= 2;int(1..)]))
+   ~~> flatten_imply ([("Minion", 4200)])
+(__0) -> (and([p#occurrence_3#components_1 >= 0,p#occurrence_3#components_1 <= 2;int(1..)]))
+new variables:
+  findAux __0: bool
+new constraints:
+  __0 =aux 1 <= p#occurrence_1
+
+--
+
+__0 =aux 1 <= p#occurrence_1
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(1 <= p#occurrence_1, __0)
+
+--
+
+(__0) -> (and([p#occurrence_3#components_1 >= 0,p#occurrence_3#components_1 <= 2;int(1..)]))
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(and([p#occurrence_3#components_1 >= 0,p#occurrence_3#components_1 <= 2;int(1..)]), __0)
+
+--
+
+(2 <= p#occurrence_1) -> (and([p#occurrence_3#components_2 >= 0,p#occurrence_3#components_2 <= 2;int(1..)]))
+   ~~> flatten_imply ([("Minion", 4200)])
+(__1) -> (and([p#occurrence_3#components_2 >= 0,p#occurrence_3#components_2 <= 2;int(1..)]))
+new variables:
+  findAux __1: bool
+new constraints:
+  __1 =aux 2 <= p#occurrence_1
+
+--
+
+__1 =aux 2 <= p#occurrence_1
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(2 <= p#occurrence_1, __1)
+
+--
+
+(__1) -> (and([p#occurrence_3#components_2 >= 0,p#occurrence_3#components_2 <= 2;int(1..)]))
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(and([p#occurrence_3#components_2 >= 0,p#occurrence_3#components_2 <= 2;int(1..)]), __1)
+
+--
+
+1 <= p#occurrence_1
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(1, p#occurrence_1, 0)
+
+--
+
+2 <= p#occurrence_1
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(2, p#occurrence_1, 0)
+
+--
+
+p#occurrence_3#components_1 >= 0
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(0, p#occurrence_3#components_1, 0)
+
+--
+
+p#occurrence_3#components_1 <= 2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(p#occurrence_3#components_1, 2, 0)
+
+--
+
+p#occurrence_3#components_2 >= 0
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(0, p#occurrence_3#components_2, 0)
+
+--
+
+p#occurrence_3#components_2 <= 2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(p#occurrence_3#components_2, 2, 0)
+
+--
+
+[ SafeIndex(p#occurrence_3,[k]) = sum([ 1 | j : int(0..1), SafeIndex(p#occurrence_2,[j]) = k ]) | k : int(1..2) ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[SafeIndex(p#occurrence_3,[1]) = sum([product([toInt(SafeIndex(p#occurrence_2,[0]) = 1),1;int(1..)]),product([toInt(SafeIndex(p#occurrence_2,[1]) = 1),1;int(1..)]);int(1..)]),SafeIndex(p#occurrence_3,[2]) = sum([product([toInt(SafeIndex(p#occurrence_2,[0]) = 2),1;int(1..)]),product([toInt(SafeIndex(p#occurrence_2,[1]) = 2),1;int(1..)]);int(1..)]);int(1..)]
+
+--
+
+p#occurrence_3
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_3
+
+--
+
+p#occurrence_3
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_3
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+product([toInt(SafeIndex(p#occurrence_2,[0]) = 1),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(SafeIndex(p#occurrence_2,[0]) = 1);int(1..)])
+
+--
+
+product([toInt(SafeIndex(p#occurrence_2,[1]) = 1),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(SafeIndex(p#occurrence_2,[1]) = 1);int(1..)])
+
+--
+
+product([toInt(SafeIndex(p#occurrence_2,[0]) = 2),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(SafeIndex(p#occurrence_2,[0]) = 2);int(1..)])
+
+--
+
+product([toInt(SafeIndex(p#occurrence_2,[1]) = 2),1;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([toInt(SafeIndex(p#occurrence_2,[1]) = 2);int(1..)])
+
+--
+
+product([toInt(SafeIndex(p#occurrence_2,[0]) = 1);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(SafeIndex(p#occurrence_2,[0]) = 1)
+
+--
+
+product([toInt(SafeIndex(p#occurrence_2,[1]) = 1);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(SafeIndex(p#occurrence_2,[1]) = 1)
+
+--
+
+product([toInt(SafeIndex(p#occurrence_2,[0]) = 2);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(SafeIndex(p#occurrence_2,[0]) = 2)
+
+--
+
+product([toInt(SafeIndex(p#occurrence_2,[1]) = 2);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(SafeIndex(p#occurrence_2,[1]) = 2)
+
+--
+
+SafeIndex(p#occurrence_3,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_3#components_1
+
+--
+
+SafeIndex(p#occurrence_3,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_3#components_2
+
+--
+
+SafeIndex(p#occurrence_2,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_2
+
+--
+
+SafeIndex(p#occurrence_2,[0])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_1
+
+--
+
+SafeIndex(p#occurrence_2,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_2
+
+--
+
+SafeIndex(p#occurrence_2,[0])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_1
+
+--
+
+p#occurrence_3#components_1 = sum([toInt(p#occurrence_2#components_1 = 1),toInt(p#occurrence_2#components_2 = 1);int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([__2, __3], p#occurrence_3#components_1),SumGeq([__2, __3], p#occurrence_3#components_1);int(1..)])
+new variables:
+  findAux __2: int(0..1)
+  findAux __3: int(0..1)
+new constraints:
+  __2 =aux toInt(p#occurrence_2#components_1 = 1)
+  __3 =aux toInt(p#occurrence_2#components_2 = 1)
+
+--
+
+and([and([SumLeq([__2, __3], p#occurrence_3#components_1),SumGeq([__2, __3], p#occurrence_3#components_1);int(1..)]),p#occurrence_3#components_2 = sum([toInt(p#occurrence_2#components_1 = 2),toInt(p#occurrence_2#components_2 = 2);int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([SumLeq([__2, __3], p#occurrence_3#components_1),SumGeq([__2, __3], p#occurrence_3#components_1),p#occurrence_3#components_2 = sum([toInt(p#occurrence_2#components_1 = 2),toInt(p#occurrence_2#components_2 = 2);int(1..)]);int(1..)])
+
+--
+
+p#occurrence_3#components_2 = sum([toInt(p#occurrence_2#components_1 = 2),toInt(p#occurrence_2#components_2 = 2);int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([__4, __5], p#occurrence_3#components_2),SumGeq([__4, __5], p#occurrence_3#components_2);int(1..)])
+new variables:
+  findAux __4: int(0..1)
+  findAux __5: int(0..1)
+new constraints:
+  __4 =aux toInt(p#occurrence_2#components_1 = 2)
+  __5 =aux toInt(p#occurrence_2#components_2 = 2)
+
+--
+
+and([SumLeq([__2, __3], p#occurrence_3#components_1),SumGeq([__2, __3], p#occurrence_3#components_1),and([SumLeq([__4, __5], p#occurrence_3#components_2),SumGeq([__4, __5], p#occurrence_3#components_2);int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([SumLeq([__2, __3], p#occurrence_3#components_1),SumGeq([__2, __3], p#occurrence_3#components_1),SumLeq([__4, __5], p#occurrence_3#components_2),SumGeq([__4, __5], p#occurrence_3#components_2);int(1..)])
+
+--
+
+p#occurrence_2#components_2 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p#occurrence_2#components_2,1)
+
+--
+
+p#occurrence_2#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p#occurrence_2#components_1,1)
+
+--
+
+p#occurrence_2#components_2 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p#occurrence_2#components_2,2)
+
+--
+
+p#occurrence_2#components_1 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p#occurrence_2#components_1,2)
+
+--
+
+toInt(WatchedLiteral(p#occurrence_2#components_2,1))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__6)
+new variables:
+  findAux __6: bool
+new constraints:
+  __6 =aux WatchedLiteral(p#occurrence_2#components_2,1)
+
+--
+
+__6 =aux WatchedLiteral(p#occurrence_2#components_2,1)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(WatchedLiteral(p#occurrence_2#components_2,1), __6)
+
+--
+
+toInt(WatchedLiteral(p#occurrence_2#components_2,2))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__7)
+new variables:
+  findAux __7: bool
+new constraints:
+  __7 =aux WatchedLiteral(p#occurrence_2#components_2,2)
+
+--
+
+__7 =aux WatchedLiteral(p#occurrence_2#components_2,2)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(WatchedLiteral(p#occurrence_2#components_2,2), __7)
+
+--
+
+toInt(WatchedLiteral(p#occurrence_2#components_1,1))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__8)
+new variables:
+  findAux __8: bool
+new constraints:
+  __8 =aux WatchedLiteral(p#occurrence_2#components_1,1)
+
+--
+
+__8 =aux WatchedLiteral(p#occurrence_2#components_1,1)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(WatchedLiteral(p#occurrence_2#components_1,1), __8)
+
+--
+
+toInt(WatchedLiteral(p#occurrence_2#components_1,2))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__9)
+new variables:
+  findAux __9: bool
+new constraints:
+  __9 =aux WatchedLiteral(p#occurrence_2#components_1,2)
+
+--
+
+__9 =aux WatchedLiteral(p#occurrence_2#components_1,2)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(WatchedLiteral(p#occurrence_2#components_1,2), __9)
+
+--
+
+[ or([ SafeIndex(p#occurrence_2,[j]) = k | j : int(0..1) ]) | k : int(1..2), k <= p#occurrence_1 ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[(1 <= p#occurrence_1) -> (and([or([SafeIndex(p#occurrence_2,[0]) = 1,SafeIndex(p#occurrence_2,[1]) = 1;int(1..)]);int(1..)])),(2 <= p#occurrence_1) -> (and([or([SafeIndex(p#occurrence_2,[0]) = 2,SafeIndex(p#occurrence_2,[1]) = 2;int(1..)]);int(1..)]));int(1..)]
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+and([or([SafeIndex(p#occurrence_2,[0]) = 1,SafeIndex(p#occurrence_2,[1]) = 1;int(1..)]);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+or([SafeIndex(p#occurrence_2,[0]) = 1,SafeIndex(p#occurrence_2,[1]) = 1;int(1..)])
+
+--
+
+and([or([SafeIndex(p#occurrence_2,[0]) = 2,SafeIndex(p#occurrence_2,[1]) = 2;int(1..)]);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+or([SafeIndex(p#occurrence_2,[0]) = 2,SafeIndex(p#occurrence_2,[1]) = 2;int(1..)])
+
+--
+
+SafeIndex(p#occurrence_2,[0])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_1
+
+--
+
+SafeIndex(p#occurrence_2,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_2
+
+--
+
+SafeIndex(p#occurrence_2,[0])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_1
+
+--
+
+SafeIndex(p#occurrence_2,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_2
+
+--
+
+p#occurrence_2#components_1 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p#occurrence_2#components_1,2)
+
+--
+
+p#occurrence_2#components_2 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p#occurrence_2#components_2,2)
+
+--
+
+p#occurrence_2#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p#occurrence_2#components_1,1)
+
+--
+
+p#occurrence_2#components_2 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p#occurrence_2#components_2,1)
+
+--
+
+(1 <= p#occurrence_1) -> (or([WatchedLiteral(p#occurrence_2#components_1,1),WatchedLiteral(p#occurrence_2#components_2,1);int(1..)]))
+   ~~> flatten_imply ([("Minion", 4200)])
+(__10) -> (or([WatchedLiteral(p#occurrence_2#components_1,1),WatchedLiteral(p#occurrence_2#components_2,1);int(1..)]))
+new variables:
+  findAux __10: bool
+new constraints:
+  __10 =aux 1 <= p#occurrence_1
+
+--
+
+__10 =aux 1 <= p#occurrence_1
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(1 <= p#occurrence_1, __10)
+
+--
+
+(__10) -> (or([WatchedLiteral(p#occurrence_2#components_1,1),WatchedLiteral(p#occurrence_2#components_2,1);int(1..)]))
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(or([WatchedLiteral(p#occurrence_2#components_1,1),WatchedLiteral(p#occurrence_2#components_2,1);int(1..)]), __10)
+
+--
+
+(2 <= p#occurrence_1) -> (or([WatchedLiteral(p#occurrence_2#components_1,2),WatchedLiteral(p#occurrence_2#components_2,2);int(1..)]))
+   ~~> flatten_imply ([("Minion", 4200)])
+(__11) -> (or([WatchedLiteral(p#occurrence_2#components_1,2),WatchedLiteral(p#occurrence_2#components_2,2);int(1..)]))
+new variables:
+  findAux __11: bool
+new constraints:
+  __11 =aux 2 <= p#occurrence_1
+
+--
+
+__11 =aux 2 <= p#occurrence_1
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(2 <= p#occurrence_1, __11)
+
+--
+
+(__11) -> (or([WatchedLiteral(p#occurrence_2#components_1,2),WatchedLiteral(p#occurrence_2#components_2,2);int(1..)]))
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(or([WatchedLiteral(p#occurrence_2#components_1,2),WatchedLiteral(p#occurrence_2#components_2,2);int(1..)]), __11)
+
+--
+
+1 <= p#occurrence_1
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(1, p#occurrence_1, 0)
+
+--
+
+2 <= p#occurrence_1
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(2, p#occurrence_1, 0)
+
+--
+
+[ (SafeIndex(p#occurrence_2,[i]) > 1) -> (or([ SafeIndex(p#occurrence_2,[j]) = (SafeIndex(p#occurrence_2,[i]) - 1) | j : int(0..1), j < i ])) | i : int(0..1) ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[!(SafeIndex(p#occurrence_2,[0]) > 1),(SafeIndex(p#occurrence_2,[1]) > 1) -> (or([SafeIndex(p#occurrence_2,[0]) = (SafeIndex(p#occurrence_2,[1]) - 1);int(1..)]));int(1..)]
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+p#occurrence_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+p#occurrence_2
+
+--
+
+or([SafeIndex(p#occurrence_2,[0]) = (SafeIndex(p#occurrence_2,[1]) - 1);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+SafeIndex(p#occurrence_2,[0]) = (SafeIndex(p#occurrence_2,[1]) - 1)
+
+--
+
+SafeIndex(p#occurrence_2,[0]) > 1
+   ~~> gt_to_geq ([("Minion", 8400)])
+sum([SafeIndex(p#occurrence_2,[0]),-1;int(1..)]) >= 1
+
+--
+
+SafeIndex(p#occurrence_2,[1]) > 1
+   ~~> gt_to_geq ([("Minion", 8400)])
+sum([SafeIndex(p#occurrence_2,[1]),-1;int(1..)]) >= 1
+
+--
+
+(SafeIndex(p#occurrence_2,[1]) - 1)
+   ~~> minus_to_sum ([("Base", 8400)])
+sum([SafeIndex(p#occurrence_2,[1]),-(1);int(1..)])
+
+--
+
+SafeIndex(p#occurrence_2,[0])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_1
+
+--
+
+SafeIndex(p#occurrence_2,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_2
+
+--
+
+SafeIndex(p#occurrence_2,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_2
+
+--
+
+SafeIndex(p#occurrence_2,[0])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+p#occurrence_2#components_1
+
+--
+
+sum([p#occurrence_2#components_2,-1;int(1..)]) >= 1
+   ~~> y_plus_k_geq_x_to_ineq ([("Minion", 4800)])
+Ineq(1, p#occurrence_2#components_2, -1)
+
+--
+
+sum([p#occurrence_2#components_1,-1;int(1..)]) >= 1
+   ~~> y_plus_k_geq_x_to_ineq ([("Minion", 4800)])
+Ineq(1, p#occurrence_2#components_1, -1)
+
+--
+
+p#occurrence_2#components_1 = sum([p#occurrence_2#components_2,-1;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([-1, p#occurrence_2#components_2], p#occurrence_2#components_1),SumGeq([-1, p#occurrence_2#components_2], p#occurrence_2#components_1);int(1..)])
+
+--
+
+!(Ineq(1, p#occurrence_2#components_1, -1))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__12)
+new variables:
+  findAux __12: bool
+new constraints:
+  __12 =aux Ineq(1, p#occurrence_2#components_1, -1)
+
+--
+
+__12 =aux Ineq(1, p#occurrence_2#components_1, -1)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(Ineq(1, p#occurrence_2#components_1, -1), __12)
+
+--
+
+(Ineq(1, p#occurrence_2#components_2, -1)) -> (and([SumLeq([-1, p#occurrence_2#components_2], p#occurrence_2#components_1),SumGeq([-1, p#occurrence_2#components_2], p#occurrence_2#components_1);int(1..)]))
+   ~~> flatten_imply ([("Minion", 4200)])
+(__13) -> (and([SumLeq([-1, p#occurrence_2#components_2], p#occurrence_2#components_1),SumGeq([-1, p#occurrence_2#components_2], p#occurrence_2#components_1);int(1..)]))
+new variables:
+  findAux __13: bool
+new constraints:
+  __13 =aux Ineq(1, p#occurrence_2#components_2, -1)
+
+--
+
+__13 =aux Ineq(1, p#occurrence_2#components_2, -1)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(Ineq(1, p#occurrence_2#components_2, -1), __13)
+
+--
+
+(__13) -> (and([SumLeq([-1, p#occurrence_2#components_2], p#occurrence_2#components_1),SumGeq([-1, p#occurrence_2#components_2], p#occurrence_2#components_1);int(1..)]))
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(and([SumLeq([-1, p#occurrence_2#components_2], p#occurrence_2#components_1),SumGeq([-1, p#occurrence_2#components_2], p#occurrence_2#components_1);int(1..)]), __13)
+
+--
+
+!(__12)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__12,false)
+
+--
+
+Final model:
+
+find p: partition (representation occurrence) from int(0..1)
+find n: int(1..2)
+find b: bool
+find p#occurrence_1: int(0..2)
+find p#occurrence_2: matrix indexed by [int(0..1)] of int(1..2)
+find p#occurrence_3: matrix indexed by [int(1..2)] of int(0..2)
+find p#occurrence_2#components_1: int(1..2)
+find p#occurrence_2#components_2: int(1..2)
+find p#occurrence_3#components_1: int(0..2)
+find p#occurrence_3#components_2: int(0..2)
+findAux __0: bool
+findAux __1: bool
+findAux __2: int(0..1)
+findAux __3: int(0..1)
+findAux __4: int(0..1)
+findAux __5: int(0..1)
+findAux __6: bool
+findAux __7: bool
+findAux __8: bool
+findAux __9: bool
+findAux __10: bool
+findAux __11: bool
+findAux __12: bool
+findAux __13: bool
+
+such that
+
+n = p#occurrence_1,
+Reify(or([and([Reify(WatchedLiteral(p#occurrence_2#components_1,1), true),Reify(WatchedLiteral(p#occurrence_2#components_2,1), false);int(1..)]),and([Reify(WatchedLiteral(p#occurrence_2#components_1,2), true),Reify(WatchedLiteral(p#occurrence_2#components_2,2), false);int(1..)]);int(1..)]), b),
+and([Ineq(p#occurrence_2#components_1, p#occurrence_1, 0),Ineq(p#occurrence_2#components_2, p#occurrence_1, 0);int(1..)]),
+and([ReifyImply(or([WatchedLiteral(p#occurrence_2#components_1,1),WatchedLiteral(p#occurrence_2#components_2,1);int(1..)]), __10),ReifyImply(or([WatchedLiteral(p#occurrence_2#components_1,2),WatchedLiteral(p#occurrence_2#components_2,2);int(1..)]), __11);int(1..)]),
+and([SumLeq([__2, __3], p#occurrence_3#components_1),SumGeq([__2, __3], p#occurrence_3#components_1),SumLeq([__4, __5], p#occurrence_3#components_2),SumGeq([__4, __5], p#occurrence_3#components_2);int(1..)]),
+and([ReifyImply(and([Ineq(0, p#occurrence_3#components_1, 0),Ineq(p#occurrence_3#components_1, 2, 0);int(1..)]), __0),ReifyImply(and([Ineq(0, p#occurrence_3#components_2, 0),Ineq(p#occurrence_3#components_2, 2, 0);int(1..)]), __1);int(1..)]),
+and([WatchedLiteral(__12,false),ReifyImply(and([SumLeq([-1, p#occurrence_2#components_2], p#occurrence_2#components_1),SumGeq([-1, p#occurrence_2#components_2], p#occurrence_2#components_1);int(1..)]), __13);int(1..)]),
+Reify(Ineq(1, p#occurrence_1, 0), __0),
+Reify(Ineq(2, p#occurrence_1, 0), __1),
+__2 =aux toInt(__8),
+__3 =aux toInt(__6),
+__4 =aux toInt(__9),
+__5 =aux toInt(__7),
+Reify(WatchedLiteral(p#occurrence_2#components_2,1), __6),
+Reify(WatchedLiteral(p#occurrence_2#components_2,2), __7),
+Reify(WatchedLiteral(p#occurrence_2#components_1,1), __8),
+Reify(WatchedLiteral(p#occurrence_2#components_1,2), __9),
+Reify(Ineq(1, p#occurrence_1, 0), __10),
+Reify(Ineq(2, p#occurrence_1, 0), __11),
+Reify(Ineq(1, p#occurrence_2#components_1, -1), __12),
+Reify(Ineq(1, p#occurrence_2#components_2, -1), __13)
+
