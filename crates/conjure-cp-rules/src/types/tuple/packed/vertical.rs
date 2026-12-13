@@ -1,7 +1,7 @@
 use super::TuplePacked;
 use crate::guard;
 use crate::shared::utils::{
-    as_cmp_or_lex_op, as_eq_or_neq, collect_cmp_exprs, collect_eq_or_neq, eq_or_neq,
+    as_eq_or_neq, as_ordering_op, collect_cmp_exprs, collect_eq_or_neq, eq_or_neq,
     tuple_expr_entries, unpack_literal_digit,
 };
 use crate::types::tuple::TupleComponents;
@@ -112,8 +112,7 @@ fn tuple_packed_var_eq_lit(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 )]
 fn tuple_packed_var_cmp_var(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
-        as_eq_or_neq(expr).is_err() &&
-        let Some((lhs, rhs)) = as_cmp_or_lex_op(expr)               &&
+        let Some((lhs, rhs)) = as_ordering_op(expr)               &&
         let Some(lhs_re) = comparison_reference(lhs.as_ref())       &&
         let Some(rhs_re) = comparison_reference(rhs.as_ref())       &&
         let Some(lp) = lhs_re.get_repr_as::<TuplePacked>()          &&
@@ -145,8 +144,7 @@ fn tuple_packed_var_cmp_var(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 )]
 fn tuple_packed_var_cmp_lit(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
-        as_eq_or_neq(expr).is_err() &&
-        let Some((lhs, rhs)) = as_cmp_or_lex_op(expr)               &&
+        let Some((lhs, rhs)) = as_ordering_op(expr)               &&
         let Expr::Atomic(_, Atom::Reference(lhs_re)) = lhs.as_ref() &&
         let Some(repr) = lhs_re.get_repr_as::<TuplePacked>()        &&
         let Some(rhs_ents) = tuple_expr_entries(&rhs)
@@ -193,7 +191,7 @@ fn tuple_packed_index_lit(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     }
 }
 
-/// Channeling constraint between TupleComponents and TuplePacked for the same variable.
+/// Compare component and packed tuples, including two views of the same variable.
 /// Handles equalities of the form `x#TupleComponents = x#TuplePacked` (or reversed).
 /// ```plain
 /// x#TupleComponents = x#TuplePacked
@@ -297,13 +295,11 @@ fn encode_entries(repr: &PackedState<'_>, entries: &[Expr]) -> Result<Expr, Appl
 
 type PackedState<'a> = MappedRwLockReadGuard<'a, <TuplePacked as ReprRule>::DeclLevel>;
 type ComponentsState<'a> = MappedRwLockReadGuard<'a, <TupleComponents as ReprRule>::DeclLevel>;
+/// Match one packed and one component view of compatible arity.
 fn as_channeling_pair<'a>(
     lhs: &'a Reference,
     rhs: &'a Reference,
 ) -> Option<(PackedState<'a>, ComponentsState<'a>)> {
-    if lhs.ptr != rhs.ptr {
-        return None;
-    }
     let packed = match (
         lhs.get_repr_as::<TuplePacked>(),
         rhs.get_repr_as::<TuplePacked>(),
@@ -320,7 +316,7 @@ fn as_channeling_pair<'a>(
         (None, Some(rhs)) => rhs,
         _ => return None,
     };
-    Some((packed, atom))
+    (packed.values.len() == atom.elems.len()).then_some((packed, atom))
 }
 
 #[cfg(test)]

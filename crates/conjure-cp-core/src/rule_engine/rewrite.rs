@@ -1787,6 +1787,65 @@ fn model_needs_abstract_repr_rules(model: &Model) -> bool {
     })
 }
 
+/// Give computed search keys a variable without restricting the visible solutions.
+/// `branching on [x[i]] ~~> branching on [k]` where `k = catchUndef(x[i], default)`.
+fn lower_branching(model: &mut Model) -> Result<(), RewriteError> {
+    use crate::ast::{GroundDomain, Moo, Reference};
+    let Some(items) = model.branching.take() else {
+        return Ok(());
+    };
+    let mut order = Vec::with_capacity(items.len());
+    for item in items {
+        let value = match item {
+            Expr::Atomic(_, Atom::Reference(reference)) => reference.resolve()?.into_expression(),
+            _ => item,
+        };
+        if matches!(&value, Expr::Atomic(_, Atom::Reference(r)) if r.ptr().as_find().is_some()) {
+            order.push(value);
+            continue;
+        }
+        let unavailable = || RewriteError::BranchingDomainUnavailable(value.to_string());
+        let domain = value
+            .domain_of()
+            .and_then(|d| d.resolve().ok())
+            .ok_or_else(unavailable)?;
+        // A key with no defined value cannot distinguish any two assignments.
+        if matches!(domain.as_ref(), GroundDomain::Empty(_)) {
+            continue;
+        }
+        if !matches!(
+            domain.as_ref(),
+            GroundDomain::Int(..)
+                | GroundDomain::Bool
+                | GroundDomain::EnumeratedType(..)
+                | GroundDomain::UnnamedType(..)
+        ) || !domain.is_finite()
+        {
+            return Err(unavailable());
+        }
+        let default = domain
+            .values()
+            .ok()
+            .and_then(|mut values| values.next())
+            .ok_or_else(unavailable)?;
+        let key = model.symbols_mut().gen_find_auxiliary(&domain.into());
+        let item: Expr = Reference::new(key).into();
+        let rhs = if value.is_safe_resolving_lettings() {
+            value
+        } else {
+            Expr::CatchUndef(Metadata::new(), Moo::new(value), Moo::new(default.into()))
+        };
+        model.add_constraint(Expr::Eq(
+            Metadata::new(),
+            Moo::new(item.clone()),
+            Moo::new(rhs),
+        ));
+        order.push(item);
+    }
+    model.branching = Some(order);
+    Ok(())
+}
+
 /// Rewrites a model by applying rules in priority order, trying enclosing expressions before their
 /// descendants at each priority.
 pub fn rewrite_model<'a>(
@@ -1857,6 +1916,9 @@ pub fn rewrite_model<'a>(
         ));
     }
     tighten_domains_from_constraints(&mut model);
+    if rule_sets.iter().any(|rules| rules.name == "Minion") {
+        lower_branching(&mut model)?;
+    }
     let mut rewriter_stats = RewriterStats::new();
     rewriter_stats.is_optimisation_enabled = Some(!config.is_baseline());
     let mut dirty_trace = DirtyTrace::from_env();

@@ -30,6 +30,7 @@ module.exports = grammar ({
       ),
       field("where_statement", $.where_statement),
       field("letting_statement", $.letting_statement),
+      field("branching_statement", $.branching_statement),
       field("objective_statement", $.objective_statement),
       field("dominance_relation", $.dominance_relation),
     )),
@@ -46,6 +47,10 @@ module.exports = grammar ({
       field("atom", $.atom),
       field("comparison_expr", $.comparison_expr),
       field("arithmetic_expr", $.arithmetic_expr)
+    ),
+
+    branching_statement: $ => seq(
+      "branching on", "[", optional(commaSep1($._constraint_expression)), "]"
     ),
 
     where_statement: $ => seq(

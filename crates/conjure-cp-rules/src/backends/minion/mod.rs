@@ -41,16 +41,21 @@ register_rule_set!("Minion", ("Base"), |f: &SolverFamily| {
     matches!(f, SolverFamily::Minion)
 });
 
-/// Expose named formulae before deciding which operand can be the reification variable.
+/// Expose named Boolean formulae before Minion treats a reference as a variable.
 /// `letting a be (x = 0); y = a ~~> y = (x = 0)` for Boolean equality.
-#[register_rule("Minion", 10050, [Eq, Neq, Iff])]
+/// `letting a be m[i]; toInt(a) ~~> toInt(m[i])` for a Boolean matrix.
+#[register_rule("Minion", 10050, [Eq, Neq, Iff, ToInt / Atomic])]
 fn expose_boolean_operands(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    let (Expr::Eq(_, lhs, rhs) | Expr::Neq(_, lhs, rhs) | Expr::Iff(_, lhs, rhs)) = expr else {
-        return Err(RuleNotApplicable);
-    };
     let formula = |operand: &Expr| match operand {
         Expr::Atomic(_, Atom::Reference(reference)) => reference.boolean_formula_letting_body(),
         _ => None,
+    };
+    if let Expr::ToInt(meta, input) = expr {
+        let body = formula(input).ok_or(RuleNotApplicable)?;
+        return Ok(RuleEffect::pure(Expr::ToInt(meta.clone(), Moo::new(body))));
+    }
+    let (Expr::Eq(_, lhs, rhs) | Expr::Neq(_, lhs, rhs) | Expr::Iff(_, lhs, rhs)) = expr else {
+        return Err(RuleNotApplicable);
     };
     let left = formula(lhs);
     let right = formula(rhs);
@@ -1677,74 +1682,14 @@ fn unwrap_flatten_in_global_cardinality(expr: &Expr, _: &SymbolTable) -> Applica
     }
 }
 
-/// Lowers `allDifferentExcept` to Minion's `gccweak`, matching Savile Row.
+/// `allDifferentExcept(xs, e) ~~> and([v = e \/ count[v] <= 1 | v <- values])`.
+/// A separate gccweak defines each occurrence count, including beneath reification.
 #[register_rule("Minion", 4100, [AllDifferentExcept])]
 fn alldifferent_except_to_gccweak(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::AllDifferentExcept(_, matrix, except) = expr else {
         return Err(RuleNotApplicable);
     };
-
-    let es = (**matrix).clone().into_list().ok_or(RuleNotApplicable)?;
-    if es.is_empty() {
-        return Err(RuleNotApplicable);
-    }
-
-    let Lit::Int(except_val) = eval_constant(except.as_ref()).ok_or(RuleNotApplicable)? else {
-        return Err(RuleNotApplicable);
-    };
-
-    let domain = es[0]
-        .domain_of()
-        .ok_or(RuleNotApplicable)?
-        .resolve()
-        .map_err(|_| RuleNotApplicable)?;
-    let GroundDomain::Int(_, _) = domain.as_ref() else {
-        return Err(RuleNotApplicable);
-    };
-    let values: Vec<i32> = domain
-        .values()
-        .map_err(|_| RuleNotApplicable)?
-        .filter_map(|v| match v {
-            Lit::Int(i) if i != except_val => Some(i),
-            _ => None,
-        })
-        .collect();
-
-    let mut symbols = symbols.clone();
-    let mut count_exprs = vec![];
-    for _ in &values {
-        let decl = symbols.gen_find_auxiliary(&Domain::bool());
-        count_exprs.push(Expr::Atomic(
-            Metadata::new(),
-            Atom::Reference(Reference::new(decl)),
-        ));
-    }
-
-    let value_exprs = values
-        .iter()
-        .map(|v| Expr::Atomic(Metadata::new(), Atom::Literal(Lit::Int(*v))))
-        .collect_vec();
-
-    Ok(RuleEffect::new(
-        Expr::MinionGccWeak(
-            Metadata::new(),
-            Moo::new(into_matrix_expr![es]),
-            Moo::new(into_matrix_expr![value_exprs]),
-            Moo::new(into_matrix_expr![count_exprs]),
-        ),
-        vec![],
-        symbols,
-    ))
-}
-
-/// A variable exception uses defined occurrence counts, even beneath reification.
-#[register_rule("Minion", 4100, [AllDifferentExcept])]
-fn alldifferent_variable_except(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
-    let Expr::AllDifferentExcept(_, matrix, except) = expr else {
-        return Err(RuleNotApplicable);
-    };
-    if eval_constant(except).is_some() || !except.domain_of().is_some_and(|domain| domain.is_int())
-    {
+    if !except.domain_of().is_some_and(|domain| domain.is_int()) {
         return Err(RuleNotApplicable);
     }
     let inputs = matrix.unwrap_list_cow().ok_or(RuleNotApplicable)?;
@@ -1933,9 +1878,7 @@ fn introduce_index_of_from_aux_decl(expr: &Expr, _: &SymbolTable) -> Application
         return Err(RuleNotApplicable);
     };
 
-    let value_expr = (**value).clone();
-    let value_atom: Atom = value_expr.clone().try_into().or(Err(RuleNotApplicable))?;
-
+    let value_expr = value.as_ref();
     let matrix_elems = (**matrix)
         .clone()
         .unwrap_matrix_unchecked()
@@ -1950,36 +1893,21 @@ fn introduce_index_of_from_aux_decl(expr: &Expr, _: &SymbolTable) -> Application
             atom_list.push(elem);
         }
 
-        // Neither Minion's native `element` constraint nor its `table` fallback (both used
-        // below) can take a compound (e.g. tuple) value as a list entry -- both need a plain
-        // int/bool atom per position. When the search list holds compound literals (as
-        // `FunctionAsRelation`/`FunctionExplicit`'s own `image()` rules build for a compound
-        // function domain), fall back to an explicit per-candidate lookup instead: `reference`
-        // (the position) is pinned by a disjunction trying each candidate position, guarded by
-        // `value_expr` equalling that candidate's own literal -- the same "compare against each
-        // candidate" shape `RelationPacked::tuple_membership_expr` and the tuple-literal equality
-        // rules (`types::tuple::horizontal::tuple_literal_eq_literal`) already use for compound
-        // values elsewhere, just built directly here since this list is always fully literal.
-        if let Some(lookup) = compound_index_of_lookup(&atom_list, &value_expr, reference) {
+        // Compound keys need ordinary Essence equalities, even when the argument
+        // itself is a tuple expression rather than a single variable.
+        if let Some(lookup) = compound_index_of_lookup(&atom_list, value_expr, reference) {
             return Ok(RuleEffect::pure(lookup));
         }
+        let Expr::Atomic(_, value_atom) = value_expr else {
+            return Err(RuleNotApplicable);
+        };
 
-        // Use table only if the search value can be out of bounds; otherwise element_one.
         if let Some(search_values) = literal_matrix_int_values(&atom_list)
-            && index_of_value_may_be_outside_matrix(&value_expr, &search_values)
+            && index_of_value_may_be_outside_matrix(value_expr, &search_values)
         {
-            if let Ok(atom_list) = indexed_index_of_inverse_lookup(matrix.as_ref(), &value_expr) {
-                return Ok(RuleEffect::pure(Expr::MinionElementOne(
-                    Metadata::new(),
-                    atom_list,
-                    Moo::new(Atom::Reference(reference.clone())),
-                    Moo::new(value_atom),
-                )));
-            }
-
-            let rows = index_of_table_rows(&value_expr, &search_values)?;
+            let rows = index_of_table_rows(value_expr, &search_values)?;
             let tuple = into_matrix_expr![vec![
-                value_expr,
+                value_expr.clone(),
                 Expr::Atomic(Metadata::new(), Atom::Reference(reference.clone()),),
             ]];
 
@@ -1998,34 +1926,26 @@ fn introduce_index_of_from_aux_decl(expr: &Expr, _: &SymbolTable) -> Application
             Metadata::new(),
             atom_list,
             Moo::new(Atom::Reference(reference.clone())),
-            Moo::new(value_atom),
+            Moo::new(value_atom.clone()),
         )));
     }
 
-    let atom_list = indexed_index_of_inverse_lookup(matrix.as_ref(), &value_expr)?;
+    let Expr::Atomic(_, value_atom) = value_expr else {
+        return Err(RuleNotApplicable);
+    };
+    let atom_list = indexed_index_of_inverse_lookup(matrix.as_ref(), value_expr)?;
 
     Ok(RuleEffect::pure(Expr::MinionElementOne(
         Metadata::new(),
         atom_list,
-        Moo::new(value_atom),
+        Moo::new(value_atom.clone()),
         Moo::new(Atom::Reference(reference.clone())),
     )))
 }
 
-/// `indexOf([e1,...,en], value) = reference` where at least one `ei` is a *compound* literal
-/// (a matrix of plain int/bool literals is left to the native `element`/`table` lowering, which
-/// already handles it): `reference` is pinned to the one-based position `i` such that `value`
-/// equals `ei`, expressed directly as a disjunction over positions rather than through any
-/// Minion-specific "list of atoms" primitive, since a compound element has no single atom to put
-/// in such a list. `value`'s own equality against a compound literal is resolved by the ordinary
-/// tuple-literal-equality machinery once this reaches the general rule engine again (this rule
-/// only ever fires after the whole model has already been rewritten down to the `Minion`
-/// ruleset's own passes, but the `Eq`/`In` nodes built here are still plain AST nodes, not
-/// Minion-specific ones, so earlier "Base"/"ReprGeneral" rules such as
-/// `types::tuple::horizontal::tuple_literal_eq_literal` still apply to them on the next pass).
-///
-/// Returns `None` (not an error) when every element is already scalar, so the caller falls
-/// through to the existing, more efficient native-constraint paths unchanged.
+/// Compare compound keys by equality. The image guard tests membership, so position
+/// one can stand for both the first key and an absent argument.
+/// `indexOf([a,b], x) = p ~~> (x = b /\ p = 2) \/ (x != b /\ p = 1)`.
 fn compound_index_of_lookup(
     atom_list: &[Atom],
     value_expr: &Expr,
@@ -2043,27 +1963,36 @@ fn compound_index_of_lookup(
         .collect::<Option<_>>()?;
 
     let reference_expr = Expr::Atomic(Metadata::new(), Atom::Reference(reference.clone()));
-    let choices: Vec<Expr> = literals
-        .into_iter()
-        .enumerate()
-        .map(|(zero_based_index, lit)| {
-            let position = zero_based_index as i32 + 1;
-            let matches_value = Expr::Eq(
-                Metadata::new(),
-                Moo::new(value_expr.clone()),
-                Moo::new(Expr::Atomic(Metadata::new(), Atom::Literal(lit.clone()))),
-            );
-            let pins_position = Expr::Eq(
-                Metadata::new(),
-                Moo::new(reference_expr.clone()),
-                Moo::new(position.into()),
-            );
-            Expr::And(
-                Metadata::new(),
-                Moo::new(matrix_expr![matches_value, pins_position]),
-            )
-        })
-        .collect();
+    let mut choices = Vec::with_capacity(literals.len());
+    let mut matches = Vec::new();
+    for (index, lit) in literals.into_iter().enumerate().skip(1) {
+        let candidate = Expr::Eq(
+            Metadata::new(),
+            Moo::new(value_expr.clone()),
+            Moo::new(Expr::from(lit.clone())),
+        );
+        matches.push(candidate.clone());
+        let position = Expr::Eq(
+            Metadata::new(),
+            Moo::new(reference_expr.clone()),
+            Moo::new(Expr::from(i32::try_from(index + 1).ok()?)),
+        );
+        choices.push(Expr::And(
+            Metadata::new(),
+            Moo::new(matrix_expr![candidate, position]),
+        ));
+    }
+    let first = Expr::Eq(
+        Metadata::new(),
+        Moo::new(reference_expr),
+        Moo::new(Expr::from(1)),
+    );
+    let other = Expr::Or(Metadata::new(), Moo::new(into_matrix_expr![matches]));
+    let absent = Expr::Not(Metadata::new(), Moo::new(other));
+    choices.push(Expr::And(
+        Metadata::new(),
+        Moo::new(matrix_expr![absent, first]),
+    ));
 
     Some(Expr::Or(
         Metadata::new(),
@@ -2261,6 +2190,8 @@ fn index_of_value_may_be_outside_matrix(value_expr: &Expr, search_values: &[i32]
         .any(|value| !search_values.contains(value))
 }
 
+/// Keep the position inside the values matrix for an absent key. The image rule
+/// checks membership independently, so the first position is safe padding.
 fn index_of_table_rows(value_expr: &Expr, search_values: &[i32]) -> Result<Expr, ApplicationError> {
     let value_domain = value_expr
         .domain_of()
@@ -2268,7 +2199,6 @@ fn index_of_table_rows(value_expr: &Expr, search_values: &[i32]) -> Result<Expr,
         .resolve()
         .map_err(|_| RuleNotApplicable)?;
     let value_values = value_domain.values_i32().map_err(|_| RuleNotApplicable)?;
-    let sentinel = i32::try_from(search_values.len()).map_err(|_| RuleNotApplicable)? + 1;
     let value_to_index: HashMap<i32, i32> = search_values
         .iter()
         .enumerate()
@@ -2278,7 +2208,7 @@ fn index_of_table_rows(value_expr: &Expr, search_values: &[i32]) -> Result<Expr,
     let rows = value_values
         .into_iter()
         .map(|value| {
-            let index = value_to_index.get(&value).copied().unwrap_or(sentinel);
+            let index = value_to_index.get(&value).copied().unwrap_or(1);
             into_matrix_expr![vec![
                 Expr::Atomic(Metadata::new(), Lit::Int(value).into()),
                 Expr::Atomic(Metadata::new(), Lit::Int(index).into()),
@@ -2690,6 +2620,10 @@ fn introduce_wininterval_set_from_indomain(expr: &Expr, _: &SymbolTable) -> Appl
 ///
 /// 1. the subject is a list literal
 /// 2. the subject is one dimensional
+///
+/// For compound elements use equality on the represented values instead.
+/// `v = [a,b][i] ~~> (i = 1 -> v = a) /\ (i = 2 -> v = b)`
+/// once the index has been mapped into range.
 #[register_rule(
     "Minion",
     4400,
@@ -2798,6 +2732,29 @@ fn introduce_element_from_index(expr: &Expr, symtab: &SymbolTable) -> Applicatio
         flatten_expression_to_atom(position, &mut symtab, &mut top_level_exprs)?
     };
 
+    if matches!(
+        Expr::from(equalto.clone()).try_return_type(),
+        Some(ReturnType::Tuple(_) | ReturnType::Record(_) | ReturnType::Variant(_))
+    ) {
+        let result = Moo::new(Expr::from(equalto));
+        let position = Moo::new(Expr::from(index));
+        let mut cases = Vec::with_capacity(list.len());
+        for (i, entry) in (1_i32..).zip(list) {
+            let selected = Expr::Eq(Metadata::new(), position.clone(), Moo::new(i.into()));
+            let value = Expr::Eq(Metadata::new(), result.clone(), Moo::new(entry));
+            cases.push(Expr::Imply(
+                Metadata::new(),
+                Moo::new(selected),
+                Moo::new(value),
+            ));
+        }
+        return Ok(RuleEffect::new(
+            Expr::And(Metadata::new(), Moo::new(into_matrix_expr![cases])),
+            top_level_exprs,
+            symtab,
+        ));
+    }
+
     let mut atom_list = vec![];
 
     for elem in list {
@@ -2880,23 +2837,29 @@ fn flatten_imply(expr: &Expr, _symbols: &SymbolTable) -> ApplicationResult {
     .ok_or(RuleNotApplicable)
 }
 
-#[register_rule("Minion", 4200, [SafeDiv, Neq, SafeMod, SafePow, Leq, Geq, Abs, Neg, Not, SafeIndex, InDomain, ToInt])]
+/// Name non-atomic operands before lowering. For example, once indexing is safe,
+/// `t[i][field] ~~> v[field]` with `v =aux t[i]`.
+#[register_rule("Minion", 4200, [SafeDiv, Neq, SafeMod, SafePow, Leq, Geq, Abs, Neg, Not, SafeIndex, InDomain, ToInt, RecordField / SafeIndex, Active / SafeIndex])]
 fn flatten_generic(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
-    if !matches!(
-        expr,
-        Expr::SafeDiv(_, _, _)
-            | Expr::Neq(_, _, _)
-            | Expr::SafeMod(_, _, _)
-            | Expr::SafePow(_, _, _)
-            | Expr::Leq(_, _, _)
-            | Expr::Geq(_, _, _)
-            | Expr::Abs(_, _)
-            | Expr::Neg(_, _)
-            | Expr::Not(_, _)
-            | Expr::SafeIndex(_, _, _)
-            | Expr::InDomain(_, _, _)
-            | Expr::ToInt(_, _)
-    ) {
+    let indexed_field = matches!(expr, Expr::RecordField(_, value, _) | Expr::Active(_, value, _)
+        if matches!(value.as_ref(), Expr::SafeIndex(..)));
+    if !indexed_field
+        && !matches!(
+            expr,
+            Expr::SafeDiv(_, _, _)
+                | Expr::Neq(_, _, _)
+                | Expr::SafeMod(_, _, _)
+                | Expr::SafePow(_, _, _)
+                | Expr::Leq(_, _, _)
+                | Expr::Geq(_, _, _)
+                | Expr::Abs(_, _)
+                | Expr::Neg(_, _)
+                | Expr::Not(_, _)
+                | Expr::SafeIndex(_, _, _)
+                | Expr::InDomain(_, _, _)
+                | Expr::ToInt(_, _)
+        )
+    {
         return Err(RuleNotApplicable);
     }
 

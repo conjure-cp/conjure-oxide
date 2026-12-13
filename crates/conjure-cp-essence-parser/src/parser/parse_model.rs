@@ -124,6 +124,20 @@ pub fn parse_essence_with_context_and_map(
     parse_into_model(src, Model::new(context), errors, tree)
 }
 
+/// Searching an auxiliary can enumerate the same assignment to the visible finds twice.
+fn uses_auxiliary(expr: &conjure_cp_core::ast::Expression) -> bool {
+    use conjure_cp_core::ast::{Atom, Expression};
+    expr.any_expression(|node| {
+        matches!(node, Expression::Atomic(_, Atom::Reference(_)))
+            && node
+                .with_resolved(|body| match body {
+                    Expression::Atomic(_, Atom::Reference(r)) => r.ptr().is_find_auxiliary(),
+                    _ => uses_auxiliary(body),
+                })
+                .unwrap_or(false)
+    })
+}
+
 /// Parse into the supplied scope, optionally reusing an existing syntax tree.
 fn parse_into_model(
     src: &str,
@@ -234,6 +248,52 @@ fn parse_into_model(
                     continue;
                 }
                 model.dominance = Some(dominance);
+            }
+            "branching_statement" => {
+                if model.branching.is_some() {
+                    ctx.record_error(RecoverableParseError::new(
+                        "Duplicate branching statement".to_string(),
+                        Some(statement.range()),
+                    ));
+                    continue;
+                }
+                use conjure_cp_core::ast::categories::{Category, CategoryOf};
+                let mut order = Vec::new();
+                let mut keys = Vec::new();
+                for node in super::util::named_children(&statement) {
+                    if node.kind() == "single_line_comment" {
+                        continue;
+                    }
+                    ctx.typechecking_context = TypecheckingContext::Unknown;
+                    let Some(item) = parse_expression(&mut ctx, node)? else {
+                        continue;
+                    };
+                    if item.category_of() != Category::Decision || uses_auxiliary(&item) {
+                        ctx.record_error(RecoverableParseError::new(
+                            format!("Expected a decision expression without findAux in branching on, got {item}"),
+                            Some(node.range()),
+                        ));
+                        continue;
+                    }
+                    // Compare the keys through aliases, but keep the spelling for pretty-printing.
+                    let Some(key) = item.with_resolved(Clone::clone) else {
+                        ctx.record_error(RecoverableParseError::new(
+                            format!("Cyclic branching expression {item}"),
+                            Some(node.range()),
+                        ));
+                        continue;
+                    };
+                    if keys.contains(&key) {
+                        ctx.record_error(RecoverableParseError::new(
+                            format!("Duplicate branching expression {item}"),
+                            Some(node.range()),
+                        ));
+                    } else {
+                        keys.push(key);
+                        order.push(item);
+                    }
+                }
+                model.branching = Some(order);
             }
             "objective_statement" => {
                 let Some(objective) = parse_objective_statement(&mut ctx, &statement)? else {

@@ -15,3 +15,13 @@ pub struct Objective {
     pub direction: OptimiseDirection,
     pub expression: Expression,
 }
+
+impl std::fmt::Display for Objective {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let keyword = match self.direction {
+            OptimiseDirection::Minimising => "minimising",
+            OptimiseDirection::Maximising => "maximising",
+        };
+        write!(f, "{keyword} {}", self.expression)
+    }
+}

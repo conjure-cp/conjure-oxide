@@ -14,6 +14,8 @@ and([ sum([ toInt(rings[ring, client]) | client : int(1..n) ]) <= capacity_nodes
 (rings[1,..] <=lex rings[2,..]),
 __0 =aux sum([ sum([ toInt(rings[ring, client]) | client : int(1..n) ]) | ring : int(1..r) ])
 
+minimising __0
+
 --
 
 rings
@@ -175,4 +177,6 @@ and([or([SumGeq([rings#components_1, rings#components_2], 2),SumGeq([rings#compo
 and([SumLeq([rings#components_1, rings#components_2, rings#components_3], 3),SumLeq([rings#components_4, rings#components_5, rings#components_6], 3);int(1..)]),
 FlatLexLeq([rings#components_1, rings#components_2, rings#components_3], [rings#components_4, rings#components_5, rings#components_6]),
 and([SumLeq([rings#components_1, rings#components_2, rings#components_3, rings#components_4, rings#components_5, rings#components_6], __0),SumGeq([rings#components_1, rings#components_2, rings#components_3, rings#components_4, rings#components_5, rings#components_6], __0);int(1..)])
+
+minimising __0
 

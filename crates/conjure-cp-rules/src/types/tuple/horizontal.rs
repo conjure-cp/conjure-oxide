@@ -127,7 +127,15 @@ fn tuple_index_to_bubble(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 
     let len = inner_doms.len() as i32;
     let bubble_cond = essence_expr!(r"(&idx >= 1) /\ (&idx <= &len)");
-    let bubble_expr = Expr::SafeIndex(Metadata::new(), subject.clone(), indices.clone());
+    // A computed tuple has no representation of its own. Expose its body so the
+    // same projection rules apply to `letting v be t[i]` and to `t[i][1]`.
+    let subject = match subject.as_ref() {
+        Expr::Atomic(_, Atom::Reference(r)) => r
+            .with_alias_body(|body| Moo::new(body.clone()))
+            .unwrap_or_else(|| subject.clone()),
+        _ => subject.clone(),
+    };
+    let bubble_expr = Expr::SafeIndex(Metadata::new(), subject, indices.clone());
 
     Ok(Reduction::pure(Expr::Bubble(
         Metadata::new(),

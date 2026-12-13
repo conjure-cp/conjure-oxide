@@ -268,8 +268,7 @@ impl Smt {
         // Prefer the rule sets the model was built with, but fall back to resolving them for this
         // adaptor's own family: an embedder is not obliged to populate the context, and rewriting
         // a dominance constraint with no rules at all silently produces a model referring to
-        // variables that representations have since replaced. The Minion adaptor resolves for its
-        // family unconditionally for the same reason.
+        // variables that representations have since replaced.
         let rule_sets = {
             let from_context = dominance_model.context.read().unwrap().rule_sets.clone();
             if from_context.is_empty() {

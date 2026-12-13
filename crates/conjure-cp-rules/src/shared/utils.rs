@@ -294,6 +294,14 @@ pub fn as_lex_comparison_op(expr: &Expr) -> Option<(Moo<Expr>, Moo<Expr>)> {
     }
 }
 
+/// Match only order comparisons, including when the baseline rewriter tries a rule on equality.
+pub fn as_ordering_op(expr: &Expr) -> Option<(Moo<Expr>, Moo<Expr>)> {
+    match expr {
+        Expr::Eq(..) | Expr::Neq(..) => None,
+        _ => as_cmp_or_lex_op(expr),
+    }
+}
+
 pub fn as_cmp_or_lex_op(expr: &Expr) -> Option<(Moo<Expr>, Moo<Expr>)> {
     as_lex_comparison_op(expr).or_else(|| as_comparison_op(expr))
 }

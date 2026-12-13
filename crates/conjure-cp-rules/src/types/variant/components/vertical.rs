@@ -1,7 +1,7 @@
 use super::VariantComponents;
 use crate::guard;
 use crate::shared::utils::{
-    as_cmp_or_lex_op, as_eq_or_neq, collect_cmp_exprs, collect_eq_or_neq, eq_or_neq,
+    as_eq_or_neq, as_ordering_op, collect_cmp_exprs, collect_eq_or_neq, eq_or_neq,
 };
 use conjure_cp::ast::{
     AbstractLiteral, Atom, Expression as Expr, Metadata, Moo, Reference, SymbolTable,
@@ -49,7 +49,7 @@ fn variant_components_field_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResul
     Err(RuleNotApplicable)
 }
 
-/// Project an alternative through a one-element unsafe index so inactivity remains undefined.
+/// Project an alternative only when its tag is active.
 #[register_rule("ReprGeneral", 9400, [RecordField])]
 fn variant_components_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Some((repr, index)) = component_field(expr) else {
@@ -58,12 +58,10 @@ fn variant_components_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let tag = i32::try_from(index + 1).map_err(|_| RuleNotApplicable)?;
     let tag_expr = repr.tag_expr();
     let active = essence_expr!(&tag_expr = &tag);
-    Ok(Reduction::pure(Expr::UnsafeIndex(
+    Ok(Reduction::pure(Expr::Bubble(
         Metadata::new(),
-        Moo::new(matrix_expr![Expr::from(Reference::new(
-            repr.fields[index].clone()
-        ))]),
-        vec![Expr::ToInt(Metadata::new(), Moo::new(active))],
+        Moo::new(Reference::new(repr.fields[index].clone()).into()),
+        Moo::new(active),
     )))
 }
 
@@ -138,7 +136,7 @@ fn variant_components_var_eq_lit(expr: &Expr, _: &SymbolTable) -> ApplicationRes
 )]
 fn variant_components_cmp(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
-        let Some((lhs, rhs)) = as_cmp_or_lex_op(expr) &&
+        let Some((lhs, rhs)) = as_ordering_op(expr) &&
         let Some(lhs_reference) = comparison_reference(lhs.as_ref()) &&
         let Some(lhs_repr) = lhs_reference.get_repr_as::<VariantComponents>() &&
         let Some(rhs_reference) = comparison_reference(rhs.as_ref()) &&

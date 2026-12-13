@@ -40,6 +40,10 @@ pub struct Model {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     sat_decisions: Vec<SatEncodingDecision>,
 
+    /// The user-specified prefix of the branching order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branching: Option<Vec<Expression>>,
+    /// An exact search order for internal models, including comprehension generators.
     pub search_order: Option<Vec<Name>>,
     pub dominance: Option<Expression>,
     pub objective: Option<Objective>,
@@ -60,6 +64,7 @@ impl Model {
             instantiation_conditions: Vec::new(),
             symbols,
             sat_decisions: Vec::new(),
+            branching: None,
             search_order: None,
             dominance: None,
             objective: None,
@@ -277,6 +282,7 @@ impl Hash for Model {
         self.instantiation_conditions.hash(state);
         self.symbols.hash(state);
         self.sat_decisions.hash(state);
+        self.branching.hash(state);
         self.search_order.hash(state);
         self.dominance.hash(state);
         self.objective.hash(state);
@@ -315,12 +321,17 @@ impl Biplate<Expression> for Model {
                 .collect(),
         );
 
+        let branching = match &self.branching {
+            Some(items) => Tree::Many(items.iter().cloned().map(Tree::One).collect()),
+            None => Tree::Zero,
+        };
         let tree = Tree::Many(VecDeque::from([
             Tree::One(self.root().clone()),
             instantiation_tree,
             symtab_tree,
             dom_tree,
             obj_tree,
+            branching,
         ]));
 
         let obj_direction = self.objective.as_ref().map(|objective| objective.direction);
@@ -328,10 +339,10 @@ impl Biplate<Expression> for Model {
         let self2 = self.clone();
         let ctx = Box::new(move |x| {
             let Tree::Many(xs) = x else {
-                panic!("Expected a tree with five children");
+                panic!("Expected a tree with six children");
             };
-            if xs.len() != 5 {
-                panic!("Expected a tree with five children");
+            if xs.len() != 6 {
+                panic!("Expected a tree with six children");
             }
 
             let Tree::One(root) = xs[0].clone() else {
@@ -369,6 +380,19 @@ impl Biplate<Expression> for Model {
                 .collect();
             *self3.symbols_mut() = symtab;
             self3.dominance = dominance;
+            self3.branching = match xs[5].clone() {
+                Tree::Zero => None,
+                Tree::Many(items) => Some(
+                    items
+                        .into_iter()
+                        .map(|item| match item {
+                            Tree::One(expr) => expr,
+                            _ => panic!("Expected branching expression"),
+                        })
+                        .collect(),
+                ),
+                _ => panic!("Expected branching expression list"),
+            };
             self3.objective = match (obj_direction, objective_expr) {
                 (Some(direction), Some(expression)) => Some(Objective {
                     direction,
@@ -514,6 +538,10 @@ impl Display for Model {
             }
         }
 
+        if let Some(order) = &self.branching {
+            writeln!(f, "\nbranching on [{}]", order.iter().join(", "))?;
+        }
+
         if !self.constraints().is_empty() {
             writeln!(f, "\nsuch that\n")?;
             writeln!(f, "{}", pretty_expressions_as_top_level(self.constraints()))?;
@@ -526,6 +554,13 @@ impl Display for Model {
                 "{}",
                 pretty_expressions_as_top_level(&self.instantiation_conditions)
             )?;
+        }
+
+        if let Some(objective) = &self.objective {
+            writeln!(f, "\n{objective}")?;
+        }
+        if let Some(dominance) = &self.dominance {
+            writeln!(f, "\n{dominance}")?;
         }
 
         if !self.sat_decisions().is_empty() {
@@ -550,6 +585,8 @@ pub struct SerdeModel {
     symbols: SymbolTablePtr,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     sat_decisions: Vec<SatEncodingDecision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    branching: Option<Vec<Expression>>,
     search_order: Option<Vec<Name>>,
     dominance: Option<Expression>,
     objective: Option<Objective>,
@@ -566,6 +603,7 @@ impl SerdeModel {
         let mut exprs: VecDeque<Expression> = self.constraints.universe_bi();
         exprs.extend(self.sat_decisions.universe_bi());
         exprs.extend(self.instantiation_conditions.clone());
+        exprs.extend(self.branching.iter().flatten().cloned());
         if let Some(dominance) = &self.dominance {
             exprs.push_back(dominance.clone());
         }
@@ -609,6 +647,11 @@ impl SerdeModel {
                 .clone()
         };
         self.constraints = self.constraints.transform_bi(&rebind);
+        if let Some(order) = &mut self.branching {
+            for item in order {
+                *item = item.transform_bi(&rebind);
+            }
+        }
         self.sat_decisions = self.sat_decisions.transform_bi(&rebind);
 
         Some(Model {
@@ -616,6 +659,7 @@ impl SerdeModel {
             instantiation_conditions: self.instantiation_conditions,
             symbols: self.symbols,
             sat_decisions: self.sat_decisions,
+            branching: self.branching,
             search_order: self.search_order,
             dominance: self.dominance,
             objective: self.objective,
@@ -631,6 +675,7 @@ impl From<Model> for SerdeModel {
             instantiation_conditions: val.instantiation_conditions,
             symbols: val.symbols,
             sat_decisions: val.sat_decisions,
+            branching: val.branching,
             search_order: val.search_order,
             dominance: val.dominance,
             objective: val.objective,
@@ -645,6 +690,7 @@ impl Display for SerdeModel {
             instantiation_conditions: self.instantiation_conditions.clone(),
             symbols: self.symbols.clone(),
             sat_decisions: self.sat_decisions.clone(),
+            branching: self.branching.clone(),
             search_order: self.search_order.clone(),
             dominance: self.dominance.clone(),
             objective: self.objective.clone(),
@@ -662,6 +708,7 @@ impl SerdeModel {
             instantiation_conditions: self.instantiation_conditions.clone(),
             symbols: self.symbols.clone(),
             sat_decisions: self.sat_decisions.clone(),
+            branching: self.branching.clone(),
             search_order: self.search_order.clone(),
             dominance: self.dominance.clone(),
             objective: self.objective.clone(),

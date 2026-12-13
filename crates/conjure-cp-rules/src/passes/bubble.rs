@@ -1,8 +1,8 @@
 use conjure_cp::{
     ast::Metadata,
     ast::{
-        Atom, DeclarationKind, Expression, Literal, Moo, Name, Reference, ReturnType, SymbolTable,
-        Typeable, eval_constant,
+        Atom, DeclarationKind, Expression, GroundDomain, Literal, Moo, Name, Reference, ReturnType,
+        SymbolTable, Typeable, eval_constant,
     },
     into_matrix_expr, matrix_expr,
     rule_engine::{
@@ -220,25 +220,29 @@ fn mod_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     Err(ApplicationError::RuleNotApplicable)
 }
 
-/// Converts an unsafe pow to a safe pow with a bubble condition.
-///
-/// ```text
-/// a**b => (a ** b) @ ((a!=0 \/ b!=0) /\ b>=0
-/// ```
-///
-/// Pow is only defined when `(a!=0 \/ b!=0) /\ b>=0`, so we add a condition to check for it.
-/// This condition is brought up the tree and expanded into a conjunction with the first
-/// boolean-type expression it is paired with.
-///
+/// `a ** b ~~> SafePow(a,b) @ ((a != 0 \/ b != 0) /\ b >= 0)`.
+/// If no pair has a defined result, use `0 @ false` so the guarded value
+/// needs no auxiliary with an empty domain.
 #[register_rule("Bubble", 6000, [UnsafePow])]
 fn pow_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     if eval_constant(expr).is_some() {
         return Err(RuleNotApplicable);
     }
-    if let Expression::UnsafePow(_, a, b) = expr.clone() {
+    if let Expression::UnsafePow(_, a, b) = expr {
         // bubble bottom up
         if !a.is_safe() || !b.is_safe() {
             return Err(RuleNotApplicable);
+        }
+
+        if expr
+            .domain_of()
+            .is_some_and(|d| matches!(d.as_ground(), Some(GroundDomain::Empty(ReturnType::Int))))
+        {
+            return Ok(RuleEffect::pure(Expression::Bubble(
+                Metadata::new(),
+                Moo::new(0.into()),
+                Moo::new(false.into()),
+            )));
         }
 
         return Ok(RuleEffect::pure(Expression::Bubble(
@@ -252,7 +256,7 @@ fn pow_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
                         Moo::new(matrix_expr![
                             Expression::Neq(
                                 Metadata::new(),
-                                a,
+                                a.clone(),
                                 Moo::new(Atom::Literal(Literal::Int(0)).into()),
                             ),
                             Expression::Neq(
@@ -264,7 +268,7 @@ fn pow_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
                     ),
                     Expression::Geq(
                         Metadata::new(),
-                        b,
+                        b.clone(),
                         Moo::new(Atom::Literal(Literal::Int(0)).into()),
                     ),
                 ]),

@@ -24,14 +24,22 @@ pub enum Definedness {
 }
 
 impl Expression {
-    /// An empty function has no image at any argument.
+    /// An empty function or sequence has no image at any argument.
     pub(super) fn is_empty_function_image(&self) -> bool {
         let Self::Image(_, function, _) = self else {
             return false;
         };
-        matches!(function.as_ref(),
-            Self::Atomic(_, Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Function(entries))))
-                if entries.is_empty())
+        match function.as_ref() {
+            Self::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Function(entries))),
+            ) => entries.is_empty(),
+            Self::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Sequence(entries))),
+            ) => entries.is_empty(),
+            _ => false,
+        }
     }
 
     /// Whether a function literal has mappings that may disagree at the same key.
@@ -48,25 +56,34 @@ impl Expression {
     /// Cache each declaration for this query, treating recursive references as unknown.
     fn inspect_definedness(&self, aliases: &mut HashMap<ObjId, Definedness>) -> Definedness {
         match self {
+            // The baseline rewriter can lower a guard inside a letting before
+            // the enclosing catchUndef sees it. Its operands still need checking.
             Self::FlatWatchedLiteral(_, reference, _) => {
-                let atom = Self::from(reference.clone());
-                match atom.inspect_definedness(aliases) {
-                    Definedness::Total => Definedness::Total,
-                    _ => Definedness::Unknown,
+                guard_definedness(reference_definedness(reference, aliases))
+            }
+            Self::MinionWInIntervalSet(_, atom, _) | Self::MinionWInSet(_, atom, _) => {
+                guard_definedness(atom_definedness(atom, aliases))
+            }
+            // A partial function's definedness flag can already be an element constraint.
+            Self::MinionElementOne(_, entries, index, result) => {
+                if entries
+                    .iter()
+                    .chain([index.as_ref(), result.as_ref()])
+                    .all(|atom| matches!(atom_definedness(atom, aliases), Definedness::Total))
+                {
+                    Definedness::Total
+                } else {
+                    Definedness::Unknown
                 }
             }
-            Self::Atomic(_, Atom::Reference(reference)) => {
-                let id = reference.id();
-                if let Some(known) = aliases.get(&id) {
-                    return known.clone();
+            Self::FlatIneq(_, left, right, _) => {
+                if matches!(atom_definedness(left, aliases), Definedness::Total) {
+                    guard_definedness(atom_definedness(right, aliases))
+                } else {
+                    Definedness::Unknown
                 }
-                aliases.insert(id.clone(), Definedness::Unknown);
-                let known = reference
-                    .with_one_binding(|body| body.inspect_definedness(aliases))
-                    .unwrap_or(Definedness::Total);
-                aliases.insert(id, known.clone());
-                known
             }
+            Self::Atomic(_, atom) => atom_definedness(atom, aliases),
             Self::Bubble(_, value, guard) => {
                 if !matches!(guard.inspect_definedness(aliases), Definedness::Total) {
                     return Definedness::Unknown;
@@ -115,8 +132,7 @@ impl Expression {
             }
             // These operations are total once their operands are total. Leave other
             // forms for the rules that expose their value and definedness condition.
-            Self::Atomic(..)
-            | Self::AbstractLiteral(..)
+            Self::AbstractLiteral(..)
             | Self::TypeAnnotation(..)
             | Self::DomainAnnotation(..)
             | Self::ToInt(..)
@@ -136,6 +152,7 @@ impl Expression {
             | Self::SafeIndex(..)
             | Self::SafeSlice(..)
             | Self::ElementId(..)
+            | Self::IndexOf(..)
             | Self::Eq(..)
             | Self::Neq(..)
             | Self::Lt(..)
@@ -182,6 +199,39 @@ impl Expression {
             _ => Definedness::Unknown,
         }
     }
+}
+
+/// Only a total operand establishes that a lowered guard is total.
+fn guard_definedness(operand: Definedness) -> Definedness {
+    match operand {
+        Definedness::Total => Definedness::Total,
+        _ => Definedness::Unknown,
+    }
+}
+
+/// Inspect the same bindings before and after flattening.
+fn atom_definedness(atom: &Atom, aliases: &mut HashMap<ObjId, Definedness>) -> Definedness {
+    match atom {
+        Atom::Literal(_) => Definedness::Total,
+        Atom::Reference(reference) => reference_definedness(reference, aliases),
+    }
+}
+
+/// Remember each binding in this walk. A repeated visit before completion indicates a cycle.
+fn reference_definedness(
+    reference: &super::Reference,
+    aliases: &mut HashMap<ObjId, Definedness>,
+) -> Definedness {
+    let id = reference.id();
+    if let Some(known) = aliases.get(&id) {
+        return known.clone();
+    }
+    aliases.insert(id.clone(), Definedness::Unknown);
+    let known = reference
+        .with_one_binding(|body| body.inspect_definedness(aliases))
+        .unwrap_or(Definedness::Total);
+    aliases.insert(id, known.clone());
+    known
 }
 
 #[cfg(test)]

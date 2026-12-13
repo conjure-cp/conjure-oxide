@@ -32,6 +32,30 @@ fn sequence_expr_entries(expr: &Expr) -> Option<Vec<Expr>> {
     }
 }
 
+/// A sequence literal has one position per entry, including repetitions.
+/// `image(sequence(a,b),i) ~~> [a,b;int(1..2)][i]`.
+#[register_rule("Base", 8400, [Image])]
+fn image_sequence_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    use conjure_cp::ast::{Domain, Range};
+    let Expr::Image(_, sequence, index) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let entries = sequence
+        .with_resolved(sequence_expr_entries)
+        .flatten()
+        .ok_or(RuleNotApplicable)?;
+    let n = i32::try_from(entries.len()).map_err(|_| RuleNotApplicable)?;
+    if n == 0 {
+        return Err(RuleNotApplicable);
+    }
+    let axis = Domain::int(vec![Range::Bounded(1, n)]);
+    Ok(Reduction::pure(Expr::UnsafeIndex(
+        Metadata::new(),
+        Moo::new(into_matrix_expr![entries;axis]),
+        vec![index.as_ref().clone()],
+    )))
+}
+
 fn sequence_side(expr: &Expr) -> Option<SeqSide> {
     if let Some(elems) = sequence_expr_entries(expr) {
         let max_size = elems.len() as i32;
