@@ -158,7 +158,7 @@ register_representation!(
         for value in &all_values {
             let owner = parts
                 .iter()
-                .position(|part| part.iter().any(|v| v.essence_cmp(value).is_eq()))
+                .position(|part| part.iter().any(|v| v.essence_eq(value)))
                 .ok_or_else(|| ReprDownError::BadValue(
                     AbstractLiteral::Partition(parts.clone()).into(),
                     format!("{value} does not appear in any part"),

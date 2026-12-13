@@ -40,6 +40,44 @@ fn lower_computed_relation_generator(expr: &Expr, _: &SymbolTable) -> Applicatio
     })
 }
 
+/// Compare relations over the union of their possible rows.
+/// `r = s ~~> and([(t in r) = (t in s) | t : T])` for finite tuple domain T.
+/// A row outside either domain is absent on that side.
+fn compare_rows(a: &Expr, b: &Expr, negate: bool) -> Result<Expr, ApplicationError> {
+    let rows = relation_rows(a)?
+        .into_iter()
+        .merge_join_by(relation_rows(b)?, |a, b| a.0.essence_cmp(&b.0));
+    let equalities = rows
+        .map(|row| match row {
+            EitherOrBoth::Both((_, left), (_, right)) => essence_expr!(&left = &right),
+            EitherOrBoth::Left((_, present)) | EitherOrBoth::Right((_, present)) => {
+                essence_expr!(!&present)
+            }
+        })
+        .collect_vec();
+    let equal = Expr::And(Metadata::new(), Moo::new(into_matrix_expr![equalities]));
+    Ok(if !negate {
+        equal
+    } else {
+        essence_expr!(!&equal)
+    })
+}
+
+/// `r = s ~~> and([(t in r) = (t in s) | t : T])` for decision relations.
+#[register_rule("Minion", 8500, [Eq, Neq])]
+fn compare_decision_relations(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let (a, b, negate) = crate::shared::utils::as_eq_or_neq(expr)?;
+    if !matches!(
+        a.try_return_type(),
+        Some(conjure_cp::ast::ReturnType::Relation(_))
+    ) || !matches!(a, Expr::Atomic(_, Atom::Reference(_)))
+        || !matches!(b, Expr::Atomic(_, Atom::Reference(_)))
+    {
+        return Err(RuleNotApplicable);
+    }
+    Ok(RuleEffect::pure(compare_rows(a, b, negate)?))
+}
+
 /// Compare, count or look up rows of a projected relation using ordinary relation membership.
 #[register_rule("Base", 8700, [Eq, Neq, Card, In])]
 fn lower_relation_projection(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
@@ -47,23 +85,7 @@ fn lower_relation_projection(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
         Expr::Eq(_, a, b) | Expr::Neq(_, a, b)
             if is_symbolic_projection(a) || is_symbolic_projection(b) =>
         {
-            let rows = relation_rows(a)?
-                .into_iter()
-                .merge_join_by(relation_rows(b)?, |a, b| a.0.essence_cmp(&b.0));
-            let equalities = rows
-                .map(|row| match row {
-                    EitherOrBoth::Both((_, left), (_, right)) => essence_expr!(&left = &right),
-                    EitherOrBoth::Left((_, present)) | EitherOrBoth::Right((_, present)) => {
-                        essence_expr!(!&present)
-                    }
-                })
-                .collect_vec();
-            let equal = Expr::And(Metadata::new(), Moo::new(into_matrix_expr![equalities]));
-            if matches!(expr, Expr::Eq(..)) {
-                equal
-            } else {
-                essence_expr!(!&equal)
-            }
+            compare_rows(a, b, matches!(expr, Expr::Neq(..)))?
         }
         Expr::Card(_, relation) if is_symbolic_projection(relation) => {
             let counts = relation_rows(relation)?
@@ -126,7 +148,7 @@ fn relation_rows(relation: &Expr) -> Result<Rows, ApplicationError> {
     }
     rows.sort_by(|a, b| a.0.essence_cmp(&b.0));
     Ok(rows
-        .chunk_by(|a, b| a.0.essence_cmp(&b.0).is_eq())
+        .chunk_by(|a, b| a.0.essence_eq(&b.0))
         .map(|group| {
             let (row, first) = &group[0];
             let present = if group.len() == 1 {
@@ -213,7 +235,7 @@ fn projected_rows(
                 if let Some(constant) = constant
                     && let Some(value) = eval_constant(&field)
                 {
-                    if !value.essence_cmp(constant).is_eq() {
+                    if !value.essence_eq(constant) {
                         continue 'row;
                     }
                 } else {

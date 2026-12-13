@@ -283,22 +283,18 @@ pub fn solutions_to_essence_with_unnamed_types(
     output
 }
 
-fn solution_essence_cmp(
+/// Compare complete named assignments by their typed Essence values.
+pub fn solution_essence_cmp(
     lhs: &BTreeMap<Name, Literal>,
     rhs: &BTreeMap<Name, Literal>,
 ) -> std::cmp::Ordering {
+    use conjure_cp::ast::EssenceValue;
     lhs.iter()
-        .zip(rhs)
-        .find_map(|((lhs_name, lhs_value), (rhs_name, rhs_value))| {
-            let ordering = lhs_name.cmp(rhs_name);
-            (ordering != std::cmp::Ordering::Equal)
-                .then_some(ordering)
-                .or_else(|| {
-                    let ordering = lhs_value.essence_cmp(rhs_value);
-                    (ordering != std::cmp::Ordering::Equal).then_some(ordering)
-                })
-        })
-        .unwrap_or_else(|| lhs.len().cmp(&rhs.len()))
+        .map(|(name, value)| (name, EssenceValue::from(value)))
+        .cmp(
+            rhs.iter()
+                .map(|(name, value)| (name, EssenceValue::from(value))),
+        )
 }
 
 fn solution_to_json(solution: &BTreeMap<Name, Literal>) -> JsonValue {

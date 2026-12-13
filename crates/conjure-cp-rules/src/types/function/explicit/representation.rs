@@ -246,28 +246,18 @@ register_representation!(
 
         let mut values = Vec::with_capacity(state.domain_values.len());
         let mut flags = Vec::with_capacity(state.domain_values.len());
-        let mut matched = 0usize;
-        for domain_value in state.domain_values.iter() {
-            if let Some((_, v)) = pairs.iter().find(|(k, _)| k == domain_value) {
-                values.push(v.clone());
-                flags.push(Literal::Bool(true));
-                matched += 1;
-            } else {
-                values.push(state.padding.clone());
-                flags.push(Literal::Bool(false));
+        let images = crate::types::function::images_in_domain_order(&state.domain_values, &pairs)
+            .map_err(|message| ReprDownError::BadValue(
+                AbstractLiteral::Function(pairs.clone()).into(), message.into()))?;
+        for image in images {
+            if image.is_none() && state.flags_matrix.is_none() {
+                return Err(ReprDownError::BadValue(
+                    AbstractLiteral::Function(pairs.clone()).into(),
+                    String::from("total function literal is missing an entry for some domain value"),
+                ));
             }
-        }
-        if matched != pairs.len() {
-            return Err(ReprDownError::BadValue(
-                AbstractLiteral::Function(pairs).into(),
-                String::from("function literal has a key outside its domain"),
-            ));
-        }
-        if state.flags_matrix.is_none() && matched != state.domain_values.len() {
-            return Err(ReprDownError::BadValue(
-                AbstractLiteral::Function(pairs).into(),
-                String::from("total function literal is missing an entry for some domain value"),
-            ));
+            values.push(image.unwrap_or(&state.padding).clone());
+            flags.push(Literal::Bool(image.is_some()));
         }
 
         let index_dom = match state.values_matrix.as_ref() {

@@ -43,7 +43,7 @@ register_representation!(
 
         pub fn equality_to_literal_expr(&self, elems: &[Literal]) -> Expression {
             let constraints = self.occurs.iter().map(|(value, declaration)| {
-                let count = elems.iter().filter(|elem| elem.essence_cmp(value).is_eq()).count() as i32;
+                let count = elems.iter().filter(|elem| elem.essence_eq(value)).count() as i32;
                 Expression::Eq(
                     Metadata::new(),
                     Moo::new(Expression::from(Reference::new(declaration.clone()))),
@@ -56,7 +56,7 @@ register_representation!(
         pub fn equality_expr(&self, other: &Self) -> Expression {
             let constraints = self.occurs.iter().zip(other.occurs.iter()).map(
                 |((lhs_value, lhs), (rhs_value, rhs))| {
-                    debug_assert!(lhs_value.essence_cmp(rhs_value).is_eq());
+                    debug_assert!(lhs_value.essence_eq(rhs_value));
                     Expression::Eq(
                         Metadata::new(),
                         Moo::new(Expression::from(Reference::new(lhs.clone()))),
@@ -119,16 +119,16 @@ register_representation!(
             return Err(ReprDownError::BadValue(original, "multiset cardinality is outside its bounds".to_owned()));
         }
         let occurs = state.occurs.iter().map(|(candidate, _)| {
-            let count = elems.iter().filter(|elem| elem.essence_cmp(candidate).is_eq()).count() as i32;
+            let count = elems.iter().filter(|elem| elem.essence_eq(candidate)).count() as i32;
             (candidate.clone(), Literal::Int(count))
         }).collect();
-        if elems.iter().any(|elem| !state.occurs.iter().any(|(candidate, _)| candidate.essence_cmp(elem).is_eq())) {
+        if elems.iter().any(|elem| !state.occurs.iter().any(|(candidate, _)| candidate.essence_eq(elem))) {
             return Err(ReprDownError::BadValue(original, "multiset contains an element outside its domain".to_owned()));
         }
         if state.occurs.iter().any(|(candidate, _)| {
             let count = elems
                 .iter()
-                .filter(|elem| elem.essence_cmp(candidate).is_eq())
+                .filter(|elem| elem.essence_eq(candidate))
                 .count() as i32;
             count != 0 && (count < state.occurrence.0 || count > state.occurrence.1)
         }) {

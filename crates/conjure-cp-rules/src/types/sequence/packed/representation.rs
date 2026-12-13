@@ -79,7 +79,7 @@ register_representation!(
             }
             for elem in elems {
                 let elem = canonical_product_literal(elem.clone());
-                let digit = self.values.iter().position(|candidate| candidate.essence_cmp(&elem).is_eq())?;
+                let digit = self.values.iter().position(|candidate| candidate.essence_eq(&elem))?;
                 digits.push(i32::try_from(digit).ok()?);
             }
             if digits.len() != self.places.len() {
@@ -101,9 +101,6 @@ register_representation!(
         };
         let size_bounds @ (min, max) = size_bounds(&attr.size)
             .ok_or_else(|| domain_err("packed representation requires a bounded maximum size"))?;
-        if max == 0 {
-            return Err(domain_err("packed representation does not support an always-empty sequence"));
-        }
         let values = symmetry_values(inner_dom)
             .ok_or_else(|| domain_err("sequence inner domain is not a supported finite packed domain"))?;
         if values.is_empty() {
@@ -141,10 +138,16 @@ register_representation!(
             jectivity: attr.jectivity.clone(),
         })
     }
+    /// Constrain inactive digits and enforce the sequence jectivity.
     fn structural(state: &State<DeclarationPtr>) -> Vec<Expression> {
-        let (_min, max) = state.size_bounds;
+        let (min, max) = state.size_bounds;
         let length = state.length_expr();
         let mut constraints = Vec::new();
+
+        for position in min..max {
+            let digit = state.digit_expr(position as usize + 1);
+            constraints.push(essence_expr!((&length <= &position) -> (&digit = 0)));
+        }
 
         let injective = matches!(
             state.jectivity,
@@ -155,7 +158,7 @@ register_representation!(
             JectivityAttr::Surjective | JectivityAttr::Bijective
         );
 
-        if injective {
+        if injective && max > 1 {
             if !state.has_length_digit {
                 // Fixed length: every position is always active, so a plain allDiff over the
                 // decoded positions is exact.

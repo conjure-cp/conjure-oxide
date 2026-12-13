@@ -104,7 +104,7 @@ where
             let val = eval_constant(expr).ok_or(ReprInstantiateError::Other(anyhow!(
                 "expression {expr} is not constant"
             )))?;
-            let val_down = dom_level.down(val).unwrap();
+            let val_down = dom_level.down(val).map_err(anyhow::Error::from)?;
             let decl_level = val_down.func_map(declare_field_value_letting);
             // no constraints for value letting reprs
             let constraints = vec![];

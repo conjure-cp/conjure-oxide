@@ -1316,6 +1316,46 @@ fn introduce_poweq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     )))
 }
 
+/// Compare whole values before the matrix or its entries are represented.
+/// `allDiff([a,b,c]) ~~> and([!(a=b), !(a=c), !(b=c)])` for structured entries.
+#[register_rule("Minion", 8800, [AllDiff])]
+fn compound_all_diff(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::AllDiff(_, matrix) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let (entries, _) = matrix
+        .unwrap_matrix_unchecked_ref()
+        .ok_or(RuleNotApplicable)?;
+    let Some(first) = entries.first() else {
+        return Err(RuleNotApplicable);
+    };
+    if matches!(
+        first.try_return_type(),
+        None | Some(
+            ReturnType::Unknown
+                | ReturnType::Int
+                | ReturnType::Bool
+                | ReturnType::EnumeratedType(_)
+                | ReturnType::UnnamedType(_)
+        )
+    ) || !entries.iter().all(Expr::is_safe_resolving_lettings)
+    {
+        return Err(RuleNotApplicable);
+    }
+    let comparisons = entries
+        .iter()
+        .array_combinations()
+        .map(|[a, b]| {
+            let eq = Expr::Eq(Metadata::new(), Moo::new(a.clone()), Moo::new(b.clone()));
+            Expr::Not(Metadata::new(), Moo::new(eq))
+        })
+        .collect_vec();
+    Ok(RuleEffect::pure(Expr::And(
+        Metadata::new(),
+        Moo::new(into_matrix_expr![comparisons]),
+    )))
+}
+
 /// Introduces a `FlatAlldiff` constraint from an `AllDiff`
 #[register_rule("Minion", 4200, [AllDiff])]
 fn introduce_flat_alldiff(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
@@ -2062,6 +2102,7 @@ fn indexed_index_of_parts(matrix_expr: &Expr) -> Option<(Vec<Lit>, Moo<GroundDom
     }
 }
 
+/// Find the index of a constant value using the matrix's own labels.
 fn fold_constant_index_of_to_index(index_of: &Expr) -> Option<Expr> {
     let Expr::IndexOf(_, matrix, value) = index_of else {
         return None;
@@ -2077,7 +2118,7 @@ fn fold_constant_index_of_to_index(index_of: &Expr) -> Option<Expr> {
     }
 
     for (elem, index) in elems.into_iter().zip(index_values) {
-        if elem.essence_cmp(&search_value).is_eq() {
+        if elem.essence_eq(&search_value) {
             return Some(Expr::Atomic(
                 Metadata::new(),
                 Atom::Literal(Lit::Int(index)),

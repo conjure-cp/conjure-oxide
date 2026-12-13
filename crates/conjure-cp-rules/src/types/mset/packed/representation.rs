@@ -55,7 +55,7 @@ register_representation!(
         pub fn frequency_expr(&self, member: Expression) -> Expression {
             if let Some(value) = eval_constant(&member) {
                 return self.elements.iter()
-                    .position(|candidate| candidate.essence_cmp(&value).is_eq())
+                    .position(|candidate| candidate.essence_eq(&value))
                     .map(|index| self.element_frequency_expr(index))
                     .unwrap_or_else(|| 0.into());
             }
@@ -156,7 +156,7 @@ fn encode(
     for candidate in elements {
         let count = elems
             .iter()
-            .filter(|elem| elem.essence_cmp(candidate).is_eq())
+            .filter(|elem| elem.essence_eq(candidate))
             .count() as i32;
         if count != 0 && (count < occurrence.0.max(1) || count > occurrence.1) {
             return None;
@@ -171,11 +171,7 @@ fn encode(
     }
     elems
         .iter()
-        .all(|elem| {
-            elements
-                .iter()
-                .any(|candidate| candidate.essence_cmp(elem).is_eq())
-        })
+        .all(|elem| elements.iter().any(|candidate| candidate.essence_eq(elem)))
         .then_some(packed)
 }
 

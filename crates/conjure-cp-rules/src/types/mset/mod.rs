@@ -1,4 +1,5 @@
 mod counts;
+mod horizontal;
 mod occurrence;
 mod packed;
 mod repetition;

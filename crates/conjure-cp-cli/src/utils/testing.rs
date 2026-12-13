@@ -3,6 +3,7 @@ use std::fmt::Debug;
 use std::path::Path;
 use std::{io, mem, vec};
 
+#[cfg(test)]
 use conjure_cp::ast::records::Field;
 use conjure_cp::ast::serde::ObjId;
 use conjure_cp::collections::{HashMap, HashMapExt, HashSet};
@@ -20,7 +21,7 @@ use serde_json::{Error as JsonError, Value as JsonValue};
 
 use conjure_cp::error::Error;
 
-use crate::utils::conjure::solutions_to_essence;
+use crate::utils::conjure::{solution_essence_cmp, solutions_to_essence};
 use crate::utils::json::sort_json_object;
 use crate::utils::misc::to_set;
 use conjure_cp::Model as ConjureModel;
@@ -296,350 +297,57 @@ pub fn read_default_rule_trace(
     ))
 }
 
-/// Put Conjure and Oxide solutions in a common form, then deduplicate and sort them.
+/// Render comparable values using the Boolean spelling used by solution snapshots.
+/// Only external Conjure comparisons lack reliable matrix index information.
+pub fn snapshot_solutions(input: &[BTreeMap<Name, Literal>]) -> Vec<BTreeMap<Name, Literal>> {
+    formatted_solutions(input, false)
+}
+
+/// Convert external Conjure solutions and Oxide solutions to the same interchange format.
 #[doc(hidden)]
 pub fn normalize_solutions_for_comparison(
-    input_solutions: &[BTreeMap<Name, Literal>],
+    input: &[BTreeMap<Name, Literal>],
 ) -> Vec<BTreeMap<Name, Literal>> {
-    let mut normalized = input_solutions.to_vec();
-
-    for solset in &mut normalized {
-        // remove machine names
-        let keys_to_remove: Vec<Name> = solset
-            .keys()
-            .filter(|k| matches!(k, Name::Machine(_)))
-            .cloned()
-            .collect();
-        for k in keys_to_remove {
-            solset.remove(&k);
-        }
-
-        let mut updates = vec![];
-        for (k, v) in solset.clone() {
-            if let Name::User(_) = k {
-                match v {
-                    Literal::Bool(true) => updates.push((k, Literal::Int(1))),
-                    Literal::Bool(false) => updates.push((k, Literal::Int(0))),
-                    Literal::Int(_) | Literal::EnumVariant(_) | Literal::Unnamed(_) => {}
-                    Literal::AbstractLiteral(AbstractLiteral::Matrix(elems, _)) => {
-                        // make all domains the same (this is just in the tester so the types dont
-                        // actually matter)
-
-                        let mut matrix = AbstractLiteral::Matrix(
-                            elems,
-                            Moo::new(GroundDomain::Int(vec![], None)),
-                        );
-                        matrix = matrix.transform(&move |x: AbstractLiteral<Literal>| match x {
-                            AbstractLiteral::Matrix(items, _) => {
-                                let items = items
-                                    .into_iter()
-                                    .map(|x| match x {
-                                        Literal::Bool(false) => Literal::Int(0),
-                                        Literal::Bool(true) => Literal::Int(1),
-                                        x => x,
-                                    })
-                                    .collect_vec();
-
-                                AbstractLiteral::Matrix(
-                                    items,
-                                    Moo::new(GroundDomain::Int(vec![], None)),
-                                )
-                            }
-                            x => x,
-                        });
-                        updates.push((k, Literal::AbstractLiteral(matrix)));
-                    }
-                    Literal::AbstractLiteral(AbstractLiteral::Tuple(elems)) => {
-                        // just the same as matrix but with tuples instead
-                        // only conversion needed is to convert bools to ints
-                        let mut tuple = AbstractLiteral::Tuple(elems);
-                        tuple = tuple.transform(
-                            &(move |x: AbstractLiteral<Literal>| match x {
-                                AbstractLiteral::Tuple(items) => {
-                                    let items = items
-                                        .into_iter()
-                                        .map(|x| match x {
-                                            Literal::Bool(false) => Literal::Int(0),
-                                            Literal::Bool(true) => Literal::Int(1),
-                                            x => x,
-                                        })
-                                        .collect_vec();
-
-                                    AbstractLiteral::Tuple(items)
-                                }
-                                x => x,
-                            }),
-                        );
-                        updates.push((k, Literal::AbstractLiteral(tuple)));
-                    }
-                    Literal::AbstractLiteral(AbstractLiteral::Record(entries)) => {
-                        // just the same as matrix but with tuples instead
-                        // only conversion needed is to convert bools to ints
-                        let mut record = AbstractLiteral::Record(entries);
-                        record = record.transform(&move |x: AbstractLiteral<Literal>| match x {
-                            AbstractLiteral::Record(entries) => {
-                                let entries = entries
-                                    .into_iter()
-                                    .map(|x| {
-                                        let Field { name, value } = x;
-                                        {
-                                            let value = match value {
-                                                Literal::Bool(false) => Literal::Int(0),
-                                                Literal::Bool(true) => Literal::Int(1),
-                                                x => x,
-                                            };
-                                            Field { name, value }
-                                        }
-                                    })
-                                    .collect_vec();
-
-                                AbstractLiteral::Record(entries)
-                            }
-                            x => x,
-                        });
-                        updates.push((k, Literal::AbstractLiteral(record)));
-                    }
-                    Literal::AbstractLiteral(AbstractLiteral::Variant(entry)) => {
-                        let mut variant = AbstractLiteral::Variant(entry);
-                        variant = variant.transform(&move |x| match x {
-                            AbstractLiteral::Variant(entry) => {
-                                let Field { name, value } = Moo::unwrap_or_clone(entry);
-                                let value = match value {
-                                    Literal::Bool(false) => Literal::Int(0),
-                                    Literal::Bool(true) => Literal::Int(1),
-                                    value => value,
-                                };
-                                AbstractLiteral::Variant(Moo::new(Field { name, value }))
-                            }
-                            value => value,
-                        });
-                        updates.push((k, Literal::AbstractLiteral(variant)));
-                    }
-                    Literal::AbstractLiteral(AbstractLiteral::Set(members)) => {
-                        let set = AbstractLiteral::Set(members).transform(&move |x| match x {
-                            AbstractLiteral::Set(members) => {
-                                let members = members
-                                    .into_iter()
-                                    .map(|x| match x {
-                                        Literal::Bool(false) => Literal::Int(0),
-                                        Literal::Bool(true) => Literal::Int(1),
-                                        x => x,
-                                    })
-                                    .collect_vec();
-
-                                AbstractLiteral::Set(members)
-                            }
-                            x => x,
-                        });
-                        updates.push((k, Literal::AbstractLiteral(set)));
-                    }
-                    Literal::AbstractLiteral(AbstractLiteral::MSet(members)) => {
-                        let mset = AbstractLiteral::MSet(members).transform(&move |x| match x {
-                            AbstractLiteral::MSet(members) => {
-                                let members = members
-                                    .into_iter()
-                                    .map(|x| match x {
-                                        Literal::Bool(false) => Literal::Int(0),
-                                        Literal::Bool(true) => Literal::Int(1),
-                                        x => x,
-                                    })
-                                    .collect_vec();
-                                AbstractLiteral::MSet(members)
-                            }
-                            x => x,
-                        });
-                        updates.push((k, Literal::AbstractLiteral(mset)));
-                    }
-                    Literal::AbstractLiteral(AbstractLiteral::Sequence(elems)) => {
-                        let sequence =
-                            AbstractLiteral::Sequence(elems).transform(&move |x| match x {
-                                AbstractLiteral::Sequence(elems) => {
-                                    let elems = elems
-                                        .into_iter()
-                                        .map(|x| match x {
-                                            Literal::Bool(false) => Literal::Int(0),
-                                            Literal::Bool(true) => Literal::Int(1),
-                                            x => x,
-                                        })
-                                        .collect_vec();
-                                    AbstractLiteral::Sequence(elems)
-                                }
-                                x => x,
-                            });
-                        updates.push((k, Literal::AbstractLiteral(sequence)));
-                    }
-                    Literal::AbstractLiteral(AbstractLiteral::Function(pairs)) => {
-                        let function =
-                            AbstractLiteral::Function(pairs).transform(&move |x| match x {
-                                AbstractLiteral::Function(pairs) => {
-                                    let pairs = pairs
-                                        .into_iter()
-                                        .map(|(key, value)| {
-                                            let normalize = |x| match x {
-                                                Literal::Bool(false) => Literal::Int(0),
-                                                Literal::Bool(true) => Literal::Int(1),
-                                                x => x,
-                                            };
-                                            (normalize(key), normalize(value))
-                                        })
-                                        .collect_vec();
-                                    AbstractLiteral::Function(pairs)
-                                }
-                                x => x,
-                            });
-                        updates.push((k, Literal::AbstractLiteral(function)));
-                    }
-                    Literal::AbstractLiteral(AbstractLiteral::Relation(tuples)) => {
-                        let relation =
-                            AbstractLiteral::Relation(tuples).transform(&move |x| match x {
-                                AbstractLiteral::Relation(tuples) => {
-                                    let tuples = tuples
-                                        .into_iter()
-                                        .map(|fields| {
-                                            fields
-                                                .into_iter()
-                                                .map(|x| match x {
-                                                    Literal::Bool(false) => Literal::Int(0),
-                                                    Literal::Bool(true) => Literal::Int(1),
-                                                    x => x,
-                                                })
-                                                .collect_vec()
-                                        })
-                                        .collect_vec();
-                                    AbstractLiteral::Relation(tuples)
-                                }
-                                x => x,
-                            });
-                        updates.push((k, Literal::AbstractLiteral(relation)));
-                    }
-                    Literal::AbstractLiteral(AbstractLiteral::Partition(parts)) => {
-                        let partition =
-                            AbstractLiteral::Partition(parts).transform(&move |x| match x {
-                                AbstractLiteral::Partition(parts) => {
-                                    let parts = parts
-                                        .into_iter()
-                                        .map(|part| {
-                                            part.into_iter()
-                                                .map(|x| match x {
-                                                    Literal::Bool(false) => Literal::Int(0),
-                                                    Literal::Bool(true) => Literal::Int(1),
-                                                    x => x,
-                                                })
-                                                .collect_vec()
-                                        })
-                                        .collect_vec();
-                                    AbstractLiteral::Partition(parts)
-                                }
-                                x => x,
-                            });
-                        updates.push((k, Literal::AbstractLiteral(partition)));
-                    }
-                    Literal::AbstractLiteral(AbstractLiteral::Permutation(cycles)) => {
-                        let permutation =
-                            AbstractLiteral::Permutation(cycles).transform(&move |x| match x {
-                                AbstractLiteral::Permutation(cycles) => {
-                                    let cycles = cycles
-                                        .into_iter()
-                                        .map(|cycle| {
-                                            cycle
-                                                .into_iter()
-                                                .map(|x| match x {
-                                                    Literal::Bool(false) => Literal::Int(0),
-                                                    Literal::Bool(true) => Literal::Int(1),
-                                                    x => x,
-                                                })
-                                                .collect_vec()
-                                        })
-                                        .collect_vec();
-                                    AbstractLiteral::Permutation(cycles)
-                                }
-                                x => x,
-                            });
-                        updates.push((k, Literal::AbstractLiteral(permutation)));
-                    }
-                }
-            }
-        }
-
-        for (k, v) in updates {
-            let v = match v {
-                Literal::AbstractLiteral(value) => {
-                    Literal::AbstractLiteral(normalize_literal_order(value))
-                }
-                value => value,
-            };
-            solset.insert(k, v);
-        }
-    }
-
-    // Remove duplicates and put solutions in a stable order for set-equality compares.
-    normalized = normalized.into_iter().unique().collect();
-    normalized.sort_by(solution_essence_cmp);
-    normalized
+    let mut solutions = formatted_solutions(input, true);
+    solutions.sort_by(solution_essence_cmp);
+    solutions.dedup_by(|a, b| solution_essence_cmp(a, b).is_eq());
+    solutions
 }
 
-fn solution_essence_cmp(
-    lhs: &BTreeMap<Name, Literal>,
-    rhs: &BTreeMap<Name, Literal>,
-) -> std::cmp::Ordering {
-    lhs.iter()
-        .zip(rhs)
-        .find_map(|((lhs_name, lhs_value), (rhs_name, rhs_value))| {
-            let ordering = lhs_name.cmp(rhs_name);
-            (ordering != std::cmp::Ordering::Equal)
-                .then_some(ordering)
-                .or_else(|| {
-                    let ordering = lhs_value.essence_cmp(rhs_value);
-                    (ordering != std::cmp::Ordering::Equal).then_some(ordering)
+/// Apply format conversions only at the output boundary. Preserve repeated assignments.
+fn formatted_solutions(
+    input: &[BTreeMap<Name, Literal>],
+    external: bool,
+) -> Vec<BTreeMap<Name, Literal>> {
+    input
+        .iter()
+        .map(|solution| {
+            solution
+                .iter()
+                .filter(|(name, _)| !matches!(name, Name::Machine(_)))
+                .map(|(name, value)| {
+                    let value = value.transform(&|literal| match literal {
+                        Literal::Bool(value) => Literal::Int(i32::from(value)),
+                        Literal::AbstractLiteral(AbstractLiteral::Matrix(items, domain)) => {
+                            let index = if external {
+                                Moo::new(GroundDomain::Int(vec![], None))
+                            } else {
+                                match domain.as_ref() {
+                                    GroundDomain::Matrix(_, indices, _) => {
+                                        indices.first().cloned().unwrap_or(domain)
+                                    }
+                                    _ => domain,
+                                }
+                            };
+                            AbstractLiteral::Matrix(items, index).into()
+                        }
+                        other => other,
+                    });
+                    (name.clone(), value.canonical_value())
                 })
+                .collect()
         })
-        .unwrap_or_else(|| lhs.len().cmp(&rhs.len()))
-}
-
-/// Sort record fields by name and unordered collection members by Essence order, including in nested literals.
-fn normalize_literal_order(value: AbstractLiteral<Literal>) -> AbstractLiteral<Literal> {
-    value.transform(&|value| match value {
-        AbstractLiteral::Record(mut fields) => {
-            fields.sort();
-            AbstractLiteral::Record(fields)
-        }
-        AbstractLiteral::Set(mut members) => {
-            members.sort_by(Literal::essence_cmp);
-            AbstractLiteral::Set(members)
-        }
-        AbstractLiteral::MSet(mut members) => {
-            members.sort_by(Literal::essence_cmp);
-            AbstractLiteral::MSet(members)
-        }
-        AbstractLiteral::Function(mut pairs) => {
-            pairs.sort_by(|(k1, _), (k2, _)| Literal::essence_cmp(k1, k2));
-            AbstractLiteral::Function(pairs)
-        }
-        AbstractLiteral::Relation(mut tuples) => {
-            tuples.sort_by(|a, b| {
-                a.iter()
-                    .zip(b.iter())
-                    .map(|(x, y)| Literal::essence_cmp(x, y))
-                    .find(|ord| *ord != std::cmp::Ordering::Equal)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-            AbstractLiteral::Relation(tuples)
-        }
-        AbstractLiteral::Partition(mut parts) => {
-            for part in parts.iter_mut() {
-                part.sort_by(Literal::essence_cmp);
-            }
-            parts.sort_by(|a, b| {
-                a.iter()
-                    .zip(b.iter())
-                    .map(|(x, y)| Literal::essence_cmp(x, y))
-                    .find(|ord| *ord != std::cmp::Ordering::Equal)
-                    .unwrap_or_else(|| a.len().cmp(&b.len()))
-            });
-            AbstractLiteral::Partition(parts)
-        }
-        value => value,
-    })
+        .collect()
 }
 
 fn maybe_truncate_serialised_json(serialised: String, test_stage: &str) -> String {

@@ -17,9 +17,6 @@ use super::{
 };
 use crate::ast::domains::{MSetAttr, SequenceAttr};
 use crate::ast::enumerated::EnumVariant;
-use crate::ast::pretty::pretty_vec;
-use crate::bug;
-use crate::bug_assert;
 use polyquine::Quine;
 use uniplate::{Biplate, Tree, Uniplate};
 
@@ -59,7 +56,169 @@ impl HasDomain for Literal {
     }
 }
 
+/// An ordered key for an Essence value. Borrow a literal for a lookup or
+/// retain an owned value when the source is a stream. Both use the same order.
+/// Raw `Literal` equality and hashing continue to describe the AST.
+#[derive(Clone, Debug)]
+pub enum EssenceValue<'a> {
+    Borrowed(&'a Literal),
+    Owned(Box<Literal>),
+}
+
+/// A set of values compared using [Literal::essence_cmp].
+pub type EssenceValueSet<'a> = std::collections::BTreeSet<EssenceValue<'a>>;
+
+/// A map keyed by Essence values. Use `key.into()` for insertion and
+/// `map.get(&EssenceValue::from(&key))` for a lookup without copying the key.
+pub type EssenceValueMap<'a, V> = std::collections::BTreeMap<EssenceValue<'a>, V>;
+
+impl<'a> From<&'a Literal> for EssenceValue<'a> {
+    fn from(value: &'a Literal) -> Self {
+        Self::Borrowed(value)
+    }
+}
+
+impl From<Literal> for EssenceValue<'_> {
+    fn from(value: Literal) -> Self {
+        Self::Owned(Box::new(value))
+    }
+}
+
+impl AsRef<Literal> for EssenceValue<'_> {
+    fn as_ref(&self) -> &Literal {
+        match self {
+            Self::Borrowed(value) => value,
+            Self::Owned(value) => value,
+        }
+    }
+}
+
+impl PartialEq for EssenceValue<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for EssenceValue<'_> {}
+
+impl PartialOrd for EssenceValue<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for EssenceValue<'_> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.as_ref().essence_cmp(other.as_ref())
+    }
+}
+
 impl Literal {
+    /// Recover directed cycles from a bijection in domain order, omitting fixed points.
+    pub fn permutation_from_mapping<'a>(
+        domain: &[Literal],
+        pairs: impl IntoIterator<Item = (&'a Literal, &'a Literal)>,
+    ) -> Option<Self> {
+        let positions: EssenceValueMap<_> = domain
+            .iter()
+            .enumerate()
+            .map(|(i, point)| (EssenceValue::from(point), i))
+            .collect();
+        let mut next = vec![None; domain.len()];
+        for (key, image) in pairs {
+            let from = positions.get(&EssenceValue::from(key))?;
+            let to = positions.get(&EssenceValue::from(image))?;
+            if next[*from].replace(*to).is_some() {
+                return None;
+            }
+        }
+        if next.iter().any(Option::is_none) {
+            return None;
+        }
+        let mut cycles = Vec::new();
+        for start in 0..domain.len() {
+            let Some(mut current) = next[start].take() else {
+                continue;
+            };
+            if current == start {
+                continue;
+            }
+            let mut cycle = vec![domain[start].clone()];
+            while current != start {
+                cycle.push(domain[current].clone());
+                current = next[current].take()?;
+            }
+            cycles.push(cycle);
+        }
+        Some(AbstractLiteral::Permutation(cycles).into())
+    }
+
+    /// Remove repetitions in the outer collection before iteration or lowering.
+    /// Keep the order of already distinct inputs. Equal keys with different
+    /// images remain visible to function validation. Multiplicity is significant
+    /// in multisets and positional collections.
+    pub fn normalise_collection(mut self) -> Self {
+        if let Self::AbstractLiteral(collection) = &mut self {
+            match collection {
+                AbstractLiteral::Set(members) => remove_repetitions(members, Self::essence_cmp),
+                AbstractLiteral::Function(pairs) => remove_repetitions(pairs, mapping_cmp),
+                AbstractLiteral::Relation(rows) => {
+                    remove_repetitions(rows, |a, b| literal_slice_cmp(a, b))
+                }
+                AbstractLiteral::Partition(parts) => {
+                    for part in parts.iter_mut() {
+                        remove_repetitions(part, Self::essence_cmp);
+                    }
+                    remove_repetitions(parts, |a, b| set_essence_cmp(a, b));
+                }
+                _ => {}
+            }
+        }
+        self
+    }
+
+    /// Give a valid value a stable spelling for snapshots, preserving ordered components.
+    pub fn canonical_value(&self) -> Self {
+        self.transform(&|mut value| {
+            let Literal::AbstractLiteral(literal) = &mut value else {
+                return value;
+            };
+            match literal {
+                AbstractLiteral::Set(items) => canonical_members(items),
+                AbstractLiteral::MSet(items) => items.sort_by(Self::essence_cmp),
+                AbstractLiteral::Record(fields) => fields.sort_by(|a, b| a.name.cmp(&b.name)),
+                AbstractLiteral::Function(pairs) => {
+                    sort_distinct(pairs, mapping_cmp);
+                }
+                AbstractLiteral::Relation(rows) => canonical_rows(rows),
+                AbstractLiteral::Partition(parts) => {
+                    for part in parts.iter_mut() {
+                        canonical_members(part);
+                    }
+                    canonical_rows(parts);
+                }
+                AbstractLiteral::Permutation(cycles) => {
+                    *cycles = canonical_cycles(cycles)
+                        .into_iter()
+                        .map(|cycle| cycle.into_iter().cloned().collect())
+                        .collect();
+                }
+                _ => {}
+            }
+            value
+        })
+    }
+
+    /// Compare ordered fields or matrix coordinates without building tuple literals.
+    pub fn slice_essence_eq(a: &[Self], b: &[Self]) -> bool {
+        literal_slice_cmp(a, b).is_eq()
+    }
+
+    /// Compare typed values, ignoring order only where Essence does.
+    pub fn essence_eq(&self, other: &Self) -> bool {
+        self.essence_cmp(other).is_eq()
+    }
+
     /// Compare values using Essence-aware value ordering.
     ///
     /// Booleans and integers use their natural order, tuple-like values use
@@ -126,10 +285,7 @@ fn abstract_literal_essence_cmp(
             })
         }
         (AbstractLiteral::Function(lhs), AbstractLiteral::Function(rhs)) => {
-            distinct_slice_cmp(lhs, rhs, |(key, value), (other_key, other_value)| {
-                key.essence_cmp(other_key)
-                    .then_with(|| value.essence_cmp(other_value))
-            })
+            distinct_slice_cmp(lhs, rhs, mapping_cmp)
         }
         (AbstractLiteral::Variant(lhs), AbstractLiteral::Variant(rhs)) => lhs
             .name
@@ -208,6 +364,75 @@ fn canonical_cycles(cycles: &[Vec<Literal>]) -> Vec<Vec<&Literal>> {
     cycles
 }
 
+/// Avoid reordering an already distinct collection, e.g. a generator input.
+fn remove_repetitions<T>(items: &mut Vec<T>, cmp: impl Fn(&T, &T) -> Ordering) {
+    if items.len() > 1 && sorted_distinct(items, &cmp).len() != items.len() {
+        sort_distinct(items, cmp);
+    }
+}
+
+/// Sort and coalesce equal neighbours with a single choice of ordering.
+fn sort_distinct<T>(items: &mut Vec<T>, cmp: impl Fn(&T, &T) -> Ordering) {
+    items.sort_by(&cmp);
+    items.dedup_by(|a, b| cmp(a, b).is_eq());
+}
+
+/// Order set members without retaining duplicates.
+fn canonical_members(items: &mut Vec<Literal>) {
+    sort_distinct(items, Literal::essence_cmp);
+}
+
+/// Order distinct tuples or already ordered parts.
+pub(super) fn canonical_rows(rows: &mut Vec<Vec<Literal>>) {
+    sort_distinct(rows, |a, b| literal_slice_cmp(a, b));
+}
+
+/// Compare mappings by key and then by image in Essence value order.
+fn mapping_cmp(
+    (key, value): &(Literal, Literal),
+    (other_key, other_value): &(Literal, Literal),
+) -> Ordering {
+    key.essence_cmp(other_key)
+        .then_with(|| value.essence_cmp(other_value))
+}
+
+/// Keep one mapping per key in Essence order. Conflicting images have no function value.
+/// Callers can pass owned mappings or references to them.
+pub fn distinct_mappings<T: std::borrow::Borrow<(Literal, Literal)>>(
+    mut entries: Vec<T>,
+) -> Result<Vec<T>, Vec<T>> {
+    sort_distinct(&mut entries, |a, b| mapping_cmp(a.borrow(), b.borrow()));
+    if entries
+        .windows(2)
+        .any(|pair| pair[0].borrow().0.essence_eq(&pair[1].borrow().0))
+    {
+        Err(entries)
+    } else {
+        Ok(entries)
+    }
+}
+
+/// Count distinct mappings, rejecting keys with conflicting images.
+pub(super) fn mapping_count(entries: &[(Literal, Literal)]) -> Option<usize> {
+    distinct_mappings(entries.iter().collect())
+        .ok()
+        .map(|pairs| pairs.len())
+}
+
+/// Count distinct tuples in a relation literal.
+pub(super) fn relation_count(rows: &[Vec<Literal>]) -> usize {
+    sorted_distinct(rows, |a, b| literal_slice_cmp(a, b)).len()
+}
+
+/// Count the points a permutation sends to a different value.
+pub(super) fn moved_point_count<T>(cycles: &[Vec<T>]) -> usize {
+    cycles
+        .iter()
+        .filter(|cycle| cycle.len() > 1)
+        .map(Vec::len)
+        .sum()
+}
+
 /// Borrow the distinct entries in the order given by the comparator.
 pub(super) fn sorted_distinct<T>(items: &[T], cmp: impl Fn(&T, &T) -> Ordering) -> Vec<&T> {
     let mut sorted = items.iter().collect_vec();
@@ -227,7 +452,7 @@ fn distinct_slice_cmp<T>(lhs: &[T], rhs: &[T], cmp: impl Fn(&T, &T) -> Ordering)
 }
 
 /// Compare sets as occurrence vectors over the ordered union of their elements.
-fn set_essence_cmp(lhs: &[Literal], rhs: &[Literal]) -> Ordering {
+pub(super) fn set_essence_cmp(lhs: &[Literal], rhs: &[Literal]) -> Ordering {
     let lhs = sorted_distinct(lhs, Literal::essence_cmp);
     let rhs = sorted_distinct(rhs, Literal::essence_cmp);
 
@@ -539,11 +764,13 @@ impl AbstractLiteral<Expression> {
     }
 }
 
+/// Count distinct values using Essence equality.
 pub(super) fn distinct_literal_count<'a>(items: impl IntoIterator<Item = &'a Literal>) -> usize {
-    let mut sorted = items.into_iter().collect::<Vec<_>>();
-    sorted.sort_by(|a, b| a.essence_cmp(b));
-    sorted.dedup_by(|a, b| a.essence_cmp(b).is_eq());
-    sorted.len()
+    items
+        .into_iter()
+        .map(EssenceValue::from)
+        .collect::<EssenceValueSet>()
+        .len()
 }
 
 impl HasDomain for AbstractLiteral<Literal> {
@@ -572,110 +799,53 @@ impl HasDomain for AbstractLiteral<Literal> {
     }
 }
 
+/// Infer the alternatives seen across a literal. Each variant expression
+/// describes just its active alternative, e.g. {a = 1} or {b = true}.
+fn common_literal_type<'a>(items: impl Iterator<Item = &'a Expression>) -> ReturnType {
+    let mut types = items.map(Typeable::return_type);
+    let first = types.next().unwrap_or(ReturnType::Unknown);
+    types
+        .try_fold(first, |a, b| {
+            if a == b || b == ReturnType::Unknown {
+                return Some(a);
+            }
+            if a == ReturnType::Unknown {
+                return Some(b);
+            }
+            if let (ReturnType::Variant(mut left), ReturnType::Variant(right)) = (a, b) {
+                for field in right {
+                    if let Some(other) = left.iter().find(|f| f.name == field.name) {
+                        if other.value != field.value {
+                            return None;
+                        }
+                    } else {
+                        left.push(field);
+                    }
+                }
+                Some(ReturnType::Variant(left))
+            } else {
+                None
+            }
+        })
+        .unwrap_or(ReturnType::Unknown)
+}
+
 impl Typeable for AbstractLiteral<Expression> {
     fn return_type(&self) -> ReturnType {
         match self {
-            AbstractLiteral::Set(items) if items.is_empty() => {
-                ReturnType::Set(Box::new(ReturnType::Unknown))
+            AbstractLiteral::Set(xs) => ReturnType::Set(Box::new(common_literal_type(xs.iter()))),
+            AbstractLiteral::MSet(xs) => ReturnType::MSet(Box::new(common_literal_type(xs.iter()))),
+            AbstractLiteral::Sequence(xs) => {
+                ReturnType::Sequence(Box::new(common_literal_type(xs.iter())))
             }
-            AbstractLiteral::Set(items) => {
-                let item_type = items[0].return_type();
-
-                // if any items do not have a type, return none.
-                let item_types: Vec<ReturnType> = items.iter().map(|x| x.return_type()).collect();
-
-                bug_assert!(
-                    item_types.iter().all(|x| x == &item_type),
-                    "all items in a set should have the same type"
-                );
-
-                ReturnType::Set(Box::new(item_type))
+            AbstractLiteral::Partition(xs) => {
+                ReturnType::Partition(Box::new(common_literal_type(xs.iter().flatten())))
             }
-            AbstractLiteral::MSet(items) if items.is_empty() => {
-                ReturnType::MSet(Box::new(ReturnType::Unknown))
+            AbstractLiteral::Permutation(xs) => {
+                ReturnType::Permutation(Box::new(common_literal_type(xs.iter().flatten())))
             }
-            AbstractLiteral::MSet(items) => {
-                let item_type = items[0].return_type();
-
-                // if any items do not have a type, return none.
-                let item_types: Vec<ReturnType> = items.iter().map(|x| x.return_type()).collect();
-
-                bug_assert!(
-                    item_types.iter().all(|x| x == &item_type),
-                    "all items in a set should have the same type"
-                );
-
-                ReturnType::MSet(Box::new(item_type))
-            }
-            AbstractLiteral::Sequence(items) if items.is_empty() => {
-                ReturnType::Sequence(Box::new(ReturnType::Unknown))
-            }
-            AbstractLiteral::Sequence(items) => {
-                let item_type = items[0].return_type();
-
-                // if any items do not have a type, return none.
-                let item_types: Vec<ReturnType> = items.iter().map(|x| x.return_type()).collect();
-
-                bug_assert!(
-                    item_types.iter().all(|x| x == &item_type),
-                    "all items in a sequence should have the same type"
-                );
-
-                ReturnType::Sequence(Box::new(item_type))
-            }
-            AbstractLiteral::Partition(items) if items.is_empty() || items[0].is_empty() => {
-                ReturnType::Partition(Box::new(ReturnType::Unknown))
-            }
-            AbstractLiteral::Partition(items) => {
-                let item_type = items[0][0].return_type();
-
-                // if any items do not have a type, return none.
-                let item_types: Vec<ReturnType> =
-                    items.iter().flatten().map(|x| x.return_type()).collect();
-
-                bug_assert!(
-                    item_types.iter().all(|x| x == &item_type),
-                    "all items in every part of a partition should have the same type"
-                );
-
-                ReturnType::Partition(Box::new(item_type))
-            }
-            AbstractLiteral::Permutation(items) if items.is_empty() || items[0].is_empty() => {
-                ReturnType::Permutation(Box::new(ReturnType::Unknown))
-            }
-            AbstractLiteral::Permutation(items) => {
-                let item_type = items[0][0].return_type();
-
-                let item_types: Vec<ReturnType> =
-                    items.iter().flatten().map(|x| x.return_type()).collect();
-
-                bug_assert!(
-                    item_types.iter().all(|x| x == &item_type),
-                    "all items in every cycle of a permutation should have the same type"
-                );
-
-                ReturnType::Permutation(Box::new(item_type))
-            }
-            AbstractLiteral::Matrix(items, _) if items.is_empty() => {
-                ReturnType::Matrix(Box::new(ReturnType::Unknown))
-            }
-            AbstractLiteral::Matrix(items, _) => {
-                let item_type = items[0].return_type();
-
-                // if any items do not have a type, return none.
-                let item_types: Vec<ReturnType> = items.iter().map(|x| x.return_type()).collect();
-
-                bug_assert!(
-                    item_types.iter().all(|x| x == &item_type),
-                    "all items in a matrix should have the same type. items: {items} types: {types:#?}",
-                    items = pretty_vec(items),
-                    types = items
-                        .iter()
-                        .map(|x| x.return_type())
-                        .collect::<Vec<ReturnType>>()
-                );
-
-                ReturnType::Matrix(Box::new(item_type))
+            AbstractLiteral::Matrix(xs, _) => {
+                ReturnType::Matrix(Box::new(common_literal_type(xs.iter())))
             }
             AbstractLiteral::Tuple(items) => {
                 let mut item_types = vec![];
@@ -692,29 +862,10 @@ impl Typeable for AbstractLiteral<Expression> {
                 item_types.sort();
                 ReturnType::Record(item_types)
             }
-            AbstractLiteral::Function(items) => {
-                if items.is_empty() {
-                    return ReturnType::Function(
-                        Box::new(ReturnType::Unknown),
-                        Box::new(ReturnType::Unknown),
-                    );
-                }
-
-                // Check that all items have the same return type
-                let (x1, y1) = &items[0];
-                let (t1, t2) = (x1.return_type(), y1.return_type());
-                for (x, y) in items {
-                    let (tx, ty) = (x.return_type(), y.return_type());
-                    if tx != t1 {
-                        bug!("Expected {t1}, got {x}: {tx}");
-                    }
-                    if ty != t2 {
-                        bug!("Expected {t2}, got {y}: {ty}");
-                    }
-                }
-
-                ReturnType::Function(Box::new(t1), Box::new(t2))
-            }
+            AbstractLiteral::Function(items) => ReturnType::Function(
+                Box::new(common_literal_type(items.iter().map(|(key, _)| key))),
+                Box::new(common_literal_type(items.iter().map(|(_, value)| value))),
+            ),
             AbstractLiteral::Variant(item) => {
                 // Variants hold multiple possible types. In the case of a literal we know which type it chose
                 ReturnType::Variant(vec![item.as_ref().clone().func_map(|x| x.return_type())])
@@ -723,26 +874,9 @@ impl Typeable for AbstractLiteral<Expression> {
                 if items.is_empty() {
                     return ReturnType::Relation(vec![ReturnType::Unknown]);
                 }
-                let mut item_types = vec![];
-                let x1 = &items[0];
-                let size = x1.len();
-                for item in x1 {
-                    item_types.push(item.return_type());
-                }
-                for x in items {
-                    if x.len() != size {
-                        let strs = item_types.iter().map(|x| format!("{}", x)).join(",");
-                        bug!("Expected ({strs}) with length {size}, got size {}", x.len());
-                    }
-                    for i in 1..size {
-                        if let Some(new_type) = x.get(i)
-                            && let Some(old_type) = item_types.get(i)
-                            && new_type.return_type() != *old_type
-                        {
-                            bug!("Expected {old_type}, got {new_type}");
-                        }
-                    }
-                }
+                let item_types = (0..items[0].len())
+                    .map(|i| common_literal_type(items.iter().filter_map(|row| row.get(i))))
+                    .collect();
                 ReturnType::Relation(item_types)
             }
         }
@@ -825,9 +959,9 @@ where
                         let elems_str = cycle.iter().map(|x| format!("{x}")).join(",");
                         format!("({elems_str})")
                     })
-                    .join("");
+                    .join(",");
 
-                write!(f, "permutation{cycles_str}")
+                write!(f, "permutation({cycles_str})")
             }
             AbstractLiteral::Record(entries) => {
                 let entries_str: String = entries
@@ -1342,6 +1476,90 @@ mod tests {
     use crate::ast::{DeclarationPtr, Metadata, Name};
     use crate::{domain_int_ground, into_matrix, matrix, matrix_lit, range};
     use uniplate::Uniplate;
+
+    /// Every group denotes one value. In particular a borrowed lookup
+    /// must find an owned key even when the spellings differ.
+    #[test]
+    fn essence_equality_laws_for_nested_values() {
+        use AbstractLiteral as A;
+        let ints = |xs: &[i32]| xs.iter().copied().map(Literal::Int).collect::<Vec<_>>();
+        let set = |xs: &[i32]| Literal::from(A::Set(ints(xs)));
+        let variant = |tag| {
+            Literal::from(A::Variant(Moo::new(Field {
+                name: Name::user(tag),
+                value: 1.into(),
+            })))
+        };
+        let matrix = |i| {
+            Literal::from(A::Matrix(
+                ints(&[1]),
+                Moo::new(GroundDomain::Int(vec![Range::Single(i)], None)),
+            ))
+        };
+        let mut groups: Vec<Vec<Literal>> = vec![
+            vec![true.into()],
+            vec![1.into()],
+            vec![variant("a")],
+            vec![variant("b")],
+            vec![matrix(0)],
+            vec![matrix(1)],
+            vec![A::MSet(ints(&[1, 2])).into(), A::MSet(ints(&[2, 1])).into()],
+            vec![A::MSet(ints(&[1, 1, 2])).into()],
+            vec![A::Sequence(ints(&[1, 2])).into()],
+            vec![A::Sequence(ints(&[2, 1])).into()],
+            vec![
+                A::Partition(vec![ints(&[1, 2]), ints(&[3])]).into(),
+                A::Partition(vec![ints(&[3]), ints(&[2, 1])]).into(),
+            ],
+            vec![
+                A::Permutation(vec![ints(&[1, 2, 3])]).into(),
+                A::Permutation(vec![ints(&[4]), ints(&[2, 3, 1])]).into(),
+            ],
+            vec![A::Permutation(vec![ints(&[3, 2, 1])]).into()],
+        ];
+        let sets = [set(&[1, 2]), set(&[2, 1]), set(&[2, 1, 2])];
+        groups.push(sets.to_vec());
+        groups.push(
+            sets.iter()
+                .map(|s| A::Relation(vec![vec![s.clone(), true.into()]]).into())
+                .collect(),
+        );
+        groups.push(
+            sets.iter()
+                .map(|s| A::Function(vec![(s.clone(), set(&[3]))]).into())
+                .collect(),
+        );
+        groups.push(
+            sets.iter()
+                .map(|s| A::Set(vec![A::Tuple(vec![s.clone(), 1.into()]).into()]).into())
+                .collect(),
+        );
+
+        let mut map = EssenceValueMap::new();
+        for (i, values) in groups.iter().enumerate() {
+            assert!(map.insert(values[0].clone().into(), i).is_none());
+        }
+        let values: Vec<_> = groups
+            .iter()
+            .enumerate()
+            .flat_map(|(i, group)| group.iter().map(move |x| (i, x)))
+            .collect();
+        for &(i, a) in &values {
+            assert_eq!(map.get(&EssenceValue::from(a)), Some(&i));
+            for &(j, b) in &values {
+                let order = a.essence_cmp(b);
+                assert_eq!(a.essence_eq(b), i == j);
+                assert_eq!(order.is_eq(), i == j);
+                assert_eq!(order, b.essence_cmp(a).reverse());
+                assert_eq!(a.canonical_value() == b.canonical_value(), i == j);
+                for &(_, c) in &values {
+                    if order.is_le() && b.essence_cmp(c).is_le() {
+                        assert!(a.essence_cmp(c).is_le());
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn essence_value_ordering_uses_occurrence_lex_for_sets() {

@@ -108,11 +108,8 @@ register_representation!(
         pub fn encode(&self, pairs: &[(Literal, Literal)]) -> Option<i32> {
             let offset = i32::from(self.partial);
             let mut digits = Vec::with_capacity(self.places.len());
-            for key in self.domain_values.iter() {
-                let Some((_, value)) = pairs
-                    .iter()
-                    .find(|(candidate, _)| candidate.essence_cmp(key).is_eq())
-                else {
+            for image in crate::types::function::images_in_domain_order(&self.domain_values, pairs).ok()? {
+                let Some(value) = image else {
                     if !self.partial {
                         return None;
                     }
@@ -123,7 +120,7 @@ register_representation!(
                 let digit = self
                     .values
                     .iter()
-                    .position(|candidate| candidate.essence_cmp(&value).is_eq())?;
+                    .position(|candidate| candidate.essence_eq(&value))?;
                 digits.push(i32::try_from(digit).ok()? + offset);
             }
             digits

@@ -109,16 +109,8 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     {
         return Err(RuleNotApplicable);
     }
-    let mut by_key = entries.iter().collect::<Vec<_>>();
-    by_key.sort_by(|a, b| a.0.essence_cmp(&b.0));
-    if by_key
-        .windows(2)
-        .any(|pair| pair[0].0.essence_cmp(&pair[1].0).is_eq() && pair[0].1 != pair[1].1)
-    {
-        return Err(RuleNotApplicable);
-    }
-
-    by_key.dedup_by(|a, b| a.0.essence_cmp(&b.0).is_eq());
+    let by_key = conjure_cp::ast::distinct_mappings(entries.iter().collect())
+        .map_err(|_| RuleNotApplicable)?;
     let domain = argument
         .domain_of()
         .and_then(|domain| domain.resolve().ok())
@@ -270,4 +262,57 @@ pub(super) fn membership_from_positions(
         Metadata::new(),
         Moo::new(conjure_cp::into_matrix_expr![alternatives]),
     )
+}
+
+/// Compare partial functions by definedness and the images at their shared keys.
+/// `f = g ~~> and([ (k in defined(f)) = (k in defined(g)) /\
+/// ((k in defined(f)) -> f(k) = g(k)) | k : K ])` over both key domains.
+#[register_rule("Minion", 8500, [Eq, Neq])]
+fn compare_functions(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    use conjure_cp::ast::{EssenceValue, EssenceValueSet};
+    use conjure_cp::{essence_expr, into_matrix_expr};
+    let (a, b, negate) = as_eq_or_neq(expr)?;
+    if !matches!(a, Expr::Atomic(_, Atom::Reference(_)))
+        || !matches!(b, Expr::Atomic(_, Atom::Reference(_)))
+        || !matches!(
+            a.try_return_type(),
+            Some(conjure_cp::ast::ReturnType::Function(..))
+        )
+    {
+        return Err(RuleNotApplicable);
+    }
+    let mut keys = EssenceValueSet::new();
+    for f in [a, b] {
+        let (_, from, _) = f
+            .domain_of()
+            .and_then(|d| d.as_function())
+            .ok_or(RuleNotApplicable)?;
+        keys.extend(
+            from.values()
+                .map_err(|_| RuleNotApplicable)?
+                .map(EssenceValue::from),
+        );
+    }
+    let mut conditions = Vec::new();
+    for key in keys {
+        let k = Moo::new(Expr::from(key.as_ref().clone()));
+        let present = |f: &Expr| {
+            Expr::In(
+                Metadata::new(),
+                k.clone(),
+                Moo::new(Expr::Defined(Metadata::new(), Moo::new(f.clone()))),
+            )
+        };
+        let image = |f: &Expr| Expr::Image(Metadata::new(), Moo::new(f.clone()), k.clone());
+        let (left, right) = (present(a), present(b));
+        conditions.push(essence_expr!(&left = &right));
+        let same = Expr::Eq(Metadata::new(), Moo::new(image(a)), Moo::new(image(b)));
+        conditions.push(Expr::Imply(Metadata::new(), Moo::new(left), Moo::new(same)));
+    }
+    let equal = Expr::And(Metadata::new(), Moo::new(into_matrix_expr![conditions]));
+    Ok(RuleEffect::pure(if negate {
+        essence_expr!(!&equal)
+    } else {
+        equal
+    }))
 }

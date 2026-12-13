@@ -374,7 +374,7 @@ pub fn get_solutions_with_timings(
             let is_bool = symbols
                 .lookup(name)
                 .and_then(|declaration| declaration.domain())
-                .is_some_and(|domain| matches!(domain.as_ground(), Some(GroundDomain::Bool)));
+                .is_some_and(|domain| domain.is_bool());
             if is_bool {
                 match value {
                     Literal::Int(0) => *value = Literal::Bool(false),

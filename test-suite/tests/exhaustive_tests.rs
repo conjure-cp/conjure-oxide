@@ -38,6 +38,7 @@ use conjure_cp::settings::{
     set_minion_discrete_threshold, set_minion_preprocessing_level, set_rule_attempt_trace_enabled,
     set_rule_trace_aggregates_enabled, set_rule_trace_enabled,
 };
+use conjure_cp_cli::utils::conjure::solution_essence_cmp;
 use conjure_cp_cli::utils::conjure::{
     ConjureSolveCaptureOptions, get_solutions_from_conjure_with_stats, get_solutions_with_timings,
 };
@@ -88,7 +89,7 @@ struct RunCase<'a> {
 
 /// What one exhaustive run produced, beyond pass/fail.
 struct RunOutcome {
-    /// The run's solutions, normalised for comparison, when they are the model's complete
+    /// The run's typed assignments, when they are the model's complete
     /// solution set: the search ran to exhaustion and kept no intermediate optimisation steps.
     /// Every such run of one fixture solves the same problem, so they must all agree.
     comparable_solutions: Option<Vec<BTreeMap<Name, Literal>>>,
@@ -105,12 +106,27 @@ struct ReferenceSolutions {
 /// Each run's expected solutions are only compared against that run's own recording, so a
 /// modelling choice that loses (or invents) solutions would otherwise be accepted silently whenever
 /// Conjure validation is skipped. Different representations print the same value in different
-/// orders, so the comparison is on normalised solutions.
+/// orders, so compare the original assignments in Essence value order.
 fn check_solutions_agree(
     reference: &mut Option<ReferenceSolutions>,
     run_label: String,
-    solutions: Vec<BTreeMap<Name, Literal>>,
+    mut solutions: Vec<BTreeMap<Name, Literal>>,
 ) -> Result<(), Box<dyn Error>> {
+    solutions.sort_by(solution_essence_cmp);
+    if let Some(pair) = solutions
+        .windows(2)
+        .find(|w| solution_essence_cmp(&w[0], &w[1]).is_eq())
+    {
+        let assignment = pair[0]
+            .iter()
+            .map(|(name, value)| format!("{name} = {value}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(std::io::Error::other(format!(
+            "{run_label} returned a duplicate assignment: {assignment}"
+        ))
+        .into());
+    }
     let Some(reference) = reference.as_ref() else {
         *reference = Some(ReferenceSolutions {
             run_label,
@@ -118,7 +134,13 @@ fn check_solutions_agree(
         });
         return Ok(());
     };
-    if reference.solutions == solutions {
+    if reference.solutions.len() == solutions.len()
+        && reference
+            .solutions
+            .iter()
+            .zip(&solutions)
+            .all(|(a, b)| solution_essence_cmp(a, b).is_eq())
+    {
         return Ok(());
     }
 
@@ -126,7 +148,11 @@ fn check_solutions_agree(
     let describe = |missing_from: &[BTreeMap<Name, Literal>], present_in: &[_]| {
         let missing: Vec<String> = present_in
             .iter()
-            .filter(|solution| !missing_from.contains(solution))
+            .filter(|solution| {
+                missing_from
+                    .binary_search_by(|candidate| solution_essence_cmp(candidate, solution))
+                    .is_err()
+            })
             .map(|solution: &BTreeMap<Name, Literal>| {
                 solution
                     .iter()
@@ -1066,14 +1092,12 @@ fn exhaustive_test_inner(
     // Only a complete solution set is comparable across runs: a truncated search keeps an
     // arbitrary subset, and optimisation (or dominance) runs may legitimately settle on different
     // optimal solutions or report different intermediate steps.
-    let comparable_solutions = solutions
-        .filter(|solutions| {
-            model.objective.is_none()
-                && model.dominance.is_none()
-                && !keep_intermediate_solutions
-                && !search_was_truncated(number_of_solutions, solutions.len())
-        })
-        .map(|solutions| normalize_solutions_for_comparison(&solutions));
+    let comparable_solutions = solutions.filter(|solutions| {
+        model.objective.is_none()
+            && model.dominance.is_none()
+            && !keep_intermediate_solutions
+            && !search_was_truncated(number_of_solutions, solutions.len())
+    });
 
     Ok(RunOutcome {
         comparable_solutions,
@@ -1595,3 +1619,45 @@ fn try_capture_oxide_minion(
 }
 
 include!(concat!(env!("OUT_DIR"), "/gen_tests.rs"));
+
+#[cfg(test)]
+mod solution_comparison_tests {
+    use super::*;
+    use conjure_cp::ast::{AbstractLiteral, GroundDomain, Moo, Range};
+
+    fn assignment(value: Literal) -> BTreeMap<Name, Literal> {
+        BTreeMap::from([(Name::user("x"), value)])
+    }
+
+    #[test]
+    fn complete_runs_agree_on_unordered_values_but_detect_repetition() {
+        let a = assignment(AbstractLiteral::Set(vec![1.into(), 2.into()]).into());
+        let b = assignment(AbstractLiteral::Set(vec![2.into(), 1.into()]).into());
+        let mut reference = None;
+        check_solutions_agree(&mut reference, "first".into(), vec![a.clone()]).unwrap();
+        check_solutions_agree(&mut reference, "second".into(), vec![b.clone()]).unwrap();
+        let err = check_solutions_agree(&mut None, "duplicate".into(), vec![a, b]).unwrap_err();
+        assert!(err.to_string().contains("duplicate"));
+    }
+
+    #[test]
+    fn complete_runs_preserve_scalar_types_and_matrix_labels() {
+        let matrix = |index| {
+            assignment(
+                AbstractLiteral::Matrix(
+                    vec![1.into()],
+                    Moo::new(GroundDomain::Int(vec![Range::Single(index)], None)),
+                )
+                .into(),
+            )
+        };
+        for (a, b) in [
+            (assignment(true.into()), assignment(1.into())),
+            (matrix(0), matrix(1)),
+        ] {
+            let mut reference = None;
+            check_solutions_agree(&mut reference, "first".into(), vec![a]).unwrap();
+            assert!(check_solutions_agree(&mut reference, "second".into(), vec![b]).is_err());
+        }
+    }
+}

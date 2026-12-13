@@ -21,7 +21,7 @@ pub fn solutions_to_simplified_json(
     solutions: &[BTreeMap<Name, Literal>],
 ) -> anyhow::Result<JsonValue> {
     let mut sorted = solutions.to_vec();
-    sorted.sort_by(solution_key_cmp);
+    sorted.sort_by(super::conjure::solution_essence_cmp);
     let mut items = Vec::with_capacity(sorted.len());
     for solution in &sorted {
         items.push(solution_to_simplified_json(solution)?);
@@ -660,24 +660,6 @@ fn json_to_i32(value: &JsonValue) -> anyhow::Result<i32> {
             .with_context(|| format!("expected an integer string, got `{s}`")),
         _ => bail!("expected an integer"),
     }
-}
-
-fn solution_key_cmp(
-    lhs: &BTreeMap<Name, Literal>,
-    rhs: &BTreeMap<Name, Literal>,
-) -> std::cmp::Ordering {
-    lhs.iter()
-        .zip(rhs)
-        .find_map(|((lhs_name, lhs_value), (rhs_name, rhs_value))| {
-            let ordering = lhs_name.cmp(rhs_name);
-            (ordering != std::cmp::Ordering::Equal)
-                .then_some(ordering)
-                .or_else(|| {
-                    let ordering = lhs_value.essence_cmp(rhs_value);
-                    (ordering != std::cmp::Ordering::Equal).then_some(ordering)
-                })
-        })
-        .unwrap_or_else(|| lhs.len().cmp(&rhs.len()))
 }
 
 /// Collect find/given domains from a model for JSON parsing guidance.

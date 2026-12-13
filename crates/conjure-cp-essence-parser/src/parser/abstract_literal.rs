@@ -450,6 +450,7 @@ fn parse_partition_literal(
     }
 }
 
+/// Parse disjoint cycles and report repeated points known at parse time.
 fn parse_permutation_literal(
     ctx: &mut ParseContext,
     node: &Node,
@@ -479,6 +480,12 @@ fn parse_permutation_literal(
     if had_error {
         Ok(None)
     } else {
+        if let Err(error) = conjure_cp_core::ast::eval::validate_permutation_literal(&cycles) {
+            ctx.record_error(RecoverableParseError::new(
+                error.to_string(),
+                Some(node.range()),
+            ));
+        }
         Ok(Some(AbstractLiteral::Permutation(cycles)))
     }
 }
