@@ -526,21 +526,55 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
                 strict,
             )))
         }
-        Expr::Intersect(_, a, b) | Expr::Difference(_, a, b) => {
-            let mut values = eval_constant_set(a)?;
-            let rhs = eval_constant_set(b)?;
-            let members: EssenceValueSet = rhs.iter().map(EssenceValue::from).collect();
+        Expr::Intersect(_, a, b) | Expr::Difference(_, a, b) | Expr::Union(_, a, b) => {
+            let Lit::AbstractLiteral(left) = eval_constant(a)? else {
+                return None;
+            };
+            let Lit::AbstractLiteral(right) = eval_constant(b)? else {
+                return None;
+            };
+            let union = matches!(expr, Expr::Union(..));
             let intersect = matches!(expr, Expr::Intersect(..));
-            values.retain(|value| members.contains(&EssenceValue::from(value)) == intersect);
-            Some(AbstractLiteral::Set(values).into())
-        }
-        Expr::Union(_, a, b) => {
-            let mut values = eval_constant_set(a)?;
-            let mut extra = eval_constant_set(b)?;
-            let members: EssenceValueSet = values.iter().map(EssenceValue::from).collect();
-            extra.retain(|value| !members.contains(&EssenceValue::from(value)));
-            values.extend(extra);
-            Some(AbstractLiteral::Set(values).into())
+            match (left, right) {
+                (AbstractLiteral::MSet(mut values), AbstractLiteral::MSet(extra)) => {
+                    if union {
+                        values.extend(extra);
+                    } else {
+                        // Consume at most one matching occurrence per element of the left operand.
+                        let mut counts = super::EssenceValueMap::new();
+                        for value in &extra {
+                            let n = counts
+                                .entry(EssenceValue::from(value))
+                                .or_insert(std::cell::Cell::new(0usize));
+                            n.set(n.get() + 1);
+                        }
+                        values.retain(|value| {
+                            let matched = counts.get(&EssenceValue::from(value)).is_some_and(|n| {
+                                let Some(remaining) = n.get().checked_sub(1) else {
+                                    return false;
+                                };
+                                n.set(remaining);
+                                true
+                            });
+                            matched == intersect
+                        });
+                    }
+                    Some(AbstractLiteral::MSet(values).into())
+                }
+                (AbstractLiteral::Set(mut values), AbstractLiteral::Set(extra)) => {
+                    if union {
+                        values.extend(extra);
+                    } else {
+                        let members: EssenceValueSet =
+                            extra.iter().map(EssenceValue::from).collect();
+                        values.retain(|value| {
+                            members.contains(&EssenceValue::from(value)) == intersect
+                        });
+                    }
+                    Some(AbstractLiteral::Set(values).into())
+                }
+                _ => None,
+            }
         }
         Expr::In(_, a, b) => {
             let member = eval_constant(a)?;
@@ -748,6 +782,9 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
                 Expr::Atomic(_, Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Sequence(s)))),
                 Expr::Atomic(_, Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Sequence(t)))),
             ) => {
+                if s.is_empty() {
+                    return Some(Lit::Bool(true));
+                }
                 if s.len() > t.len() {
                     return Some(Lit::Bool(false));
                 }
@@ -1172,6 +1209,15 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         Expr::Participants(_, _) => None,
         Expr::Party(_, _, _) => None,
         Expr::Parts(_, _) => None,
+        Expr::Freq(_, multiset, member) => {
+            let Lit::AbstractLiteral(AbstractLiteral::MSet(values)) = eval_constant(multiset)?
+            else {
+                return None;
+            };
+            let member = eval_constant(member)?;
+            let count = values.iter().filter(|v| v.essence_eq(&member)).count();
+            i32::try_from(count).ok().map(Lit::Int)
+        }
         Expr::Card(_, collection) => {
             let Lit::AbstractLiteral(collection) = eval_constant(collection)? else {
                 return None;

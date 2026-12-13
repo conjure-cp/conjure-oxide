@@ -16,12 +16,10 @@ pub fn introduce_objective_auxiliary(mut model: Model) -> Result<Model, RewriteE
         return Ok(model);
     };
 
-    let mut expr = objective.expression.clone();
-    while let Expression::Atomic(_, Atom::Reference(reference)) = &expr
-        && let Some(body) = reference.resolve_expression()
-    {
-        expr = body;
-    }
+    let expr = match &objective.expression {
+        Expression::Atomic(_, Atom::Reference(reference)) => reference.resolve()?.into_expression(),
+        expr => expr.clone(),
+    };
     if matches!(
         &expr,
         Expression::Atomic(_, Atom::Reference(reference)) if reference.ptr().as_find().is_some()

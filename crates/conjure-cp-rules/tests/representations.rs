@@ -1848,6 +1848,67 @@ fn packed_function_bijective_builds_injective_and_surjective_constraints() {
     assert_eq!(constraints.len(), 1 + 2);
 }
 
+/// Selecting an unavailable representation must report the failed lookup.
+#[test]
+fn typed_selection_reports_missing_representation() {
+    let domain = Domain::set(SetAttr::new_min_max_size(1, 2), domain_int!(1..3));
+    let mut reference = Reference::new(SymbolTable::new().gen_find(&domain));
+    assert!(matches!(
+        reference.select_repr::<SetExplicit>(),
+        Err(conjure_cp::representation::ReprSelectError::DoesNotExist(
+            ..
+        ))
+    ));
+}
+
+/// Once selected, a use keeps its representation even when two are available.
+#[test]
+fn typed_selection_reports_conflicting_representation() {
+    use conjure_cp::settings::{Channelling, set_channelling};
+    set_channelling(Channelling::Yes);
+    let domain = Domain::set(SetAttr::new_min_max_size(1, 2), domain_int!(1..3));
+    let mut decl = SymbolTable::new().gen_find(&domain);
+    SetOccurrence::init_for(&mut decl).unwrap();
+    SetExplicit::init_for(&mut decl).unwrap();
+    let mut reference = Reference::new(decl);
+    drop(reference.select_repr::<SetExplicit>().unwrap());
+    assert!(matches!(
+        reference.select_repr::<SetOccurrence>(),
+        Err(conjure_cp::representation::ReprSelectError::AlreadySelected(_))
+    ));
+    assert!(reference.get_repr_as::<SetExplicit>().is_some());
+}
+
+/// An untagged generator may consult storage. A selected use cannot switch layouts.
+#[test]
+fn generator_lookup_respects_selection_through_aliases() {
+    use conjure_cp::ast::{
+        DeclarationPtr,
+        ReprLookup::{Selected, SelectedOrStored},
+    };
+    use conjure_cp::settings::{Channelling, set_channelling};
+    set_channelling(Channelling::Yes);
+    let domain = Domain::set(SetAttr::new_min_max_size(1, 2), domain_int!(1..3));
+    let mut decl = SymbolTable::new().gen_find(&domain);
+    SetOccurrence::init_for(&mut decl).unwrap();
+    SetExplicit::init_for(&mut decl).unwrap();
+    let mut target = Reference::new(decl);
+    let alias =
+        |r: Reference| Reference::new(DeclarationPtr::new_value_letting(Name::user("a"), r.into()));
+    let a = alias(target.clone());
+    assert!(a.with_repr::<SetOccurrence, _>(Selected, |_| ()).is_none());
+    assert!(
+        a.with_repr::<SetOccurrence, _>(SelectedOrStored, |_| ())
+            .is_some()
+    );
+    drop(target.select_repr::<SetExplicit>().unwrap());
+    let b = alias(alias(target));
+    for lookup in [Selected, SelectedOrStored] {
+        assert!(b.with_repr::<SetExplicit, _>(lookup, |_| ()).is_some());
+        assert!(b.with_repr::<SetOccurrence, _>(lookup, |_| ()).is_none());
+    }
+}
+
 /// Change only the spelling of unordered values. Include repeated members
 /// where the literal denotes a set, relation or graph.
 fn respell(value: &Literal) -> Literal {

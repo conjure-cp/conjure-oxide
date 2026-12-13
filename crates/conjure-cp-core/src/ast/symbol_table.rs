@@ -588,11 +588,15 @@ impl SymbolTable {
         decl
     }
 
-    // Reserves a unique machine name in the symbol table
+    /// Reserve a fresh local name, including in scopes populated with existing declarations.
     pub fn gen_sym(&mut self) -> Name {
-        let num = self.next_machine_name;
-        self.next_machine_name += 1;
-        Name::Machine(num)
+        loop {
+            let name = Name::Machine(self.next_machine_name);
+            self.next_machine_name += 1;
+            if !self.table.contains_key(&name) {
+                return name;
+            }
+        }
     }
 
     /// Gets the parent of this symbol table as a mutable reference.

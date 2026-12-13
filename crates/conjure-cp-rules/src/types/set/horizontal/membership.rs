@@ -106,8 +106,7 @@ pub(super) fn set_literal_elements(collection: &Expr) -> Option<Vec<Expr>> {
         ),
         Expr::AbstractLiteral(_, AbstractLiteral::Set(elements)) => Some(elements.clone()),
         Expr::Atomic(_, Atom::Reference(reference)) => {
-            let body = reference.ptr().as_value_letting()?;
-            set_literal_elements(&body)
+            reference.with_alias_body(set_literal_elements)?
         }
         _ => None,
     }
@@ -168,4 +167,91 @@ mod tests {
             }
         }
     }
+}
+
+/// Select a set by its original label, after any bounds guard has been separated.
+/// `x in [a,b][i] ~~> (i=1 /\ x in a) \/ (i=2 /\ x in b)`.
+/// `a[i] = s ~~> or([i = j /\ a[j] = s | j : I])` for labels I.
+/// `|a[i]| ~~> [|s| | s <- a][i]` retaining the same labels.
+#[register_rule("Minion", 8600, [In, Card, Eq, Neq])]
+fn indexed_set_operation(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    use conjure_cp::ast::{ReturnType, eval_constant};
+    let (set, other) = match expr {
+        Expr::In(_, _, set) | Expr::Card(_, set) => (set, None),
+        Expr::Eq(_, a, b) | Expr::Neq(_, a, b) => {
+            if matches!(a.as_ref(), Expr::SafeIndex(..)) {
+                (a, Some(b))
+            } else {
+                (b, Some(a))
+            }
+        }
+        _ => return Err(RuleNotApplicable),
+    };
+    let Expr::SafeIndex(_, matrix, indices) = set.as_ref() else {
+        return Err(RuleNotApplicable);
+    };
+    let [index] = indices.as_slice() else {
+        return Err(RuleNotApplicable);
+    };
+    if matches!(index, Expr::IndexOf(..))
+        || eval_constant(index).is_some()
+        || !matches!(set.try_return_type(), Some(ReturnType::Set(_)))
+    {
+        return Err(RuleNotApplicable);
+    }
+    let (sets, domain) = matrix
+        .as_ref()
+        .clone()
+        .unwrap_matrix_unchecked()
+        .ok_or(RuleNotApplicable)?;
+    if let Expr::Card(..) = expr {
+        let counts: Vec<_> = sets
+            .into_iter()
+            .map(|s| Expr::Card(Metadata::new(), Moo::new(s)))
+            .collect();
+        let matrix: Expr = AbstractLiteral::Matrix(counts, domain).into();
+        return Ok(RuleEffect::pure(Expr::SafeIndex(
+            Metadata::new(),
+            Moo::new(matrix),
+            indices.clone(),
+        )));
+    }
+
+    let labels: Vec<Literal> = if matrix.is_list() {
+        let n = i32::try_from(sets.len()).map_err(|_| RuleNotApplicable)?;
+        (1..=n).map(Literal::Int).collect()
+    } else {
+        domain.values().map_err(|_| RuleNotApplicable)?.collect()
+    };
+    if labels.len() != sets.len() {
+        return Err(RuleNotApplicable);
+    }
+    let mut choices = Vec::new();
+    for (label, entry) in labels.into_iter().zip(sets) {
+        let here = Expr::Eq(
+            Metadata::new(),
+            Moo::new(index.clone()),
+            Moo::new(label.into()),
+        );
+        let present = match expr {
+            Expr::In(_, member, _) => Expr::In(Metadata::new(), member.clone(), Moo::new(entry)),
+            Expr::Eq(..) | Expr::Neq(..) => {
+                let other = other.ok_or(RuleNotApplicable)?;
+                crate::shared::utils::eq_or_neq(
+                    matches!(expr, Expr::Neq(..)),
+                    entry,
+                    other.as_ref().clone(),
+                )
+            }
+            _ => return Err(RuleNotApplicable),
+        };
+        choices.push(Expr::And(
+            Metadata::new(),
+            Moo::new(conjure_cp::matrix_expr![here, present]),
+        ));
+    }
+    Ok(RuleEffect::pure(Expr::Or(
+        Metadata::new(),
+        Moo::new(into_matrix_expr![choices]),
+    )))
 }

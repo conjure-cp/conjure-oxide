@@ -722,7 +722,7 @@ fn is_relation_application_target(expr: &Expression) -> bool {
                 .domain()
                 .is_some_and(|domain| domain.as_relation().is_some())
                 || reference
-                    .with_resolved_expression(is_relation_application_target)
+                    .with_alias_body(is_relation_application_target)
                     .unwrap_or(false)
         }
         _ => matches!(expr.try_return_type(), Some(ReturnType::Relation(_))),

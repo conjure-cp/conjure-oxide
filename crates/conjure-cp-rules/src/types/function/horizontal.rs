@@ -1,3 +1,4 @@
+use super::graph::defined;
 use crate::shared::utils::{as_eq_or_neq, eq_or_neq};
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationKind, Domain, Expression as Expr, Literal, Metadata, Moo,
@@ -51,8 +52,7 @@ fn function_literal_graph(function: &Expr, guards: &mut Vec<Expr>) -> Option<Exp
             Some(Literal::from(AbstractLiteral::Relation(rows)).into())
         }
         Expr::Atomic(_, Atom::Reference(reference)) => {
-            let body = reference.ptr().as_value_letting()?;
-            function_literal_graph(&body, guards)
+            reference.with_alias_body(|body| function_literal_graph(body, guards))?
         }
         _ => None,
     }
@@ -296,15 +296,8 @@ fn compare_functions(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let mut conditions = Vec::new();
     for key in keys {
         let k = Moo::new(Expr::from(key.as_ref().clone()));
-        let present = |f: &Expr| {
-            Expr::In(
-                Metadata::new(),
-                k.clone(),
-                Moo::new(Expr::Defined(Metadata::new(), Moo::new(f.clone()))),
-            )
-        };
+        let (left, right) = (defined(a, &k), defined(b, &k));
         let image = |f: &Expr| Expr::Image(Metadata::new(), Moo::new(f.clone()), k.clone());
-        let (left, right) = (present(a), present(b));
         conditions.push(essence_expr!(&left = &right));
         let same = Expr::Eq(Metadata::new(), Moo::new(image(a)), Moo::new(image(b)));
         conditions.push(Expr::Imply(Metadata::new(), Moo::new(left), Moo::new(same)));
@@ -315,4 +308,33 @@ fn compare_functions(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     } else {
         equal
     }))
+}
+
+/// `range(function(k --> x, l --> y)) ~~> {x, y}` when equal keys have equal images.
+#[register_rule("Minion", 8900, [Range])]
+fn range_of_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Range(_, function) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    function
+        .with_resolved(|body| {
+            let Expr::AbstractLiteral(_, AbstractLiteral::Function(entries)) = body else {
+                return Err(RuleNotApplicable);
+            };
+            let images = AbstractLiteral::Set(entries.iter().map(|(_, v)| v.clone()).collect());
+            let guards: Vec<_> = conjure_cp::ast::eval::function_literal_guards(entries).collect();
+            if guards.is_empty() {
+                return Ok(RuleEffect::pure(images.into()));
+            }
+            let condition = Expr::And(
+                Metadata::new(),
+                Moo::new(conjure_cp::into_matrix_expr![guards]),
+            );
+            Ok(RuleEffect::pure(Expr::Bubble(
+                Metadata::new(),
+                Moo::new(images.into()),
+                Moo::new(condition),
+            )))
+        })
+        .ok_or(RuleNotApplicable)?
 }

@@ -14,21 +14,15 @@ use super::{
     Typeable, UnresolvedDomain,
 };
 
-// for the given matrix literal, return a bounded domain from the min to max of applying op to each
-// child expression.
-//
-// Op must be monotonic.
-//
-// Returns none if unbounded
+/// Bound a monotone operation on a matrix by applying it to element bounds.
+/// Return `None` if the result cannot be bounded.
 pub(super) fn bounded_i32_domain_for_matrix_literal_monotonic(
     e: &Expression,
     op: fn(i32, i32) -> Option<i32>,
 ) -> Option<DomainPtr> {
     if let Expression::Atomic(_, Atom::Reference(reference)) = e {
         return reference
-            .with_resolved_expression(|body| {
-                bounded_i32_domain_for_matrix_literal_monotonic(body, op)
-            })
+            .with_alias_body(|body| bounded_i32_domain_for_matrix_literal_monotonic(body, op))
             .flatten();
     }
     // only care about the elements, not the indices
@@ -404,7 +398,7 @@ fn generator_size(source: &Expression) -> Option<SizeBounds> {
         return Some(SizeBounds::new(n, Some(n)));
     }
     if let Expression::Atomic(_, Atom::Reference(reference)) = source
-        && let Some(bounds) = reference.with_resolved_expression(generator_size)
+        && let Some(bounds) = reference.with_alias_body(generator_size)
     {
         return bounds;
     }
@@ -464,11 +458,10 @@ fn sum_domain_for_comprehension(expr: &Expression) -> Option<DomainPtr> {
     }
 }
 
+/// Infer sum bounds from a comprehension, including a named one.
 pub(super) fn sum_domain_of_child(child: &Expression) -> Option<DomainPtr> {
     if let Expression::Atomic(_, Atom::Reference(reference)) = child {
-        return reference
-            .with_resolved_expression(sum_domain_of_child)
-            .flatten();
+        return reference.with_alias_body(sum_domain_of_child).flatten();
     }
     sum_domain_for_comprehension(child).or_else(|| {
         let (elements, _) = child.clone().unwrap_matrix_unchecked()?;
@@ -1179,4 +1172,17 @@ mod tests {
             &GroundDomain::Int(vec![Range::Bounded(1, 999)], None)
         );
     }
+}
+
+/// Intersection and truncated subtraction can only remove occurrences from the left side.
+pub(super) fn reduced_mset_domain(lhs: &Expression) -> Option<DomainPtr> {
+    let (attr, inner) = lhs.domain_of()?.as_mset()?;
+    let high = mset_size(&attr, &inner).high;
+    let size = SizeBounds::new(0, high).range()?;
+    let occurrence = SizeBounds::new(
+        0,
+        min_known(high, SizeBounds::from_size(&attr.occurrence).high),
+    )
+    .range()?;
+    Some(Domain::mset(MSetAttr::new(size, occurrence), inner))
 }

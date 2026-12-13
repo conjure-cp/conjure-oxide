@@ -7,6 +7,7 @@ use crate::parser::ParseContext;
 use crate::util::TypecheckingContext;
 use crate::{RecoverableParseError, child};
 use conjure_cp_core::ast::Typeable;
+use conjure_cp_core::ast::categories::{Category, CategoryOf};
 use conjure_cp_core::ast::{
     Atom, BinaryAttr, DeclarationPtr, Domain, DomainPtr, EnumVariantVal, Expression, Field,
     FuncAttr, IntVal, JectivityAttr, Literal, MSetAttr, Moo, Name, PartialityAttr, PartitionAttr,
@@ -369,9 +370,30 @@ fn parse_int_domain_ranges(
     }
 }
 
-// Helper function to parse a node into an IntVal
-// Handles constants, references, and arbitrary expressions
+/// Check generator bounds before the domain converts them to ranges or attributes.
 fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, FatalParseError> {
+    let value = parse_integer_bound(ctx, node)?;
+    if ctx.in_generator_domain
+        && match &value {
+            Some(IntVal::Reference(r)) => r.category_of() == Category::Decision,
+            Some(IntVal::Expr(e)) => e.category_of() == Category::Decision,
+            _ => false,
+        }
+    {
+        ctx.record_error(RecoverableParseError::new(
+            "Generator domain depends on a decision variable".to_owned(),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
+    Ok(value)
+}
+
+/// Parse a constant, reference or integer expression in a domain.
+fn parse_integer_bound(
+    ctx: &mut ParseContext,
+    node: Node,
+) -> Result<Option<IntVal>, FatalParseError> {
     if matches!(node.kind(), "atom" | "integer") {
         let text = &ctx.source_code[node.start_byte()..node.end_byte()];
         if let Ok(integer) = text.parse::<i32>() {

@@ -1,5 +1,6 @@
 mod as_relation;
 mod explicit;
+mod graph;
 mod horizontal;
 mod packed;
 

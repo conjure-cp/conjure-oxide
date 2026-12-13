@@ -17,6 +17,8 @@ pub struct ParseContext<'a> {
     pub symbols: Option<SymbolTablePtr>,
     /// Comprehension-local values that must also be substituted in domain bounds.
     pub(crate) comprehension_lettings: &'a [(DeclarationPtr, Expression)],
+    /// Integer bounds in a generator domain must be known before solving.
+    pub(crate) in_generator_domain: bool,
     pub errors: &'a mut Vec<RecoverableParseError>,
     pub source_map: &'a mut SourceMap,
     pub decl_spans: &'a mut BTreeMap<Name, SpanId>,
@@ -27,6 +29,7 @@ pub struct ParseContext<'a> {
 }
 
 impl<'a> ParseContext<'a> {
+    /// Start parsing a model with the supplied symbols and diagnostics.
     pub fn new(
         source_code: &'a str,
         root: &'a Node<'a>,
@@ -40,6 +43,7 @@ impl<'a> ParseContext<'a> {
             root,
             symbols,
             comprehension_lettings: &[],
+            in_generator_domain: false,
             errors,
             source_map,
             decl_spans,
@@ -59,6 +63,7 @@ impl<'a> ParseContext<'a> {
             root: self.root,
             symbols,
             comprehension_lettings: self.comprehension_lettings,
+            in_generator_domain: self.in_generator_domain,
             errors: self.errors,
             source_map: self.source_map,
             decl_spans: self.decl_spans,

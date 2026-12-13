@@ -95,16 +95,24 @@ impl GeneratorBindings {
         ctx
     }
 
-    fn generator_name(&self, source: &str) -> Name {
+    /// Choose a printable binding that cannot capture a name in the original source.
+    fn generator_name(&self, ctx: &ParseContext, node: &Node) -> Name {
+        let source = &ctx.source_code[node.byte_range()];
         let name = Name::user(source);
-        if source == "_"
+        if node.kind() == "tuple"
+            || source == "_"
             || self.generators.read().lookup_local(&name).is_some()
             || self
                 .shadowing_scope
                 .as_ref()
                 .is_some_and(|scope| scope.read().lookup_local(&name).is_some())
         {
-            return self.generators.write().gen_sym();
+            loop {
+                let fresh = self.generators.write().gen_sym();
+                if !ctx.source_code.contains(&fresh.to_string()) {
+                    return fresh;
+                }
+            }
         }
         name
     }
@@ -128,7 +136,7 @@ impl GeneratorBindings {
         add: impl Fn(ComprehensionBuilder, Name) -> ComprehensionBuilder,
     ) -> Option<ComprehensionBuilder> {
         for node in variables {
-            let name = self.generator_name(&ctx.source_code[node.byte_range()]);
+            let name = self.generator_name(ctx, node);
             builder = add(builder, name.clone());
             if !self.bind_pattern(ctx, node, &name) {
                 return None;
@@ -165,7 +173,7 @@ impl GeneratorBindings {
         for (name, path) in projections {
             let mut value = Expression::from(Reference::new(generator_decl.clone()));
             for index in path {
-                value = Expression::SafeIndex(
+                value = Expression::UnsafeIndex(
                     Metadata::new(),
                     Moo::new(value),
                     vec![Expression::from(Literal::Int(index))],
@@ -178,11 +186,14 @@ impl GeneratorBindings {
     }
 }
 
+/// Parse a finite domain whose bounds are independent of decisions.
 fn parse_generator_domain(
     ctx: &mut ParseContext,
     node: Node,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
-    let Some(domain) = parse_domain(ctx, node)? else {
+    let mut inner = ctx.with_new_symbols(ctx.symbols.clone());
+    inner.in_generator_domain = true;
+    let Some(domain) = parse_domain(&mut inner, node)? else {
         return Ok(None);
     };
     if !domain.has_finite_bounds() {

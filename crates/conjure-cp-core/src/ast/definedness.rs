@@ -62,7 +62,7 @@ impl Expression {
                 }
                 aliases.insert(id.clone(), Definedness::Unknown);
                 let known = reference
-                    .with_resolved_expression(|body| body.inspect_definedness(aliases))
+                    .with_one_binding(|body| body.inspect_definedness(aliases))
                     .unwrap_or(Definedness::Total);
                 aliases.insert(id, known.clone());
                 known

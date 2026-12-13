@@ -17,35 +17,26 @@ pub(crate) fn lower_membership_generator(
         return Err(RuleNotApplicable);
     };
 
-    let Some((index, old_ptr, source)) =
-        comprehension
-            .qualifiers
-            .iter()
-            .enumerate()
-            .find_map(|(index, qualifier)| {
-                let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                    return None;
-                };
-                let source = ptr.as_quantified_expr()?;
-                accepts(&source).then(|| (index, ptr.clone(), source.clone()))
-            })
+    let Some((index, old_ptr, ())) = comprehension
+        .matching_generators(|source| accepts(source).then_some(()))
+        .next()
     else {
         return Err(RuleNotApplicable);
     };
 
-    let element_domain = source
-        .domain_of()
-        .and_then(|domain| domain.element_domain())
-        .ok_or(RuleNotApplicable)?;
+    // Match through aliases, but keep the original source in the guard.
+    // A parameter's declared domain can be tighter than the inferred literal domain.
+    let element_domain = old_ptr.domain().ok_or(RuleNotApplicable)?;
+    let source = old_ptr
+        .as_quantified_expr()
+        .ok_or(RuleNotApplicable)?
+        .clone();
     let replacement = DeclarationPtr::new_quantified(old_ptr.name().clone(), element_domain);
-    let membership = Expr::In(
+    let member = Moo::new(Expr::Atomic(
         Metadata::new(),
-        Moo::new(Expr::Atomic(
-            Metadata::new(),
-            Atom::new_ref(replacement.clone()),
-        )),
-        Moo::new(source),
-    );
+        Atom::new_ref(replacement.clone()),
+    ));
+    let source = Moo::new(source);
 
     let mut comprehension = comprehension.as_ref().clone();
     comprehension.symbols = comprehension.symbols.detach();
@@ -89,15 +80,46 @@ pub(crate) fn lower_membership_generator(
     }
     comprehension.return_expression =
         replace_declaration_ptrs_in_expr(comprehension.return_expression, &replacements, &by_name);
-    comprehension.qualifiers.splice(
-        index..=index,
-        [
-            ComprehensionQualifier::Generator {
-                ptr: replacement.clone(),
-            },
-            ComprehensionQualifier::Condition(membership),
-        ],
-    );
+    let mut qualifiers = vec![ComprehensionQualifier::Generator {
+        ptr: replacement.clone(),
+    }];
+    if matches!(
+        source.try_return_type(),
+        Some(conjure_cp::ast::ReturnType::MSet(_))
+    ) {
+        let bound = Expr::Freq(Metadata::new(), source, member);
+        let max = bound
+            .domain_of()
+            .and_then(|d| d.resolve().ok())
+            .and_then(|d| {
+                let conjure_cp::ast::GroundDomain::Int(ranges, _) = d.as_ref() else {
+                    return None;
+                };
+                ranges.last()?.high().copied()
+            })
+            .ok_or(RuleNotApplicable)?;
+        let name = comprehension.symbols.write().gen_sym();
+        let repeat = DeclarationPtr::new_quantified(
+            name,
+            conjure_cp::ast::Domain::int(vec![conjure_cp::ast::Range::Bounded(1, max)]),
+        );
+        let index = Expr::from(conjure_cp::ast::Reference::new(repeat.clone()));
+        comprehension.symbols.write().update_insert(repeat.clone());
+        qualifiers.push(ComprehensionQualifier::Generator { ptr: repeat });
+
+        qualifiers.push(ComprehensionQualifier::Condition(Expr::Leq(
+            Metadata::new(),
+            Moo::new(index),
+            Moo::new(bound),
+        )));
+    } else {
+        qualifiers.push(ComprehensionQualifier::Condition(Expr::In(
+            Metadata::new(),
+            member,
+            source,
+        )));
+    }
+    comprehension.qualifiers.splice(index..=index, qualifiers);
     comprehension.symbols.write().update_insert(replacement);
 
     Ok(RuleEffect::pure(Expr::Comprehension(

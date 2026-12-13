@@ -187,38 +187,20 @@ fn partition_grouping(expr: &Expr, scope: &SymbolTable) -> ApplicationResult {
     Ok(RuleEffect::pure(test))
 }
 
-/// `j <- participants(p)` ⟺ `i <- parts(p), j <- i`: flatten every part's elements. `participants`
-/// only makes sense when iterated, matching Conjure's own restriction (`rule_Participants` in
-/// `Horizontal/Partition.hs` only matches inside a comprehension generator).
-///
-/// Known gap: reaching this rule at all currently needs `p <- parts(x)`/`p <- participants(x)`
-/// (an *expression*-sourced comprehension generator over one of these two operators) to parse
-/// successfully in the first place, which -- separately from this rule's own logic -- hits parser-
-/// level errors for some constraint shapes around it (observed for `and([ |p| = 2 | p <- parts(x)
-/// ])` and `and([ p subsetEq p | p <- parts(x) ])`, root cause not yet identified). This rule is
-/// still correct and kept for when that parser gap is fixed; direct (non-generator) uses of
-/// `parts(p)`/`participants(p)`, e.g. `|parts(p)| = 3`, are unaffected and already verified working.
+/// Iterate over each participant by visiting every element of every part.
+/// `[f(j) | j <- participants(p)] ~~> [f(j) | i <- parts(p), j <- i]`.
 #[register_rule("Base", 8700, [Comprehension])]
 fn expand_participants_comprehension_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Comprehension(metadata, comprehension) = expr else {
         return Err(RuleNotApplicable);
     };
 
-    let Some((index, old_ptr, partition)) =
-        comprehension
-            .qualifiers
-            .iter()
-            .enumerate()
-            .find_map(|(index, qualifier)| {
-                let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                    return None;
-                };
-                let source = (*ptr.as_quantified_expr()?).clone();
-                let Expr::Participants(_, partition) = source else {
-                    return None;
-                };
-                Some((index, ptr.clone(), (*partition).clone()))
-            })
+    let Some((index, old_ptr, partition)) = comprehension
+        .matching_generators(|source| match source {
+            Expr::Participants(_, partition) => Some(partition.as_ref().clone()),
+            _ => None,
+        })
+        .next()
     else {
         return Err(RuleNotApplicable);
     };
@@ -264,20 +246,14 @@ fn expand_party_comprehension_generator(expr: &Expr, _: &SymbolTable) -> Applica
         return Err(RuleNotApplicable);
     };
 
-    let Some((index, old_ptr, wanted, partition)) = comprehension
-        .qualifiers
-        .iter()
-        .enumerate()
-        .find_map(|(index, qualifier)| {
-            let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                return None;
-            };
-            let source = (*ptr.as_quantified_expr()?).clone();
-            let Expr::Party(_, wanted, partition) = source else {
-                return None;
-            };
-            Some((index, ptr.clone(), (*wanted).clone(), (*partition).clone()))
+    let Some((index, old_ptr, (wanted, partition))) = comprehension
+        .matching_generators(|source| match source {
+            Expr::Party(_, wanted, partition) => {
+                Some((wanted.as_ref().clone(), partition.as_ref().clone()))
+            }
+            _ => None,
         })
+        .next()
     else {
         return Err(RuleNotApplicable);
     };

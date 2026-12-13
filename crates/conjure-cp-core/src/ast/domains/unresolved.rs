@@ -1,8 +1,7 @@
+use crate::ast::Literal;
 use crate::ast::enumerated::{EnumVariant, EnumeratedType};
-use crate::ast::{DeclarationKind, Literal, eval_constant};
 use std::fmt::{Display, Formatter};
 use std::iter::zip;
-use std::ops::Deref;
 
 use crate::ast::domains::attrs::MSetAttr;
 use crate::ast::domains::attrs::PartitionAttr;
@@ -26,49 +25,19 @@ use polyquine::Quine;
 use serde::{Deserialize, Serialize};
 use uniplate::Uniplate;
 
-fn eval_expr_to_enum_variant(expr: &Expression, expected: &Moo<EnumeratedType>) -> Option<u32> {
-    let Literal::EnumVariant(EnumVariant { ty, variant }) = eval_constant(expr)? else {
-        bug!("Expected enum variant expression, got: {expr}");
-    };
-
-    if ty != *expected {
-        bug!("Expected variant of enum {expected}, got {ty}:");
-    }
-
-    Some(variant)
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Uniplate)]
 #[biplate(to=Expression)]
 #[biplate(to=Reference)]
 pub struct EnumVariantVal(pub Reference);
 
 impl EnumVariantVal {
+    /// Read the current value of an enum bound. A generator source is a
+    /// collection, so wait for its element to be bound before evaluating it.
     fn resolve(&self, expected: &Moo<EnumeratedType>) -> Option<u32> {
-        let re = &self.0;
-        match re.ptr.kind().deref() {
-            DeclarationKind::ValueLetting(expr, _)
-            | DeclarationKind::TemporaryValueLetting(expr)
-            | DeclarationKind::QuantifiedExpr(expr) => eval_expr_to_enum_variant(expr, expected),
-            // If this is an int given we will be able to resolve it eventually, but not yet
-            DeclarationKind::Given(_) => None,
-            DeclarationKind::Quantified(inner) => {
-                if let Some(generator) = inner.generator()
-                    && let Some(expr) = generator.as_value_letting()
-                {
-                    eval_expr_to_enum_variant(&expr, expected)
-                } else {
-                    None
-                }
-            }
-            // Decision variables inside domains are unresolved until solving.
-            DeclarationKind::Find(_) | DeclarationKind::FindAuxiliary(_) => None,
-            DeclarationKind::DomainLetting(_)
-            | DeclarationKind::EnumeratedType(_)
-            | DeclarationKind::UnnamedType(_) => {
-                bug!("Expected integer expression, given, or letting inside enum domain; Got: {re}")
-            }
-        }
+        let Literal::EnumVariant(EnumVariant { ty, variant }) = self.0.resolve_constant()? else {
+            return None;
+        };
+        (ty == *expected).then_some(variant)
     }
 }
 

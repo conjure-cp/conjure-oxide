@@ -153,6 +153,60 @@ pub fn parse_expression(
     }
 }
 
+/// Parse a multiset and a member of its element type, irrespective of the integer result.
+fn parse_frequency(
+    ctx: &mut ParseContext,
+    node: &Node,
+) -> Result<Option<Expression>, FatalParseError> {
+    let Some(source) = field!(recover, ctx, node, "multiset") else {
+        return Ok(None);
+    };
+    let Some(member) = field!(recover, ctx, node, "member") else {
+        return Ok(None);
+    };
+    let mut operand = |node| {
+        ctx.typechecking_context = TypecheckingContext::Unknown;
+        ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+        let result = parse_expression(ctx, node);
+        ctx.typechecking_context = TypecheckingContext::Arithmetic;
+        ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+        result
+    };
+    let Some(m) = operand(source)? else {
+        return Ok(None);
+    };
+    let Some(x) = operand(member)? else {
+        return Ok(None);
+    };
+    match m.try_return_type() {
+        Some(ReturnType::MSet(inner)) => {
+            if let Some(actual) = x.try_return_type()
+                && !type_accepts(&inner, &actual)
+            {
+                ctx.record_error(RecoverableParseError::new(
+                    format!("freq expects an element of type {inner}, got {actual}"),
+                    Some(member.range()),
+                ));
+                return Ok(None);
+            }
+        }
+        Some(ReturnType::Unknown) | None => {}
+        Some(actual) => {
+            ctx.record_error(RecoverableParseError::new(
+                format!("freq expects a multiset, got {actual}"),
+                Some(source.range()),
+            ));
+            return Ok(None);
+        }
+    }
+    Ok(Some(Expression::Freq(
+        Metadata::new(),
+        Moo::new(m),
+        Moo::new(x),
+    )))
+}
+
+/// Parse an integer expression and set the expected types of its operands.
 fn parse_arithmetic_expression(
     ctx: &mut ParseContext,
     node: &Node,
@@ -167,6 +221,7 @@ fn parse_arithmetic_expression(
         "negative_expr" | "abs_value" | "sub_arith_expr" | "factorial_expr" => {
             parse_unary_expression(ctx, &inner)
         }
+        "freq_expr" => parse_frequency(ctx, &inner),
         "toInt_expr" => {
             // add special handling for toInt, as it is arithmetic but takes a non-arithmetic operand
             ctx.typechecking_context = TypecheckingContext::Unknown;
@@ -732,7 +787,24 @@ pub fn parse_binary_expression(
         }
         "-" => {
             doc_name = "L_Minus";
-            if is_set_valued(&left) || is_set_valued(&right) {
+            if matches!(left.try_return_type(), Some(ReturnType::MSet(_)))
+                || matches!(right.try_return_type(), Some(ReturnType::MSet(_)))
+            {
+                let lhs = left.try_return_type().unwrap_or(ReturnType::Unknown);
+                let rhs = right.try_return_type().unwrap_or(ReturnType::Unknown);
+                if !(type_accepts(&lhs, &rhs) || type_accepts(&rhs, &lhs)) {
+                    ctx.record_error(RecoverableParseError::new(
+                        format!("Expected compatible multisets, got {lhs} and {rhs}"),
+                        Some(node.range()),
+                    ));
+                    return Ok(None);
+                }
+                Ok(Some(Expression::Difference(
+                    Metadata::new(),
+                    Moo::new(left),
+                    Moo::new(right),
+                )))
+            } else if is_set_valued(&left) || is_set_valued(&right) {
                 Ok(Some(Expression::Difference(
                     Metadata::new(),
                     Moo::new(left),

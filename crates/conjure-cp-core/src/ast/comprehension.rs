@@ -55,6 +55,47 @@ pub struct Comprehension {
 }
 
 impl Comprehension {
+    /// Match generator sources in qualifier order, following aliases in declarations.
+    /// Only the matched result escapes the read guard. Matrix substitution can
+    /// search backwards with `next_back()` when later sources depend on earlier ones.
+    pub fn matching_generators<T>(
+        &self,
+        inspect: impl Fn(&Expression) -> Option<T>,
+    ) -> impl DoubleEndedIterator<Item = (usize, DeclarationPtr, T)> {
+        self.qualifiers
+            .iter()
+            .enumerate()
+            .filter_map(move |(index, q)| {
+                let ComprehensionQualifier::ExpressionGenerator { ptr } = q else {
+                    return None;
+                };
+                let source = ptr.as_quantified_expr()?;
+                let result = source.with_resolved(&inspect)??;
+                Some((index, ptr.clone(), result))
+            })
+    }
+
+    /// Find the first reference generator using R. Inspect the representation
+    /// on the terminal declaration, including represented value lettings.
+    pub fn represented_generator<R: crate::representation::ReprRule, T>(
+        &self,
+        lookup: super::ReprLookup,
+        inspect: impl Fn(&R::DeclLevel) -> T,
+    ) -> Option<(usize, DeclarationPtr, T)> {
+        self.qualifiers.iter().enumerate().find_map(|(index, q)| {
+            let ComprehensionQualifier::ExpressionGenerator { ptr } = q else {
+                return None;
+            };
+            let Expression::Atomic(_, super::Atom::Reference(reference)) =
+                &*ptr.as_quantified_expr()?
+            else {
+                return None;
+            };
+            let result = reference.with_repr::<R, _>(lookup, &inspect)?;
+            Some((index, ptr.clone(), result))
+        })
+    }
+
     pub fn domain_of(&self) -> Option<DomainPtr> {
         let return_expr_domain = self.return_expression.domain_of()?;
 

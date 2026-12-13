@@ -35,10 +35,183 @@ use conjure_cp::{
 
 use ApplicationError::RuleNotApplicable;
 use itertools::Itertools;
+use uniplate::Uniplate;
 
 register_rule_set!("Minion", ("Base"), |f: &SolverFamily| {
     matches!(f, SolverFamily::Minion)
 });
+
+/// Expose named formulae before deciding which operand can be the reification variable.
+/// `letting a be (x = 0); y = a ~~> y = (x = 0)` for Boolean equality.
+#[register_rule("Minion", 10050, [Eq, Neq, Iff])]
+fn expose_boolean_operands(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let (Expr::Eq(_, lhs, rhs) | Expr::Neq(_, lhs, rhs) | Expr::Iff(_, lhs, rhs)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let formula = |operand: &Expr| match operand {
+        Expr::Atomic(_, Atom::Reference(reference)) => reference.boolean_formula_letting_body(),
+        _ => None,
+    };
+    let left = formula(lhs);
+    let right = formula(rhs);
+    if left.is_none() && right.is_none() {
+        return Err(RuleNotApplicable);
+    }
+    Ok(RuleEffect::pure(
+        expr.with_children(
+            [
+                left.unwrap_or_else(|| lhs.as_ref().clone()),
+                right.unwrap_or_else(|| rhs.as_ref().clone()),
+            ]
+            .into(),
+        ),
+    ))
+}
+
+/// Expose a decision integer expression so Minion can flatten it at its use site.
+/// `letting c be freq(m,x); n = c ~~> n = freq(m,x)` when the expression is defined.
+#[register_rule("Minion", 10050, [Atomic / Reference])]
+fn inline_decision_integer_letting(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Atomic(_, Atom::Reference(reference)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    reference
+        .with_alias_body(|value| {
+            if matches!(value, Expr::Atomic(..))
+                || value.try_return_type() != Some(ReturnType::Int)
+                || value.category_of() != Category::Decision
+                || !value.is_safe_resolving_lettings()
+            {
+                return Err(RuleNotApplicable);
+            }
+            Ok(RuleEffect::pure(value.clone()))
+        })
+        .ok_or(RuleNotApplicable)?
+}
+
+/// Expose a computed matrix behind a letting, including a matrix-valued image.
+/// `letting m be f(k); m[i] ~~> f(k)[i]` when the image is a matrix.
+#[register_rule("Minion", 10050, [Atomic / Reference])]
+fn inline_matrix_expression(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Atomic(_, Atom::Reference(reference)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    reference
+        .with_alias_body(|value| {
+            match value {
+                Expr::Image(..) | Expr::SafeIndex(..) => {}
+                Expr::AbstractLiteral(_, AbstractLiteral::Matrix(..))
+                    if value.category_of() == Category::Decision => {}
+                _ => return Err(RuleNotApplicable),
+            }
+            if !matches!(value.return_type(), ReturnType::Matrix(_)) {
+                return Err(RuleNotApplicable);
+            }
+            Ok(RuleEffect::pure(value.clone()))
+        })
+        .ok_or(RuleNotApplicable)?
+}
+
+/// Select one scalar per column when a variable index selects a whole matrix row.
+/// `[[a,b],[c,d]][i] ~~> [[a,c][i],[b,d][i]]` for rows with the same index domain.
+#[register_rule("Minion", 9100, [SafeIndex])]
+fn select_matrix_row(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::SafeIndex(_, subject, indices) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let [index] = indices.as_slice() else {
+        return Err(RuleNotApplicable);
+    };
+    let (rows, outer) = subject
+        .unwrap_matrix_unchecked_ref()
+        .ok_or(RuleNotApplicable)?;
+    let first = rows.first().ok_or(RuleNotApplicable)?;
+    if !matches!(first.return_type(), ReturnType::Matrix(_)) || eval_constant(index).is_some() {
+        return Err(RuleNotApplicable);
+    }
+    let (first_row, inner) = matrix_row_elements(first).ok_or(RuleNotApplicable)?;
+    let mut columns: Vec<_> = first_row.into_iter().map(|item| vec![item]).collect();
+    for row in &rows[1..] {
+        let (items, domain) = matrix_row_elements(row).ok_or(RuleNotApplicable)?;
+        if domain != inner || items.len() != columns.len() {
+            return Err(RuleNotApplicable);
+        }
+        for (column, item) in columns.iter_mut().zip(items) {
+            column.push(item);
+        }
+    }
+    let selected = columns
+        .into_iter()
+        .map(|column| {
+            let values = AbstractLiteral::Matrix(column, outer.clone()).into();
+            Expr::SafeIndex(Metadata::new(), Moo::new(values), indices.clone())
+        })
+        .collect();
+    Ok(RuleEffect::pure(
+        AbstractLiteral::Matrix(selected, inner).into(),
+    ))
+}
+
+/// Read a literal or component-represented row with its original index labels.
+fn matrix_row_elements(row: &Expr) -> Option<(Vec<Expr>, DomainPtr)> {
+    if let Expr::Atomic(_, Atom::Reference(reference)) = row {
+        let components = reference.ptr().get_repr::<MatrixComponents>()?;
+        let [index] = components.index_domains.as_slice() else {
+            return None;
+        };
+        return Some((
+            components.flat_elem_refs().map(Expr::from).collect(),
+            index.into(),
+        ));
+    }
+    row.clone().unwrap_matrix_unchecked()
+}
+
+/// Map a variable sparse integer label to its one-based position after bubbling.
+/// `[a,b,c;int(-2,3,7)][i] ~~> [a,b,c][1 + toInt(i >= 3) + toInt(i >= 7)]`.
+/// The position stays in bounds even when a guard masks an invalid label.
+#[register_rule("Minion", 8900, [SafeIndex])]
+fn index_sparse_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::SafeIndex(_, subject, indices) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let [index] = indices.as_slice() else {
+        return Err(RuleNotApplicable);
+    };
+    let (len, domain) = match subject.as_ref() {
+        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(values, domain)) => {
+            (values.len(), domain.as_ground())
+        }
+        Expr::Atomic(
+            _,
+            Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(values, domain))),
+        ) => (values.len(), Some(domain.as_ref())),
+        _ => return Err(RuleNotApplicable),
+    };
+    let Some(domain @ GroundDomain::Int(ranges, _)) = domain else {
+        return Err(RuleNotApplicable);
+    };
+    if ranges.len() < 2 || domain.len_usize().ok() != Some(len) || eval_constant(index).is_some() {
+        return Err(RuleNotApplicable);
+    }
+    let mut terms = vec![Expr::from(1)];
+    let index = Moo::new(index.clone());
+    for label in domain.values().map_err(|_| RuleNotApplicable)?.skip(1) {
+        let reached = Expr::Geq(Metadata::new(), index.clone(), Moo::new(label.into()));
+        terms.push(Expr::ToInt(Metadata::new(), Moo::new(reached)));
+    }
+    let position = Expr::Sum(Metadata::new(), Moo::new(into_matrix_expr!(terms)));
+    let (values, _) = subject
+        .as_ref()
+        .clone()
+        .unwrap_matrix_unchecked()
+        .ok_or(RuleNotApplicable)?;
+    Ok(RuleEffect::pure(Expr::SafeIndex(
+        Metadata::new(),
+        Moo::new(into_matrix_expr!(values)),
+        vec![position],
+    )))
+}
 
 /// Inlines constant matrix references just for Minion so Base matrix rules can lower them
 /// without affecting other backends.
@@ -56,9 +229,7 @@ fn inline_constant_matrix_subject_for_minion(expr: &Expr, _: &SymbolTable) -> Ap
     // is still borrowed. The generic matrix rules would otherwise clone the complete matrix and
     // build one SafeIndex per outer element, only to evaluate every one of them independently.
     if let Some(projected) = reference
-        .with_resolved_expression(|resolved| {
-            specialise_literal_matrix_index(resolved, indices.as_slice())
-        })
+        .with_alias_body(|resolved| specialise_literal_matrix_index(resolved, indices.as_slice()))
         .flatten()
     {
         return Ok(RuleEffect::pure(projected));
@@ -683,6 +854,7 @@ fn minion_product_aux_domain_from_atoms(a: &Atom, b: &Atom) -> Option<DomainPtr>
     }
 }
 
+/// Extract a scalar coefficient and flatten the remaining factors to a Minion atom.
 fn flatten_weighted_sum_term(
     term: Expr,
     symtab: &mut SymbolTable,
@@ -729,6 +901,20 @@ fn flatten_weighted_sum_term(
                         ));
                     }
 
+                    // Minion reads flattened Boolean factors as 0/1. The ordinary
+                    // Essence product has no integer domain for those operands.
+                    if let [other] = rest
+                        && (e.try_return_type() == Some(ReturnType::Bool)
+                            || other.try_return_type() == Some(ReturnType::Bool))
+                    {
+                        let atom = flatten_weighted_sum_binary_product(
+                            e.clone(),
+                            other.clone(),
+                            symtab,
+                            top_level_exprs,
+                        )?;
+                        return Ok((*coeff, atom));
+                    }
                     let mut product_terms = Vec::from(rest);
                     product_terms.push(e.clone());
                     let product =
@@ -2139,6 +2325,21 @@ fn fold_constant_index_of_to_index(index_of: &Expr) -> Option<Expr> {
         ));
     }
     None
+}
+
+/// A compound inverse lookup may be exposed by distributing an operation over a matrix.
+/// `indexOf([{1,2},{3}], {2,1}) ~~> 1` for a constant lookup.
+#[register_rule("Minion", 8800, [IndexOf])]
+fn constant_compound_position(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::IndexOf(_, _, target) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if !matches!(eval_constant(target), Some(Lit::AbstractLiteral(_))) {
+        return Err(RuleNotApplicable);
+    }
+    fold_constant_index_of_to_index(expr)
+        .map(RuleEffect::pure)
+        .ok_or(RuleNotApplicable)
 }
 
 /// Introduces an auxiliary variable for `indexOf` used as a matrix index.
