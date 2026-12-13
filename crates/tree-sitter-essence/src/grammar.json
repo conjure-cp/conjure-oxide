@@ -525,53 +525,117 @@
           }
         },
         {
-          "type": "FIELD",
-          "name": "variable_declaration",
-          "content": {
-            "type": "SEQ",
-            "members": [
-              {
-                "type": "SYMBOL",
-                "name": "variable_declaration"
-              },
-              {
-                "type": "CHOICE",
-                "members": [
-                  {
-                    "type": "REPEAT",
-                    "content": {
-                      "type": "SEQ",
-                      "members": [
-                        {
-                          "type": "STRING",
-                          "value": ","
-                        },
-                        {
-                          "type": "SYMBOL",
-                          "name": "variable_declaration"
-                        }
-                      ]
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SEQ",
+                  "members": [
+                    {
+                      "type": "FIELD",
+                      "name": "enum_name",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "identifier"
+                      }
+                    },
+                    {
+                      "type": "STRING",
+                      "value": "new"
+                    },
+                    {
+                      "type": "STRING",
+                      "value": "type"
+                    },
+                    {
+                      "type": "STRING",
+                      "value": "enum"
                     }
-                  },
-                  {
-                    "type": "BLANK"
+                  ]
+                },
+                {
+                  "type": "FIELD",
+                  "name": "variable_declaration",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "variable_declaration"
                   }
-                ]
-              },
-              {
-                "type": "CHOICE",
-                "members": [
-                  {
-                    "type": "STRING",
-                    "value": ","
-                  },
-                  {
-                    "type": "BLANK"
+                }
+              ]
+            },
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "REPEAT",
+                  "content": {
+                    "type": "SEQ",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": ","
+                      },
+                      {
+                        "type": "CHOICE",
+                        "members": [
+                          {
+                            "type": "SEQ",
+                            "members": [
+                              {
+                                "type": "FIELD",
+                                "name": "enum_name",
+                                "content": {
+                                  "type": "SYMBOL",
+                                  "name": "identifier"
+                                }
+                              },
+                              {
+                                "type": "STRING",
+                                "value": "new"
+                              },
+                              {
+                                "type": "STRING",
+                                "value": "type"
+                              },
+                              {
+                                "type": "STRING",
+                                "value": "enum"
+                              }
+                            ]
+                          },
+                          {
+                            "type": "FIELD",
+                            "name": "variable_declaration",
+                            "content": {
+                              "type": "SYMBOL",
+                              "name": "variable_declaration"
+                            }
+                          }
+                        ]
+                      }
+                    ]
                   }
-                ]
-              }
-            ]
-          }
+                },
+                {
+                  "type": "BLANK"
+                }
+              ]
+            },
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": ","
+                },
+                {
+                  "type": "BLANK"
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -4405,6 +4469,14 @@
                 {
                   "type": "SYMBOL",
                   "name": "relation_literal"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "perm_inverse_expr"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "compose_expr"
                 }
               ]
             }
@@ -8022,6 +8094,10 @@
                       {
                         "type": "SYMBOL",
                         "name": "identifier"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "enum_domain"
                       }
                     ]
                   }
@@ -8567,6 +8643,14 @@
                 {
                   "type": "SYMBOL",
                   "name": "index_or_slice"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "apply_expr"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "image_expr"
                 }
               ]
             }
