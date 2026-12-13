@@ -12,6 +12,7 @@ use crate::parser::global_constraints::{
 use crate::util::TypecheckingContext;
 use crate::{child, field, named_child};
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
+use conjure_cp_core::ast::categories::{Category, CategoryOf};
 use conjure_cp_core::ast::{
     Atom, Expression, GroundDomain, Literal, Metadata, Moo, ReturnType, Typeable,
 };
@@ -48,6 +49,8 @@ pub fn parse_expression(
         | "negative_table"
         | "short_table"
         | "enum_operator"
+        | "perm_inverse_expr"
+        | "compose_expr"
         | "apply_expr"
         | "image_expr"
         | "image_set_expr"
@@ -319,7 +322,8 @@ fn parse_boolean_expression(
         "atom" | "table" | "negative_table" | "short_table" => parse_atom(ctx, &inner),
         "active_expr" => parse_active_expression(ctx, &inner),
         "not_expr" | "sub_bool_expr" => parse_unary_expression(ctx, &inner),
-        "and_expr" | "or_expr" | "implication" | "iff_expr" => parse_binary_expression(ctx, &inner),
+        "and_expr" | "or_expr" => parse_boolean_chain(ctx, inner),
+        "implication" | "iff_expr" => parse_binary_expression(ctx, &inner),
         "list_combining_expr_bool" => {
             // list-combining boolean operators accept either set or matrix operands
             ctx.typechecking_context = TypecheckingContext::SetOrMatrix;
@@ -339,6 +343,58 @@ fn parse_boolean_expression(
     }
 }
 
+/// Read a left-associated chain as one conjunction or disjunction. Recursing on each
+/// operator also builds a deeply nested matrix for subsequent traversals of the model.
+fn parse_boolean_chain(
+    ctx: &mut ParseContext,
+    mut node: Node,
+) -> Result<Option<Expression>, FatalParseError> {
+    let conjunction = node.kind() == "and_expr";
+    let name = if conjunction { "and" } else { "or" };
+    let mut operands = Vec::new();
+    loop {
+        let Some(op) = field!(recover, ctx, node, "operator") else {
+            return Ok(None);
+        };
+        ctx.add_span_and_doc_hover(&op, name, SymbolKind::Function, None, None);
+        let Some(right) = field!(recover, ctx, node, "right") else {
+            return Ok(None);
+        };
+        operands.push(right);
+        let Some(left) = field!(recover, ctx, node, "left") else {
+            return Ok(None);
+        };
+        if left.kind() == "bool_expr"
+            && let Some(inner) = left.named_child(0)
+            && inner.kind() == node.kind()
+        {
+            node = inner;
+        } else {
+            operands.push(left);
+            break;
+        }
+    }
+
+    let mut terms = Vec::with_capacity(operands.len());
+    for operand in operands.into_iter().rev() {
+        ctx.typechecking_context = TypecheckingContext::Boolean;
+        ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+        let Some(term) = parse_expression(ctx, operand)? else {
+            return Ok(None);
+        };
+        terms.push(term);
+    }
+    ctx.typechecking_context = TypecheckingContext::Boolean;
+    let args = Moo::new(conjure_cp_core::into_matrix_expr![terms; domain_int!(1..)]);
+    let operator = if conjunction {
+        Expression::And
+    } else {
+        Expression::Or
+    };
+    Ok(Some(operator(Metadata::new(), args)))
+}
+
+/// Parse a test for the active alternative of a variant.
 fn parse_active_expression(
     ctx: &mut ParseContext,
     node: &Node,
@@ -591,6 +647,7 @@ fn parse_global_cardinality_comparison(
     }
 }
 
+/// Parse a unary operator, folding signed integer literals within the supported range.
 fn parse_unary_expression(
     ctx: &mut ParseContext,
     node: &Node,
@@ -604,6 +661,12 @@ fn parse_unary_expression(
         ctx.typechecking_context = saved_context;
         return Ok(None);
     };
+    if node.kind() == "negative_expr" {
+        let operand = &ctx.source_code[expr_node.byte_range()];
+        if operand.parse::<u32>() == Ok(i32::MIN.unsigned_abs()) {
+            return Ok(Some(i32::MIN.into()));
+        }
+    }
     let Some(inner) = parse_expression(ctx, expr_node)? else {
         ctx.typechecking_context = saved_context;
         return Ok(None);
@@ -613,10 +676,15 @@ fn parse_unary_expression(
     match node.kind() {
         "negative_expr" => {
             if let Expression::Atomic(_, Atom::Literal(Literal::Int(value))) = inner {
-                Ok(Some(Expression::Atomic(
-                    Metadata::new(),
-                    Atom::Literal(Literal::Int(-value)),
-                )))
+                if let Some(negated) = value.checked_neg() {
+                    Ok(Some(negated.into()))
+                } else {
+                    ctx.record_error(RecoverableParseError::new(
+                        "Integer negation is outside the supported range".to_owned(),
+                        Some(node.range()),
+                    ));
+                    Ok(None)
+                }
             } else {
                 Ok(Some(Expression::Neg(Metadata::new(), Moo::new(inner))))
             }
@@ -662,6 +730,16 @@ fn parse_unary_expression(
                 );
             }
 
+            if !require_int_operand(ctx, &expr_node, &inner) {
+                return Ok(None);
+            }
+            if inner.category_of() == Category::Decision {
+                ctx.record_error(RecoverableParseError::new(
+                    "factorial requires a known integer argument".to_owned(),
+                    Some(expr_node.range()),
+                ));
+                return Ok(None);
+            }
             Ok(Some(Expression::Factorial(
                 Metadata::new(),
                 Moo::new(inner),
@@ -734,23 +812,27 @@ pub fn parse_binary_expression(
         // that can already be inferred, without requiring their domains to resolve.
         let left_type = left.try_return_type().unwrap_or(ReturnType::Unknown);
         let right_type = right.try_return_type().unwrap_or(ReturnType::Unknown);
-        if matches!(left_type, ReturnType::UnnamedType(_))
-            || matches!(right_type, ReturnType::UnnamedType(_))
+        let unnamed = matches!(left_type, ReturnType::UnnamedType(_))
+            || matches!(right_type, ReturnType::UnnamedType(_));
+        if unnamed && matches!(op_str, "<" | "<=" | ">" | ">=") {
+            ctx.record_error(RecoverableParseError::new(
+                "Unnamed types do not support ordering".to_string(),
+                Some(node.range()),
+            ));
+            return Ok(None);
+        }
+        let enumerated = matches!(left_type, ReturnType::EnumeratedType(_))
+            || matches!(right_type, ReturnType::EnumeratedType(_));
+        if (unnamed || enumerated)
+            && left_type != ReturnType::Unknown
+            && right_type != ReturnType::Unknown
+            && left_type != right_type
         {
-            if matches!(op_str, "<" | "<=" | ">" | ">=") {
-                ctx.record_error(RecoverableParseError::new(
-                    "Unnamed types do not support ordering".to_string(),
-                    Some(node.range()),
-                ));
-                return Ok(None);
-            }
-            if matches!(op_str, "=" | "!=") && left_type != right_type {
-                ctx.record_error(RecoverableParseError::new(
-                    format!("Cannot compare different types: {left_type} and {right_type}"),
-                    Some(node.range()),
-                ));
-                return Ok(None);
-            }
+            ctx.record_error(RecoverableParseError::new(
+                format!("Cannot compare different types: {left_type} and {right_type}"),
+                Some(node.range()),
+            ));
+            return Ok(None);
         }
     }
 
@@ -829,21 +911,6 @@ pub fn parse_binary_expression(
         "*" => {
             doc_name = "L_Times";
             Ok(Some(Expression::Product(
-                Metadata::new(),
-                Moo::new(matrix_expr![left, right; domain_int!(1..)]),
-            )))
-        }
-        "/\\" => {
-            doc_name = "and";
-            Ok(Some(Expression::And(
-                Metadata::new(),
-                Moo::new(matrix_expr![left, right; domain_int!(1..)]),
-            )))
-        }
-        "\\/" => {
-            // No documentation for or in Bits yet
-            doc_name = "or";
-            Ok(Some(Expression::Or(
                 Metadata::new(),
                 Moo::new(matrix_expr![left, right; domain_int!(1..)]),
             )))

@@ -1472,7 +1472,7 @@ mod tests {
         assert_eq!(reduced, bool_lit(false));
     }
 
-    /// An empty matrix written as `[]` parses with the *empty* index domain `int(1..0)`, not the
+    /// An empty matrix can carry the empty index range `int(1..0)` in place of the
     /// normalised `int(1..)` that `unwrap_list` looks for. The evaluator must fold it regardless,
     /// so that no solver-family rule sees an expression that is already known to be constant.
     fn empty_matrix_with_empty_index_domain() -> Expr {

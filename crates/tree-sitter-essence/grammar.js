@@ -84,7 +84,10 @@ module.exports = grammar ({
     //given statements
     given_statement: $ => seq(
       field("given_keyword", "given"),
-      field("variable_declaration", commaSep1($.variable_declaration))
+      commaSep1(choice(
+        seq(field("enum_name", $.identifier), "new", "type", "enum"),
+        field("variable_declaration", $.variable_declaration)
+      ))
     ),
 
     COLON: $ => ":",
@@ -505,7 +508,10 @@ module.exports = grammar ({
 
     // The target type distinguishes function and sequence lookup from relation membership or projection.
     apply_expr: $ => prec.left(seq(
-      field("function", choice($.identifier, $.index_or_slice, $.apply_expr, $.relation_literal)),
+      field("function", choice(
+        $.identifier, $.index_or_slice, $.apply_expr, $.relation_literal,
+        $.perm_inverse_expr, $.compose_expr,
+      )),
       "(",
       commaSep1(field("argument", choice($.arithmetic_expr, $.atom))),
       ")"
@@ -947,7 +953,7 @@ module.exports = grammar ({
       optional(field("elements", commaSep1(choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.atom)))),
       optional(seq(
         ";",
-        field("domain", choice($.int_domain, $.bool_domain, $.identifier))
+        field("domain", choice($.int_domain, $.bool_domain, $.identifier, $.enum_domain))
       )),
       "]"
     ),
@@ -1021,7 +1027,7 @@ module.exports = grammar ({
     ),
 
     index_or_slice: $ => prec.left(seq(
-      field("collection", choice($.identifier, $.tuple, $.matrix, $.record, $.flatten, $.index_or_slice)),
+      field("collection", choice($.identifier, $.tuple, $.matrix, $.record, $.flatten, $.index_or_slice, $.apply_expr, $.image_expr)),
       "[",
       field("indices", $.indices),
       "]"

@@ -143,6 +143,22 @@ pub fn get_tree(src: &str) -> Option<(Tree, String)> {
     })
 }
 
+/// Check an external name against the native identifier grammar and reserved words.
+pub fn is_identifier(name: &str) -> bool {
+    if name.is_empty() || super::keyword_checks::is_keyword_identifier(name) {
+        return false;
+    }
+    let prefix = "find ";
+    let Some((tree, _)) = get_tree(&format!("{prefix}{name}: bool")) else {
+        return false;
+    };
+    let root = tree.root_node();
+    !root.has_error()
+        && root
+            .descendant_for_byte_range(prefix.len(), prefix.len() + name.len())
+            .is_some_and(|n| n.kind() == "identifier" && n.byte_range().len() == name.len())
+}
+
 /// Parse an expression fragment, allowing a dummy prefix for error recovery.
 ///
 /// NOTE: The new source code may be different from the original source code.

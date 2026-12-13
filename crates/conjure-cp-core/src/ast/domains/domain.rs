@@ -155,8 +155,7 @@ impl Domain {
                 inner.has_finite_bounds()
             }
             UnresolvedDomain::Reference(reference) => reference
-                .ptr()
-                .as_domain_letting()
+                .domain()
                 .is_some_and(|domain| domain.has_finite_bounds()),
         }
     }
@@ -305,9 +304,11 @@ impl Domain {
         ))))
     }
 
-    /// Create a new [UnresolvedDomain::Reference] domain from a domain letting
+    /// Keep a domain letting or enum parameter linked to its declaration until instantiation.
     pub fn reference(ptr: DeclarationPtr) -> Option<DomainPtr> {
-        let _ = ptr.as_domain_letting()?;
+        if ptr.as_domain_letting().is_none() && ptr.as_enumerated_type().is_none() {
+            return None;
+        }
         Some(Moo::new(Domain::Unresolved(Moo::new(
             UnresolvedDomain::Reference(Reference::new(ptr)),
         ))))
@@ -825,7 +826,7 @@ impl Domain {
             if !seen.insert(reference.id()) {
                 return None;
             }
-            let next = reference.ptr().as_domain_letting()?.clone();
+            let next = reference.domain()?;
             body = next;
             domain = body.as_ref();
         }

@@ -142,6 +142,14 @@ impl IntVal {
         }
     }
 
+    /// Resolve the positive cardinality of an unnamed type after parameter binding.
+    pub fn unnamed_size(&self) -> Result<u32, DomainOpError> {
+        u32::try_from(self.resolve()?)
+            .ok()
+            .filter(|&n| n > 0)
+            .ok_or(DomainOpError::OutOfBounds)
+    }
+
     pub fn try_add<T: Into<Expression>>(self, rhs: T) -> Result<IntVal, DomainOpError> {
         let sum = Expression::Sum(
             Metadata::new(),

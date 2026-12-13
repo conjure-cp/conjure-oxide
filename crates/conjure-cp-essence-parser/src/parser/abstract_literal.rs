@@ -4,7 +4,7 @@ use crate::field;
 use crate::parser::ParseContext;
 use crate::parser::domain::parse_domain;
 use crate::util::{TypecheckingContext, named_children};
-use conjure_cp_core::ast::{AbstractLiteral, DomainPtr, Expression};
+use conjure_cp_core::ast::{AbstractLiteral, Domain, DomainPtr, Expression};
 use conjure_cp_core::{domain_int, range};
 use tree_sitter::Node;
 
@@ -200,6 +200,7 @@ fn parse_tuple(
     }
 }
 
+/// Parse a matrix literal and infer its index domain when omitted.
 fn parse_matrix(
     ctx: &mut ParseContext,
     node: &Node,
@@ -242,7 +243,11 @@ fn parse_matrix(
     }
     if domain.is_none() {
         let count = elements.len() as i32;
-        domain = Some(domain_int!(1..count));
+        domain = Some(if count == 0 {
+            Domain::int_ground(vec![])
+        } else {
+            domain_int!(1..count)
+        });
     }
 
     ctx.typechecking_context = saved_ctx;

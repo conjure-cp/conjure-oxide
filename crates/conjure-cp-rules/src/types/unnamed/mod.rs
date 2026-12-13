@@ -2,8 +2,8 @@
 use crate::shared::representation_prelude::*;
 use crate::shared::utils::as_eq_or_neq;
 use conjure_cp::ast::unnamed::{UnnamedType, UnnamedValue};
-use conjure_cp::ast::{Domain, GroundDomain, Moo, Range, Reference, ReturnType, Typeable};
-use conjure_cp::rule_engine::{RuleEffect, register_rule};
+use conjure_cp::ast::{Domain, GroundDomain, Moo, Range, ReturnType, Typeable};
+use conjure_cp::rule_engine::register_rule;
 
 register_representation!(
     UnnamedAsInt("integer")
@@ -45,22 +45,5 @@ fn unnamed_equality(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     {
         return Err(RuleNotApplicable);
     }
-    fn lower(expr: &Expression) -> Option<Expression> {
-        match expr {
-            Expression::Atomic(_, Atom::Reference(reference)) => {
-                Some(Reference::new(reference.get_repr_as::<UnnamedAsInt>()?.value.clone()).into())
-            }
-            Expression::Atomic(_, Atom::Literal(Literal::Unnamed(value))) => {
-                Some((value.value as i32).into())
-            }
-            _ => None,
-        }
-    }
-    let lhs = lower(lhs).ok_or(RuleNotApplicable)?;
-    let rhs = lower(rhs).ok_or(RuleNotApplicable)?;
-    Ok(RuleEffect::pure(if neq {
-        Expression::Neq(Metadata::new(), Moo::new(lhs), Moo::new(rhs))
-    } else {
-        Expression::Eq(Metadata::new(), Moo::new(lhs), Moo::new(rhs))
-    }))
+    crate::types::enumerated::nominal_equality(lhs, rhs, neq, None)
 }

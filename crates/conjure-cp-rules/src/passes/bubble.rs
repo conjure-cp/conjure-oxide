@@ -298,3 +298,20 @@ fn enum_neighbour_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationRe
         Moo::new(false.into()),
     )))
 }
+
+/// `factorial(-1) ~~> 0 @ false`. A negative argument has no factorial.
+/// Leave non-negative values to constant evaluation, including overflow checks.
+#[register_rule("Bubble", 6000, [Factorial])]
+fn negative_factorial(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
+    let Expression::Factorial(_, arg) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if !matches!(eval_constant(arg), Some(Literal::Int(n)) if n < 0) {
+        return Err(RuleNotApplicable);
+    }
+    Ok(RuleEffect::pure(Expression::Bubble(
+        Metadata::new(),
+        Moo::new(0.into()),
+        Moo::new(false.into()),
+    )))
+}

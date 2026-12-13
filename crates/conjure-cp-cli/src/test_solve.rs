@@ -3,12 +3,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::cli::GlobalArgs;
-use crate::solve;
 use clap::ValueHint;
-use conjure_cp::instantiate::{instantiate_model, validate_instantiation_conditions};
+use conjure_cp::instantiate::validate_instantiation_conditions;
 use conjure_cp::pipeline::Pipeline;
 use conjure_cp::solutions::SolutionOptions;
-use conjure_cp_cli::utils::conjure::{get_solutions_from_conjure, solutions_to_json};
+use conjure_cp_cli::utils::conjure::{
+    get_solutions_from_conjure, instantiate_parameter_file, solutions_to_json,
+};
 use conjure_cp_cli::utils::testing::normalize_solutions_for_comparison;
 
 #[derive(Clone, Debug, clap::Args)]
@@ -27,6 +28,7 @@ pub fn run_test_solve_command(global_args: GlobalArgs, local_args: Args) -> anyh
     pipeline.with_settings(|| run_test_solve(&pipeline, global_args, local_args))
 }
 
+/// Solve the instantiated model and compare its assignments with Conjure.
 fn run_test_solve(
     pipeline: &Pipeline,
     global_args: GlobalArgs,
@@ -45,10 +47,7 @@ fn run_test_solve(
     let unified_model = pipeline.with_settings(|| -> anyhow::Result<_> {
         let problem_model = pipeline.parse_file(&input_file)?;
         match param_file.as_ref() {
-            Some(param_file) => {
-                let param_model = solve::parse_param(pipeline, param_file, &problem_model)?;
-                Ok(instantiate_model(problem_model, param_model)?)
-            }
+            Some(param_file) => instantiate_parameter_file(problem_model, param_file),
             None => {
                 let mut problem_model = problem_model;
                 validate_instantiation_conditions(&mut problem_model)?;

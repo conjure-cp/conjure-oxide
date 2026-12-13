@@ -88,7 +88,8 @@ fn defined_total_function(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     ))))
 }
 
-/// Lower a constant integer-valued function lookup, guarding arguments without a mapping.
+/// Lower a constant scalar function lookup, guarding arguments without a mapping.
+/// `function(Red --> Circle)(x) ~~> Circle @ (x = Red)`.
 #[register_rule("Base", 8400, [Image])]
 fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::Image(_, function, argument) = expr else {
@@ -103,9 +104,13 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     };
     if entries.is_empty()
         || !plain_total_argument(argument)
-        || entries
-            .iter()
-            .any(|(key, value)| !plain_function_key(key) || !matches!(value, Literal::Int(_)))
+        || entries.iter().any(|(key, value)| {
+            !plain_function_key(key)
+                || !matches!(
+                    value,
+                    Literal::Int(_) | Literal::EnumVariant(_) | Literal::Unnamed(_)
+                )
+        })
     {
         return Err(RuleNotApplicable);
     }
@@ -130,17 +135,25 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     };
     let total = domain.len_usize() == Ok(rows_in_domain.len());
 
-    let values = rows_in_domain
-        .iter()
-        .filter_map(|(_, value)| match value {
-            Literal::Int(value) => Some(Range::Single(*value)),
-            _ => None,
-        })
-        .collect();
+    let image_domain = match padding {
+        Literal::Int(_) => Domain::int(
+            rows_in_domain
+                .iter()
+                .map(|(_, value)| match value {
+                    Literal::Int(n) => Some(Range::Single(*n)),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+                .ok_or(RuleNotApplicable)?,
+        ),
+        Literal::EnumVariant(member) => member.ty.to_domain(),
+        Literal::Unnamed(member) => {
+            conjure_cp::ast::GroundDomain::UnnamedType(member.ty.clone()).into()
+        }
+        _ => return Err(RuleNotApplicable),
+    };
     let mut symbols = symbols.clone();
-    let value = Expr::from(Reference::new(
-        symbols.gen_find_auxiliary(&Domain::int(values)),
-    ));
+    let value = Expr::from(Reference::new(symbols.gen_find_auxiliary(&image_domain)));
     let mut rows = Vec::with_capacity(rows_in_domain.len());
     let mut matches_for_guard = Vec::new();
     let padding = (*padding).clone();
@@ -199,7 +212,7 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
 /// Check whether a key can be compared by the generated equalities.
 fn plain_function_key(value: &Literal) -> bool {
     match value {
-        Literal::Int(_) | Literal::Bool(_) => true,
+        Literal::Int(_) | Literal::Bool(_) | Literal::EnumVariant(_) | Literal::Unnamed(_) => true,
         Literal::AbstractLiteral(AbstractLiteral::Tuple(fields)) => {
             fields.iter().all(plain_function_key)
         }

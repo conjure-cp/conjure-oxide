@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::{Arc, RwLock};
 use std::{fs, vec};
 
@@ -26,15 +27,61 @@ pub fn parse_essence_file_native(
     path: &str,
     context: Arc<RwLock<Context<'static>>>,
 ) -> Result<Model, Box<ParseErrorCollection>> {
+    parse_file_into_model(Path::new(path), Model::new(context))
+}
+
+/// Parse a parameter file with the enumeration members declared by its problem.
+pub fn parse_parameter_file(
+    path: impl AsRef<Path>,
+    problem: &Model,
+) -> Result<Model, Box<ParseErrorCollection>> {
+    parse_file_into_model(path.as_ref(), parameter_scope(problem))
+}
+
+/// Parse parameter bindings in memory using the problem's enumeration members.
+pub fn parse_parameters(source: &str, problem: &Model) -> Result<Model, Box<ParseErrorCollection>> {
+    parse_source_into_model(source, None, parameter_scope(problem))
+}
+
+/// Seed the parameter scope with the enum declarations and their member values.
+fn parameter_scope(problem: &Model) -> Model {
+    let mut model = Model::new(problem.context.clone());
+    let symbols = problem.symbols();
+    for (_, decl) in symbols.iter_local() {
+        if let Some(ty) = decl.as_enumerated_type()
+            && !ty.is_empty()
+        {
+            model.symbols_mut().insert(decl.clone());
+            for member in &ty.variants {
+                if let Some(binding) = symbols.lookup_local(member) {
+                    model.symbols_mut().insert(binding);
+                }
+            }
+        }
+    }
+    model
+}
+
+/// Read a file into an initialised parser scope.
+fn parse_file_into_model(path: &Path, model: Model) -> Result<Model, Box<ParseErrorCollection>> {
     let source_code = fs::read_to_string(path).map_err(|source| {
         Box::new(ParseErrorCollection::fatal(FatalParseError::FileRead {
-            path: path.to_string(),
+            path: path.display().to_string(),
             source,
         }))
     })?;
 
+    parse_source_into_model(&source_code, Some(path.display().to_string()), model)
+}
+
+/// Preserve the source and filename when reporting a parser diagnostic.
+fn parse_source_into_model(
+    source: &str,
+    path: Option<String>,
+    initial: Model,
+) -> Result<Model, Box<ParseErrorCollection>> {
     let mut errors = vec![];
-    let model = parse_essence_with_context(&source_code, context, &mut errors);
+    let model = parse_into_model(source, initial, &mut errors, None).map(|(model, _)| model);
 
     match model {
         Ok(Some(m)) => {
@@ -45,8 +92,8 @@ pub fn parse_essence_file_native(
             // Recoverable errors were found, return them as a ParseErrorCollection
             Err(Box::new(ParseErrorCollection::multiple(
                 errors,
-                Some(source_code),
-                Some(path.to_string()),
+                Some(source.to_owned()),
+                path,
             )))
         }
         Err(fatal) => {
@@ -67,16 +114,20 @@ pub fn parse_essence_with_context(
     }
 }
 
-/*
-    this function is used by both the file-based parser and the LSP parser (which needs the source map)
-    the LSP parser can also optionally pass in a pre-parsed tree to avoid parsing twice (which is how caching is implemented)
-    if the tree is not passed in, we will parse it from scratch (this is what the file-based parser does)
-    when cache is dirty, LSP has to call parse_essence_with_context_and_map with None for the tree,
-    which will cause it to re-parse the source code and update the cache (Model = ast, SorceMap = map)
-*/
+/// Parse a model and its source map, reusing the LSP syntax tree if available.
 pub fn parse_essence_with_context_and_map(
     src: &str,
     context: Arc<RwLock<Context<'static>>>,
+    errors: &mut Vec<RecoverableParseError>,
+    tree: Option<&Tree>,
+) -> Result<(Option<Model>, SourceMap), FatalParseError> {
+    parse_into_model(src, Model::new(context), errors, tree)
+}
+
+/// Parse into the supplied scope, optionally reusing an existing syntax tree.
+fn parse_into_model(
+    src: &str,
+    mut model: Model,
     errors: &mut Vec<RecoverableParseError>,
     tree: Option<&Tree>,
 ) -> Result<(Option<Model>, SourceMap), FatalParseError> {
@@ -106,7 +157,6 @@ pub fn parse_essence_with_context_and_map(
         errors
     };
 
-    let mut model = Model::new(context);
     let mut source_map = SourceMap::default();
     let mut declaration_spans = BTreeMap::new();
     let root_node = tree.root_node();
@@ -144,14 +194,7 @@ pub fn parse_essence_with_context_and_map(
                     model.symbols_mut().insert(decl);
                 }
             }
-            "given_statement" => {
-                let var_hashmap = parse_given_statement(&mut ctx, statement)?;
-                for (name, domain) in var_hashmap {
-                    model
-                        .symbols_mut()
-                        .insert(DeclarationPtr::new_given(name, domain));
-                }
-            }
+            "given_statement" => parse_given_statement(&mut ctx, statement, &mut model)?,
             // `arithmetic_expr` is not a valid constraint, but the grammar accepts it here so
             // that the type checker can report "expected bool, got int" against the expression
             // itself rather than the parser rejecting the whole line as malformed.

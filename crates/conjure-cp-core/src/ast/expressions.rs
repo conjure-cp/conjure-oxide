@@ -2491,8 +2491,8 @@ impl Expression {
                     .join(", ");
                 write!(f, "{relation}({projections_str})")
             }
-            Expression::Pred(_, ev) => write!(f, "Pred({})", ev),
-            Expression::Succ(_, ev) => write!(f, "Succ({})", ev),
+            Expression::Pred(_, ev) => write!(f, "pred({})", ev),
+            Expression::Succ(_, ev) => write!(f, "succ({})", ev),
         }
     }
 }
