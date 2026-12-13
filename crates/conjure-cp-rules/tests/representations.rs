@@ -1172,6 +1172,7 @@ fn function_as_relation_total_function_builds_only_the_well_formedness_constrain
     assert_eq!(constraints.len(), 1);
 }
 
+/// A bijection covers the codomain without introducing inverse witnesses.
 #[test]
 fn function_as_relation_bijective_adds_injective_and_surjective_constraints() {
     let domain = Domain::function(
@@ -1182,9 +1183,11 @@ fn function_as_relation_bijective_adds_injective_and_surjective_constraints() {
     let mut symbols = SymbolTable::new();
     let mut declaration = symbols.gen_find(&domain);
     let (_, constraints) = FunctionAsRelation::init_for(&mut declaration).unwrap();
-    // well-formedness + injective (pairwise) + one surjectivity witness pair (In + Eq) per
-    // codomain value.
-    assert_eq!(constraints.len(), 1 + 1 + 2 * 3);
+    // Functionality and injectivity compare pairs. Each image must occur in the graph.
+    let (pairwise, coverage) = constraints.split_at(2);
+    assert!(pairwise.iter().all(|c| matches!(c, Expression::And(..))));
+    assert_eq!(coverage.len(), 3);
+    assert!(coverage.iter().all(|c| matches!(c, Expression::Or(..))));
 }
 
 #[test]
@@ -1843,4 +1846,180 @@ fn packed_function_bijective_builds_injective_and_surjective_constraints() {
     let (_, constraints) = FunctionPacked::init_for(&mut declaration).unwrap();
     // One pairwise distinctness constraint, plus one coverage constraint per codomain value.
     assert_eq!(constraints.len(), 1 + 2);
+}
+
+/// Change only the spelling of unordered values. Include repeated members
+/// where the literal denotes a set, relation or graph.
+fn respell(value: &Literal) -> Literal {
+    value.transform(&|mut v| {
+        if let Literal::AbstractLiteral(a) = &mut v {
+            match a {
+                AbstractLiteral::Set(xs) => reverse_and_repeat(xs),
+                AbstractLiteral::Relation(rows) => reverse_and_repeat(rows),
+                AbstractLiteral::Function(entries) => reverse_and_repeat(entries),
+                AbstractLiteral::MSet(xs) => xs.reverse(),
+                AbstractLiteral::Record(fields) => fields.reverse(),
+                AbstractLiteral::Partition(parts) => {
+                    parts.reverse();
+                    for part in parts {
+                        part.reverse();
+                    }
+                }
+                AbstractLiteral::Permutation(cycles) => {
+                    cycles.reverse();
+                    for cycle in cycles {
+                        if !cycle.is_empty() {
+                            cycle.rotate_left(1);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        v
+    })
+}
+
+/// Repeat an existing member without changing the collection's support.
+fn reverse_and_repeat<T: Clone>(xs: &mut Vec<T>) {
+    xs.reverse();
+    if let Some(x) = xs.first() {
+        xs.push(x.clone());
+    }
+}
+
+/// Check both spellings of every value in a small finite domain.
+fn check_round_trip<R: ReprRule>(domain: conjure_cp::ast::DomainPtr, expected: usize) {
+    let state = R::DomainLevel::init(domain.clone()).unwrap();
+    let values: Vec<_> = domain.values().unwrap().collect();
+    assert_eq!(values.len(), expected, "{}", R::NAME);
+    for value in values {
+        for spelling in [value.clone(), respell(&value)] {
+            assert!(value.essence_eq(&spelling));
+            let result = state
+                .down(spelling.clone())
+                .unwrap_or_else(|e| panic!("{} rejected {spelling}: {e}", R::NAME))
+                .up();
+            assert!(
+                result.essence_eq(&value),
+                "{}: {spelling} became {result}",
+                R::NAME
+            );
+        }
+    }
+}
+
+/// Exercise all Minion layouts on the same small domains.
+#[test]
+fn small_domain_round_trips() {
+    let pair = || domain_int!(1..2);
+    let fields = || {
+        vec![
+            Field {
+                name: Name::user("a"),
+                value: Domain::bool(),
+            },
+            Field {
+                name: Name::user("b"),
+                value: pair(),
+            },
+        ]
+    };
+    macro_rules! check {
+        ($domain:expr, $n:expr, $($layout:ty),+) => {{
+            let domain = $domain;
+            $(check_round_trip::<$layout>(domain.clone(), $n);)+
+        }};
+    }
+    check!(
+        Domain::matrix(Domain::bool(), vec![domain_int!(0..1)]),
+        4,
+        MatrixComponents,
+        MatrixPacked
+    );
+    check!(
+        Domain::tuple(vec![Domain::bool(), pair()]),
+        4,
+        TupleComponents,
+        TuplePacked
+    );
+    check!(Domain::record(fields()), 4, RecordComponents, RecordPacked);
+    check!(
+        Domain::variant(fields()),
+        4,
+        VariantComponents,
+        VariantPacked
+    );
+    check!(
+        Domain::mset(MSetAttr::new_max_size(2), pair()),
+        6,
+        MSetCounts,
+        MSetOccurrence,
+        MSetPacked,
+        MSetRepetition
+    );
+    check!(
+        Domain::sequence(sequence_attr(range!(0..2)), pair()),
+        7,
+        SequenceExplicit,
+        SequencePacked
+    );
+    check!(
+        Domain::function(
+            func_attr(range!(0..2), PartialityAttr::Partial, JectivityAttr::None),
+            pair(),
+            pair()
+        ),
+        9,
+        FunctionExplicit,
+        FunctionPacked,
+        FunctionAsRelation
+    );
+    check!(
+        Domain::partition(
+            partition_attr(range!(1..3), range!(1..3), false),
+            domain_int!(1..3)
+        ),
+        5,
+        PartitionAsSet,
+        PartitionOccurrence,
+        PartitionPacked
+    );
+    check!(
+        Domain::permutation(permutation_attr(range!(0..3)), domain_int!(1..3)),
+        6,
+        PermutationAsFunction
+    );
+    check!(
+        Domain::function(
+            func_attr(range!(0..2), PartialityAttr::Partial, JectivityAttr::None),
+            Domain::set(SetAttr::new(range!(0..1)), domain_int!(1)),
+            pair()
+        ),
+        9,
+        FunctionExplicit,
+        FunctionPacked,
+        FunctionAsRelation
+    );
+}
+
+/// A repeated member in a set literal occupies one slot.
+#[test]
+fn small_domain_set_round_trips() {
+    let domain = Domain::set(SetAttr::new(range!(0..2)), domain_int!(1..2));
+    check_round_trip::<SetExplicit>(domain.clone(), 4);
+    check_round_trip::<SetOccurrence>(domain.clone(), 4);
+    check_round_trip::<SetPacked>(domain, 4);
+}
+
+/// A repeated row in a relation literal occupies one slot.
+#[test]
+fn small_domain_relation_round_trips() {
+    let domain = Domain::relation(
+        RelAttr::<i32>::default(),
+        vec![domain_int!(1..2), domain_int!(1..2)],
+    );
+    check_round_trip::<RelationPacked>(domain.clone(), 16);
+    check_round_trip::<RelationOccurrence>(domain.clone(), 16);
+    check_round_trip::<RelationAsSet>(domain, 16);
 }

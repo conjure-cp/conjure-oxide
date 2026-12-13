@@ -1,14 +1,7 @@
 //! `PermutationAsFunction`-specific lowering of `Eq`/`Neq` between two permutations (a directly-
 //! represented permutation on at least one side; the other side can be another represented
 //! permutation, a literal, or any other permutation-typed expression).
-//!
-//! `FunctionExplicit`/`FunctionAsRelation` have no `Eq` rule of their own (nothing before this
-//! needed to compare two function-typed *variables*, only a function against a literal via other
-//! paths), so comparing `forwards` directly the way `inverse`'s own vertical rule does for
-//! `image(backwards, ...)` isn't available here. Decomposing to pointwise `image` equality instead
-//! only relies on `image`'s own already-proven lowering (for both a represented permutation and a
-//! literal one), sidestepping the gap entirely: `p = q` iff `image(p, i) = image(q, i)` for every
-//! `i` in the shared inner domain.
+//! Points outside a permutation's base are implicitly fixed.
 
 use super::super::PermutationAsFunction;
 use crate::shared::utils::as_eq_or_neq;
@@ -35,12 +28,35 @@ fn permutation_inner_domain(expr: &Expr) -> Option<DomainPtr> {
 #[register_rule("Base", 8500, [Eq, Neq])]
 fn permutation_as_function_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let (lhs, rhs, neq) = as_eq_or_neq(expr)?;
-    let Some(inner_domain) =
-        permutation_inner_domain(lhs).or_else(|| permutation_inner_domain(rhs))
-    else {
-        return Err(RuleNotApplicable);
-    };
-
+    let left = permutation_inner_domain(lhs);
+    let right = permutation_inner_domain(rhs);
+    if let (Some(l), Some(r)) = (&left, &right)
+        && l != r
+    {
+        use conjure_cp::ast::{EssenceValue, EssenceValueSet};
+        let points = |d: &DomainPtr| {
+            d.values()
+                .map(|xs| xs.map(EssenceValue::from).collect::<EssenceValueSet>())
+                .map_err(|_| RuleNotApplicable)
+        };
+        let a = points(l)?;
+        let b = points(r)?;
+        let pairs = a.union(&b).map(|point| {
+            let x = Expr::from(point.as_ref().clone());
+            let apply = |p: &Expr, inside: bool| {
+                if inside {
+                    Expr::Image(Metadata::new(), Moo::new(p.clone()), Moo::new(x.clone()))
+                } else {
+                    x.clone()
+                }
+            };
+            (apply(lhs, a.contains(point)), apply(rhs, b.contains(point)))
+        });
+        return Ok(RuleEffect::pure(crate::shared::utils::collect_eq_or_neq(
+            neq, pairs,
+        )));
+    }
+    let inner_domain = left.or(right).ok_or(RuleNotApplicable)?;
     let lhs = lhs.clone();
     let rhs = rhs.clone();
     let body = quantify(

@@ -5,6 +5,7 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 
+/// Look up constant members by value and guard each possible decision member.
 #[register_rule("ReprGeneral", 9500, [In])]
 fn membership_occurrence(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
@@ -18,7 +19,7 @@ fn membership_occurrence(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         let occurs = repr
             .occurs
             .iter()
-            .find(|(value, _)| value.essence_cmp(&member).is_eq())
+            .find(|(value, _)| value.essence_eq(&member))
             .map(|(_, declaration)| Expr::from(Reference::new(declaration.clone())))
             .unwrap_or_else(|| Expr::from(false));
         return Ok(RuleEffect::pure(occurs));

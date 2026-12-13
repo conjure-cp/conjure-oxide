@@ -64,9 +64,6 @@ register_representation!(
         };
         let size_bounds @ (min, max) = size_bounds(&attr.size)
             .ok_or_else(|| domain_err("explicit representation requires a bounded maximum size"))?;
-        if max == 0 {
-            return Err(domain_err("explicit representation does not support an always-empty sequence"));
-        }
         let inner_values: Vec<Literal> = inner_dom
             .values()
             .map_err(|e| domain_err(&format!("could not enumerate sequence inner domain: {e}")))?
@@ -81,7 +78,7 @@ register_representation!(
             attr.jectivity,
             JectivityAttr::Surjective | JectivityAttr::Bijective
         );
-        let witness_matrix = surjective
+        let witness_matrix = (surjective && max > 0)
             .then(|| Domain::matrix(domain_int!(1..max), vec![inner_dom.clone().into()]));
         Ok(State {
             size_bounds,
@@ -93,8 +90,12 @@ register_representation!(
             jectivity: attr.jectivity.clone(),
         })
     }
+    /// Enforce padding, jectivity and a unique first witness for each required value.
     fn structural(state: &State<DeclarationPtr>) -> Vec<Expression> {
         let (_min, max) = state.size_bounds;
+        if max == 0 && matches!(state.jectivity, JectivityAttr::Surjective | JectivityAttr::Bijective) {
+            return vec![false.into()];
+        }
         let length = state.length_expr();
         // Inactive positions (beyond the active length) hold one canonical value, so that
         // reconstruction and equality do not need to reason about "don't care" padding.
@@ -120,7 +121,7 @@ register_representation!(
             JectivityAttr::Injective | JectivityAttr::Bijective
         );
 
-        if injective {
+        if injective && max > 1 {
             if state.length.is_none() {
                 // Fixed length: every position is always active, so a plain allDiff over the
                 // whole matrix is exact (there is no padding to exclude).
@@ -167,6 +168,14 @@ register_representation!(
                     Moo::new(Reference::new(witness_matrix.clone()).into()),
                     vec![value_expr.clone()],
                 );
+                if !injective {
+                    for earlier in 1..max {
+                        let slot = state.slot_expr(earlier);
+                        constraints.push(essence_expr!(
+                            (&slot = &value_expr) -> (&witness_pos <= &earlier)
+                        ));
+                    }
+                }
                 constraints.push(Expression::Leq(
                     Metadata::new(),
                     Moo::new(witness_pos.clone()),
@@ -201,7 +210,7 @@ register_representation!(
             for target in state.inner_values.iter() {
                 let witness_pos = elems[..elems_sz as usize]
                     .iter()
-                    .position(|v| v == target)
+                    .position(|v| v.essence_eq(target))
                     .map(|idx| Literal::Int((idx + 1) as i32))
                     .ok_or_else(|| {
                         ReprDownError::BadValue(

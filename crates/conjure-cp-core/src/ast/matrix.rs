@@ -468,7 +468,7 @@ fn slice_at<T: MatrixValue>(subject: &T, indices: &[Option<Literal>]) -> Option<
     if let Some(index) = index {
         let ground = Into::<DomainPtr>::into(domain.clone()).resolve().ok()?;
         let position = match ground.values() {
-            Ok(mut values) => values.position(|value| value.essence_cmp(index).is_eq())?,
+            Ok(mut values) => values.position(|value| value.essence_eq(index))?,
             Err(_) if matches!(ground.as_ref(), GroundDomain::Int(ranges, _) if ranges.as_slice() == [Range::UnboundedR(1)]) =>
             {
                 let Literal::Int(index) = index else {

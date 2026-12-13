@@ -40,6 +40,43 @@ fn cardinality_set_expression(expr: &Expr, scope: &SymbolTable) -> ApplicationRe
     )))
 }
 
+/// Count the first occurrence of each value when a common universe cannot be enumerated.
+/// `|{a,b}| ~~> 1 + toInt(!(b = a))` for total structured expressions.
+#[register_rule("Minion", 8700, [Card])]
+fn distinct_structured_members(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    use conjure_cp::{essence_expr, into_matrix_expr};
+    let Expr::Card(_, source) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let Expr::AbstractLiteral(_, conjure_cp::ast::AbstractLiteral::Set(items)) = source.as_ref()
+    else {
+        return Err(RuleNotApplicable);
+    };
+    if !matches!(
+        items.first().and_then(Expr::try_return_type),
+        Some(ReturnType::Partition(_) | ReturnType::Permutation(_) | ReturnType::Variant(_))
+    ) || !source.is_safe_resolving_lettings()
+    {
+        return Err(RuleNotApplicable);
+    }
+    let terms = items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let comparisons: Vec<_> = items[..i]
+                .iter()
+                .map(|other| essence_expr!(!(&item = &other)))
+                .collect();
+            let first = Expr::And(Metadata::new(), Moo::new(into_matrix_expr![comparisons]));
+            Expr::ToInt(Metadata::new(), Moo::new(first))
+        })
+        .collect::<Vec<_>>();
+    Ok(RuleEffect::pure(Expr::Sum(
+        Metadata::new(),
+        Moo::new(into_matrix_expr![terms]),
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -4,7 +4,7 @@ use super::{
     BinaryAttr, DomainOpError, FuncAttr, GroundDomain, JectivityAttr, MSetAttr, PartialityAttr,
     Range, RelAttr, SequenceAttr, SetAttr,
 };
-use crate::ast::{AbstractLiteral, Literal, Moo};
+use crate::ast::{AbstractLiteral, EssenceValue, EssenceValueSet, Literal, Moo};
 use itertools::Itertools;
 
 type Values = Box<dyn Iterator<Item = Literal>>;
@@ -71,8 +71,23 @@ impl Iterator for Product {
     }
 }
 
+/// Keep the first spelling of each domain value. Scalar domain iterators
+/// already produce each member once, even for overlapping integer ranges.
 fn distinct_values(domain: &GroundDomain) -> Result<Values, DomainOpError> {
-    Ok(Box::new(domain.values()?.unique()))
+    let values = domain.values()?;
+    if matches!(
+        domain,
+        GroundDomain::Bool
+            | GroundDomain::Int(..)
+            | GroundDomain::EnumeratedType(..)
+            | GroundDomain::UnnamedType(..)
+    ) {
+        return Ok(values);
+    }
+    let mut seen = EssenceValueSet::new();
+    Ok(Box::new(
+        values.filter(move |value| seen.insert(value.clone().into())),
+    ))
 }
 
 fn bounds(size: &Range<i32>, natural_max: Option<usize>) -> Result<(usize, usize), DomainOpError> {
@@ -117,17 +132,17 @@ fn vectors(domain: Moo<GroundDomain>, size: usize) -> Result<Rows, DomainOpError
     product(std::iter::repeat_n(domain, size).collect())
 }
 
+/// Compare images by value, including unordered compound images.
 fn jective(images: &[Literal], codomain: &GroundDomain, attribute: &JectivityAttr) -> bool {
-    let injective = || {
-        images
-            .iter()
-            .enumerate()
-            .all(|(i, value)| !images[..i].contains(value))
-    };
+    if *attribute == JectivityAttr::None {
+        return true;
+    }
+    let support: EssenceValueSet = images.iter().map(EssenceValue::from).collect();
+    let injective = || support.len() == images.len();
     let surjective = || {
         distinct_values(codomain)
             .expect("validated codomain")
-            .all(|value| images.contains(&value))
+            .all(|value| support.contains(&EssenceValue::from(&value)))
     };
     match attribute {
         JectivityAttr::None => true,
@@ -899,70 +914,102 @@ pub(super) fn relations(
     ))
 }
 
-fn binary_relation(attribute: &BinaryAttr, tuples: &[Vec<Literal>], domain: &GroundDomain) -> bool {
-    let values = || distinct_values(domain).expect("validated binary domain");
-    let member =
-        |x: &Literal, y: &Literal| tuples.iter().any(|tuple| tuple[0] == *x && tuple[1] == *y);
+/// Check a binary relation on the values occurring in its rows. Attributes that
+/// require every domain value also need the rows to cover the whole domain.
+pub(super) fn binary_relation(
+    attribute: &BinaryAttr,
+    tuples: &[Vec<Literal>],
+    domain: &GroundDomain,
+) -> bool {
+    let mut participants = Vec::new();
+    if needs_domain_coverage(attribute) || matches!(attribute, BinaryAttr::Connex) {
+        let size = domain.length();
+        if matches!(attribute, BinaryAttr::Connex) && matches!(size, Ok(0 | 1)) {
+            return true;
+        }
+        participants.extend(tuples.iter().flatten());
+        participants.sort_unstable_by(|a, b| a.essence_cmp(b));
+        participants.dedup_by(|a, b| a.essence_eq(b));
+        if !matches!(size, Ok(n) if n == participants.len() as u64) {
+            return false;
+        }
+    }
+    relation_on_participants(attribute, tuples, &participants)
+}
+
+/// Test the defining properties of a binary relation using Essence equality.
+fn relation_on_participants(
+    attribute: &BinaryAttr,
+    tuples: &[Vec<Literal>],
+    participants: &[&Literal],
+) -> bool {
+    let values = || participants.iter().copied();
+    let eq = Literal::essence_eq;
+    let member = |x: &Literal, y: &Literal| {
+        tuples
+            .iter()
+            .any(|tuple| eq(&tuple[0], x) && eq(&tuple[1], y))
+    };
     match attribute {
-        BinaryAttr::Reflexive => values().all(|x| member(&x, &x)),
-        BinaryAttr::Irreflexive => tuples.iter().all(|pair| pair[0] != pair[1]),
-        BinaryAttr::Coreflexive => tuples.iter().all(|pair| pair[0] == pair[1]),
+        BinaryAttr::Reflexive => values().all(|x| member(x, x)),
+        BinaryAttr::Irreflexive => tuples.iter().all(|pair| !eq(&pair[0], &pair[1])),
+        BinaryAttr::Coreflexive => tuples.iter().all(|pair| eq(&pair[0], &pair[1])),
         BinaryAttr::Symmetric => tuples.iter().all(|pair| member(&pair[1], &pair[0])),
         BinaryAttr::AntiSymmetric => tuples
             .iter()
-            .all(|pair| pair[0] == pair[1] || !member(&pair[1], &pair[0])),
+            .all(|pair| eq(&pair[0], &pair[1]) || !member(&pair[1], &pair[0])),
         BinaryAttr::ASymmetric => tuples.iter().all(|pair| !member(&pair[1], &pair[0])),
         BinaryAttr::Transitive => tuples.iter().all(|xy| {
             tuples
                 .iter()
-                .all(|yz| xy[1] != yz[0] || member(&xy[0], &yz[1]))
+                .all(|yz| !eq(&xy[1], &yz[0]) || member(&xy[0], &yz[1]))
         }),
-        BinaryAttr::Total => values().all(|x| values().all(|y| member(&x, &y) || member(&y, &x))),
+        BinaryAttr::Total => values().all(|x| values().all(|y| member(x, y) || member(y, x))),
         BinaryAttr::Connex => {
-            values().all(|x| values().all(|y| x == y || member(&x, &y) || member(&y, &x)))
+            values().all(|x| values().all(|y| eq(x, y) || member(x, y) || member(y, x)))
         }
         BinaryAttr::Euclidean => tuples.iter().all(|xy| {
             tuples
                 .iter()
-                .all(|xz| xy[0] != xz[0] || member(&xy[1], &xz[1]))
+                .all(|xz| !eq(&xy[0], &xz[0]) || member(&xy[1], &xz[1]))
         }),
         BinaryAttr::Serial | BinaryAttr::LeftTotal => {
-            values().all(|x| tuples.iter().any(|pair| pair[0] == x))
+            values().all(|x| tuples.iter().any(|pair| eq(&pair[0], x)))
         }
-        BinaryAttr::RightTotal => values().all(|y| tuples.iter().any(|pair| pair[1] == y)),
+        BinaryAttr::RightTotal => values().all(|y| tuples.iter().any(|pair| eq(&pair[1], y))),
         BinaryAttr::Equivalence => [
             BinaryAttr::Reflexive,
             BinaryAttr::Symmetric,
             BinaryAttr::Transitive,
         ]
         .iter()
-        .all(|a| binary_relation(a, tuples, domain)),
+        .all(|a| relation_on_participants(a, tuples, participants)),
         BinaryAttr::PartialOrder => [
             BinaryAttr::Reflexive,
             BinaryAttr::AntiSymmetric,
             BinaryAttr::Transitive,
         ]
         .iter()
-        .all(|a| binary_relation(a, tuples, domain)),
+        .all(|a| relation_on_participants(a, tuples, participants)),
         BinaryAttr::LinearOrder => [
             BinaryAttr::Total,
             BinaryAttr::AntiSymmetric,
             BinaryAttr::Transitive,
         ]
         .iter()
-        .all(|a| binary_relation(a, tuples, domain)),
+        .all(|a| relation_on_participants(a, tuples, participants)),
         BinaryAttr::WeakOrder => [BinaryAttr::Total, BinaryAttr::Transitive]
             .iter()
-            .all(|a| binary_relation(a, tuples, domain)),
+            .all(|a| relation_on_participants(a, tuples, participants)),
         BinaryAttr::PreOrder => [BinaryAttr::Reflexive, BinaryAttr::Transitive]
             .iter()
-            .all(|a| binary_relation(a, tuples, domain)),
+            .all(|a| relation_on_participants(a, tuples, participants)),
         BinaryAttr::StrictPartialOrder => [
             BinaryAttr::Irreflexive,
             BinaryAttr::ASymmetric,
             BinaryAttr::Transitive,
         ]
         .iter()
-        .all(|a| binary_relation(a, tuples, domain)),
+        .all(|a| relation_on_participants(a, tuples, participants)),
     }
 }

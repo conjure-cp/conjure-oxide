@@ -58,10 +58,7 @@ fn grouping(
     if let Some(Literal::AbstractLiteral(AbstractLiteral::Set(values))) = eval_constant(selected) {
         let mut labels = Vec::new();
         for value in values {
-            let Some(i) = participants
-                .iter()
-                .position(|p| p.essence_cmp(&value).is_eq())
-            else {
+            let Some(i) = participants.iter().position(|p| p.essence_eq(&value)) else {
                 return false.into();
             };
             labels.push(label(i));

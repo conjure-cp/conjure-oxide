@@ -34,7 +34,7 @@ register_representation!(
             let value = canonical_product_literal(value.clone());
             let digit = self.values[index]
                 .iter()
-                .position(|candidate| candidate.essence_cmp(&value).is_eq())?;
+                .position(|candidate| candidate.essence_eq(&value))?;
             self.offsets[index].checked_add(i32::try_from(digit).ok()?)
         }
     }

@@ -188,7 +188,7 @@ fn record_packed_field_eq_lit(expr: &Expr, _: &SymbolTable) -> ApplicationResult
         let matching_digits = values
             .iter()
             .enumerate()
-            .filter_map(|(digit, value)| value.essence_cmp(&literal).is_eq().then_some(digit))
+            .filter_map(|(digit, value)| value.essence_eq(&literal).then_some(digit))
             .collect::<Vec<_>>();
         let digit = digit_expr(&repr, index);
         let comparisons = matching_digits

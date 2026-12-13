@@ -515,16 +515,17 @@ impl Domain {
         self.return_type() == ReturnType::Int
     }
 
-    /// If this domain is [GroundDomain::Int] or [UnresolveDomain::Int], get
-    /// its ranges. The ranges are cloned and upcast to Range<IntVal> if necessary.
+    /// Integer ranges, following domain lettings and preserving symbolic bounds.
     pub fn as_int(&self) -> Option<Vec<Range<IntVal>>> {
-        if let Some(GroundDomain::Int(rngs, _)) = self.as_ground() {
-            return Some(rngs.iter().cloned().map(|r| r.into()).collect());
-        }
-        if let Some(UnresolvedDomain::Int(rngs, _)) = self.as_unresolved() {
-            return Some(rngs.clone());
-        }
-        None
+        self.with_domain_lettings(|domain| {
+            if let Some(GroundDomain::Int(ranges, _)) = domain.as_ground() {
+                return Some(ranges.iter().cloned().map(Into::into).collect());
+            }
+            let UnresolvedDomain::Int(ranges, _) = domain.as_unresolved()? else {
+                return None;
+            };
+            Some(ranges.clone())
+        })
     }
 
     /// If this is an int domain, get a mutable reference to its ranges.

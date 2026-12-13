@@ -68,7 +68,7 @@ register_representation!(
                 return None;
             }
             elements.iter().zip(&self.places).try_fold(0i32, |packed, (value, place)| {
-                let digit = self.values.iter().position(|candidate| candidate.essence_cmp(value).is_eq())? as i32;
+                let digit = self.values.iter().position(|candidate| candidate.essence_eq(value))? as i32;
                 packed.checked_add(digit.checked_mul(*place)?)
             })
         }
@@ -89,7 +89,7 @@ register_representation!(
                 .collect::<Vec<_>>(),
             _ => return Err(domain_err("packed matrices currently require primitive bool or int elements")),
         };
-        values.dedup_by(|left, right| left.essence_cmp(right).is_eq());
+        values.dedup_by(|left, right| left.essence_eq(right));
 
         let MatrixShape { size, dims, strides, idx_doms } = shape_of_dom(resolved.as_ref())
             .ok().ok_or_else(|| domain_err("could not determine finite matrix shape"))?;

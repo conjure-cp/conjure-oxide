@@ -85,23 +85,32 @@ pub fn instantiate_model(mut problem_model: Model, param_model: Model) -> anyhow
     }
 
     drop(symbol_table);
-    validate_instantiated_functions(&problem_model)?;
+    validate_instantiated_literals(&problem_model)?;
     ground_collection_valued_domains(&mut problem_model);
     validate_instantiation_conditions(&mut problem_model)?;
     Ok(problem_model)
 }
 
-/// Check function mappings whose keys or images depend on givens.
-fn validate_instantiated_functions(model: &Model) -> anyhow::Result<()> {
-    use crate::ast::{AbstractLiteral, Expression, eval::validate_function_literal};
+/// Check mappings and permutation cycles whose values depend on givens.
+fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
+    use crate::ast::{
+        AbstractLiteral, Expression,
+        eval::{validate_function_literal, validate_permutation_literal},
+    };
     use uniplate::Biplate;
 
     for root in Biplate::<Expression>::children_bi(model) {
         let mut result = Ok(());
         root.any_expression(|expr| {
-            if let Expression::AbstractLiteral(_, AbstractLiteral::Function(entries)) = expr {
-                result = validate_function_literal(entries);
-            }
+            result = match expr {
+                Expression::AbstractLiteral(_, AbstractLiteral::Function(entries)) => {
+                    validate_function_literal(entries)
+                }
+                Expression::AbstractLiteral(_, AbstractLiteral::Permutation(cycles)) => {
+                    validate_permutation_literal(cycles)
+                }
+                _ => return false,
+            };
             result.is_err()
         });
         result?;

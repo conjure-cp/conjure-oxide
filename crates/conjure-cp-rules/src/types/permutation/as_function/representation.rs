@@ -13,7 +13,7 @@ use conjure_cp::ast::ac_operators::ACOperatorKind;
 use conjure_cp::ast::{
     Domain, FuncAttr, GroundDomain, JectivityAttr, Moo, PartialityAttr, Range, Reference,
 };
-use conjure_cp::collections::{HashMap, HashMapExt, HashSet, HashSetExt};
+use conjure_cp::ast::{EssenceValue, EssenceValueMap, EssenceValueSet};
 
 register_representation!(
     PermutationAsFunction("function")
@@ -160,61 +160,27 @@ register_representation!(
         let Literal::AbstractLiteral(AbstractLiteral::Function(pairs)) = state.forwards else {
             bug!("expected permutation forwards value to be a function, got {}", state.forwards)
         };
-        let forward_map: HashMap<Literal, Literal> = pairs.into_iter().collect();
-
-        let mut visited: HashSet<Literal> = HashSet::new();
-        let mut cycles: Vec<Vec<Literal>> = Vec::new();
-        for start in state.domain_values.iter() {
-            if visited.contains(start) {
-                continue;
-            }
-            let image = forward_map
-                .get(start)
-                .unwrap_or_else(|| bug!("permutation forwards value is missing an entry for a domain element"));
-            if image == start {
-                // Fixed point: omitted from cycle notation.
-                visited.insert(start.clone());
-                continue;
-            }
-
-            let mut cycle = vec![start.clone()];
-            visited.insert(start.clone());
-            let mut current = image.clone();
-            while &current != start {
-                visited.insert(current.clone());
-                cycle.push(current.clone());
-                current = forward_map
-                    .get(&current)
-                    .unwrap_or_else(|| bug!("permutation forwards value is missing an entry for a domain element"))
-                    .clone();
-            }
-            cycles.push(cycle);
-        }
-
-        Literal::AbstractLiteral(AbstractLiteral::Permutation(cycles))
+        Literal::permutation_from_mapping(&state.domain_values, pairs.iter().map(|(k,v)| (k,v)))
+            .unwrap_or_else(|| bug!("expected a bijection on the permutation domain"))
     }
 );
 
 /// A function's worth of `(from, to)` pairs, one per domain position.
 type ForwardBackwardPairs = Vec<(Literal, Literal)>;
 
-/// Decodes a permutation literal's cycle notation into forward/backward `(from, to)` pair lists
-/// over `domain_values`' full domain (unmentioned elements map to themselves), matching every
-/// domain position exactly once each. Shared by `down()` and the `Eq`/`Neq` vertical rule (which
-/// needs the same conversion to compare a `PermutationAsFunction`-represented permutation against
-/// a literal, going through the `forwards` Function's own literal-equality machinery).
+/// Form the two total mappings, including points omitted from cycle notation.
 pub(super) fn cycles_to_forward_backward_pairs(
     domain_values: &[Literal],
     cycles: Vec<Vec<Literal>>,
 ) -> Result<(ForwardBackwardPairs, ForwardBackwardPairs), ReprDownError> {
-    let mut forward_map: HashMap<Literal, Literal> = HashMap::new();
+    let mut forward_map = EssenceValueMap::new();
     for cycle in &cycles {
         if cycle.is_empty() {
             continue;
         }
         for w in 0..cycle.len() {
-            let from = cycle[w].clone();
-            let to = cycle[(w + 1) % cycle.len()].clone();
+            let from = EssenceValue::from(&cycle[w]);
+            let to = &cycle[(w + 1) % cycle.len()];
             if forward_map.insert(from, to).is_some() {
                 return Err(ReprDownError::BadValue(
                     AbstractLiteral::Permutation(cycles).into(),
@@ -224,7 +190,7 @@ pub(super) fn cycles_to_forward_backward_pairs(
         }
     }
 
-    let domain_set: HashSet<&Literal> = domain_values.iter().collect();
+    let domain_set: EssenceValueSet = domain_values.iter().map(EssenceValue::from).collect();
     for moved in forward_map.keys() {
         if !domain_set.contains(moved) {
             return Err(ReprDownError::BadValue(
@@ -237,9 +203,37 @@ pub(super) fn cycles_to_forward_backward_pairs(
     let mut forward_pairs = Vec::with_capacity(domain_values.len());
     let mut backward_pairs = Vec::with_capacity(domain_values.len());
     for v in domain_values {
-        let mapped = forward_map.get(v).cloned().unwrap_or_else(|| v.clone());
+        let mapped = forward_map
+            .get(&EssenceValue::from(v))
+            .copied()
+            .unwrap_or(v);
         forward_pairs.push((v.clone(), mapped.clone()));
-        backward_pairs.push((mapped, v.clone()));
+        backward_pairs.push((mapped.clone(), v.clone()));
     }
     Ok((forward_pairs, backward_pairs))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cycle_points_use_the_same_equality_as_function_keys() {
+        let set = |a: i32, b: i32| Literal::from(AbstractLiteral::Set(vec![a.into(), b.into()]));
+        let domain = [set(1, 2), set(1, 3)];
+        let cycle = vec![set(2, 1), set(3, 1)];
+        let (forwards, backwards) = cycles_to_forward_backward_pairs(&domain, vec![cycle]).unwrap();
+        for pairs in [forwards, backwards] {
+            let rebuilt =
+                Literal::permutation_from_mapping(&domain, pairs.iter().map(|(k, v)| (k, v)))
+                    .unwrap();
+            assert!(
+                rebuilt.essence_eq(&AbstractLiteral::Permutation(vec![domain.to_vec()]).into())
+            );
+            assert_eq!(pairs.len(), 2);
+            assert!(pairs.iter().all(|(key, image)| !key.essence_eq(image)));
+        }
+        let repeated = vec![set(1, 2), set(2, 1)];
+        assert!(cycles_to_forward_backward_pairs(&domain, vec![repeated]).is_err());
+    }
 }

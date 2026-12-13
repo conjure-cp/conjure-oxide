@@ -54,7 +54,7 @@ pub use expression_arena::{ExpressionArena, ExpressionNodeId};
 pub use expressions::{Expression, discriminant_from_value, print_hash_stats};
 pub use integer_arithmetic::{floor_div, floor_mod};
 pub use literals::AbstractLiteral;
-pub use literals::Literal;
+pub use literals::{EssenceValue, EssenceValueMap, EssenceValueSet, Literal, distinct_mappings};
 pub use metadata::Metadata;
 pub use model::*;
 pub use moo::Moo;

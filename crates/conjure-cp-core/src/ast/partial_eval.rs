@@ -1120,24 +1120,10 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
                 return Err(RuleNotApplicable);
             };
 
-            let mut consts: HashSet<Lit> = HashSet::new();
-
-            // A fully constant allDiff can be decided immediately.
-            for expr in vec {
-                let Expr::Atomic(_, Atom::Literal(lit)) = expr else {
-                    return Err(RuleNotApplicable);
-                };
-                if !consts.insert(lit) {
-                    return Ok(RuleEffect::pure(Expr::Atomic(
-                        m.clone(),
-                        Atom::Literal(Lit::Bool(false)),
-                    )));
-                }
-            }
-
+            let distinct = super::eval::all_different_literals(&vec).ok_or(RuleNotApplicable)?;
             Ok(RuleEffect::pure(Expr::Atomic(
                 m.clone(),
-                Atom::Literal(Lit::Bool(true)),
+                Atom::Literal(Lit::Bool(distinct)),
             )))
         }
         Expr::Neg(_, _) => Err(RuleNotApplicable),

@@ -1,0 +1,50 @@
+Model before rewriting:
+
+letting D be domain int(-1..1)
+find x: D
+
+such that
+
+|(1 - x)| = 1
+
+--
+
+(1 - x)
+   ~~> minus_to_sum ([("Base", 8400)])
+sum([1,-(x);int(1..)])
+
+--
+
+|sum([1,-(x);int(1..)])|
+   ~~> flatten_generic ([("Minion", 4200)])
+|__0|
+new variables:
+  findAux __0: int(0..2)
+new constraints:
+  __0 =aux sum([1,-(x);int(1..)])
+
+--
+
+__0 =aux sum([1,-(x);int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([FlatWeightedSumLeq([1, -1],[1, x],__0),FlatWeightedSumGeq([1, -1],[1, x],__0);int(1..)])
+
+--
+
+|__0| = 1
+   ~~> introduce_abseq ([("Minion", 4400)])
+AbsEq(1,__0)
+
+--
+
+Final model:
+
+letting D be domain int(-1..1)
+find x: D
+findAux __0: int(0..2)
+
+such that
+
+AbsEq(1,__0),
+and([FlatWeightedSumLeq([1, -1],[1, x],__0),FlatWeightedSumGeq([1, -1],[1, x],__0);int(1..)])
+
