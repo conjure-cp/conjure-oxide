@@ -17,7 +17,7 @@ given a: variant { first: bool, second: int(0..10), third: set of int }
 Defining a variant literal involves specifying its active field.
 
 ```essence
-letting a be variant { second: 5 }
+letting a be variant { second = 5 }
 ```
 
 However, note that this type has no non-active variants, unless they are specified by a domain annotation:
