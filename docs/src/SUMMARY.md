@@ -51,6 +51,7 @@
   - [Benchmarking Guide](developers-guide/resources-conventions/benchmarking-guide.md)
   - [Crate Structure](developers-guide/resources-conventions/crate-structure.md)
   - [Functional Rust](developers-guide/resources-conventions/functional-rust.md)
+- [Implementation Guidelines](developers-guide/implementation-guidelines.md)
 - [Architecture]()
   - [Representation Rules and Transformation Rules](developers-guide/architecture/rule-types.md)
   - [Essence Parser](developers-guide/architecture/essence-parser/index.md)
