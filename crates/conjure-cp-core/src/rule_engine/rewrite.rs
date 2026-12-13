@@ -711,12 +711,7 @@ impl<'a> RuleGroup<'a> {
         arena: &ExpressionArena,
         node_id: ExpressionNodeId,
     ) -> bool {
-        !caught_bubble(arena, node_id)
-            && self.has_candidates_with_arena(
-                config,
-                arena.expression(node_id),
-                Some((arena, node_id)),
-            )
+        self.has_candidates_with_arena(config, arena.expression(node_id), Some((arena, node_id)))
     }
 
     fn has_candidates_with_arena(
@@ -1792,79 +1787,6 @@ fn model_needs_abstract_repr_rules(model: &Model) -> bool {
     })
 }
 
-/// Expose partial Boolean bindings before their guards become conjunctions.
-/// In `letting a be m[i]`, `catchUndef(a,true)` must distinguish false from a missing entry.
-fn expose_boolean_fallbacks(model: &mut Model) {
-    use crate::ast::{Moo, ReturnType};
-    use uniplate::Biplate;
-    fn needs_body(expr: &Expr) -> bool {
-        matches!(expr, Expr::Atomic(_, Atom::Reference(_)))
-            && expr.try_return_type() == Some(ReturnType::Bool)
-            && !expr.is_safe_resolving_lettings()
-    }
-
-    fn expose(operand: Moo<Expr>) -> Moo<Expr> {
-        if needs_body(&operand)
-            && let Expr::Atomic(_, Atom::Reference(reference)) = operand.as_ref()
-            && let Some(body) = reference.boolean_formula_letting_body()
-        {
-            // A newly exposed letting can itself contain catchUndef over aliases.
-            use uniplate::Uniplate;
-            return Moo::new(if contains_fallback(&body) {
-                body.transform(&expose_operands)
-            } else {
-                body
-            });
-        }
-        operand
-    }
-
-    // The rewriter treats comprehensions as leaves. Check the inner scope before the
-    // outer lettings are rewritten, including guards that refer to those lettings.
-    fn contains_fallback(expr: &Expr) -> bool {
-        use crate::ast::comprehension::ComprehensionQualifier;
-        expr.any_expression(|node| match node {
-            Expr::Comprehension(_, comp) => {
-                contains_fallback(&comp.return_expression)
-                    || comp.qualifiers.iter().any(|q| {
-                        matches!(q,
-                        ComprehensionQualifier::Condition(guard) if contains_fallback(guard))
-                    })
-            }
-            Expr::CatchUndef(_, value, default) => needs_body(value) || needs_body(default),
-            _ => false,
-        })
-    }
-
-    if !contains_fallback(model.root())
-        && !model.dominance.as_ref().is_some_and(contains_fallback)
-        && !model
-            .objective
-            .as_ref()
-            .is_some_and(|obj| contains_fallback(&obj.expression))
-        && !model
-            .instantiation_conditions()
-            .iter()
-            .any(contains_fallback)
-        && !model.symbols().iter_local().any(|(_, decl)| {
-            decl.as_value_letting()
-                .is_some_and(|body| contains_fallback(&body))
-        })
-    {
-        return;
-    }
-    fn expose_operands(expr: Expr) -> Expr {
-        match expr {
-            Expr::CatchUndef(meta, value, default) => {
-                Expr::CatchUndef(meta, expose(value), expose(default))
-            }
-            other => other,
-        }
-    }
-
-    *model = model.transform_bi(&expose_operands);
-}
-
 /// Give computed search keys a variable without restricting the visible solutions.
 /// `branching on [x[i]] ~~> branching on [k]` where `k = catchUndef(x[i], default)`.
 fn lower_branching(model: &mut Model) -> Result<(), RewriteError> {
@@ -1997,7 +1919,6 @@ pub fn rewrite_model<'a>(
     if rule_sets.iter().any(|rules| rules.name == "Minion") {
         lower_branching(&mut model)?;
     }
-    expose_boolean_fallbacks(&mut model);
     let mut rewriter_stats = RewriterStats::new();
     rewriter_stats.is_optimisation_enabled = Some(!config.is_baseline());
     let mut dirty_trace = DirtyTrace::from_env();
@@ -2165,8 +2086,7 @@ fn try_rewrite_model<'ctx, 'rules, O: RuleAttemptObserver>(
 
     'rewrite_loop: loop {
         let mut results: Vec<ApplicableRule<'_, ExpressionNodeId>> = vec![];
-        let mut preorder_ids = rewriter_preorder_ids(&arena);
-        preorder_ids.retain(|&id| !caught_bubble(&arena, id));
+        let preorder_ids = rewriter_preorder_ids(&arena);
         // Iterate over rules by priority in descending order.
         'top: for (level, rule_group) in ctx.bucketed_rules.iter().enumerate() {
             ctx.dirty_trace.priority_scans += 1;
@@ -2600,7 +2520,7 @@ fn try_rewrite_model_with_worklist<'ctx, 'rules, O: RuleAttemptObserver>(
         // enclosing expressions up to date and re-check their rules before moving to another
         // sibling. Rewrites that only change an expression still get batched, and those are the
         // common case when unrolling.
-        if has_model_side_effects || caught_bubble(&surfaces[surface_index].arena, node_id) {
+        if has_model_side_effects {
             deferred_ancestor_rules.flush_effect_path_before_root(
                 &mut scheduler,
                 &mut surfaces,
@@ -2925,7 +2845,6 @@ fn normalise_evaluator_node_to_fixpoint(
     changed
 }
 
-/// Preserve a caught guard during eager evaluation just as during rule selection.
 fn normalise_evaluator_node_to_fixpoint_without_ancestor_sync(
     arena: &mut ExpressionArena,
     node_id: ExpressionNodeId,
@@ -2933,7 +2852,7 @@ fn normalise_evaluator_node_to_fixpoint_without_ancestor_sync(
 ) -> bool {
     let mut changed = false;
 
-    while arena.is_reachable(node_id) && !caught_bubble(arena, node_id) {
+    while arena.is_reachable(node_id) {
         let expr = arena.expression(node_id);
         let Some(replacement) = normalise_evaluator_local(expr) else {
             break;
@@ -3205,15 +3124,6 @@ fn expression_directly_references_any(expr: &Expr, names: &[Name]) -> bool {
 
 fn increment_counter(counter: &mut Option<usize>) {
     *counter = Some(counter.unwrap_or(0) + 1);
-}
-
-/// Leave a guard for catchUndef to consume while its other operand is being rewritten.
-/// In particular, expanding a Boolean bubble here would turn a missing value into false.
-fn caught_bubble(arena: &ExpressionArena, id: ExpressionNodeId) -> bool {
-    matches!(arena.expression(id), Expr::Bubble(..))
-        && arena
-            .parent(id)
-            .is_some_and(|parent| matches!(arena.expression(parent), Expr::CatchUndef(..)))
 }
 
 /// Returns expression node ids in rewriter preorder, without entering comprehensions.

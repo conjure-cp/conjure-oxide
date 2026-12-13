@@ -17,7 +17,6 @@ pub(super) fn expression_ctx(
         zipper: ExpressionZipper {
             inner: Zipper::new(root_expression),
         },
-        catch_parents: Vec::new(),
         done: false,
     }
 }
@@ -85,39 +84,13 @@ impl ExpressionZipper {
 
 pub struct ExpressionCtx {
     zipper: ExpressionZipper,
-    catch_parents: Vec<bool>,
     done: bool,
-}
-
-impl ExpressionCtx {
-    /// Track the enclosing operators as the zipper descends and returns to siblings.
-    fn advance(&mut self) {
-        let catches = matches!(self.zipper.focus(), Expression::CatchUndef(..));
-        if self.zipper.go_down().is_some() {
-            self.catch_parents.push(catches);
-            return;
-        }
-        while self.zipper.go_right().is_none() {
-            if self.zipper.go_up().is_none() {
-                self.done = true;
-                return;
-            }
-            self.catch_parents.pop();
-        }
-    }
 }
 
 impl Iterator for ExpressionCtx {
     type Item = (Expression, Arc<dyn Fn(Expression) -> Expression>);
 
     fn next(&mut self) -> Option<Self::Item> {
-        // As in the arena traversal, leave the guard for catchUndef and visit its operands.
-        while !self.done
-            && self.catch_parents.last() == Some(&true)
-            && matches!(self.zipper.focus(), Expression::Bubble(..))
-        {
-            self.advance();
-        }
         if self.done {
             return None;
         }
@@ -130,7 +103,19 @@ impl Iterator for ExpressionCtx {
             *zipper2.focus_mut() = x;
             zipper2.rebuild_root()
         });
-        self.advance();
+
+        // prepare iterator for next element.
+        // try moving down or right. if we can't move up the tree until we can move right.
+        if self.zipper.go_down().is_none() {
+            while self.zipper.go_right().is_none() {
+                if self.zipper.go_up().is_none() {
+                    // at the top again, so this will be the last time we return a node
+                    self.done = true;
+                    break;
+                };
+            }
+        }
+
         Some((node, ctx))
     }
 }

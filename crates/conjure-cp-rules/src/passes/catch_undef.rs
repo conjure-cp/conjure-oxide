@@ -1,5 +1,5 @@
 use conjure_cp::{
-    ast::{Definedness, Domain, Expression as Expr, Metadata, Moo, Range, SymbolTable},
+    ast::{Definedness, Domain, Expression as Expr, Metadata, Moo, Range, ReturnType, SymbolTable},
     matrix_expr,
     rule_engine::{
         ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
@@ -11,13 +11,17 @@ use conjure_cp::{
 /// The bubble rules turn a partial expression into its total form guarded by a definedness
 /// condition, which is exactly what `catchUndef` needs: pick the value where the condition holds
 /// and the default where it does not. A partial default is required only when selected.
-/// An always-undefined expression has no value to select.
-/// Consume the guard before `expand_bubble` turns an undefined Boolean into false.
-#[register_rule("Base", 8901, [CatchUndef])]
+/// For Boolean `b`, `catchUndef(b, d) ~~> b`. The first Boolean expression
+/// absorbs any failed guard as false, before the enclosing catch can use it.
+#[register_rule("Base", 8800, [CatchUndef])]
 fn catch_undef_bubble(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::CatchUndef(_, inner, default) = expr else {
         return Err(RuleNotApplicable);
     };
+
+    if inner.try_return_type() == Some(ReturnType::Bool) {
+        return Ok(RuleEffect::pure(inner.as_ref().clone()));
+    }
 
     let (value, condition) = match inner.definedness() {
         Definedness::Undefined => return Ok(RuleEffect::pure(default.as_ref().clone())),

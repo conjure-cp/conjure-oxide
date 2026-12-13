@@ -6,7 +6,7 @@ use crate::ast::{
     comprehension::{Comprehension, ComprehensionQualifier},
     matrix,
 };
-use crate::ast::{EssenceValue, EssenceValueSet};
+use crate::ast::{EssenceValue, EssenceValueSet, ReturnType};
 use crate::bug_assert;
 use itertools::{Itertools as _, izip};
 use std::cmp::Ordering as CmpOrdering;
@@ -524,12 +524,37 @@ pub fn validate_function_literal(entries: &[(Expr, Expr)]) -> anyhow::Result<()>
 /// Evaluate a constant expression when its result can be represented as a literal.
 pub fn eval_constant(expr: &Expr) -> Option<Lit> {
     // Generators may consume the result directly, without an intervening reference.
-    eval_constant_inner(expr).map(Lit::normalise_collection)
+    eval_constant_inner(expr)
+        .map(Lit::normalise_collection)
+        .or_else(|| match expr {
+            // Only a proven failure is false. An unknown index may still be assigned.
+            Expr::UnsafeIndex(..) | Expr::Image(..) | Expr::Bubble(..)
+                if constant_failure(expr) && expr.try_return_type() == Some(ReturnType::Bool) =>
+            {
+                Some(Lit::Bool(false))
+            }
+            Expr::Eq(_, a, b)
+            | Expr::Neq(_, a, b)
+            | Expr::Lt(_, a, b)
+            | Expr::Gt(_, a, b)
+            | Expr::Leq(_, a, b)
+            | Expr::Geq(_, a, b)
+                if constant_undefined(a) || constant_undefined(b) =>
+            {
+                Some(Lit::Bool(false))
+            }
+            _ => None,
+        })
 }
 
 /// A failed evaluation can also mean an unassigned decision or an unsupported operator.
 /// Only use a fallback when the operands establish that the operation is undefined.
 fn constant_undefined(expr: &Expr) -> bool {
+    constant_failure(expr) && expr.try_return_type() != Some(ReturnType::Bool)
+}
+
+/// Check the operation itself, before applying relational semantics to its result.
+fn constant_failure(expr: &Expr) -> bool {
     match expr {
         Expr::Atomic(_, Atom::Reference(reference)) => reference
             .with_alias_body(constant_undefined)
