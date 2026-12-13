@@ -11,7 +11,7 @@
 
 Matrices, tuples, records and variants support indexing.
 
-Indexing starts at zero, i.e. `a[0]` is the first element for some collection `a`.
+Indexing starts at zero, i.e. `a[0]` is the first element of some collection `a`.
 
 ```essence
 letting a be (4, true, [1, 2], false)
