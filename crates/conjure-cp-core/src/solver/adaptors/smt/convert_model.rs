@@ -506,7 +506,7 @@ fn bv_bounds(
         if !aliases.insert(id.clone()) {
             return None;
         }
-        let result = reference.with_resolved_expression(|body| bv_bounds(body, aliases));
+        let result = reference.with_one_binding(|body| bv_bounds(body, aliases));
         aliases.remove(&id);
         if let Some(bounds) = result {
             return bounds;

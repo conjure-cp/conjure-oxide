@@ -2,7 +2,7 @@ use crate::shared::representation_prelude::*;
 use crate::types::partition::common::resolve_partition_size_attrs;
 use conjure_cp::ast::ac_operators::ACOperatorKind;
 use conjure_cp::ast::comprehension::ComprehensionBuilder;
-use conjure_cp::ast::{Domain, GroundDomain, Moo, Reference, SetAttr, SymbolTablePtr};
+use conjure_cp::ast::{Domain, GroundDomain, Moo, Range, Reference, SetAttr, SymbolTablePtr};
 
 register_representation!(
     PartitionAsSet("as_set")
@@ -26,7 +26,9 @@ register_representation!(
         /// Whether `partSize` already fixes an exact part size, in which case `regular` is
         /// automatically implied and stating it again would be redundant (mirrors Conjure's own
         /// `fixedPartSize` guard in `PartitionAsSet.hs`).
-        pub fixed_part_size: bool
+        pub fixed_part_size: bool,
+        /// Whether the size attributes admit any feasible bounds.
+        pub feasible: bool
     }
     impl State<DeclarationPtr> {
         /// Lower equality between a partition and a partition literal to set equality, leaving
@@ -64,7 +66,10 @@ register_representation!(
         let max_size = inner_domain
             .length_signed()
             .map_err(|_| domain_err("inner domain must have a known finite size"))?;
-        let (num_parts, part_len, fixed_part_size) = resolve_partition_size_attrs(attr, max_size);
+        let bounds = resolve_partition_size_attrs(attr, max_size);
+        let feasible = bounds.is_some();
+        let (num_parts, part_len) = bounds.unwrap_or((Range::Single(0), Range::Single(0)));
+        let fixed_part_size = matches!(part_len, Range::Single(_));
         let part_domain = Domain::set(SetAttr::new(part_len), inner_domain.clone());
         let set_decl = Domain::set(SetAttr::new(num_parts), part_domain.clone());
         Ok(State {
@@ -72,10 +77,14 @@ register_representation!(
             inner_domain,
             part_domain,
             is_regular: attr.is_regular,
+            feasible,
             fixed_part_size,
         })
     }
     fn structural(state: &State<DeclarationPtr>) -> Vec<Expression> {
+        if !state.feasible {
+            return vec![Expression::from(false)];
+        }
         let set_ref: Expression = Reference::new(state.set_decl.clone()).into();
 
         let mut constraints = vec![
@@ -102,6 +111,7 @@ register_representation!(
             inner_domain: state.inner_domain.clone(),
             part_domain: state.part_domain.clone(),
             is_regular: state.is_regular,
+            feasible: state.feasible,
             fixed_part_size: state.fixed_part_size,
         })
     }

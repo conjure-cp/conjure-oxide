@@ -564,7 +564,7 @@ impl Compiler<'_> {
         let Expression::Atomic(_, Atom::Reference(reference)) = expression else {
             return Ok(None);
         };
-        let Some(body) = reference.resolve_expression() else {
+        let Some(body) = reference.resolve_one_binding() else {
             return Ok(None);
         };
         if !self.lettings.insert(reference.id()) {

@@ -25,6 +25,25 @@ use uniplate::{Biplate, Uniplate};
 
 /// Converts a conjure-oxide model to a `minion_sys` model.
 pub fn model_to_minion(model: ConjureModel) -> Result<MinionModel, SolverError> {
+    // An impossible size can leave a collection without any applicable layout.
+    // A find with no values makes the entire model unsatisfiable.
+    if model.symbols().iter_local().any(|(_, decl)| {
+        if !decl.reprs().is_empty() {
+            return false;
+        }
+        let Some(find) = decl.as_find() else {
+            return false;
+        };
+        let domain = find.domain_of();
+        matches!(domain.as_ground(),Some(d @ (conjure_ast::GroundDomain::Set(..)
+            | conjure_ast::GroundDomain::MSet(..)
+            | conjure_ast::GroundDomain::Function(..)
+            | conjure_ast::GroundDomain::Relation(..))) if d.length() == Ok(0))
+    }) {
+        let mut unsatisfiable = MinionModel::new();
+        unsatisfiable.constraints.push(Constraint::False);
+        return Ok(unsatisfiable);
+    }
     let optimise = resolve_optimisation(&model)?;
     let mut minion_model = MinionModel::new();
     minion_model.optimise = optimise;
@@ -1029,19 +1048,13 @@ fn parse_expr_matrix_constants(
         .collect()
 }
 
+/// Resolve matrix aliases through the shared matrix accessor.
 fn materialise_matrix_unchecked(
     expr: conjure_ast::Expression,
     constraint_name: &str,
     argument_name: &str,
 ) -> Result<(Vec<conjure_ast::Expression>, conjure_ast::DomainPtr), SolverError> {
-    let resolved_expr = match expr {
-        conjure_ast::Expression::Atomic(_, conjure_ast::Atom::Reference(reference)) => reference
-            .resolve_expression()
-            .unwrap_or_else(|| reference.into()),
-        expr => expr,
-    };
-
-    resolved_expr.unwrap_matrix_unchecked().ok_or_else(|| {
+    expr.unwrap_matrix_unchecked().ok_or_else(|| {
         ModelInvalid(format!(
             "{constraint_name} {argument_name} argument is not a matrix"
         ))

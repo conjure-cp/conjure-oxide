@@ -1,4 +1,5 @@
 use super::super::SetExplicit;
+use conjure_cp::ast::ReprLookup;
 use conjure_cp::ast::{
     Atom, DeclarationPtr, Expression as Expr, Metadata, Moo, Reference, SymbolTable,
     comprehension::ComprehensionQualifier,
@@ -25,22 +26,8 @@ fn lower_explicit_set_expression_generator(expr: &Expr, _: &SymbolTable) -> Appl
         return Err(RuleNotApplicable);
     };
 
-    let Some((index, old_ptr, representation)) = comprehension
-        .qualifiers
-        .iter()
-        .enumerate()
-        .find_map(|(index, qualifier)| {
-            let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                return None;
-            };
-            let source = (*ptr.as_quantified_expr()?).clone();
-            let Expr::Atomic(_, Atom::Reference(reference)) = source else {
-                return None;
-            };
-            reference
-                .get_repr_as::<SetExplicit>()
-                .map(|representation| (index, ptr.clone(), representation.clone()))
-        })
+    let Some((index, old_ptr, representation)) =
+        comprehension.represented_generator::<SetExplicit, _>(ReprLookup::Selected, Clone::clone)
     else {
         return Err(RuleNotApplicable);
     };

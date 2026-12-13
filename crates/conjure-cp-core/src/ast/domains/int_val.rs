@@ -130,38 +130,15 @@ impl IntVal {
         Ok(IntVal::Expr(value))
     }
 
+    /// Resolve an integer bound using the current bindings of its parameters and generators.
     pub fn resolve(&self) -> Result<Int, DomainOpError> {
         match self {
             IntVal::Const(value) => (*value).try_into().map_err(|_| DomainOpError::OutOfBounds),
             IntVal::Expr(expr) => eval_expr_to_int(expr).ok_or(DomainOpError::NotGround),
-            IntVal::Reference(re) => match re.ptr.kind().deref() {
-                DeclarationKind::ValueLetting(expr, _)
-                | DeclarationKind::TemporaryValueLetting(expr) => {
-                    eval_expr_to_int(expr).ok_or(DomainOpError::NotGround)
-                }
-                // Givens and collection elements have no value until instantiated.
-                DeclarationKind::Given(_) | DeclarationKind::QuantifiedExpr(_) => {
-                    Err(DomainOpError::NotGround)
-                }
-                DeclarationKind::Quantified(inner) => {
-                    if let Some(generator) = inner.generator()
-                        && let Some(expr) = generator.as_value_letting()
-                    {
-                        eval_expr_to_int(&expr).ok_or(DomainOpError::NotGround)
-                    } else {
-                        Err(DomainOpError::NotGround)
-                    }
-                }
-                // Decision variables inside domains are unresolved until solving.
-                DeclarationKind::Find(_) | DeclarationKind::FindAuxiliary(_) => {
-                    Err(DomainOpError::NotGround)
-                }
-                DeclarationKind::DomainLetting(_)
-                | DeclarationKind::EnumeratedType(_)
-                | DeclarationKind::UnnamedType(_) => bug!(
-                    "Expected integer expression, given, or letting inside int domain; Got: {re}"
-                ),
-            },
+            IntVal::Reference(re) => re
+                .with_alias_body(eval_expr_to_int)
+                .flatten()
+                .ok_or(DomainOpError::NotGround),
         }
     }
 

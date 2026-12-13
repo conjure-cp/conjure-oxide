@@ -73,6 +73,7 @@ These project conventions are more specific than the general guidance above.
 - Do not clone a value just to ask it a question. Prefer borrowed views and iterators for checks
   such as lengths, predicates, lookups, and traversal; clone only data that must escape.
 - Put representation-dependent rules under `types/<type>/<representation>/vertical`; reserve `types/<type>/horizontal` for representation-independent rules.
+- See the [Implementation Guidelines] for alias resolution and Essence value equality.
 
 ### Adding Tests
 
@@ -117,3 +118,5 @@ Any contributions you make will be under the Mozilla Public License. When you su
 
 ## References
 This document was adapted from [this template](https://gist.github.com/briandk/3d2e8b3ec8daf5a27a62) and then significantly edited with project specific information.
+
+[Implementation Guidelines]: docs/src/developers-guide/implementation-guidelines.md

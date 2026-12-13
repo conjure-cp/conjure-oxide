@@ -109,13 +109,10 @@ pub fn tuple_expr_entries(expr: &Expr) -> Option<Vec<Expr>> {
 
 /// Resolve a value letting used as a table operand.
 pub fn table_operand(expr: &Expr) -> Expr {
-    if let Expr::Atomic(_, Atom::Reference(reference)) = expr {
-        if let Some(value) = reference.resolve_expression() {
-            return value;
-        }
-        if let Some(value) = reference.resolve_constant() {
-            return value.into();
-        }
+    if let Expr::Atomic(_, Atom::Reference(reference)) = expr
+        && let Ok(resolved) = reference.resolve()
+    {
+        return resolved.into_expression();
     }
     expr.clone()
 }

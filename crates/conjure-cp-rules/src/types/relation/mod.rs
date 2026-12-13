@@ -61,8 +61,7 @@ fn relation_literal_as_set(relation: &Expr) -> Option<Expr> {
             Some(Expr::from(AbstractLiteral::Set(tuples)))
         }
         Expr::Atomic(_, Atom::Reference(reference)) => {
-            let body = reference.ptr().as_value_letting()?;
-            relation_literal_as_set(&body)
+            reference.with_alias_body(relation_literal_as_set)?
         }
         _ => None,
     }

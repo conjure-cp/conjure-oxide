@@ -109,6 +109,18 @@ fn image_function_packed(expr: &Expr, symbols: &SymbolTable) -> ApplicationResul
         }
     );
 
+    // A constant key names one digit. Use it directly, retaining the
+    // definedness flag even when the inactive digit happens to match.
+    if let Some(key) = conjure_cp::ast::eval_constant(arg)
+        && let Some(index) = repr.domain_values.iter().position(|k| k.essence_eq(&key))
+    {
+        let position = i32::try_from(index + 1).map_err(|_| RuleNotApplicable)?;
+        return Ok(Reduction::pure(Expr::Bubble(
+            Metadata::new(),
+            Moo::new(repr.value_expr(position)),
+            Moo::new(repr.defined_expr(position)),
+        )));
+    }
     let domain = function
         .domain_of()
         .ok_or(RuleNotApplicable)?

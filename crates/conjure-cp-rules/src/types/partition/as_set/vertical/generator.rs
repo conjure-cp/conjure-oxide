@@ -1,4 +1,5 @@
 use super::super::PartitionAsSet;
+use conjure_cp::ast::ReprLookup;
 use conjure_cp::ast::{
     Atom, DeclarationPtr, Expression as Expr, Moo, Reference, SymbolTable,
     comprehension::ComprehensionQualifier,
@@ -27,29 +28,19 @@ fn lower_partition_as_set_expression_generator(expr: &Expr, _: &SymbolTable) -> 
         return Err(RuleNotApplicable);
     };
 
-    // See `lower_relation_as_set_expression_generator`'s comment for why the declaration's own
-    // repr store, not the `Reference`'s per-instance cache, is the reliable source of truth here.
-    let Some((index, old_ptr, set_decl)) =
-        comprehension
-            .qualifiers
-            .iter()
-            .enumerate()
-            .find_map(|(index, qualifier)| {
-                let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                    return None;
-                };
-                let source = (*ptr.as_quantified_expr()?).clone();
-                let Expr::Parts(_, partition_expr) = source else {
-                    return None;
-                };
-                let Expr::Atomic(_, Atom::Reference(reference)) = partition_expr.as_ref() else {
-                    return None;
-                };
-                reference
-                    .ptr()
-                    .get_repr::<PartitionAsSet>()
-                    .map(|representation| (index, ptr.clone(), representation.set_decl.clone()))
+    let Some((index, old_ptr, set_decl)) = comprehension
+        .matching_generators(|source| {
+            let Expr::Parts(_, partition_expr) = source else {
+                return None;
+            };
+            let Expr::Atomic(_, Atom::Reference(reference)) = partition_expr.as_ref() else {
+                return None;
+            };
+            reference.with_repr::<PartitionAsSet, _>(ReprLookup::SelectedOrStored, |r| {
+                r.set_decl.clone()
             })
+        })
+        .next()
     else {
         return Err(RuleNotApplicable);
     };

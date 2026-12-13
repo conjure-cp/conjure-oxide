@@ -122,19 +122,16 @@ fn bubble_up(expr: &Expression, syms: &SymbolTable) -> ApplicationResult {
 /// The inner expression, bubble condition and name of a value letting whose body is a non-boolean
 /// bubble, e.g. `letting a be 2 / 0`.
 fn bubbled_value_letting(reference: &Reference) -> Option<(Expression, Expression, Name)> {
-    let declaration = reference.ptr();
-    let value = declaration.as_value_letting()?;
-    let Expression::Bubble(_, inner, condition) = &*value else {
-        return None;
-    };
-    if inner.return_type() == ReturnType::Bool {
-        return None;
-    }
-    Some((
-        Moo::unwrap_or_clone(Moo::clone(inner)),
-        Moo::unwrap_or_clone(Moo::clone(condition)),
-        reference.name().clone(),
-    ))
+    let (inner, guard) = reference.with_alias_body(|body| {
+        let Expression::Bubble(_, inner, condition) = body else {
+            return None;
+        };
+        if inner.return_type() == ReturnType::Bool {
+            return None;
+        }
+        Some((inner.as_ref().clone(), condition.as_ref().clone()))
+    })??;
+    Some((inner, guard, reference.name().clone()))
 }
 
 /// An empty minimum or maximum is undefined, including under `catchUndef`.

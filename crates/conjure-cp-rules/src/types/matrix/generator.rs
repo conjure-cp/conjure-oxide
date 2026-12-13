@@ -8,21 +8,12 @@ use conjure_cp::rule_engine::{
 use uniplate::{Biplate, Uniplate};
 
 /// Iterate a one-dimensional matrix by its indices, preserving its actual elements.
+/// `[f(x,y) | x : D, y <- m] ~~> [f(x,m[i]) | x : D, i : indexDomain(m)]`.
 #[register_rule("Base", 8600, [Comprehension])]
 fn lower_matrix_expression_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Comprehension(metadata, comprehension) = expr else {
         return Err(RuleNotApplicable);
     };
-    // Substituting into a later generator's dependent domain needs separate handling.
-    if comprehension
-        .qualifiers
-        .iter()
-        .filter(|qualifier| !matches!(qualifier, ComprehensionQualifier::Condition(_)))
-        .count()
-        != 1
-    {
-        return Err(RuleNotApplicable);
-    }
     if has_embedded_domain(&comprehension.return_expression)
         || comprehension.qualifiers.iter().any(|qualifier| {
             matches!(qualifier, ComprehensionQualifier::Condition(condition) if has_embedded_domain(condition))
@@ -30,19 +21,21 @@ fn lower_matrix_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicatio
     {
         return Err(RuleNotApplicable);
     }
-    let (index, old_ptr, source, index_domain) = comprehension
-        .qualifiers
-        .iter()
-        .enumerate()
-        .find_map(|(index, qualifier)| {
-            let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                return None;
-            };
-            let source = ptr.as_quantified_expr()?;
-            let (source, index_domain) = indexed_source(&source)?;
-            Some((index, ptr.clone(), source, index_domain))
-        })
+    let (index, old_ptr, (source, index_domain)) = comprehension
+        .matching_generators(indexed_source)
+        .next_back()
         .ok_or(RuleNotApplicable)?;
+
+    // Work backwards so that substitution reaches any uses in later matrix sources.
+    // A dependent domain still needs substitution inside the declaration itself.
+    for qualifier in &comprehension.qualifiers[index + 1..] {
+        match qualifier {
+            ComprehensionQualifier::Condition(_) => {}
+            ComprehensionQualifier::Generator { ptr }
+                if ptr.domain().is_some_and(|d| d.as_ground().is_some()) => {}
+            _ => return Err(RuleNotApplicable),
+        }
+    }
 
     let index_ptr = DeclarationPtr::new_quantified(old_ptr.name().clone(), index_domain);
     let value = Expr::SafeIndex(
@@ -76,13 +69,8 @@ fn lower_matrix_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicatio
     )))
 }
 
-/// Follow a source letting before indexing its matrix value.
+/// Recover the finite index domain of a one-dimensional generator.
 fn indexed_source(source: &Expr) -> Option<(Expr, DomainPtr)> {
-    if let Expr::Atomic(_, Atom::Reference(reference)) = source
-        && let Some(result) = reference.with_resolved_expression(indexed_source)
-    {
-        return result;
-    }
     let indices = conjure_cp::ast::matrix::bound_index_domains_of_expr(source)?;
     let [index] = indices.as_slice() else {
         return None;

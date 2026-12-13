@@ -84,7 +84,7 @@ fn is_semantically_safe(expr: &Expr) -> bool {
                 return false;
             }
             let is_safe = reference
-                .with_resolved_expression(|resolved| helper(resolved, resolving))
+                .with_one_binding(|resolved| helper(resolved, resolving))
                 .unwrap_or(true);
             resolving.remove(&id);
             return is_safe;
@@ -216,7 +216,7 @@ fn resolve_matrix_element(subject: &Expr, index: i32) -> Option<Expr> {
             .cloned()
             .map(|literal| Expr::Atomic(Metadata::new(), Atom::Literal(literal))),
         Expr::Atomic(_, Atom::Reference(reference)) => reference
-            .with_resolved_expression(|resolved| resolve_matrix_element(resolved, index))
+            .with_alias_body(|resolved| resolve_matrix_element(resolved, index))
             .flatten()
             .or_else(|| {
                 // Computed constant lettings are uncommon, but retain support for them. This
@@ -1142,7 +1142,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
             Ok(RuleEffect::pure(Expr::from(value)))
         }
         Expr::Minus(_, _, _) => Err(RuleNotApplicable),
-        Expr::Card(_, _) => Err(RuleNotApplicable),
+        Expr::Freq(..) | Expr::Card(_, _) => Err(RuleNotApplicable),
 
         // As these are in a low level solver form, I'm assuming that these have already been
         // simplified and partially evaluated.

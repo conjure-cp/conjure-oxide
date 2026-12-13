@@ -22,7 +22,7 @@ new constraints:
 
 b substring sequence(3,1,2)
    ~~> sequence_substring ([("ReprGeneral", 9500)])
-or([and([or([1 > (b#packed_1 / 9),sum([(b#packed_1 / 3) % 3,1;int(1..)]) = 3;int(1..)]),or([2 > (b#packed_1 / 9),sum([b#packed_1 % 3,1;int(1..)]) = 1;int(1..)]);int(1..)]),and([or([1 > (b#packed_1 / 9),sum([(b#packed_1 / 3) % 3,1;int(1..)]) = 1;int(1..)]),or([2 > (b#packed_1 / 9),sum([b#packed_1 % 3,1;int(1..)]) = 2;int(1..)]);int(1..)]),and([or([1 > (b#packed_1 / 9),sum([(b#packed_1 / 3) % 3,1;int(1..)]) = 2;int(1..)]),or([2 > (b#packed_1 / 9),false;int(1..)]);int(1..)]);int(1..)])
+or([and([0 <= (3 - (b#packed_1 / 9)),or([1 > (b#packed_1 / 9),sum([(b#packed_1 / 3) % 3,1;int(1..)]) = 3;int(1..)]),or([2 > (b#packed_1 / 9),sum([b#packed_1 % 3,1;int(1..)]) = 1;int(1..)]);int(1..)]),and([1 <= (3 - (b#packed_1 / 9)),or([1 > (b#packed_1 / 9),sum([(b#packed_1 / 3) % 3,1;int(1..)]) = 1;int(1..)]),or([2 > (b#packed_1 / 9),sum([b#packed_1 % 3,1;int(1..)]) = 2;int(1..)]);int(1..)]),and([2 <= (3 - (b#packed_1 / 9)),or([1 > (b#packed_1 / 9),sum([(b#packed_1 / 3) % 3,1;int(1..)]) = 2;int(1..)]),or([2 > (b#packed_1 / 9),false;int(1..)]);int(1..)]);int(1..)])
 
 --
 
@@ -38,6 +38,24 @@ sum([2,-1;int(1..)]) >= (b#packed_1 / 9)
 
 --
 
+(3 - (b#packed_1 / 9))
+   ~~> minus_to_sum ([("Base", 8400)])
+sum([3,-((b#packed_1 / 9));int(1..)])
+
+--
+
+(3 - (b#packed_1 / 9))
+   ~~> minus_to_sum ([("Base", 8400)])
+sum([3,-((b#packed_1 / 9));int(1..)])
+
+--
+
+(3 - (b#packed_1 / 9))
+   ~~> minus_to_sum ([("Base", 8400)])
+sum([3,-((b#packed_1 / 9));int(1..)])
+
+--
+
 1 > (b#packed_1 / 9)
    ~~> gt_to_geq ([("Minion", 8400)])
 sum([1,-1;int(1..)]) >= (b#packed_1 / 9)
@@ -128,6 +146,24 @@ b#packed_1 % 3
 
 --
 
+(b#packed_1 / 9)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(b#packed_1, 9) @ 9 != 0}
+
+--
+
+(b#packed_1 / 9)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(b#packed_1, 9) @ 9 != 0}
+
+--
+
+(b#packed_1 / 9)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(b#packed_1, 9) @ 9 != 0}
+
+--
+
 b#packed_1 % 3
    ~~> mod_to_bubble ([("Bubble", 6000)])
 {SafeMod(b#packed_1,3) @ 3 != 0}
@@ -179,276 +215,264 @@ SafeDiv(b#packed_1, 3) % 3
 SafeDiv(b#packed_1, 3) % 3
    ~~> mod_to_bubble ([("Bubble", 6000)])
 {SafeMod(SafeDiv(b#packed_1, 3),3) @ 3 != 0}
+
+--
+
+0 <= sum([3,-(SafeDiv(b#packed_1, 9));int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+FlatWeightedSumGeq([1, -1],[3, __0],0)
+new variables:
+  findAux __0: int(0..2)
+new constraints:
+  __0 =aux SafeDiv(b#packed_1, 9)
+
+--
+
+1 <= sum([3,-(SafeDiv(b#packed_1, 9));int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+FlatWeightedSumGeq([1, -1],[3, __1],1)
+new variables:
+  findAux __1: int(0..2)
+new constraints:
+  __1 =aux SafeDiv(b#packed_1, 9)
+
+--
+
+2 <= sum([3,-(SafeDiv(b#packed_1, 9));int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+FlatWeightedSumGeq([1, -1],[3, __2],2)
+new variables:
+  findAux __2: int(0..2)
+new constraints:
+  __2 =aux SafeDiv(b#packed_1, 9)
 
 --
 
 sum([SafeMod(SafeDiv(b#packed_1, 3),3),1;int(1..)]) = 3
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, __0], 3),SumGeq([1, __0], 3);int(1..)])
+and([SumLeq([1, __3], 3),SumGeq([1, __3], 3);int(1..)])
 new variables:
-  findAux __0: int(0..2)
+  findAux __3: int(0..2)
 new constraints:
-  __0 =aux SafeMod(SafeDiv(b#packed_1, 3),3)
+  __3 =aux SafeMod(SafeDiv(b#packed_1, 3),3)
 
 --
 
-or([0 >= SafeDiv(b#packed_1, 9),and([SumLeq([1, __0], 3),SumGeq([1, __0], 3);int(1..)]);int(1..)])
+or([0 >= SafeDiv(b#packed_1, 9),and([SumLeq([1, __3], 3),SumGeq([1, __3], 3);int(1..)]);int(1..)])
    ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __0], 3);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __0], 3);int(1..)]);int(1..)])
+and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __3], 3);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __3], 3);int(1..)]);int(1..)])
 
 --
 
-and([and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __0], 3);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __0], 3);int(1..)]);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),sum([SafeMod(b#packed_1,3),1;int(1..)]) = 1;int(1..)]);int(1..)])
+and([FlatWeightedSumGeq([1, -1],[3, __0],0),and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __3], 3);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __3], 3);int(1..)]);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),sum([SafeMod(b#packed_1,3),1;int(1..)]) = 1;int(1..)]);int(1..)])
    ~~> normalise_associative_commutative ([("Base", 8900)])
-and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __0], 3);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __0], 3);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),sum([SafeMod(b#packed_1,3),1;int(1..)]) = 1;int(1..)]);int(1..)])
+and([FlatWeightedSumGeq([1, -1],[3, __0],0),or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __3], 3);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __3], 3);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),sum([SafeMod(b#packed_1,3),1;int(1..)]) = 1;int(1..)]);int(1..)])
 
 --
 
 sum([SafeMod(SafeDiv(b#packed_1, 3),3),1;int(1..)]) = 1
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, __1], 1),SumGeq([1, __1], 1);int(1..)])
+and([SumLeq([1, __4], 1),SumGeq([1, __4], 1);int(1..)])
 new variables:
-  findAux __1: int(0..2)
+  findAux __4: int(0..2)
 new constraints:
-  __1 =aux SafeMod(SafeDiv(b#packed_1, 3),3)
+  __4 =aux SafeMod(SafeDiv(b#packed_1, 3),3)
 
 --
 
-or([0 >= SafeDiv(b#packed_1, 9),and([SumLeq([1, __1], 1),SumGeq([1, __1], 1);int(1..)]);int(1..)])
+or([0 >= SafeDiv(b#packed_1, 9),and([SumLeq([1, __4], 1),SumGeq([1, __4], 1);int(1..)]);int(1..)])
    ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __1], 1);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __1], 1);int(1..)]);int(1..)])
+and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __4], 1);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __4], 1);int(1..)]);int(1..)])
 
 --
 
-and([and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __1], 1);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __1], 1);int(1..)]);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),sum([SafeMod(b#packed_1,3),1;int(1..)]) = 2;int(1..)]);int(1..)])
+and([FlatWeightedSumGeq([1, -1],[3, __1],1),and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __4], 1);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __4], 1);int(1..)]);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),sum([SafeMod(b#packed_1,3),1;int(1..)]) = 2;int(1..)]);int(1..)])
    ~~> normalise_associative_commutative ([("Base", 8900)])
-and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __1], 1);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __1], 1);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),sum([SafeMod(b#packed_1,3),1;int(1..)]) = 2;int(1..)]);int(1..)])
+and([FlatWeightedSumGeq([1, -1],[3, __1],1),or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __4], 1);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __4], 1);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),sum([SafeMod(b#packed_1,3),1;int(1..)]) = 2;int(1..)]);int(1..)])
 
 --
 
 sum([SafeMod(SafeDiv(b#packed_1, 3),3),1;int(1..)]) = 2
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, __2], 2),SumGeq([1, __2], 2);int(1..)])
+and([SumLeq([1, __5], 2),SumGeq([1, __5], 2);int(1..)])
 new variables:
-  findAux __2: int(0..2)
+  findAux __5: int(0..2)
 new constraints:
-  __2 =aux SafeMod(SafeDiv(b#packed_1, 3),3)
+  __5 =aux SafeMod(SafeDiv(b#packed_1, 3),3)
 
 --
 
-or([0 >= SafeDiv(b#packed_1, 9),and([SumLeq([1, __2], 2),SumGeq([1, __2], 2);int(1..)]);int(1..)])
+or([0 >= SafeDiv(b#packed_1, 9),and([SumLeq([1, __5], 2),SumGeq([1, __5], 2);int(1..)]);int(1..)])
    ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __2], 2);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __2], 2);int(1..)]);int(1..)])
+and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __5], 2);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __5], 2);int(1..)]);int(1..)])
 
 --
 
-and([and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __2], 2);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __2], 2);int(1..)]);int(1..)]),1 >= SafeDiv(b#packed_1, 9);int(1..)])
+and([FlatWeightedSumGeq([1, -1],[3, __2],2),and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __5], 2);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __5], 2);int(1..)]);int(1..)]),1 >= SafeDiv(b#packed_1, 9);int(1..)])
    ~~> normalise_associative_commutative ([("Base", 8900)])
-and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __2], 2);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __2], 2);int(1..)]),1 >= SafeDiv(b#packed_1, 9);int(1..)])
+and([FlatWeightedSumGeq([1, -1],[3, __2],2),or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __5], 2);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __5], 2);int(1..)]),1 >= SafeDiv(b#packed_1, 9);int(1..)])
 
 --
 
 sum([SafeMod(b#packed_1,3),1;int(1..)]) = 1
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, __3], 1),SumGeq([1, __3], 1);int(1..)])
+and([SumLeq([1, __6], 1),SumGeq([1, __6], 1);int(1..)])
 new variables:
-  findAux __3: int(0..2)
+  findAux __6: int(0..2)
 new constraints:
-  __3 =aux SafeMod(b#packed_1,3)
+  __6 =aux SafeMod(b#packed_1,3)
 
 --
 
-or([1 >= SafeDiv(b#packed_1, 9),and([SumLeq([1, __3], 1),SumGeq([1, __3], 1);int(1..)]);int(1..)])
+or([1 >= SafeDiv(b#packed_1, 9),and([SumLeq([1, __6], 1),SumGeq([1, __6], 1);int(1..)]);int(1..)])
    ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([1 >= SafeDiv(b#packed_1, 9),SumLeq([1, __3], 1);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumGeq([1, __3], 1);int(1..)]);int(1..)])
+and([or([1 >= SafeDiv(b#packed_1, 9),SumLeq([1, __6], 1);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumGeq([1, __6], 1);int(1..)]);int(1..)])
 
 --
 
-and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __0], 3);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __0], 3);int(1..)]),and([or([1 >= SafeDiv(b#packed_1, 9),SumLeq([1, __3], 1);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumGeq([1, __3], 1);int(1..)]);int(1..)]);int(1..)])
+and([FlatWeightedSumGeq([1, -1],[3, __0],0),or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __3], 3);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __3], 3);int(1..)]),and([or([1 >= SafeDiv(b#packed_1, 9),SumLeq([1, __6], 1);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumGeq([1, __6], 1);int(1..)]);int(1..)]);int(1..)])
    ~~> normalise_associative_commutative ([("Base", 8900)])
-and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __0], 3);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __0], 3);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumLeq([1, __3], 1);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumGeq([1, __3], 1);int(1..)]);int(1..)])
+and([FlatWeightedSumGeq([1, -1],[3, __0],0),or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __3], 3);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __3], 3);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumLeq([1, __6], 1);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumGeq([1, __6], 1);int(1..)]);int(1..)])
 
 --
 
 sum([SafeMod(b#packed_1,3),1;int(1..)]) = 2
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, __4], 2),SumGeq([1, __4], 2);int(1..)])
+and([SumLeq([1, __7], 2),SumGeq([1, __7], 2);int(1..)])
 new variables:
-  findAux __4: int(0..2)
+  findAux __7: int(0..2)
 new constraints:
-  __4 =aux SafeMod(b#packed_1,3)
+  __7 =aux SafeMod(b#packed_1,3)
 
 --
 
-or([1 >= SafeDiv(b#packed_1, 9),and([SumLeq([1, __4], 2),SumGeq([1, __4], 2);int(1..)]);int(1..)])
+or([1 >= SafeDiv(b#packed_1, 9),and([SumLeq([1, __7], 2),SumGeq([1, __7], 2);int(1..)]);int(1..)])
    ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([1 >= SafeDiv(b#packed_1, 9),SumLeq([1, __4], 2);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumGeq([1, __4], 2);int(1..)]);int(1..)])
+and([or([1 >= SafeDiv(b#packed_1, 9),SumLeq([1, __7], 2);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumGeq([1, __7], 2);int(1..)]);int(1..)])
 
 --
 
-and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __1], 1);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __1], 1);int(1..)]),and([or([1 >= SafeDiv(b#packed_1, 9),SumLeq([1, __4], 2);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumGeq([1, __4], 2);int(1..)]);int(1..)]);int(1..)])
+and([FlatWeightedSumGeq([1, -1],[3, __1],1),or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __4], 1);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __4], 1);int(1..)]),and([or([1 >= SafeDiv(b#packed_1, 9),SumLeq([1, __7], 2);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumGeq([1, __7], 2);int(1..)]);int(1..)]);int(1..)])
    ~~> normalise_associative_commutative ([("Base", 8900)])
-and([or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __1], 1);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __1], 1);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumLeq([1, __4], 2);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumGeq([1, __4], 2);int(1..)]);int(1..)])
+and([FlatWeightedSumGeq([1, -1],[3, __1],1),or([0 >= SafeDiv(b#packed_1, 9),SumLeq([1, __4], 1);int(1..)]),or([0 >= SafeDiv(b#packed_1, 9),SumGeq([1, __4], 1);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumLeq([1, __7], 2);int(1..)]),or([1 >= SafeDiv(b#packed_1, 9),SumGeq([1, __7], 2);int(1..)]);int(1..)])
 
 --
 
 (SafeDiv(b#packed_1, 9) <= 1) -> (SafeMod(b#packed_1,3) = 0)
    ~~> flatten_imply ([("Minion", 4200)])
-(__5) -> (SafeMod(b#packed_1,3) = 0)
+(__8) -> (SafeMod(b#packed_1,3) = 0)
 new variables:
-  findAux __5: bool
+  findAux __8: bool
 new constraints:
-  __5 =aux SafeDiv(b#packed_1, 9) <= 1
+  __8 =aux SafeDiv(b#packed_1, 9) <= 1
 
 --
 
-(__5) -> (SafeMod(b#packed_1,3) = 0)
+(__8) -> (SafeMod(b#packed_1,3) = 0)
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(SafeMod(b#packed_1,3) = 0, __5)
+ReifyImply(SafeMod(b#packed_1,3) = 0, __8)
 
 --
 
-__5 =aux SafeDiv(b#packed_1, 9) <= 1
+__8 =aux SafeDiv(b#packed_1, 9) <= 1
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(SafeDiv(b#packed_1, 9) <= 1, __5)
+Reify(SafeDiv(b#packed_1, 9) <= 1, __8)
 
 --
 
-__3 =aux SafeMod(b#packed_1,3)
-   ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(b#packed_1, 3, __3)
+__0 =aux SafeDiv(b#packed_1, 9)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(b#packed_1, 9, __0)
 
 --
 
-__4 =aux SafeMod(b#packed_1,3)
+__1 =aux SafeDiv(b#packed_1, 9)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(b#packed_1, 9, __1)
+
+--
+
+__2 =aux SafeDiv(b#packed_1, 9)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(b#packed_1, 9, __2)
+
+--
+
+__6 =aux SafeMod(b#packed_1,3)
    ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(b#packed_1, 3, __4)
+ModEq(b#packed_1, 3, __6)
+
+--
+
+__7 =aux SafeMod(b#packed_1,3)
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(b#packed_1, 3, __7)
 
 --
 
 (SafeDiv(b#packed_1, 9) <= 0) -> (SafeMod(SafeDiv(b#packed_1, 3),3) = 0)
    ~~> flatten_imply ([("Minion", 4200)])
-(__6) -> (SafeMod(SafeDiv(b#packed_1, 3),3) = 0)
+(__9) -> (SafeMod(SafeDiv(b#packed_1, 3),3) = 0)
 new variables:
-  findAux __6: bool
+  findAux __9: bool
 new constraints:
-  __6 =aux SafeDiv(b#packed_1, 9) <= 0
+  __9 =aux SafeDiv(b#packed_1, 9) <= 0
 
 --
 
-(__6) -> (SafeMod(SafeDiv(b#packed_1, 3),3) = 0)
+(__9) -> (SafeMod(SafeDiv(b#packed_1, 3),3) = 0)
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(SafeMod(SafeDiv(b#packed_1, 3),3) = 0, __6)
+ReifyImply(SafeMod(SafeDiv(b#packed_1, 3),3) = 0, __9)
 
 --
 
-__6 =aux SafeDiv(b#packed_1, 9) <= 0
+__9 =aux SafeDiv(b#packed_1, 9) <= 0
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(SafeDiv(b#packed_1, 9) <= 0, __6)
+Reify(SafeDiv(b#packed_1, 9) <= 0, __9)
 
 --
 
 SafeMod(SafeDiv(b#packed_1, 3),3)
    ~~> flatten_generic ([("Minion", 4200)])
-SafeMod(__7,3)
+SafeMod(__10,3)
 new variables:
-  findAux __7: int(0..8)
+  findAux __10: int(0..8)
 new constraints:
-  __7 =aux SafeDiv(b#packed_1, 3)
+  __10 =aux SafeDiv(b#packed_1, 3)
 
 --
 
-__0 =aux SafeMod(__7,3)
+__3 =aux SafeMod(__10,3)
    ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__7, 3, __0)
+ModEq(__10, 3, __3)
 
 --
 
-__7 =aux SafeDiv(b#packed_1, 3)
+__10 =aux SafeDiv(b#packed_1, 3)
    ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(b#packed_1, 3, __7)
+DivEq(b#packed_1, 3, __10)
 
 --
 
 SafeMod(SafeDiv(b#packed_1, 3),3)
    ~~> flatten_generic ([("Minion", 4200)])
-SafeMod(__8,3)
+SafeMod(__11,3)
 new variables:
-  findAux __8: int(0..8)
+  findAux __11: int(0..8)
 new constraints:
-  __8 =aux SafeDiv(b#packed_1, 3)
+  __11 =aux SafeDiv(b#packed_1, 3)
 
 --
 
-__1 =aux SafeMod(__8,3)
+__4 =aux SafeMod(__11,3)
    ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__8, 3, __1)
+ModEq(__11, 3, __4)
 
 --
 
-__8 =aux SafeDiv(b#packed_1, 3)
+__11 =aux SafeDiv(b#packed_1, 3)
    ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(b#packed_1, 3, __8)
-
---
-
-SafeMod(SafeDiv(b#packed_1, 3),3)
-   ~~> flatten_generic ([("Minion", 4200)])
-SafeMod(__9,3)
-new variables:
-  findAux __9: int(0..8)
-new constraints:
-  __9 =aux SafeDiv(b#packed_1, 3)
-
---
-
-__2 =aux SafeMod(__9,3)
-   ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__9, 3, __2)
-
---
-
-__9 =aux SafeDiv(b#packed_1, 3)
-   ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(b#packed_1, 3, __9)
-
---
-
-SafeDiv(b#packed_1, 9) <= 1
-   ~~> flatten_generic ([("Minion", 4200)])
-__10 <= 1
-new variables:
-  findAux __10: int(0..2)
-new constraints:
-  __10 =aux SafeDiv(b#packed_1, 9)
-
---
-
-__10 =aux SafeDiv(b#packed_1, 9)
-   ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(b#packed_1, 9, __10)
-
---
-
-SafeMod(b#packed_1,3) = 0
-   ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(b#packed_1, 3, 0)
-
---
-
-SafeDiv(b#packed_1, 9) <= 0
-   ~~> flatten_generic ([("Minion", 4200)])
-__11 <= 0
-new variables:
-  findAux __11: int(0..2)
-new constraints:
-  __11 =aux SafeDiv(b#packed_1, 9)
-
---
-
-__11 =aux SafeDiv(b#packed_1, 9)
-   ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(b#packed_1, 9, __11)
+DivEq(b#packed_1, 3, __11)
 
 --
 
@@ -462,21 +486,21 @@ new constraints:
 
 --
 
+__5 =aux SafeMod(__12,3)
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(__12, 3, __5)
+
+--
+
 __12 =aux SafeDiv(b#packed_1, 3)
    ~~> introduce_diveq ([("Minion", 4200)])
 DivEq(b#packed_1, 3, __12)
 
 --
 
-SafeMod(__12,3) = 0
-   ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__12, 3, 0)
-
---
-
-1 >= SafeDiv(b#packed_1, 9)
+SafeDiv(b#packed_1, 9) <= 1
    ~~> flatten_generic ([("Minion", 4200)])
-1 >= __13
+__13 <= 1
 new variables:
   findAux __13: int(0..2)
 new constraints:
@@ -490,9 +514,15 @@ DivEq(b#packed_1, 9, __13)
 
 --
 
-0 >= SafeDiv(b#packed_1, 9)
+SafeMod(b#packed_1,3) = 0
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(b#packed_1, 3, 0)
+
+--
+
+SafeDiv(b#packed_1, 9) <= 0
    ~~> flatten_generic ([("Minion", 4200)])
-0 >= __14
+__14 <= 0
 new variables:
   findAux __14: int(0..2)
 new constraints:
@@ -506,25 +536,31 @@ DivEq(b#packed_1, 9, __14)
 
 --
 
-0 >= SafeDiv(b#packed_1, 9)
+SafeMod(SafeDiv(b#packed_1, 3),3)
    ~~> flatten_generic ([("Minion", 4200)])
-0 >= __15
+SafeMod(__15,3)
 new variables:
-  findAux __15: int(0..2)
+  findAux __15: int(0..8)
 new constraints:
-  __15 =aux SafeDiv(b#packed_1, 9)
+  __15 =aux SafeDiv(b#packed_1, 3)
 
 --
 
-__15 =aux SafeDiv(b#packed_1, 9)
+__15 =aux SafeDiv(b#packed_1, 3)
    ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(b#packed_1, 9, __15)
+DivEq(b#packed_1, 3, __15)
 
 --
 
-0 >= SafeDiv(b#packed_1, 9)
+SafeMod(__15,3) = 0
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(__15, 3, 0)
+
+--
+
+1 >= SafeDiv(b#packed_1, 9)
    ~~> flatten_generic ([("Minion", 4200)])
-0 >= __16
+1 >= __16
 new variables:
   findAux __16: int(0..2)
 new constraints:
@@ -554,9 +590,9 @@ DivEq(b#packed_1, 9, __17)
 
 --
 
-1 >= SafeDiv(b#packed_1, 9)
+0 >= SafeDiv(b#packed_1, 9)
    ~~> flatten_generic ([("Minion", 4200)])
-1 >= __18
+0 >= __18
 new variables:
   findAux __18: int(0..2)
 new constraints:
@@ -570,9 +606,9 @@ DivEq(b#packed_1, 9, __18)
 
 --
 
-1 >= SafeDiv(b#packed_1, 9)
+0 >= SafeDiv(b#packed_1, 9)
    ~~> flatten_generic ([("Minion", 4200)])
-1 >= __19
+0 >= __19
 new variables:
   findAux __19: int(0..2)
 new constraints:
@@ -602,9 +638,9 @@ DivEq(b#packed_1, 9, __20)
 
 --
 
-0 >= SafeDiv(b#packed_1, 9)
+1 >= SafeDiv(b#packed_1, 9)
    ~~> flatten_generic ([("Minion", 4200)])
-0 >= __21
+1 >= __21
 new variables:
   findAux __21: int(0..2)
 new constraints:
@@ -634,9 +670,9 @@ DivEq(b#packed_1, 9, __22)
 
 --
 
-1 >= SafeDiv(b#packed_1, 9)
+0 >= SafeDiv(b#packed_1, 9)
    ~~> flatten_generic ([("Minion", 4200)])
-1 >= __23
+0 >= __23
 new variables:
   findAux __23: int(0..2)
 new constraints:
@@ -650,39 +686,69 @@ DivEq(b#packed_1, 9, __23)
 
 --
 
-__10 <= 1
-   ~~> leq_to_ineq ([("Minion", 4100)])
-Ineq(__10, 1, 0)
+0 >= SafeDiv(b#packed_1, 9)
+   ~~> flatten_generic ([("Minion", 4200)])
+0 >= __24
+new variables:
+  findAux __24: int(0..2)
+new constraints:
+  __24 =aux SafeDiv(b#packed_1, 9)
 
 --
 
-__11 <= 0
-   ~~> leq_to_ineq ([("Minion", 4100)])
-Ineq(__11, 0, 0)
+__24 =aux SafeDiv(b#packed_1, 9)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(b#packed_1, 9, __24)
 
 --
 
-1 >= __13
-   ~~> geq_to_ineq ([("Minion", 4100)])
+1 >= SafeDiv(b#packed_1, 9)
+   ~~> flatten_generic ([("Minion", 4200)])
+1 >= __25
+new variables:
+  findAux __25: int(0..2)
+new constraints:
+  __25 =aux SafeDiv(b#packed_1, 9)
+
+--
+
+__25 =aux SafeDiv(b#packed_1, 9)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(b#packed_1, 9, __25)
+
+--
+
+1 >= SafeDiv(b#packed_1, 9)
+   ~~> flatten_generic ([("Minion", 4200)])
+1 >= __26
+new variables:
+  findAux __26: int(0..2)
+new constraints:
+  __26 =aux SafeDiv(b#packed_1, 9)
+
+--
+
+__26 =aux SafeDiv(b#packed_1, 9)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(b#packed_1, 9, __26)
+
+--
+
+__13 <= 1
+   ~~> leq_to_ineq ([("Minion", 4100)])
 Ineq(__13, 1, 0)
 
 --
 
-0 >= __14
-   ~~> geq_to_ineq ([("Minion", 4100)])
+__14 <= 0
+   ~~> leq_to_ineq ([("Minion", 4100)])
 Ineq(__14, 0, 0)
 
 --
 
-0 >= __15
+1 >= __16
    ~~> geq_to_ineq ([("Minion", 4100)])
-Ineq(__15, 0, 0)
-
---
-
-0 >= __16
-   ~~> geq_to_ineq ([("Minion", 4100)])
-Ineq(__16, 0, 0)
+Ineq(__16, 1, 0)
 
 --
 
@@ -692,15 +758,15 @@ Ineq(__17, 0, 0)
 
 --
 
-1 >= __18
+0 >= __18
    ~~> geq_to_ineq ([("Minion", 4100)])
-Ineq(__18, 1, 0)
+Ineq(__18, 0, 0)
 
 --
 
-1 >= __19
+0 >= __19
    ~~> geq_to_ineq ([("Minion", 4100)])
-Ineq(__19, 1, 0)
+Ineq(__19, 0, 0)
 
 --
 
@@ -710,9 +776,9 @@ Ineq(__20, 0, 0)
 
 --
 
-0 >= __21
+1 >= __21
    ~~> geq_to_ineq ([("Minion", 4100)])
-Ineq(__21, 0, 0)
+Ineq(__21, 1, 0)
 
 --
 
@@ -722,9 +788,27 @@ Ineq(__22, 1, 0)
 
 --
 
-1 >= __23
+0 >= __23
    ~~> geq_to_ineq ([("Minion", 4100)])
-Ineq(__23, 1, 0)
+Ineq(__23, 0, 0)
+
+--
+
+0 >= __24
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(__24, 0, 0)
+
+--
+
+1 >= __25
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(__25, 1, 0)
+
+--
+
+1 >= __26
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(__26, 1, 0)
 
 --
 
@@ -738,17 +822,17 @@ findAux __1: int(0..2)
 findAux __2: int(0..2)
 findAux __3: int(0..2)
 findAux __4: int(0..2)
-findAux __5: bool
-findAux __6: bool
-findAux __7: int(0..8)
-findAux __8: int(0..8)
-findAux __9: int(0..8)
-findAux __10: int(0..2)
-findAux __11: int(0..2)
+findAux __5: int(0..2)
+findAux __6: int(0..2)
+findAux __7: int(0..2)
+findAux __8: bool
+findAux __9: bool
+findAux __10: int(0..8)
+findAux __11: int(0..8)
 findAux __12: int(0..8)
 findAux __13: int(0..2)
 findAux __14: int(0..2)
-findAux __15: int(0..2)
+findAux __15: int(0..8)
 findAux __16: int(0..2)
 findAux __17: int(0..2)
 findAux __18: int(0..2)
@@ -757,28 +841,31 @@ findAux __20: int(0..2)
 findAux __21: int(0..2)
 findAux __22: int(0..2)
 findAux __23: int(0..2)
+findAux __24: int(0..2)
+findAux __25: int(0..2)
+findAux __26: int(0..2)
 
 such that
 
-or([and([or([Ineq(__16, 0, 0),SumLeq([1, __0], 3);int(1..)]),or([Ineq(__17, 0, 0),SumGeq([1, __0], 3);int(1..)]),or([Ineq(__18, 1, 0),SumLeq([1, __3], 1);int(1..)]),or([Ineq(__19, 1, 0),SumGeq([1, __3], 1);int(1..)]);int(1..)]),and([or([Ineq(__20, 0, 0),SumLeq([1, __1], 1);int(1..)]),or([Ineq(__21, 0, 0),SumGeq([1, __1], 1);int(1..)]),or([Ineq(__22, 1, 0),SumLeq([1, __4], 2);int(1..)]),or([Ineq(__23, 1, 0),SumGeq([1, __4], 2);int(1..)]);int(1..)]),and([or([Ineq(__14, 0, 0),SumLeq([1, __2], 2);int(1..)]),or([Ineq(__15, 0, 0),SumGeq([1, __2], 2);int(1..)]),Ineq(__13, 1, 0);int(1..)]);int(1..)]),
-ReifyImply(ModEq(__12, 3, 0), __6),
-ReifyImply(ModEq(b#packed_1, 3, 0), __5),
-ModEq(__7, 3, __0),
-ModEq(__8, 3, __1),
-ModEq(__9, 3, __2),
-ModEq(b#packed_1, 3, __3),
-ModEq(b#packed_1, 3, __4),
-Reify(Ineq(__10, 1, 0), __5),
-Reify(Ineq(__11, 0, 0), __6),
-DivEq(b#packed_1, 3, __7),
-DivEq(b#packed_1, 3, __8),
-DivEq(b#packed_1, 3, __9),
-DivEq(b#packed_1, 9, __10),
-DivEq(b#packed_1, 9, __11),
+or([and([FlatWeightedSumGeq([1, -1],[3, __0],0),or([Ineq(__19, 0, 0),SumLeq([1, __3], 3);int(1..)]),or([Ineq(__20, 0, 0),SumGeq([1, __3], 3);int(1..)]),or([Ineq(__21, 1, 0),SumLeq([1, __6], 1);int(1..)]),or([Ineq(__22, 1, 0),SumGeq([1, __6], 1);int(1..)]);int(1..)]),and([FlatWeightedSumGeq([1, -1],[3, __1],1),or([Ineq(__23, 0, 0),SumLeq([1, __4], 1);int(1..)]),or([Ineq(__24, 0, 0),SumGeq([1, __4], 1);int(1..)]),or([Ineq(__25, 1, 0),SumLeq([1, __7], 2);int(1..)]),or([Ineq(__26, 1, 0),SumGeq([1, __7], 2);int(1..)]);int(1..)]),and([FlatWeightedSumGeq([1, -1],[3, __2],2),or([Ineq(__17, 0, 0),SumLeq([1, __5], 2);int(1..)]),or([Ineq(__18, 0, 0),SumGeq([1, __5], 2);int(1..)]),Ineq(__16, 1, 0);int(1..)]);int(1..)]),
+ReifyImply(ModEq(__15, 3, 0), __9),
+ReifyImply(ModEq(b#packed_1, 3, 0), __8),
+DivEq(b#packed_1, 9, __0),
+DivEq(b#packed_1, 9, __1),
+DivEq(b#packed_1, 9, __2),
+ModEq(__10, 3, __3),
+ModEq(__11, 3, __4),
+ModEq(__12, 3, __5),
+ModEq(b#packed_1, 3, __6),
+ModEq(b#packed_1, 3, __7),
+Reify(Ineq(__13, 1, 0), __8),
+Reify(Ineq(__14, 0, 0), __9),
+DivEq(b#packed_1, 3, __10),
+DivEq(b#packed_1, 3, __11),
 DivEq(b#packed_1, 3, __12),
 DivEq(b#packed_1, 9, __13),
 DivEq(b#packed_1, 9, __14),
-DivEq(b#packed_1, 9, __15),
+DivEq(b#packed_1, 3, __15),
 DivEq(b#packed_1, 9, __16),
 DivEq(b#packed_1, 9, __17),
 DivEq(b#packed_1, 9, __18),
@@ -786,5 +873,8 @@ DivEq(b#packed_1, 9, __19),
 DivEq(b#packed_1, 9, __20),
 DivEq(b#packed_1, 9, __21),
 DivEq(b#packed_1, 9, __22),
-DivEq(b#packed_1, 9, __23)
+DivEq(b#packed_1, 9, __23),
+DivEq(b#packed_1, 9, __24),
+DivEq(b#packed_1, 9, __25),
+DivEq(b#packed_1, 9, __26)
 

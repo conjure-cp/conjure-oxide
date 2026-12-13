@@ -25,19 +25,11 @@ fn lower_sequence_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicat
         return Err(RuleNotApplicable);
     };
 
-    let Some((index, old_ptr, source)) =
-        comprehension
-            .qualifiers
-            .iter()
-            .enumerate()
-            .find_map(|(index, qualifier)| {
-                let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                    return None;
-                };
-                let source = (*ptr.as_quantified_expr()?).clone();
-                matches!(source.return_type(), ReturnType::Sequence(_))
-                    .then(|| (index, ptr.clone(), source))
-            })
+    let Some((index, old_ptr, source)) = comprehension
+        .matching_generators(|source| {
+            matches!(source.return_type(), ReturnType::Sequence(_)).then(|| source.clone())
+        })
+        .next()
     else {
         return Err(RuleNotApplicable);
     };

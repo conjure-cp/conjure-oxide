@@ -64,7 +64,7 @@ pub use partial_eval::{
     run_partial_evaluator, run_partial_evaluator_local, try_lower_bool_atom_eq_true,
 };
 pub use records::Field;
-pub use reference::Reference;
+pub use reference::{AliasCycle, Reference, ReprLookup, ResolvedReference};
 pub use sat_decision::SatEncodingDecision;
 pub use sat_encoding::SATIntEncoding;
 pub use symbol_table::{SymbolTable, SymbolTablePtr};

@@ -791,12 +791,32 @@ pub enum Expression {
     #[compatible(JsonInput)]
     RelationProj(Metadata, Moo<Expression>, Vec<Option<Expression>>),
 
+    /// Number of occurrences of a value in a multiset.
+    #[compatible(JsonInput)]
+    Freq(Metadata, Moo<Expression>, Moo<Expression>),
+
     /// Cardinality of a collection type
     #[compatible(JsonInput)]
     Card(Metadata, Moo<Expression>),
 }
 
 impl Expression {
+    /// Inspect the head of an expression through any chain of value lettings.
+    /// A decision variable stays a reference. Only a cyclic chain has no result.
+    pub fn with_resolved<T>(&self, inspect: impl FnOnce(&Self) -> T) -> Option<T> {
+        let Expression::Atomic(_, Atom::Reference(reference)) = self else {
+            return Some(inspect(self));
+        };
+        match reference.resolve().ok()? {
+            super::ResolvedReference::Value(target) => target.with_one_binding(inspect),
+            super::ResolvedReference::Decision(std::borrow::Cow::Borrowed(_))
+            | super::ResolvedReference::Unbound(std::borrow::Cow::Borrowed(_)) => {
+                Some(inspect(self))
+            }
+            resolved => Some(inspect(&resolved.into_expression())),
+        }
+    }
+
     /// Returns the possible values of the expression, recursing to leaf expressions.
     ///
     /// Cached in this node's own `Metadata`: `domain_of_uncached` recomputes recursively from
@@ -823,8 +843,10 @@ impl Expression {
                     .or_else(|| lhs.union(&rhs).ok())
             }
             Expression::Intersect(_, a, b) => set_operation_domain(a, b, SetOperation::Intersect)
+                .or_else(|| super::expression_domains::reduced_mset_domain(a))
                 .or_else(|| a.domain_of()?.intersect(&b.domain_of()?).ok()),
-            Expression::Difference(_, a, b) => set_operation_domain(a, b, SetOperation::Difference),
+            Expression::Difference(_, a, b) => set_operation_domain(a, b, SetOperation::Difference)
+                .or_else(|| super::expression_domains::reduced_mset_domain(a)),
             Expression::In(_, _, _) => Some(Domain::bool()),
             Expression::Supset(_, _, _) => Some(Domain::bool()),
             Expression::SupsetEq(_, _, _) => Some(Domain::bool()),
@@ -1351,6 +1373,17 @@ impl Expression {
                     Domain::set(SetAttr::new(attr.part_len), inner),
                 ))
             }
+            Expression::Freq(_, multiset, _) => {
+                let (attrs, inner) = multiset.domain_of()?.as_mset()?;
+                let size = mset_size(&attrs, &inner);
+                // minOccur only bounds elements that occur. An absent element has count zero.
+                let max_occurrence = SizeBounds::from_size(&attrs.occurrence).high;
+                let bounds = SizeBounds::new(0, size.high).cap(max_occurrence);
+                Some(match bounds.range() {
+                    Some(range) => Domain::int(vec![range]),
+                    None => Domain::empty(ReturnType::Int),
+                })
+            }
             Expression::Card(_, collection) => {
                 let domain = collection.domain_of()?;
                 if matches!(domain.as_ground(), Some(GroundDomain::Empty(_))) {
@@ -1514,6 +1547,7 @@ impl Expression {
             RelationProj,
             Pred,
             Succ,
+            Freq,
             Card,
             Subsequence,
             Substring,
@@ -1568,7 +1602,7 @@ impl Expression {
                         return true;
                     }
                     let total = reference
-                        .with_resolved_expression(|body| inspect(body, resolving))
+                        .with_one_binding(|body| inspect(body, resolving))
                         .unwrap_or(true);
                     resolving.remove(&id);
                     !total
@@ -1776,7 +1810,7 @@ impl Expression {
         fn from_borrowed(expr: &Expression) -> Option<(Vec<Expression>, DomainPtr)> {
             match expr {
                 Expression::Atomic(_, Atom::Reference(reference)) => {
-                    reference.with_resolved_expression(from_borrowed).flatten()
+                    reference.with_alias_body(from_borrowed).flatten()
                 }
                 Expression::TypeAnnotation(_, inner, _)
                 | Expression::DomainAnnotation(_, inner, _) => from_borrowed(inner),
@@ -1787,7 +1821,7 @@ impl Expression {
         }
         match self {
             Expression::Atomic(_, Atom::Reference(reference)) => {
-                reference.with_resolved_expression(from_borrowed).flatten()
+                reference.with_alias_body(from_borrowed).flatten()
             }
             Expression::TypeAnnotation(_, expr, _) | Expression::DomainAnnotation(_, expr, _) => {
                 Moo::unwrap_or_clone(expr).unwrap_matrix_unchecked()
@@ -2052,6 +2086,7 @@ impl Display for Expression {
 }
 
 impl Expression {
+    /// Print an operand with the parentheses required by its context.
     pub(super) fn fmt_operand(&self, f: &mut Formatter<'_>, parent: Operand) -> std::fmt::Result {
         use Operand::Parenthesised;
         use Precedence::{Annotation, Postfix, Unary};
@@ -2132,6 +2167,7 @@ impl Expression {
                 Annotation,
                 pretty_expression_domain_annotation(expr, domain),
             ),
+            Expression::Freq(_, m, x) => write!(f, "freq({m},{x})"),
             Expression::Abs(_, a) | Expression::Card(_, a) => write!(f, "|{a}|"),
             Expression::Sum(_, e) => {
                 write!(f, "sum({e})")
@@ -2485,6 +2521,7 @@ fn minus_operand_return_type(expr: &Expression) -> ReturnType {
 }
 
 impl Typeable for Expression {
+    /// Infer the result type from the operator and its operands.
     fn return_type(&self) -> ReturnType {
         match self {
             Expression::Union(_, subject, _)
@@ -2564,7 +2601,7 @@ impl Typeable for Expression {
             Expression::Atomic(_, Atom::Reference(reference)) => reference
                 .try_domain_of()
                 .map(|domain| domain.return_type())
-                .or_else(|| reference.with_resolved_expression(|body| body.return_type()))
+                .or_else(|| reference.with_one_binding(|body| body.return_type()))
                 .unwrap_or(ReturnType::Unknown),
             Expression::Atomic(_, Atom::Literal(literal)) => literal.return_type(),
             Expression::TypeAnnotation(_, _, domain) => domain.return_type(),
@@ -2820,7 +2857,7 @@ impl Typeable for Expression {
             }
             Expression::Pred(_, ev) => ev.return_type(),
             Expression::Succ(_, ev) => ev.return_type(),
-            Expression::Card(..) => ReturnType::Int,
+            Expression::Freq(..) | Expression::Card(..) => ReturnType::Int,
             Expression::Subsequence(_, _, _) => ReturnType::Bool,
             Expression::Substring(_, _, _) => ReturnType::Bool,
             Expression::AttributeAsConstraint(_, _, _, _) => ReturnType::Bool,
@@ -2934,6 +2971,7 @@ impl Expression {
             | Expression::Iff(_, m1, m2)
             | Expression::Difference(_, m1, m2)
             | Expression::Union(_, m1, m2)
+            | Expression::Freq(_, m1, m2)
             | Expression::In(_, m1, m2)
             | Expression::Intersect(_, m1, m2)
             | Expression::Supset(_, m1, m2)
@@ -3264,6 +3302,7 @@ impl Expression {
             | Expression::Iff(_, m1, m2)
             | Expression::Difference(_, m1, m2)
             | Expression::Union(_, m1, m2)
+            | Expression::Freq(_, m1, m2)
             | Expression::In(_, m1, m2)
             | Expression::Intersect(_, m1, m2)
             | Expression::Supset(_, m1, m2)

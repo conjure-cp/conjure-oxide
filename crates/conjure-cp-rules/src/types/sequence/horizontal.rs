@@ -95,6 +95,36 @@ fn is_reference(expr: &Expr) -> bool {
     matches!(expr, Expr::Atomic(_, Atom::Reference(_)))
 }
 
+/// Compare the first differing active position, then the lengths for a shared prefix.
+/// `x < y ~~> (|x| < |y|)` when either sequence is a prefix of the other.
+#[register_rule("Minion", 9500, [Lt, Leq, Gt, Geq])]
+fn sequence_order(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    use conjure_cp::essence_expr;
+    let (left, right) = match expr {
+        Expr::Lt(_, x, y) | Expr::Leq(_, x, y) => (x, y),
+        Expr::Gt(_, x, y) | Expr::Geq(_, x, y) => (y, x),
+        _ => return Err(RuleNotApplicable),
+    };
+    let x = sequence_side(left).ok_or(RuleNotApplicable)?;
+    let y = sequence_side(right).ok_or(RuleNotApplicable)?;
+    let (m, n) = (x.length_expr, y.length_expr);
+    let mut suffix = if matches!(expr, Expr::Lt(..) | Expr::Gt(..)) {
+        essence_expr!(&m < &n)
+    } else {
+        essence_expr!(&m <= &n)
+    };
+    for (index, (a, b)) in x.slot.iter().zip(&y.slot).enumerate().rev() {
+        let i = i32::try_from(index + 1).map_err(|_| RuleNotApplicable)?;
+        let and = |a: Expr, b: Expr| Expr::And(Metadata::new(), Moo::new(matrix_expr![a, b]));
+        let or = |a: Expr, b: Expr| Expr::Or(Metadata::new(), Moo::new(matrix_expr![a, b]));
+        let active = and(essence_expr!(&i <= &m), essence_expr!(&i <= &n));
+        let less = and(active.clone(), essence_expr!(&a < &b));
+        let skip = or(essence_expr!(!&active), essence_expr!(&a = &b));
+        suffix = or(less, and(skip, suffix));
+    }
+    Ok(Reduction::pure(suffix))
+}
+
 /// Equality between two sequences (at least one represented by a variable).
 ///
 /// Positions beyond the shorter side's own maximum size are unreachable once the lengths are
@@ -155,16 +185,8 @@ fn sequence_eq_expr(lhs: &SeqSide, rhs: &SeqSide) -> Expr {
 
 /// `a substring b`: does `a` occur as a contiguous run inside `b`?
 ///
-/// Both sides have a statically known maximum size, so every candidate start offset and every
-/// active position of `a` can be unrolled directly; a candidate offset that would run past `b`'s
-/// own maximum size simply never matches.
-/// ```plain
-/// a substring b
-/// ~>
-/// or([ and([ idx > |a| \/ a[idx] = b[i + idx] | idx : int(1..aMaxSize) ])
-///    | i : int(0..max(aMaxSize, bMaxSize) - 1)
-///    ])
-/// ```
+/// `a substring b ~~> or([i + |a| <= |b| /\ prefixMatches(i) | i : int(0..bMax)])`,
+/// where the prefix comparison checks the active positions of `a`.
 #[register_rule("ReprGeneral", 9500, [Substring])]
 fn sequence_substring(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
@@ -180,11 +202,20 @@ fn sequence_substring(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     Ok(Reduction::pure(sequence_substring_expr(&a_side, &b_side)))
 }
 
+/// Match a contiguous run entirely within the active prefix of the target.
 fn sequence_substring_expr(a: &SeqSide, b: &SeqSide) -> Expr {
-    let max_offset = a.max_size.max(b.max_size) - 1;
+    let last_start = Moo::new(Expr::Minus(
+        Metadata::new(),
+        Moo::new(b.length_expr.clone()),
+        Moo::new(a.length_expr.clone()),
+    ));
     let mut disjuncts = Vec::new();
-    for i in 0..=max_offset {
-        let mut and_terms = Vec::new();
+    for i in 0..=b.max_size.saturating_sub(1).max(0) {
+        let mut and_terms = vec![Expr::Leq(
+            Metadata::new(),
+            Moo::new(i.into()),
+            last_start.clone(),
+        )];
         for idx in 1..=a.max_size {
             let inactive_guard = Expr::Gt(
                 Metadata::new(),

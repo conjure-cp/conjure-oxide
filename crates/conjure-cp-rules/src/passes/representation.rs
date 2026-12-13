@@ -5,7 +5,7 @@ use crate::types::int::{
     IntOrder, SmtBv, SmtLia,
 };
 use conjure_cp::ast::pretty::pretty_find_with_representation;
-use conjure_cp::ast::{Domain, DomainPtr, HasDomain, UnresolvedDomain};
+use conjure_cp::ast::{Domain, DomainPtr, HasDomain, ResolvedReference, UnresolvedDomain};
 use conjure_cp::representation::ReprRule;
 use conjure_cp::settings::{
     Channelling, Heuristic, channelling, heuristic, next_heuristic_all_index,
@@ -76,6 +76,11 @@ fn select_repr_from_annotated_expr(
         return Ok(None);
     };
 
+    let resolved = re.resolve().map_err(|_| RuleNotApplicable)?;
+    let re = match &resolved {
+        ResolvedReference::Decision(target) => target.as_ref(),
+        _ => re,
+    };
     if let Some(existing) = re.repr
         && existing.short_name() == pref
     {
@@ -91,6 +96,22 @@ fn select_repr_from_annotated_expr(
         .update_or_init_repr_via(rule)
         .map_err(|_| RuleNotApplicable)?;
     Ok(Some((re.into(), symbols, constraints)))
+}
+
+/// Use a decision variable directly before selecting its representation.
+/// `letting a be x; 0 in a ~~> 0 in x` when x is a find.
+#[register_rule("ReprGeneral", 10100, [Atomic / Reference])]
+fn follow_decision_alias(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Atomic(_, Atom::Reference(reference)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let Ok(ResolvedReference::Decision(target)) = reference.resolve() else {
+        return Err(RuleNotApplicable);
+    };
+    if target.id() == reference.id() {
+        return Err(RuleNotApplicable);
+    }
+    Ok(Reduction::pure(target.into_owned().into()))
 }
 
 /// Select a representation for abstract domains

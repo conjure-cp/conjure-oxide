@@ -206,7 +206,7 @@ fn requires_plain_expansion(
         return true;
     }
     while let Some(reference) = pending.pop() {
-        if reference.with_resolved_expression(|body| !body.is_safe() || inspect(body, &mut pending))
+        if reference.with_one_binding(|body| !body.is_safe() || inspect(body, &mut pending))
             == Some(true)
         {
             return true;

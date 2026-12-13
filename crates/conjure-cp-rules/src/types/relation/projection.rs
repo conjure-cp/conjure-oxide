@@ -16,9 +16,8 @@ fn is_symbolic_projection(expr: &Expr) -> bool {
     match expr {
         Expr::RelationProj(..) => eval_constant(expr).is_none(),
         Expr::Atomic(_, Atom::Reference(reference)) => reference
-            .ptr()
-            .as_value_letting()
-            .is_some_and(|body| is_symbolic_projection(&body)),
+            .with_alias_body(is_symbolic_projection)
+            .unwrap_or(false),
         _ => false,
     }
 }
@@ -28,9 +27,7 @@ fn is_symbolic_projection(expr: &Expr) -> bool {
 fn lower_computed_relation_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     crate::passes::comprehensions::membership::lower_membership_generator(expr, |source| {
         // A decision relation has a generator specific to its representation.
-        if let Expr::Atomic(_, Atom::Reference(reference)) = source
-            && reference.ptr().as_value_letting().is_none()
-        {
+        if matches!(source, Expr::Atomic(_, Atom::Reference(_))) {
             return false;
         }
         matches!(
@@ -171,9 +168,9 @@ fn candidate_rows(
     fixed: &[Option<Literal>],
 ) -> Result<CandidateRows, ApplicationError> {
     if let Expr::Atomic(_, Atom::Reference(reference)) = relation
-        && let Some(body) = reference.ptr().as_value_letting()
+        && let Some(rows) = reference.with_alias_body(|body| candidate_rows(body, fixed))
     {
-        return candidate_rows(&body, fixed);
+        return rows;
     }
     if let Some(Literal::AbstractLiteral(AbstractLiteral::Relation(rows))) = eval_constant(relation)
     {

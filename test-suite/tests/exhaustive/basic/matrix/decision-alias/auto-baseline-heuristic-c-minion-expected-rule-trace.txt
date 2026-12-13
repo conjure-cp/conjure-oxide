@@ -1,0 +1,43 @@
+Model before rewriting:
+
+find x: matrix indexed by [int(1)] of bool
+letting m be x
+find b: bool
+
+such that
+
+b = m[1]
+
+--
+
+x
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x
+new variables:
+  find x#components_1: bool
+
+--
+
+m
+   ~~> follow_decision_alias ([("ReprGeneral", 10100)])
+x
+
+--
+
+x[1]
+   ~~> unsafe_const_index_matrix_components ([("ReprMatrixComponents", 6500)])
+x#components_1
+
+--
+
+Final model:
+
+find x: matrix indexed by [int(1)] of bool
+letting m be x
+find b: bool
+find x#components_1: bool
+
+such that
+
+b = x#components_1
+
