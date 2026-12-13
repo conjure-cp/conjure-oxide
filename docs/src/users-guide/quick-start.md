@@ -69,6 +69,57 @@ Want to see exactly what rules were applied? Check out the [Logging guide](comma
 
 If you are curious about more complex models, you can check out the models that we use to test Conjure Oxide, available in the `test-suite/tests/exhaustive` directory of the repository.
 
+## Enums and matrices in simplified JSON
+
+Suppose we have the following model in `costs.essence`.
+
+```essence
+letting Colour be new type enum {Red, Green}
+given costs : matrix indexed by [Colour] of int(1..9)
+find x : Colour
+such that costs[x] = 3
+```
+
+We can give the costs in `costs.json` using the names of the colours as keys.
+
+```json
+{"costs":{"Green":5,"Red":3}}
+```
+
+```bash
+conjure-oxide --solver minion solve --output-format=json costs.essence costs.json
+```
+
+This gives `[{"x":"Red"}]`. We could equally have used `{"costs":[3,5]}`.
+The first entry is for `Red` as it comes first in the declaration of `Colour`.
+
+On input we accept either an array in index order or an object with a key for
+each index. On output we use an array for a single contiguous range of integers.
+For other index domains we use an object, as we do for functions.
+
+| Index domain | JSON output | Also accepted on input |
+| --- | --- | --- |
+| `int(-1..0)` | `[3,5]` | `{"-1":3,"0":5}` |
+| `int(2,10)` | `{"2":3,"10":5}` | `[3,5]` |
+| `bool` | `{"false":3,"true":5}` | `[3,5]` |
+| `Colour` | `{"Red":3,"Green":5}` | `[3,5]` |
+
+We make this choice independently for each dimension. For example, a matrix
+indexed by `[Colour, int(0..1)]` might give `{"Red":[3,5],"Green":[4,6]}`.
+
+We can also leave the choice of colours to the parameter file. Replace
+the first line of the model with `given Colour new type enum`. In an
+Essence parameter file we write `letting Colour be new type enum {Red, Green}`.
+The corresponding JSON parameter file is
+
+```json
+{"Colour":["Red","Green"],"costs":{"Red":3,"Green":5}}
+```
+
+For an unnamed type, e.g. `letting U be new type of size 2`, we use the same
+names as in an Essence solution, `"U_1"` and `"U_2"`. This also applies to
+function keys and matrix indices.
+
 ## Running with Different Solvers
 
 `--solver` takes `minion`, `sat`, or `z3`.
