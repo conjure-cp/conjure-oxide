@@ -1,4 +1,5 @@
 #![allow(dead_code)]
+use crate::ast::categories::{Category, CategoryOf};
 use crate::ast::enumerated::EnumVariant;
 use crate::ast::{
     AbstractLiteral, Atom, DeclarationKind, Expression as Expr, Field, Literal as Lit, Metadata,
@@ -527,7 +528,17 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
     eval_constant_inner(expr)
         .map(Lit::normalise_collection)
         .or_else(|| match expr {
-            // Only a proven failure is false. An unknown index may still be assigned.
+            // Rechecking a decision-valued index for failure here would recursively
+            // evaluate each nested lookup twice. Its guard belongs to the rewriter.
+            Expr::UnsafeIndex(..) | Expr::Image(..)
+                if expr.any_expression(|node| {
+                    matches!(node,
+                        Expr::Atomic(_, Atom::Reference(r)) if r.category_of() == Category::Decision
+                    )
+                }) =>
+            {
+                None
+            }
             Expr::UnsafeIndex(..) | Expr::Image(..) | Expr::Bubble(..)
                 if constant_failure(expr) && expr.try_return_type() == Some(ReturnType::Bool) =>
             {
