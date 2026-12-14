@@ -21,30 +21,32 @@ impl<T> VersionedCache<T> {
 impl<T: Clone> VersionedCache<T> {
     /// Returns the cached value for the current generation, computing it on a cache miss.
     ///
-    /// If the generation changes during computation, the result is discarded and recomputed so
-    /// a value is never cached against a generation it may not represent.
+    /// Retry once if a declaration changed. Evaluating a comprehension can itself advance
+    /// the generation on every attempt by temporarily binding its quantified variables.
+    /// In that case return the fresh result without caching it.
     pub(crate) fn get_or_init(
         &self,
         generation: impl Fn() -> u64,
         mut compute: impl FnMut(u64) -> T,
     ) -> T {
-        loop {
-            let generation_before = generation();
-            let mut cached = self.value.lock().unwrap_or_else(|e| e.into_inner());
-
-            if let Some((cached_generation, value)) = cached.as_ref()
-                && *cached_generation == generation_before
-            {
-                return value.clone();
-            }
-
-            let computed = compute(generation_before);
-            let generation_after = generation();
-            if generation_before == generation_after {
-                *cached = Some((generation_after, computed.clone()));
-                return computed;
-            }
+        let mut cached = self.value.lock().unwrap_or_else(|e| e.into_inner());
+        let mut before = generation();
+        if let Some((cached_generation, value)) = cached.as_ref()
+            && *cached_generation == before
+        {
+            return value.clone();
         }
+
+        let mut computed = compute(before);
+        let after = generation();
+        if before != after {
+            before = after;
+            computed = compute(before);
+        }
+        if before == generation() {
+            *cached = Some((before, computed.clone()));
+        }
+        computed
     }
 }
 
@@ -81,5 +83,22 @@ mod tests {
         assert_eq!(value, 2);
         assert_eq!(computations.get(), 2);
         assert_eq!(cache.get_or_init(|| generation.get(), |_| 3), 2);
+    }
+
+    #[test]
+    fn repeated_generation_changes_leave_the_result_uncached() {
+        let cache = VersionedCache::new();
+        let generation = Cell::new(1);
+        let value = cache.get_or_init(
+            || generation.get(),
+            |current| {
+                assert!(current <= 2, "the computation must finish");
+                generation.set(current + 1);
+                current
+            },
+        );
+        assert_eq!(value, 2);
+        assert_eq!(cache.get_or_init(|| generation.get(), |_| 4), 4);
+        assert_eq!(cache.get_or_init(|| generation.get(), |_| 5), 4);
     }
 }
