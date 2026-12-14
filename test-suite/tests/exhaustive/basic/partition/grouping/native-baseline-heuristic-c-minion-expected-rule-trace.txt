@@ -128,28 +128,6 @@ WatchedLiteral(__0,false)
 [ true | __0 : set of int(1..3), __0 in {{1,2},{3}}, (s subsetEq __0) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
 [and([(s subsetEq {3});int(1..)]),and([(s subsetEq {1,2});int(1..)]);int(1..)]
-new variables:
-  findAux __1: set (size 1) of int(3)
-  findAux __2: set (size 2) of int(1..2)
-
---
-
-Reify(or([and([(s subsetEq {3});int(1..)]),and([(s subsetEq {1,2});int(1..)]);int(1..)]), samePart),
-Reify(and([WatchedLiteral(s#occurrence_4,false),WatchedLiteral(__0,false);int(1..)]), differentParts),
-and([SumGeq([s#occurrence_1, s#occurrence_2, s#occurrence_3, s#occurrence_4], 0),SumLeq([s#occurrence_1, s#occurrence_2, s#occurrence_3, s#occurrence_4], 3);int(1..)]),
-Reify(or([ true | __0 : set of int(1..3), __0 in {{1,2},{3}}, (s subsetEq __0) ]), __0)
-   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-Reify(or([and([(s subsetEq {3});int(1..)]),and([(s subsetEq {1,2});int(1..)]);int(1..)]), samePart),
-Reify(and([WatchedLiteral(s#occurrence_4,false),WatchedLiteral(__0,false);int(1..)]), differentParts),
-and([SumGeq([s#occurrence_1, s#occurrence_2, s#occurrence_3, s#occurrence_4], 0),SumLeq([s#occurrence_1, s#occurrence_2, s#occurrence_3, s#occurrence_4], 3);int(1..)]),
-Reify(or([ true | __0 : set of int(1..3), __0 in {{1,2},{3}}, (s subsetEq __0) ]), __0)
-new variables:
-  findAux __1#occurrence_1: bool
-  findAux __2#occurrence_1: bool
-  findAux __2#occurrence_2: bool
-new constraints:
-  sum([toInt(__1#occurrence_1);int(1..)]) = 1
-  sum([toInt(__2#occurrence_1),toInt(__2#occurrence_2);int(1..)]) = 2
 
 --
 
@@ -204,18 +182,6 @@ or([!(s#occurrence_3);int(1..)])
 or([!(s#occurrence_4);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
 !(s#occurrence_4)
-
---
-
-sum([toInt(__1#occurrence_1);int(1..)])
-   ~~> remove_unit_vector_sum ([("Base", 8800)])
-toInt(__1#occurrence_1)
-
---
-
-sum([toInt(__2#occurrence_1),toInt(__2#occurrence_2);int(1..)]) = 2
-   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([__2#occurrence_1, __2#occurrence_2], 2),SumGeq([__2#occurrence_1, __2#occurrence_2], 2);int(1..)])
 
 --
 
@@ -252,32 +218,6 @@ WatchedLiteral(s#occurrence_4,false)
 [ true | __0 : set of int(1..3), __0 in {{1,2},{3}}, (s subsetEq __0) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
 [and([(s subsetEq {3});int(1..)]),and([(s subsetEq {1,2});int(1..)]);int(1..)]
-new variables:
-  findAux __3: set (size 1) of int(3)
-  findAux __4: set (size 2) of int(1..2)
-
---
-
-Reify(or([and([WatchedLiteral(s#occurrence_1,false),WatchedLiteral(s#occurrence_2,false),WatchedLiteral(s#occurrence_4,false);int(1..)]),and([WatchedLiteral(s#occurrence_3,false),WatchedLiteral(s#occurrence_4,false);int(1..)]);int(1..)]), samePart),
-Reify(and([WatchedLiteral(s#occurrence_4,false),WatchedLiteral(__0,false);int(1..)]), differentParts),
-and([SumGeq([s#occurrence_1, s#occurrence_2, s#occurrence_3, s#occurrence_4], 0),SumLeq([s#occurrence_1, s#occurrence_2, s#occurrence_3, s#occurrence_4], 3);int(1..)]),
-Reify(or([and([(s subsetEq {3});int(1..)]),and([(s subsetEq {1,2});int(1..)]);int(1..)]), __0),
-toInt(__1#occurrence_1) = 1,
-and([SumLeq([__2#occurrence_1, __2#occurrence_2], 2),SumGeq([__2#occurrence_1, __2#occurrence_2], 2);int(1..)])
-   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-Reify(or([and([WatchedLiteral(s#occurrence_1,false),WatchedLiteral(s#occurrence_2,false),WatchedLiteral(s#occurrence_4,false);int(1..)]),and([WatchedLiteral(s#occurrence_3,false),WatchedLiteral(s#occurrence_4,false);int(1..)]);int(1..)]), samePart),
-Reify(and([WatchedLiteral(s#occurrence_4,false),WatchedLiteral(__0,false);int(1..)]), differentParts),
-and([SumGeq([s#occurrence_1, s#occurrence_2, s#occurrence_3, s#occurrence_4], 0),SumLeq([s#occurrence_1, s#occurrence_2, s#occurrence_3, s#occurrence_4], 3);int(1..)]),
-Reify(or([and([(s subsetEq {3});int(1..)]),and([(s subsetEq {1,2});int(1..)]);int(1..)]), __0),
-toInt(__1#occurrence_1) = 1,
-and([SumLeq([__2#occurrence_1, __2#occurrence_2], 2),SumGeq([__2#occurrence_1, __2#occurrence_2], 2);int(1..)])
-new variables:
-  findAux __3#occurrence_1: bool
-  findAux __4#occurrence_1: bool
-  findAux __4#occurrence_2: bool
-new constraints:
-  sum([toInt(__3#occurrence_1);int(1..)]) = 1
-  sum([toInt(__4#occurrence_1),toInt(__4#occurrence_2);int(1..)]) = 2
 
 --
 
@@ -332,18 +272,6 @@ or([!(s#occurrence_3);int(1..)])
 or([!(s#occurrence_4);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
 !(s#occurrence_4)
-
---
-
-sum([toInt(__3#occurrence_1);int(1..)])
-   ~~> remove_unit_vector_sum ([("Base", 8800)])
-toInt(__3#occurrence_1)
-
---
-
-sum([toInt(__4#occurrence_1),toInt(__4#occurrence_2);int(1..)]) = 2
-   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([__4#occurrence_1, __4#occurrence_2], 2),SumGeq([__4#occurrence_1, __4#occurrence_2], 2);int(1..)])
 
 --
 
@@ -388,25 +316,11 @@ find s#occurrence_2: bool
 find s#occurrence_3: bool
 find s#occurrence_4: bool
 findAux __0: bool
-findAux __1: set (representation occurrence, size 1) of int(3)
-findAux __2: set (representation occurrence, size 2) of int(1..2)
-findAux __1#occurrence_1: bool
-findAux __2#occurrence_1: bool
-findAux __2#occurrence_2: bool
-findAux __3: set (representation occurrence, size 1) of int(3)
-findAux __4: set (representation occurrence, size 2) of int(1..2)
-findAux __3#occurrence_1: bool
-findAux __4#occurrence_1: bool
-findAux __4#occurrence_2: bool
 
 such that
 
 Reify(or([and([WatchedLiteral(s#occurrence_1,false),WatchedLiteral(s#occurrence_2,false),WatchedLiteral(s#occurrence_4,false);int(1..)]),and([WatchedLiteral(s#occurrence_3,false),WatchedLiteral(s#occurrence_4,false);int(1..)]);int(1..)]), samePart),
 Reify(and([WatchedLiteral(s#occurrence_4,false),WatchedLiteral(__0,false);int(1..)]), differentParts),
 and([SumGeq([s#occurrence_1, s#occurrence_2, s#occurrence_3, s#occurrence_4], 0),SumLeq([s#occurrence_1, s#occurrence_2, s#occurrence_3, s#occurrence_4], 3);int(1..)]),
-Reify(or([and([WatchedLiteral(s#occurrence_1,false),WatchedLiteral(s#occurrence_2,false),WatchedLiteral(s#occurrence_4,false);int(1..)]),and([WatchedLiteral(s#occurrence_3,false),WatchedLiteral(s#occurrence_4,false);int(1..)]);int(1..)]), __0),
-toInt(__1#occurrence_1) = 1,
-and([SumLeq([__2#occurrence_1, __2#occurrence_2], 2),SumGeq([__2#occurrence_1, __2#occurrence_2], 2);int(1..)]),
-toInt(__3#occurrence_1) = 1,
-and([SumLeq([__4#occurrence_1, __4#occurrence_2], 2),SumGeq([__4#occurrence_1, __4#occurrence_2], 2);int(1..)])
+Reify(or([and([WatchedLiteral(s#occurrence_1,false),WatchedLiteral(s#occurrence_2,false),WatchedLiteral(s#occurrence_4,false);int(1..)]),and([WatchedLiteral(s#occurrence_3,false),WatchedLiteral(s#occurrence_4,false);int(1..)]);int(1..)]), __0)
 

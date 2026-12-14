@@ -379,9 +379,6 @@ SafeIndex(b#explicit_1#array_1#bv_1,[1]) < SafeIndex(b#explicit_1#array_1#bv_1,[
 [ 1 | __0 : int(1..2), __0 in (a intersect (b union {1})) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
 [product([toInt(1 in (a intersect (b union {1}))),1;int(1..)]),product([toInt(2 in (a intersect (b union {1}))),1;int(1..)]);int(1..)]
-new variables:
-  findAux __0: int(1)
-  findAux __1: int(2)
 
 --
 
@@ -406,111 +403,6 @@ toInt(1 in (a intersect (b union {1})))
 product([toInt(2 in (a intersect (b union {1})));int(1..)])
    ~~> remove_unit_vector_products ([("Base", 8800)])
 toInt(2 in (a intersect (b union {1})))
-
---
-
-sum([toInt(1 in (a intersect (b union {1}))),toInt(2 in (a intersect (b union {1})));int(1..)]) = 1,
-or([a#explicit_2#bv_1 < 2,SafeIndex(a#explicit_1#array_1#bv_1,[1]) < SafeIndex(a#explicit_1#array_1#bv_1,[2]);int(1..)]),
-or([1 <= a#explicit_2#bv_1,SafeIndex(a#explicit_1#array_1#bv_1,[1]) = 1;int(1..)]),
-or([2 <= a#explicit_2#bv_1,SafeIndex(a#explicit_1#array_1#bv_1,[2]) = 1;int(1..)]),
-or([b#explicit_2#bv_1 < 2,SafeIndex(b#explicit_1#array_1#bv_1,[1]) < SafeIndex(b#explicit_1#array_1#bv_1,[2]);int(1..)]),
-or([1 <= b#explicit_2#bv_1,SafeIndex(b#explicit_1#array_1#bv_1,[1]) = 1;int(1..)]),
-or([2 <= b#explicit_2#bv_1,SafeIndex(b#explicit_1#array_1#bv_1,[2]) = 1;int(1..)])
-   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-sum([toInt(1 in (a intersect (b union {1}))),toInt(2 in (a intersect (b union {1})));int(1..)]) = 1,
-or([a#explicit_2#bv_1 < 2,SafeIndex(a#explicit_1#array_1#bv_1,[1]) < SafeIndex(a#explicit_1#array_1#bv_1,[2]);int(1..)]),
-or([1 <= a#explicit_2#bv_1,SafeIndex(a#explicit_1#array_1#bv_1,[1]) = 1;int(1..)]),
-or([2 <= a#explicit_2#bv_1,SafeIndex(a#explicit_1#array_1#bv_1,[2]) = 1;int(1..)]),
-or([b#explicit_2#bv_1 < 2,SafeIndex(b#explicit_1#array_1#bv_1,[1]) < SafeIndex(b#explicit_1#array_1#bv_1,[2]);int(1..)]),
-or([1 <= b#explicit_2#bv_1,SafeIndex(b#explicit_1#array_1#bv_1,[1]) = 1;int(1..)]),
-or([2 <= b#explicit_2#bv_1,SafeIndex(b#explicit_1#array_1#bv_1,[2]) = 1;int(1..)])
-new variables:
-  findAux __0#bv_1: int(1)
-  findAux __1#bv_1: int(2)
-
---
-
-1 in (a intersect (b union {1}))
-   ~~> membership_in_intersection ([("Base", 8700)])
-and([1 in a,1 in (b union {1});int(1..)])
-
---
-
-1 in a
-   ~~> in_explicit ([("ReprGeneral", 9500)])
-or([and([1 <= a#explicit_2,SafeIndex(a#explicit_1,[1]) = 1;int(1..)]),and([2 <= a#explicit_2,SafeIndex(a#explicit_1,[2]) = 1;int(1..)]);int(1..)])
-
---
-
-a#explicit_2
-   ~~> select_representation ([("ReprGeneral", 10000)])
-a#explicit_2
-
---
-
-a#explicit_2
-   ~~> select_representation ([("ReprGeneral", 10000)])
-a#explicit_2
-
---
-
-a#explicit_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-a#explicit_1
-
---
-
-a#explicit_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-a#explicit_1
-
---
-
-a#explicit_2
-   ~~> smt_int_bv_variable ([("Smt", 9500)])
-a#explicit_2#bv_1
-
---
-
-a#explicit_2
-   ~~> smt_int_bv_variable ([("Smt", 9500)])
-a#explicit_2#bv_1
-
---
-
-a#explicit_1
-   ~~> smt_matrix_array_variable ([("Smt", 9500)])
-a#explicit_1#array_1
-
---
-
-a#explicit_1#array_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-a#explicit_1#array_1
-
---
-
-a#explicit_1#array_1
-   ~~> smt_int_bv_variable ([("Smt", 9500)])
-a#explicit_1#array_1#bv_1
-
---
-
-a#explicit_1
-   ~~> smt_matrix_array_variable ([("Smt", 9500)])
-a#explicit_1#array_1
-
---
-
-a#explicit_1#array_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-a#explicit_1#array_1
-
---
-
-a#explicit_1#array_1
-   ~~> smt_int_bv_variable ([("Smt", 9500)])
-a#explicit_1#array_1#bv_1
 
 --
 
@@ -598,9 +490,87 @@ a#explicit_1#array_1#bv_1
 
 --
 
-1 in (b union {1})
-   ~~> membership_in_union ([("Base", 8700)])
-or([1 in b,1 in {1};int(1..)])
+1 in (a intersect (b union {1}))
+   ~~> membership_in_intersection ([("Base", 8700)])
+and([1 in a,1 in (b union {1});int(1..)])
+
+--
+
+1 in a
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= a#explicit_2,SafeIndex(a#explicit_1,[1]) = 1;int(1..)]),and([2 <= a#explicit_2,SafeIndex(a#explicit_1,[2]) = 1;int(1..)]);int(1..)])
+
+--
+
+a#explicit_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a#explicit_2
+
+--
+
+a#explicit_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a#explicit_2
+
+--
+
+a#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a#explicit_1
+
+--
+
+a#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a#explicit_1
+
+--
+
+a#explicit_2
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+a#explicit_2#bv_1
+
+--
+
+a#explicit_2
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+a#explicit_2#bv_1
+
+--
+
+a#explicit_1
+   ~~> smt_matrix_array_variable ([("Smt", 9500)])
+a#explicit_1#array_1
+
+--
+
+a#explicit_1#array_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a#explicit_1#array_1
+
+--
+
+a#explicit_1#array_1
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+a#explicit_1#array_1#bv_1
+
+--
+
+a#explicit_1
+   ~~> smt_matrix_array_variable ([("Smt", 9500)])
+a#explicit_1#array_1
+
+--
+
+a#explicit_1#array_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a#explicit_1#array_1
+
+--
+
+a#explicit_1#array_1
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+a#explicit_1#array_1#bv_1
 
 --
 
@@ -694,6 +664,12 @@ or([and([1 <= b#explicit_2#bv_1,SafeIndex(b#explicit_1#array_1#bv_1,[1]) = 2;int
 
 --
 
+1 in (b union {1})
+   ~~> membership_in_union ([("Base", 8700)])
+or([1 in b,1 in {1};int(1..)])
+
+--
+
 and([or([and([1 <= a#explicit_2#bv_1,SafeIndex(a#explicit_1#array_1#bv_1,[1]) = 1;int(1..)]),and([2 <= a#explicit_2#bv_1,SafeIndex(a#explicit_1#array_1#bv_1,[2]) = 1;int(1..)]);int(1..)]);int(1..)])
    ~~> remove_unit_vector_and ([("Base", 8800)])
 or([and([1 <= a#explicit_2#bv_1,SafeIndex(a#explicit_1#array_1#bv_1,[1]) = 1;int(1..)]),and([2 <= a#explicit_2#bv_1,SafeIndex(a#explicit_1#array_1#bv_1,[2]) = 1;int(1..)]);int(1..)])
@@ -714,10 +690,6 @@ find a#explicit_1#array_1: matrix indexed by [int(1..2)] of int(1..2)
 find b#explicit_1#array_1: matrix indexed by [int(1..2)] of int(1..2)
 find a#explicit_1#array_1#bv_1: matrix indexed by [int(1..2)] of int(1..2)
 find b#explicit_1#array_1#bv_1: matrix indexed by [int(1..2)] of int(1..2)
-findAux __0: int(1)
-findAux __1: int(2)
-findAux __0#bv_1: int(1)
-findAux __1#bv_1: int(2)
 
 such that
 

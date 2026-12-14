@@ -204,14 +204,6 @@ SafeIndex(a#explicit_1#array_1#bv_1,[1]) < SafeIndex(a#explicit_1#array_1#bv_1,[
 [ 1 | __0 : int(1), __0 in (a intersect {1}) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
 [product([toInt(1 in (a intersect {1})),1;int(1..)]);int(1..)]
-new variables:
-  findAux __0: int(1)
-
---
-
-sum([product([toInt(1 in (a intersect {1})),1;int(1..)]);int(1..)])
-   ~~> remove_unit_vector_sum ([("Base", 8800)])
-product([toInt(1 in (a intersect {1})),1;int(1..)])
 
 --
 
@@ -227,17 +219,9 @@ toInt(1 in (a intersect {1}))
 
 --
 
-toInt(1 in (a intersect {1})) = 1,
-or([a#explicit_2#bv_1 < 2,SafeIndex(a#explicit_1#array_1#bv_1,[1]) < SafeIndex(a#explicit_1#array_1#bv_1,[2]);int(1..)]),
-or([1 <= a#explicit_2#bv_1,SafeIndex(a#explicit_1#array_1#bv_1,[1]) = 1;int(1..)]),
-or([2 <= a#explicit_2#bv_1,SafeIndex(a#explicit_1#array_1#bv_1,[2]) = 1;int(1..)])
-   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-toInt(1 in (a intersect {1})) = 1,
-or([a#explicit_2#bv_1 < 2,SafeIndex(a#explicit_1#array_1#bv_1,[1]) < SafeIndex(a#explicit_1#array_1#bv_1,[2]);int(1..)]),
-or([1 <= a#explicit_2#bv_1,SafeIndex(a#explicit_1#array_1#bv_1,[1]) = 1;int(1..)]),
-or([2 <= a#explicit_2#bv_1,SafeIndex(a#explicit_1#array_1#bv_1,[2]) = 1;int(1..)])
-new variables:
-  findAux __0#bv_1: int(1)
+sum([toInt(1 in (a intersect {1}));int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+toInt(1 in (a intersect {1}))
 
 --
 
@@ -339,8 +323,6 @@ find a#explicit_2: int(0..2)
 find a#explicit_2#bv_1: int(0..2)
 find a#explicit_1#array_1: matrix indexed by [int(1..2)] of int(1..2)
 find a#explicit_1#array_1#bv_1: matrix indexed by [int(1..2)] of int(1..2)
-findAux __0: int(1)
-findAux __0#bv_1: int(1)
 
 such that
 
