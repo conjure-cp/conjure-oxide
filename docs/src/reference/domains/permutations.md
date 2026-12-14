@@ -25,7 +25,7 @@ given b: permutation (minNumMoved 1, maxNumMoved 3) of int(1..3)
 ## Permutation Literals
 
 ```essence
-letting a be permutation((1,2,3), (4,5))
+letting a be permutation((1, 2, 3), (4, 5))
 ```
 
 ## Permutation Operations
