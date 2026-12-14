@@ -155,15 +155,15 @@ or([a#explicit_2 < 2,and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = SafeIn
 
 --
 
-b#explicit_2 < 2
-   ~~> lt_to_leq ([("Minion", 8400)])
-b#explicit_2 <= sum([2,-1;int(1..)])
-
---
-
 a#explicit_2 < 2
    ~~> lt_to_leq ([("Minion", 8400)])
 a#explicit_2 <= sum([2,-1;int(1..)])
+
+--
+
+b#explicit_2 < 2
+   ~~> lt_to_leq ([("Minion", 8400)])
+b#explicit_2 <= sum([2,-1;int(1..)])
 
 --
 
@@ -179,6 +179,12 @@ a#explicit_2 <= sum([2,-1;int(1..)])
 
 --
 
+SafeIndex(b#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_1
+
+--
+
 SafeIndex(b#explicit_1,[2])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
 b#explicit_1#components_2
@@ -194,24 +200,6 @@ a#explicit_1#components_2
 SafeIndex(a#explicit_1,[1])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
 a#explicit_1#components_1
-
---
-
-SafeIndex(b#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-b#explicit_1#components_1
-
---
-
-SafeIndex(b#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-b#explicit_1#components_1
-
---
-
-SafeIndex(b#explicit_1,[2])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-b#explicit_1#components_2
 
 --
 
@@ -233,6 +221,18 @@ b#explicit_1#components_1
 
 --
 
+SafeIndex(b#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_2
+
+--
+
+SafeIndex(b#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_1
+
+--
+
 SafeIndex(a#explicit_1,[1])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
 a#explicit_1#components_1
@@ -272,6 +272,12 @@ b#explicit_1#components_2
 SafeIndex(a#explicit_1,[2])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
 a#explicit_1#components_2
+
+--
+
+b#explicit_1#components_1 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(b#explicit_1#components_1,2)
 
 --
 
@@ -293,9 +299,9 @@ WatchedLiteral(a#explicit_1#components_1,1)
 
 --
 
-b#explicit_1#components_1 = 2
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(b#explicit_1#components_1,2)
+b#explicit_2 <= 1
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(b#explicit_2, 1, 0)
 
 --
 
@@ -305,9 +311,9 @@ Ineq(a#explicit_2, 1, 0)
 
 --
 
-b#explicit_2 <= 1
+1 <= b#explicit_2
    ~~> leq_to_ineq ([("Minion", 4100)])
-Ineq(b#explicit_2, 1, 0)
+Ineq(1, b#explicit_2, 0)
 
 --
 
@@ -326,12 +332,6 @@ Ineq(2, a#explicit_2, 0)
 1 <= a#explicit_2
    ~~> leq_to_ineq ([("Minion", 4100)])
 Ineq(1, a#explicit_2, 0)
-
---
-
-1 <= b#explicit_2
-   ~~> leq_to_ineq ([("Minion", 4100)])
-Ineq(1, b#explicit_2, 0)
 
 --
 
@@ -371,15 +371,15 @@ Ineq(2, b#explicit_2, 0)
 
 --
 
-([a#explicit_1#components_1;int(1..)] < [a#explicit_1#components_2;int(1..)])
-   ~~> flatten_lex_lt_leq ([("Minion", 2000)])
-FlatLexLt([a#explicit_1#components_1], [a#explicit_1#components_2])
-
---
-
 ([b#explicit_1#components_1;int(1..)] < [b#explicit_1#components_2;int(1..)])
    ~~> flatten_lex_lt_leq ([("Minion", 2000)])
 FlatLexLt([b#explicit_1#components_1], [b#explicit_1#components_2])
+
+--
+
+([a#explicit_1#components_1;int(1..)] < [a#explicit_1#components_2;int(1..)])
+   ~~> flatten_lex_lt_leq ([("Minion", 2000)])
+FlatLexLt([a#explicit_1#components_1], [a#explicit_1#components_2])
 
 --
 
