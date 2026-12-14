@@ -114,6 +114,37 @@ fn follow_decision_alias(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     Ok(Reduction::pure(target.into_owned().into()))
 }
 
+/// Compare the whole literal before projecting it onto the decision's domain.
+/// For `s : set of int(1)`, `s = {1,2} ~~> false` even when the bit for 1 is set.
+#[register_rule("ReprGeneral", 9550, [Eq, Neq])]
+fn outside_collection_domain(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    use conjure_cp::ast::{AbstractLiteral as Collection, Literal};
+
+    let (Expr::Eq(_, lhs, rhs) | Expr::Neq(_, lhs, rhs)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    for (variable, value) in [(lhs, rhs), (rhs, lhs)] {
+        let Expr::Atomic(
+            _,
+            Atom::Literal(
+                lit @ Literal::AbstractLiteral(
+                    Collection::Set(_) | Collection::MSet(_) | Collection::Relation(_),
+                ),
+            ),
+        ) = value.as_ref()
+        else {
+            continue;
+        };
+        if let Expr::Atomic(_, Atom::Reference(reference)) = variable.as_ref()
+            && let Ok(ResolvedReference::Decision(target)) = reference.resolve()
+            && target.domain_of().contains(lit) == Ok(false)
+        {
+            return Ok(Reduction::pure(matches!(expr, Expr::Neq(..)).into()));
+        }
+    }
+    Err(RuleNotApplicable)
+}
+
 /// Select a representation for abstract domains
 #[register_rule("ReprGeneral", 10000, [Atomic / Reference])]
 fn select_representation(expr: &Expr, symtab: &SymbolTable) -> ApplicationResult {

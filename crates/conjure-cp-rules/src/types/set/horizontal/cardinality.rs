@@ -6,7 +6,7 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 
-use super::is_set_valued_index;
+use super::defer_set_lowering;
 
 /// Count elements of a compound set. Let partial members bubble out before
 /// turning a literal into a generator, where its guard would filter individual entries.
@@ -18,7 +18,7 @@ fn cardinality_set_expression(expr: &Expr, scope: &SymbolTable) -> ApplicationRe
     if matches!(source.as_ref(), Expr::Atomic(..))
         || (matches!(source.as_ref(), Expr::AbstractLiteral(..))
             && !source.is_safe_resolving_lettings())
-        || is_set_valued_index(source)
+        || defer_set_lowering(source)
         || !matches!(source.return_type(), ReturnType::Set(_))
     {
         return Err(RuleNotApplicable);
