@@ -12,6 +12,7 @@
 
 - [Installation](users-guide/installation.md)
 - [Quick Start](users-guide/quick-start.md)
+- [Collection comprehensions](users-guide/comprehensions.md)
 - [Modes of Use]()
   - [Conjure]()
   - [Conjure Notebooks]()
