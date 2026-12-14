@@ -12,9 +12,11 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 
-/// The inner (element) domain of a `PermutationAsFunction`-represented reference, if `expr` is
-/// one -- needed to quantify the pointwise `image` comparison over.
+/// Points to check for a represented permutation, its inverse or a composition.
 fn permutation_inner_domain(expr: &Expr) -> Option<DomainPtr> {
+    if matches!(expr, Expr::PermInverse(..) | Expr::Compose(..)) {
+        return Some(expr.domain_of()?.as_permutation()?.1);
+    }
     let Expr::Atomic(_, Atom::Reference(reference)) = expr else {
         return None;
     };
@@ -30,6 +32,13 @@ fn permutation_as_function_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResult
     let (lhs, rhs, neq) = as_eq_or_neq(expr)?;
     let left = permutation_inner_domain(lhs);
     let right = permutation_inner_domain(rhs);
+    if left.is_none() && right.is_none() {
+        return Err(RuleNotApplicable);
+    }
+    // A literal may move points outside the other operand's base.
+    let base = |p: &Expr| p.domain_of()?.as_permutation().map(|(_, d)| d);
+    let left = left.or_else(|| base(lhs));
+    let right = right.or_else(|| base(rhs));
     if let (Some(l), Some(r)) = (&left, &right)
         && l != r
     {

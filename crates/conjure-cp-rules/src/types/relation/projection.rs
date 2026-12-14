@@ -11,12 +11,16 @@ use conjure_cp::{
 };
 use itertools::{EitherOrBoth, Itertools};
 
-/// Inspect a projection through any value lettings that name it.
-fn is_symbolic_projection(expr: &Expr) -> bool {
+/// Inspect projections and row operations through any value lettings that name them.
+fn is_computed_relation(expr: &Expr) -> bool {
     match expr {
         Expr::RelationProj(..) => eval_constant(expr).is_none(),
+        Expr::Union(..) | Expr::Intersect(..) | Expr::Difference(..) => matches!(
+            expr.try_return_type(),
+            Some(conjure_cp::ast::ReturnType::Relation(_))
+        ),
         Expr::Atomic(_, Atom::Reference(reference)) => reference
-            .with_alias_body(is_symbolic_projection)
+            .with_alias_body(is_computed_relation)
             .unwrap_or(false),
         _ => false,
     }
@@ -67,31 +71,33 @@ fn compare_decision_relations(expr: &Expr, _: &SymbolTable) -> ApplicationResult
     if !matches!(
         a.try_return_type(),
         Some(conjure_cp::ast::ReturnType::Relation(_))
-    ) || !matches!(a, Expr::Atomic(_, Atom::Reference(_)))
-        || !matches!(b, Expr::Atomic(_, Atom::Reference(_)))
+    ) || !(matches!(a, Expr::Atomic(_, Atom::Reference(_)))
+        || matches!(b, Expr::Atomic(_, Atom::Reference(_))))
     {
         return Err(RuleNotApplicable);
     }
     Ok(RuleEffect::pure(compare_rows(a, b, negate)?))
 }
 
-/// Compare, count or look up rows of a projected relation using ordinary relation membership.
+/// Compare, count or look up distinct rows of a computed relation.
+/// `|r union s| ~~> sum([toInt(t in r \/ t in s) | t : T])`.
+/// `t in (r - s) ~~> t in r /\ !(t in s)`, similarly for intersection.
 #[register_rule("Base", 8700, [Eq, Neq, Card, In])]
 fn lower_relation_projection(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let value = match expr {
         Expr::Eq(_, a, b) | Expr::Neq(_, a, b)
-            if is_symbolic_projection(a) || is_symbolic_projection(b) =>
+            if is_computed_relation(a) || is_computed_relation(b) =>
         {
             compare_rows(a, b, matches!(expr, Expr::Neq(..)))?
         }
-        Expr::Card(_, relation) if is_symbolic_projection(relation) => {
+        Expr::Card(_, relation) if is_computed_relation(relation) => {
             let counts = relation_rows(relation)?
                 .into_iter()
                 .map(|(_, present)| Expr::ToInt(Metadata::new(), Moo::new(present)))
                 .collect_vec();
             Expr::Sum(Metadata::new(), Moo::new(into_matrix_expr![counts]))
         }
-        Expr::In(_, member, relation) if is_symbolic_projection(relation) => {
+        Expr::In(_, member, relation) if is_computed_relation(relation) => {
             let alternatives = relation_rows(relation)?
                 .into_iter()
                 .map(|(row, present)| {
@@ -187,6 +193,26 @@ fn candidate_rows(
                 .iter()
                 .map(|row| (row.clone(), Expr::from(true)))
                 .collect())
+        }
+        // relation_rows merges equal rows by disjoining their presence guards.
+        Expr::Union(_, a, b) => {
+            let mut rows = candidate_rows(a, fixed)?;
+            rows.extend(candidate_rows(b, fixed)?);
+            Ok(rows)
+        }
+        Expr::Intersect(_, a, b) | Expr::Difference(_, a, b) => {
+            let mut rows = candidate_rows(a, fixed)?;
+            for (fields, present) in &mut rows {
+                let tuple: Expr = AbstractLiteral::Tuple(fields.clone()).into();
+                let member = Expr::In(Metadata::new(), Moo::new(tuple), b.clone());
+                let keep = if matches!(relation, Expr::Difference(..)) {
+                    essence_expr!(!&member)
+                } else {
+                    member
+                };
+                *present = guarded_row(present.clone(), vec![keep]);
+            }
+            Ok(rows)
         }
         Expr::RelationProj(_, source, pattern) if pattern.iter().any(Option::is_none) => {
             projected_rows(source, pattern)
