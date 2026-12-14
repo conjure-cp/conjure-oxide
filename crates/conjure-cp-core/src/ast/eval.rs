@@ -592,7 +592,11 @@ pub fn function_literal_guards(entries: &[(Expr, Expr)]) -> impl Iterator<Item =
 
 /// Check that each known point occurs at most once across all permutation cycles.
 pub fn validate_permutation_literal(cycles: &[Vec<Expr>]) -> anyhow::Result<()> {
-    let mut points: Vec<_> = cycles.iter().flatten().filter_map(eval_constant).collect();
+    validate_points(cycles.iter().flatten().filter_map(eval_constant).collect())
+}
+
+/// Compare known points across all cycles in Essence order.
+fn validate_points(mut points: Vec<Lit>) -> anyhow::Result<()> {
     points.sort_unstable_by(Lit::essence_cmp);
     for pair in points.windows(2) {
         if pair[0].essence_eq(&pair[1]) {
@@ -607,7 +611,11 @@ pub fn validate_function_literal(entries: &[(Expr, Expr)]) -> anyhow::Result<()>
     if entries.len() < 2 {
         return Ok(());
     }
-    let mut known: Vec<_> = entries.iter().filter_map(constant_mapping).collect();
+    validate_mappings(entries.iter().filter_map(constant_mapping).collect())
+}
+
+/// The same mapping may occur more than once.
+fn validate_mappings(mut known: Vec<(Lit, Lit)>) -> anyhow::Result<()> {
     known.sort_unstable_by(|a, b| a.0.essence_cmp(&b.0));
     for pair in known.windows(2) {
         let (key, image) = &pair[0];
@@ -1626,25 +1634,27 @@ where
 
 /// Collect constant results in the same form as the selected expander.
 fn eval_constant_comprehension(comprehension: &Comprehension) -> Option<Lit> {
+    checked_comprehension(comprehension).ok().flatten()
+}
+
+/// Check constant mappings and cycles before normalisation can hide a conflict.
+/// A decision-valued result has to wait for rewriting.
+pub(crate) fn checked_comprehension(comprehension: &Comprehension) -> anyhow::Result<Option<Lit>> {
     let mut values = Vec::new();
-    eval_comprehension_qualifiers(comprehension, 0, &mut values)?;
-    if comprehension.is_function {
-        let entries = values
-            .into_iter()
-            .map(|pair| {
-                let Lit::AbstractLiteral(AbstractLiteral::Tuple(fields)) = pair else {
-                    return None;
-                };
-                let [key, image] = fields.try_into().ok()?;
-                Some((key, image))
-            })
-            .collect::<Option<Vec<_>>>()?;
-        super::distinct_mappings(entries.iter().collect()).ok()?;
-        return Some(Lit::AbstractLiteral(AbstractLiteral::Function(entries)));
+    if eval_comprehension_qualifiers(comprehension, 0, &mut values).is_none() {
+        return Ok(None);
     }
-    Some(Lit::AbstractLiteral(
-        AbstractLiteral::matrix_implied_indices(values),
-    ))
+    let Some(collection) = comprehension.kind.collect_literals(values) else {
+        return Ok(None);
+    };
+    match &collection {
+        AbstractLiteral::Function(entries) => validate_mappings(entries.clone())?,
+        AbstractLiteral::Permutation(cycles) => {
+            validate_points(cycles.iter().flatten().cloned().collect())?
+        }
+        _ => {}
+    }
+    Ok(Some(Lit::AbstractLiteral(collection)))
 }
 
 fn eval_comprehension_qualifiers(

@@ -144,17 +144,17 @@ pub fn instantiate_model_with(
         }
     }
     drop(symbol_table);
-    validate_instantiated_literals(&problem_model)?;
     ground_collection_valued_domains(&mut problem_model);
     validate_instantiation_conditions(&mut problem_model)?;
     Ok(problem_model)
 }
 
-/// Check mappings and permutation cycles whose values depend on givens.
+/// Check literal and generated mappings and cycles once any givens are known.
 fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
     use crate::ast::{
         AbstractLiteral, Expression,
-        eval::{validate_function_literal, validate_permutation_literal},
+        comprehension::ComprehensionKind,
+        eval::{checked_comprehension, validate_function_literal, validate_permutation_literal},
     };
     use uniplate::Biplate;
 
@@ -162,6 +162,14 @@ fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
         let mut result = Ok(());
         root.any_expression(|expr| {
             result = match expr {
+                Expression::Comprehension(_, comp)
+                    if matches!(
+                        comp.kind,
+                        ComprehensionKind::Permutation | ComprehensionKind::Function
+                    ) =>
+                {
+                    checked_comprehension(comp).map(|_| ())
+                }
                 Expression::AbstractLiteral(_, AbstractLiteral::Function(entries)) => {
                     validate_function_literal(entries)
                 }
@@ -184,6 +192,7 @@ pub fn validate_instantiation_conditions(model: &mut Model) -> anyhow::Result<()
             return Err(anyhow!("Missing enum definition for `{name}`"));
         }
     }
+    validate_instantiated_literals(model)?;
     for condition in model.take_instantiation_conditions() {
         crate::ast::eval::check_constant_operands(&condition)?;
         match eval_constant(&condition) {

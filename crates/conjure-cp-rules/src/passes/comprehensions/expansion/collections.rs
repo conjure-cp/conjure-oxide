@@ -1,0 +1,386 @@
+//! Consumers of collections whose size depends on a decision variable.
+use super::expand_guarded_entries;
+use conjure_cp::{
+    ast::{
+        AbstractLiteral, Domain, Expression as Expr, Metadata, Moo, Range, SymbolTable,
+        ac_operators::ACOperatorKind as Op, comprehension::ComprehensionKind as Kind,
+        eval::mapping_agreement,
+    },
+    essence_expr, into_matrix_expr,
+    rule_engine::{
+        ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
+    },
+};
+
+/// Each entry retains its guard until the consumer decides how to skip it.
+struct Entries {
+    kind: Kind,
+    items: Vec<[Expr; 2]>,
+    checks: Vec<Expr>,
+}
+
+/// Apply a list operator to the generated constraints or terms.
+fn fold(op: Op, terms: impl Iterator<Item = Expr>) -> Expr {
+    op.as_expression(into_matrix_expr![terms.collect::<Vec<_>>()])
+}
+
+/// Count active positions, including repeated values.
+fn count(guards: impl Iterator<Item = Expr>) -> Expr {
+    fold(Op::Sum, guards.map(|g| essence_expr!(toInt(&g))))
+}
+
+impl Entries {
+    /// Carry mapping agreement through projections of both generated and literal functions.
+    fn filtered(
+        source: &Expr,
+        symbols: &SymbolTable,
+        updated: &mut Option<SymbolTable>,
+        literal_graph: bool,
+    ) -> Option<Self> {
+        let (source, projection) = match source {
+            Expr::Defined(_, f) => (f.as_ref(), Some((0, None))),
+            Expr::Range(_, f) => (f.as_ref(), Some((1, None))),
+            Expr::PreImage(_, f, v) => (f.as_ref(), Some((0, Some(v)))),
+            Expr::ImageSet(_, f, k) => (f.as_ref(), Some((1, Some(k)))),
+            _ => (source, None),
+        };
+        if let Some((_, Some(target))) = projection
+            && !target.is_safe_resolving_lettings()
+        {
+            return None;
+        }
+        let mut xs = source.with_resolved(|e| match e {
+            Expr::Comprehension(_, c)
+                if !c.kind.is_matrix() && super::comprehension_has_non_quantified_guards(c) =>
+            {
+                let items =
+                    expand_guarded_entries(c, updated.get_or_insert_with(|| symbols.clone()))?;
+                Some(Self::new(c.kind, items))
+            }
+            Expr::AbstractLiteral(_, AbstractLiteral::Function(pairs))
+                if (literal_graph || projection.is_some())
+                    && conjure_cp::ast::eval_constant(e).is_none() =>
+            {
+                Some(Self::literal(
+                    Kind::Function,
+                    pairs
+                        .iter()
+                        .map(|(k, v)| AbstractLiteral::Tuple(vec![k.clone(), v.clone()]).into()),
+                ))
+            }
+            _ => None,
+        })??;
+        if xs.kind == Kind::Function {
+            let mappings = xs.mappings()?;
+            for (i, (guard, mapping)) in mappings.iter().enumerate() {
+                for (other_guard, other) in &mappings[..i] {
+                    if let Some(agree) = mapping_agreement(mapping, other) {
+                        xs.checks
+                            .push(essence_expr!(r"(&guard /\ &other_guard) -> &agree"));
+                    }
+                }
+            }
+            if let Some((field, filter)) = projection {
+                xs.kind = Kind::Set;
+                xs.items = mappings
+                    .into_iter()
+                    .map(|(g, (k, v))| {
+                        let (item, other) = if field == 0 { (k, v) } else { (v, k) };
+                        let guard = if let Some(target) = filter {
+                            essence_expr!(r"&g /\ (&other = &target)")
+                        } else {
+                            g
+                        };
+                        [guard, item]
+                    })
+                    .collect();
+            }
+        } else if projection.is_some() {
+            return None;
+        }
+        Some(xs)
+    }
+
+    /// An undefined selected value makes the collection undefined, even if
+    /// another value witnesses membership. Excluded entries are never required.
+    fn new(kind: Kind, items: Vec<[Expr; 2]>) -> Self {
+        let checks = items
+            .iter()
+            .filter(|[_, value]| !value.is_safe_resolving_lettings())
+            .map(|[guard, value]| essence_expr!(&guard -> (&value = &value)))
+            .collect();
+        Self {
+            kind,
+            items,
+            checks,
+        }
+    }
+
+    /// Once a fixed-size collection has expanded, every entry is present.
+    fn literal(kind: Kind, values: impl Iterator<Item = Expr>) -> Self {
+        Self::new(kind, values.map(|v| [true.into(), v]).collect())
+    }
+
+    /// Pass the collection's definedness to the enclosing expression.
+    fn protect(&self, result: Expr) -> Expr {
+        let checks = &self.checks;
+        if checks.is_empty() {
+            result
+        } else {
+            Expr::Bubble(
+                Metadata::new(),
+                Moo::new(result),
+                Moo::new(fold(Op::And, checks.iter().cloned())),
+            )
+        }
+    }
+
+    /// Include the first active copy of each set element or relation row.
+    fn present(&self, i: usize) -> Expr {
+        let [guard, value] = &self.items[i];
+        if !matches!(self.kind, Kind::Set | Kind::Relation | Kind::Function) {
+            return guard.clone();
+        }
+        fold(
+            Op::And,
+            std::iter::once(guard.clone()).chain(
+                self.items[..i]
+                    .iter()
+                    .map(|[g, v]| essence_expr!(&g -> (&v != &value))),
+            ),
+        )
+    }
+
+    /// Keep multiplicities when iterating over a multiset or sequence.
+    fn matches<'a>(&'a self, needle: &'a Expr) -> impl Iterator<Item = Expr> + 'a {
+        self.items
+            .iter()
+            .map(|[g, v]| essence_expr!(r"&g /\ (&v = &needle)"))
+    }
+
+    /// Positions in the filtered sequence are one-based prefix counts.
+    fn position(&self, i: usize) -> Expr {
+        count(self.items[..=i].iter().map(|[g, _]| g.clone()))
+    }
+
+    /// Describe a sequence, function or permutation by guarded key-image pairs.
+    fn mappings(&self) -> Option<Vec<(Expr, (Expr, Expr))>> {
+        let mut mappings = Vec::new();
+        for (i, [guard, value]) in self.items.iter().enumerate() {
+            match self.kind {
+                Kind::Sequence => mappings.push((guard.clone(), (self.position(i), value.clone()))),
+                Kind::Function => {
+                    let [k, v] = value.tuple_entries()?.try_into().ok()?;
+                    mappings.push((guard.clone(), (k, v)));
+                }
+                Kind::Permutation => {
+                    let cycle = value.tuple_entries()?;
+                    if cycle.len() > 1 {
+                        for (k, v) in cycle.iter().zip(cycle.iter().cycle().skip(1)) {
+                            mappings.push((guard.clone(), (k.clone(), v.clone())));
+                        }
+                    }
+                }
+                _ => return None,
+            }
+        }
+        Some(mappings)
+    }
+
+    /// Select the first active occurrence of a key. Index zero is undefined.
+    fn image(&self, key: &Expr) -> Option<Expr> {
+        let mappings = self.mappings()?;
+        let mut indices = Vec::new();
+        let mut values = Vec::new();
+        let mut matches = Vec::new();
+        for (i, (guard, (k, v))) in mappings.iter().enumerate() {
+            let mut selected = essence_expr!(r"&guard /\ (&key = &k)");
+            if self.kind == Kind::Function {
+                let previous = fold(Op::Or, matches.iter().cloned());
+                selected = essence_expr!(r"&selected /\ !&previous");
+            }
+            matches.push(selected.clone());
+            let pos: Expr = i32::try_from(i + 1).ok()?.into();
+            indices.push(essence_expr!(&pos * toInt(&selected)));
+            values.push(v.clone());
+        }
+        if self.kind == Kind::Permutation {
+            let found = fold(Op::Or, matches.into_iter());
+            let pos: Expr = i32::try_from(values.len() + 1).ok()?.into();
+            indices.push(essence_expr!(&pos * toInt(!&found)));
+            values.push(key.clone());
+        }
+        if values.is_empty() {
+            return None;
+        }
+        let index = fold(Op::Sum, indices.into_iter());
+        let axis = Domain::int(vec![Range::Bounded(1, i32::try_from(values.len()).ok()?)]);
+        let image = Expr::UnsafeIndex(
+            Metadata::new(),
+            Moo::new(into_matrix_expr![values;axis]),
+            vec![index],
+        );
+        Some(self.protect(image))
+    }
+
+    /// Permutation cardinality counts moved points. Singleton cycles contribute none.
+    fn cardinality(&self) -> Option<Expr> {
+        match self.kind {
+            Kind::Partition => None,
+            Kind::Permutation => Some(count(self.mappings()?.into_iter().map(|(g, _)| g))),
+            _ => Some(count((0..self.items.len()).map(|i| self.present(i)))),
+        }
+    }
+
+    /// Equal cardinality and inclusion suffice. Multisets must agree on each frequency.
+    fn equal(&self, other: &Expr) -> Option<Expr> {
+        let mut checks = Vec::new();
+        let size = self.cardinality()?;
+        match self.kind {
+            Kind::Sequence | Kind::Function | Kind::Permutation => {
+                let mappings = self.mappings()?;
+                for (g, (k, v)) in &mappings {
+                    let image = Expr::Image(
+                        Metadata::new(),
+                        Moo::new(other.clone()),
+                        Moo::new(k.clone()),
+                    );
+                    checks.push(essence_expr!(&g -> (&image = &v)));
+                }
+            }
+            Kind::Set | Kind::Relation | Kind::MSet => {
+                for [g, v] in &self.items {
+                    let required = if self.kind == Kind::MSet {
+                        let expected = count(self.matches(v));
+                        let actual = Expr::Freq(
+                            Metadata::new(),
+                            Moo::new(other.clone()),
+                            Moo::new(v.clone()),
+                        );
+                        essence_expr!(&actual = &expected)
+                    } else {
+                        Expr::In(
+                            Metadata::new(),
+                            Moo::new(v.clone()),
+                            Moo::new(other.clone()),
+                        )
+                    };
+                    checks.push(essence_expr!(&g -> &required));
+                }
+            }
+            _ => return None,
+        };
+        let actual = Expr::Card(Metadata::new(), Moo::new(other.clone()));
+        checks.push(essence_expr!(&actual = &size));
+        Some(fold(Op::And, checks.into_iter()))
+    }
+}
+
+/// Keep the guard with each generated value, even under reification.
+/// `preImage(function(k --> v),y) ~~> {k | v = y}` when the mapping is defined.
+/// `x in {f(i) | i : D, g(i)} ~~> or([g(i) /\ x = f(i) | i : D])`.
+/// `freq(mset(i | i : D, g(i)), x) ~~> sum([toInt(g(i) /\ x = i) | i : D])`.
+#[register_rule("Minion", 8901, [In, Freq, Card, Image, Eq, Neq, Sum, Product, And, Or])]
+fn consume_filtered_collection(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
+    let mut updated = None;
+    let mut entries = |source: &Expr| {
+        Entries::filtered(
+            source,
+            symbols,
+            &mut updated,
+            matches!(expr, Expr::In(..) | Expr::Card(..)),
+        )
+        .ok_or(RuleNotApplicable)
+    };
+    let result = match expr {
+        Expr::In(_, v, c) => {
+            let xs = entries(c)?;
+            if !matches!(
+                xs.kind,
+                Kind::Set | Kind::MSet | Kind::Relation | Kind::Function
+            ) {
+                return Err(RuleNotApplicable);
+            }
+            xs.protect(fold(Op::Or, xs.matches(v)))
+        }
+        Expr::Freq(_, c, v) => {
+            let xs = entries(c)?;
+            xs.protect(count(xs.matches(v)))
+        }
+        Expr::Card(_, c) => {
+            if let Expr::AbstractLiteral(_, AbstractLiteral::Sequence(values)) = c.as_ref()
+                && c.is_safe_resolving_lettings()
+            {
+                return Ok(RuleEffect::pure(
+                    i32::try_from(values.len())
+                        .map_err(|_| RuleNotApplicable)?
+                        .into(),
+                ));
+            }
+
+            let xs = match c.as_ref() {
+                Expr::AbstractLiteral(_, AbstractLiteral::Relation(rows)) => Entries::literal(
+                    Kind::Relation,
+                    rows.iter()
+                        .map(|row| AbstractLiteral::Tuple(row.clone()).into()),
+                ),
+                _ => entries(c)?,
+            };
+            xs.protect(xs.cardinality().ok_or(RuleNotApplicable)?)
+        }
+        Expr::Image(_, c, key) => entries(c)?.image(key).ok_or(RuleNotApplicable)?,
+        Expr::Eq(_, a, b) | Expr::Neq(_, a, b) => {
+            let (mut xs, other) = if let Ok(xs) = entries(a) {
+                (xs, b)
+            } else {
+                (entries(b)?, a)
+            };
+            // Use the actual parts. A nested generator's domain may refer
+            // to an outer binding that is only known during expansion.
+            let parts;
+            let other = if xs.kind == Kind::Partition {
+                xs.kind = Kind::Set;
+                parts = Expr::Parts(Metadata::new(), other.clone());
+                &parts
+            } else {
+                other.as_ref()
+            };
+            let equal = xs.equal(other).ok_or(RuleNotApplicable)?;
+            xs.protect(if matches!(expr, Expr::Neq(..)) {
+                Expr::Not(Metadata::new(), Moo::new(equal))
+            } else {
+                equal
+            })
+        }
+        Expr::Sum(_, c) | Expr::Product(_, c) | Expr::And(_, c) | Expr::Or(_, c) => {
+            let op = expr.to_ac_operator_kind().ok_or(RuleNotApplicable)?;
+            let xs = match c.as_ref() {
+                Expr::AbstractLiteral(_, AbstractLiteral::Set(items)) => {
+                    Entries::literal(Kind::Set, items.iter().cloned())
+                }
+                Expr::AbstractLiteral(_, AbstractLiteral::MSet(items)) => {
+                    Entries::literal(Kind::MSet, items.iter().cloned())
+                }
+                Expr::AbstractLiteral(_, AbstractLiteral::Sequence(items)) => {
+                    Entries::literal(Kind::Sequence, items.iter().cloned())
+                }
+                _ => entries(c)?,
+            };
+            if !matches!(xs.kind, Kind::Set | Kind::MSet | Kind::Sequence) {
+                return Err(RuleNotApplicable);
+            }
+            fold(
+                op,
+                xs.items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, [_, v])| op.make_skip_operation(xs.present(i), v.clone())),
+            )
+        }
+        _ => return Err(RuleNotApplicable),
+    };
+    Ok(match updated {
+        Some(symbols) => RuleEffect::with_symbols(result, symbols),
+        None => RuleEffect::pure(result),
+    })
+}

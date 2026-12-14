@@ -15,6 +15,9 @@ fn union_set(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Comprehension(_, comp) = expr else {
         return Err(RuleNotApplicable);
     };
+    if !comp.kind.is_matrix() {
+        return Err(RuleNotApplicable);
+    }
     let (_, gen_decl, (a, b)) = comp
         .matching_generators(|source| match source {
             Expr::Union(_, a, b)

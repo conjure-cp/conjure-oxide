@@ -572,6 +572,8 @@ pub(super) fn concretise_resolved_reference_atoms(expr: Expression) -> Expressio
     })
 }
 
+/// Lift solver auxiliaries only. A temporarily bound generator is still local
+/// even when a tuple pattern gave it a machine-generated name.
 pub(super) fn lift_machine_references_into_parent_scope(
     expr: Expression,
     child_symtab: &SymbolTable,
@@ -580,10 +582,9 @@ pub(super) fn lift_machine_references_into_parent_scope(
     let mut machine_name_translations: HashMap<ObjId, DeclarationPtr> = HashMap::new();
 
     for (name, decl) in child_symtab.iter_local() {
-        // Do not add quantified declarations for quantified vars to the parent symbol table.
         if matches!(
             &decl.kind() as &DeclarationKind,
-            DeclarationKind::Quantified(_)
+            DeclarationKind::Quantified(_) | DeclarationKind::TemporaryValueLetting(_)
         ) {
             continue;
         }

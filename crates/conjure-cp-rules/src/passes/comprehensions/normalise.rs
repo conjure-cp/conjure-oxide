@@ -34,6 +34,7 @@ fn merge_nested_ac_comprehensions(expr: &Expr, _: &SymbolTable) -> ApplicationRe
     Ok(RuleEffect::pure(new_expr))
 }
 
+/// Combine compatible levels without changing intermediate collection semantics.
 fn merge_nested_ac_comprehensions_impl(expr: &Expr) -> Option<Expr> {
     let ac_operator_kind = expr.to_ac_operator_kind()?;
 
@@ -50,6 +51,9 @@ fn merge_nested_ac_comprehensions_impl(expr: &Expr) -> Option<Expr> {
         _ => return None,
     };
 
+    if !outer_comprehension.kind.is_matrix() {
+        return None;
+    }
     let parent_scope = outer_comprehension.symbols().parent().clone()?;
 
     let mut merged_levels = vec![outer_comprehension.clone()];
@@ -106,6 +110,7 @@ fn merge_nested_ac_comprehensions_impl(expr: &Expr) -> Option<Expr> {
     Some(wrapped)
 }
 
+/// Find a nested matrix consumed by the same aggregate.
 fn extract_inner_comprehension(
     ac_operator_kind: ACOperatorKind,
     expr: &Expr,
@@ -118,20 +123,7 @@ fn extract_inner_comprehension(
         _ => return None,
     };
 
-    as_single_comprehension(wrapped)
-}
-
-fn as_single_comprehension(expr: &Expr) -> Option<Comprehension> {
-    if let Expr::Comprehension(_, comprehension) = expr {
-        return Some(comprehension.as_ref().clone());
-    }
-
-    let exprs = expr.clone().into_list()?;
-    let [Expr::Comprehension(_, comprehension)] = exprs.as_slice() else {
-        return None;
-    };
-
-    Some(comprehension.as_ref().clone())
+    super::expansion::as_single_comprehension(wrapped)
 }
 
 fn merge_symbols(parent_scope: SymbolTablePtr, levels: &[Comprehension]) -> SymbolTablePtr {

@@ -134,6 +134,44 @@ fn catch_undefined_roundtrips() {
     pipeline.parse(&printed).unwrap();
 }
 
+/// Each constructor survives printing and parsing, including unary rows.
+#[test]
+fn collection_comprehensions_roundtrip() {
+    let pipeline = Pipeline::new(Config::default()).unwrap();
+    for value in [
+        "[i | i : int(1..2)]",
+        "{i | i : int(1..2)}",
+        "mset(i | i <- [1,1,2])",
+        "sequence(i | i <- [2,1,2])",
+        "function((i,i+1) | i : int(1..2))",
+        "function(p | p <- [(1,2),(2,3)])",
+        "relation((i) | i : int(1..2))",
+        "relation((i,i+1) | i : int(1..2))",
+        "partition({i} | i : int(1..2))",
+        "permutation((i,i+1) | i : int(1,3))",
+    ] {
+        let source = format!("letting xs be {value}");
+        let printed = pipeline.parse(&source).unwrap().to_string();
+        assert_eq!(pipeline.parse(&printed).unwrap().to_string(), printed);
+    }
+}
+
+/// The constructor determines the shape expected for each generated value.
+#[test]
+fn collection_comprehensions_check_return_values() {
+    let pipeline = Pipeline::new(Config::default()).unwrap();
+    for (constructor, message) in [
+        ("function(i", "pair"),
+        ("relation(i", "tuple"),
+        ("partition(i", "set for each part"),
+        ("permutation((i,true)", "same type"),
+    ] {
+        let source = format!("letting xs be {constructor} | i : int(1..2))");
+        let error = pipeline.parse(&source).expect_err("invalid return value");
+        assert!(error.to_string().contains(message), "{error}");
+    }
+}
+
 /// Counts are non-negative integers indexed by the type of the input elements.
 #[test]
 fn occurrence_constraints_take_functions() {

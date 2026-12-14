@@ -148,6 +148,12 @@ fn expand_nested_comprehensions(
     // -- `forAll blockLeft : int(1..exposedBlock-1)` inside `exists exposedBlock : ...`. Expanding
     // inside out would reach `blockLeft` while `exposedBlock` is still unbound.
     if let Expression::Comprehension(_, comprehension) = &expr {
+        // A filtered collection needs its consumer to interpret the guards.
+        if !comprehension.kind.is_matrix()
+            && super::comprehension_has_non_quantified_guards(comprehension)
+        {
+            return Ok(expr);
+        }
         // Expression generators are lowered by the collection rules.
         if comprehension.qualifiers.iter().any(|qualifier| {
             matches!(

@@ -66,7 +66,7 @@ fn is_semantically_safe(expr: &Expr) -> bool {
             return false;
         }
 
-        if expr.has_function_literal_guard() {
+        if expr.has_collection_literal_guard() {
             return false;
         }
 
@@ -304,6 +304,15 @@ fn simplify_comparison_with_literal(
         return None;
     }
 
+    // A partition comprehension can omit potential participants. A partition
+    // domain requires a cover of the whole inferred universe.
+    if matches!(
+        lit,
+        Lit::AbstractLiteral(crate::ast::AbstractLiteral::Partition(_))
+    ) && expr.with_resolved(|e| matches!(e, Expr::Comprehension(..))) == Some(true)
+    {
+        return None;
+    }
     let expr_domain = resolved_ground_domain_of_for_partial_eval(expr)?;
 
     // An empty domain represents an undefined value. Under relational semantics the closest

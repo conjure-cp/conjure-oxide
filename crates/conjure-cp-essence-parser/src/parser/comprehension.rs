@@ -6,7 +6,7 @@ use crate::parser::ParseContext;
 use crate::parser::domain::parse_domain;
 use crate::util::{TypecheckingContext, named_children};
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
-use conjure_cp_core::ast::comprehension::ComprehensionBuilder;
+use conjure_cp_core::ast::comprehension::{ComprehensionBuilder, ComprehensionKind};
 use conjure_cp_core::ast::serde::HasId as _;
 use conjure_cp_core::ast::{
     Atom, DeclarationPtr, DomainPtr, Expression, Literal, Metadata, Moo, Name, Reference,
@@ -312,13 +312,23 @@ pub(super) fn substitute_lettings(
     })
 }
 
-/// Parse a matrix or function comprehension in its generator scope.
+/// Parse a collection comprehension in its generator scope.
 pub fn parse_comprehension(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<Expression>, FatalParseError> {
-    // If we're in a set context, add error and return early since comprehensions don't produce sets
-    if ctx.typechecking_context == crate::util::TypecheckingContext::Set {
+    let kind = match node.child(0).map(|n| n.kind()) {
+        Some("[") => ComprehensionKind::Matrix,
+        Some("sequence") => ComprehensionKind::Sequence,
+        Some("{") => ComprehensionKind::Set,
+        Some("mset") => ComprehensionKind::MSet,
+        Some("function") => ComprehensionKind::Function,
+        Some("relation") => ComprehensionKind::Relation,
+        Some("partition") => ComprehensionKind::Partition,
+        Some("permutation") => ComprehensionKind::Permutation,
+        _ => unreachable!("grammar restricts collection constructors"),
+    };
+    if ctx.typechecking_context == TypecheckingContext::Set && kind != ComprehensionKind::Set {
         ctx.record_error(crate::errors::RecoverableParseError::new(
             format!(
                 "Type error: {}\n\tExpected: set\n\tGot: comprehension",
@@ -374,7 +384,9 @@ pub fn parse_comprehension(
             | "bool_expr"
             | "comparison_expr"
             | "atom"
-            | "function_literal_pair" => {
+            | "function_literal_pair"
+            | "relation_literal_tuple"
+            | "permutation_literal_cycle" => {
                 // Store the return expression node to parse later
                 return_expr_node = Some(child);
             }
@@ -432,8 +444,7 @@ pub fn parse_comprehension(
     let mut return_ctx = bindings.context(ctx);
     return_ctx.typechecking_context = saved_inner_ctx;
     return_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-    let is_function = return_expr_node.kind() == "function_literal_pair";
-    let return_expr = if is_function {
+    let return_expr = if return_expr_node.kind() == "function_literal_pair" {
         let Some(key) = field!(recover, return_ctx, return_expr_node, "key") else {
             return Ok(None);
         };
@@ -447,6 +458,18 @@ pub fn parse_comprehension(
             return Ok(None);
         };
         conjure_cp_core::ast::AbstractLiteral::Tuple(vec![key, image]).into()
+    } else if matches!(
+        return_expr_node.kind(),
+        "relation_literal_tuple" | "permutation_literal_cycle"
+    ) {
+        let mut fields = Vec::new();
+        for node in named_children(&return_expr_node) {
+            let Some(field) = parse_expression(&mut return_ctx, node)? else {
+                return Ok(None);
+            };
+            fields.push(field);
+        }
+        conjure_cp_core::ast::AbstractLiteral::Tuple(fields).into()
     } else {
         let Some(value) = parse_expression(&mut return_ctx, return_expr_node)? else {
             return Ok(None);
@@ -455,7 +478,22 @@ pub fn parse_comprehension(
     };
     let mut comprehension =
         builder.with_return_value(substitute_lettings(return_expr, &bindings.lettings));
-    comprehension.is_function = is_function;
+    comprehension.kind = kind;
+    if matches!(
+        kind,
+        ComprehensionKind::Function
+            | ComprehensionKind::Relation
+            | ComprehensionKind::Partition
+            | ComprehensionKind::Permutation
+    ) && let Some(ty) = comprehension.return_expression.try_return_type()
+        && let Err(message) = kind.result_type(ty)
+    {
+        ctx.record_error(RecoverableParseError::new(
+            message.to_owned(),
+            Some(return_expr_node.range()),
+        ));
+        return Ok(None);
+    }
 
     Ok(Some(Expression::Comprehension(
         Metadata::new(),
