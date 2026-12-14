@@ -4,7 +4,7 @@
 
 A **Domain** is the discrete and finite set of values that a variable or expression can take.
 
-For information on domains, please see the [Essence Reference](/reference/domains/domains.md).
+For information on domains, please see the [Essence Reference](../../../reference/domains/domains.md).
 
 A **Type** is a more general description about some collection.
 

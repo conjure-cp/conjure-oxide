@@ -5,7 +5,7 @@ Given statements assign values to identifiers from a parameter file. This allows
 ```essence
 $ in problem specification
 given x: int
-given y: new type enum
+given y new type enum
 
 $ in parameter file
 letting x be 5
@@ -21,6 +21,6 @@ The domain of a parameter can be finite or infinite.
 
 ```bnf
 <GivenStatement> ::= "given" list(<GivenVariableDeclaration>)
-<GivenVariableDeclaration> ::= list(<Identifier>) ":" (<Domain>
-                                                     | "new type enum")
+<GivenVariableDeclaration> ::= list(<Identifier>) (":" <Domain>
+                                                 | "new type enum")
 ```

@@ -66,7 +66,7 @@ To aid readability, lettings can also be defined within the scope of comprehensi
 letting M be [5, 10, 32, -9]
 
 $ returns a list containing i + M[i] for all i in domain I.
-letting g be [x + y | i : int(0..3), letting x be i, letting y be M[i] ]
+letting g be [x + y | i : int(1..4), letting x be i, letting y be M[i] ]
 $ g = [5, 11, 34, -6]
 ```
 

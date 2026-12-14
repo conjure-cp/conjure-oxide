@@ -5,7 +5,7 @@
 
 ## What Are Variants
 
-Please see the [Essence Reference](/reference/domains/variants.md).
+Please see the [Essence Reference](../../../reference/domains/variants.md).
 
 Variants are defined for both `GroundDomain` and `UnresolvedDomain`, and stored as `Variant(Vec<FieldEntry>)`.
 

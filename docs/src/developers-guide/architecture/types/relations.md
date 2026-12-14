@@ -5,7 +5,7 @@
 
 ## What Are Relations
 
-Please see the [Essence Reference](/reference/domains/relations.md).
+Please see the [Essence Reference](../../../reference/domains/relations.md).
 
 Relations are defined for both `GroundDomain` and `UnresolvedDomain` as `Relation(RelAttr, Vec<GroundDomain>)`.
 

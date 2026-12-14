@@ -61,8 +61,8 @@ TODO binary and categorisation
 | -------------- | ------ | ------------------------------------------------------------------------------------- |
 | `transitive`   | `bool` | If `a ~ b` and `b ~ c`, then `a ~ c`.                                                 |
 | `euclidean`    | `bool` | If `a ~ b` and `a ~ c`, then `b ~ c`.                                                 |
-| `total`        | `bool` | For every pair `a` and `b`, `a ~ b` and `b ~ a`.                                      |
-| `connex`       | `bool` | All elements in either domain are related (TODO).                                     |
+| `total`        | `bool` | For every pair `a` and `b`, `a ~ b` or `b ~ a`.                                       |
+| `connex`       | `bool` | For every pair `a` and `b` where `a != b`, `a ~ b` or `b ~ a`.                        |
 | `serial`       | `bool` | Every element of the first domain must be related to an element of the second domain. |
 | `equivalence`  | `bool` | Equivalent to `reflexive, symmetric`.                                                 |
 | `partialOrder` | `bool` | Equivalent to `reflective, antiSymmetric`.                                            |

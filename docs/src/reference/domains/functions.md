@@ -72,7 +72,7 @@ find b: int(1..10) such that b = myFunc(3)
 > Returns the application of function `f` to value `x` (i.e. `apply(f, x) = f(x)`).
 >
 > ```essence
-> given isOdd function: int --> bool
+> letting isOdd be function (1 --> true, 2 --> false, 3 --> true, 4 --> false)
 > letting a be image(isOdd, 3)
 > $ a = true
 > ```
@@ -83,14 +83,13 @@ find b: int(1..10) such that b = myFunc(3)
 > imageSet(f: function T --> V, x: T): set of V
 > ```
 >
-> Applies function `f` to value `x`, returning the set of codomain values (i.e. set of possible output values of `f(x)`).
->
-> Returns the empty set if `f(x)` is not defined.
+> Applies function `f` to value `x`, returning `{f(x)}` if `f(x)` is defined, or `{}` otherwise.
 >
 > ```essence
-> given sqrt: function int --> int
-> letting a be imageSet(sqrt, 4)
-> $ a = {2, -2}
+> letting myFunc be function(1 --> 2)
+> letting a be imageSet(sqrt, 1)
+> letting b be imageSet(sqrt, 3)
+> $ a = {2}, b = {}
 > ```
 
 ### `preImage`

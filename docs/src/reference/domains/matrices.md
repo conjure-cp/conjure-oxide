@@ -43,7 +43,7 @@ letting x be [0, 1]             $ 1D matrix / list
 letting y be [[1, 2], [3, 4]]   $ 2D matrix
 ```
 
-Matrices defined without an explicit index domain will default to `int` for 1D matrices of length `n`, `int(1..m), int(1..n)` for 2D matrices of size `m x n`, etc.
+Matrices defined without an explicit index domain will default to `int(1..n)` for 1D matrices of length `n`, `int(1..m), int(1..n)` for 2D matrices of size `m x n` (where `m` is the dimension of the outer-most list), etc.
 
 Alternatively, define the index domain as follows:
 
@@ -67,7 +67,7 @@ letting y be [[1, 2; int(1..2)], [3, 4; int(1..2)]; int(1..2)]
 > ```essence
 > letting x be [[1, 2], [3, 4]]
 > letting a be flatten(x)
-> a = [1, 2, 3, 4]
+> $ a = [1, 2, 3, 4]
 > ```
 >
 > _A depth-bounded version is also available:_
@@ -83,9 +83,9 @@ letting y be [[1, 2; int(1..2)], [3, 4; int(1..2)]; int(1..2)]
 > Note that `flatten(0,M) = M`.
 >
 > ```essence
-> letting x be [[[1, 2], [3, 4]], [[1, 2], [3, 4]]]
+> letting x be [[[1, 2], [3, 4]], [[5, 6], [7, 8]]]
 > letting a be flatten(1, x)
-> a = [[1, 2, 3, 4], [5, 6, 7, 8]]
+> $ a = [[1, 2], [3, 4], [5, 6], [7, 8]]
 > ```
 
 ## BNF

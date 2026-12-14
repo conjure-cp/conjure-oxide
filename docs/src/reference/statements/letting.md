@@ -1,6 +1,6 @@
 # Letting Statements
 
-Letting statements assign a value or domain to an [identifier](/docs/src/reference/identifiers.md).
+Letting statements assign a value or domain to an [identifier](../identifiers.md).
 
 ## Value Declaration
 

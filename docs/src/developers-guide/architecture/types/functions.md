@@ -5,7 +5,7 @@
 
 ## What Are Functions
 
-Please see the [Essence Reference](/reference/domains/functions.md).
+Please see the [Essence Reference](../../../reference/domains/functions.md).
 
 Functions have attributes and two domains for the domain and codomain of its results. They are defined for both `GroundDomain` and `UnresolvedDomain` as `Function(FuncAttr, Moo<GroundDomain>, Moo<GroundDomain>)`.
 

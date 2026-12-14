@@ -21,10 +21,10 @@ Essence ignores whitespace when parsing. This means several statements may be pl
 
 ```essence
 given
-  a be int(0..5),
-  b be int(3..)
+  a: int(0..5),
+  b: int(3..)
 
-find c: bool such that c = isEven(a * b)
+find c: bool such that c = ((a * b) % 2 = 0)
 ```
 
 ## Comments

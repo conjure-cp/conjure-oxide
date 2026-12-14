@@ -36,7 +36,7 @@ letting b be South
 >
 > ```essence
 > letting E be new type enum {First, Second, Third}
-> find a such that a = pred(Second)
+> find a: E such that a = pred(Second)
 > $ a = First
 > ```
 
@@ -50,6 +50,6 @@ letting b be South
 >
 > ```essence
 > letting E be new type enum {First, Second, Third}
-> find a such that a = succ(Second)
+> find a: E such that a = succ(Second)
 > $ a = Third
 > ```

@@ -2,7 +2,7 @@
 
 ## What Are Multisets
 
-Please see the [Essence Reference](/reference/domains/multisets.md).
+Please see the [Essence Reference](../../../reference/domains/multisets.md).
 
 A multiset can be defined for both `GroundDomain` and `UnresolvedDomain`.
 

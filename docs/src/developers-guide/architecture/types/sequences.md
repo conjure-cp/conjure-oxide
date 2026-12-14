@@ -5,7 +5,7 @@
 
 ## What Are Sequences
 
-Please see the [Essence Reference](/reference/domains/sequences.md).
+Please see the [Essence Reference](../../../reference/domains/sequences.md).
 
 A sequence is a datatype for storing a series of values, where values can occur multiple times and ordering is preserved.
 

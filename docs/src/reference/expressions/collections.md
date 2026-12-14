@@ -11,11 +11,11 @@
 
 Matrices, tuples, records and variants support indexing.
 
-Indexing starts at zero, i.e. `a[0]` is the first element of some collection `a`.
+For tuples, indexing starts at 1. For matrices this depends on the index domain; by default this also starts at 1.
 
 ```essence
 letting a be (4, true, [1, 2], false)
-letting b be a[1]
+letting b be a[2]
 $ b = true
 ```
 

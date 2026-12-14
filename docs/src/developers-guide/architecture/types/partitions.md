@@ -2,7 +2,7 @@
 
 ## What are Partitions
 
-Please see the [Essence Reference](/reference/domains/partitions.md).
+Please see the [Essence Reference](../../../reference/domains/partitions.md).
 
 For a good example of a partition in use, see the [Social Golfers](https://www.csplib.org/Problems/prob010/models/SocialGolfersProblem.essence.html) problem (CSPLib.org, problem #10).
 

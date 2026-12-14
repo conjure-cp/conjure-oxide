@@ -20,12 +20,15 @@ Defining a variant literal involves specifying its active field.
 letting a be variant { second = 5 }
 ```
 
-However, note that this type has no non-active variants, unless they are specified by a domain annotation:
-
-```essence
-letting A be domain variant { first: bool, second: int(0..10), third: set of int }
-letting a: A be variant { second = 5 }
-```
+<!--
+> [!NOTE]
+> Variant literals has no non-active fields, unless they are specified by a domain annotation.
+>
+> ```essence
+> letting A be domain variant { first: bool, second: int(0..10), third: set of int }
+> letting a be variant { second = 5 }
+> ```
+-->
 
 ## Operators
 
