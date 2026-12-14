@@ -1,0 +1,13 @@
+find x : int(0..1)
+find n : int(0..2)
+find exact, lower, upper : bool
+find equal, enough, within : bool
+letting dynamic be function(x --> i | i : int(0..1), i < n)
+letting counts be function(i --> 1-i | i : int(0..1), i < n)
+such that
+    equal = globalCardinality([x], dynamic),
+    enough = atLeast([x], dynamic),
+    within = atMost([x], dynamic),
+    exact = globalCardinality([x], counts),
+    lower = atLeast([x], counts),
+    upper = atMost([x], counts)
