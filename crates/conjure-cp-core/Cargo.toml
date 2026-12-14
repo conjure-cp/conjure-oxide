@@ -14,7 +14,9 @@ extra-rule-checks = []
 [dependencies]
 conjure-cp-enum-compatibility-macro = { path = "../conjure-cp-enum-compatibility-macro" }
 conjure-cp-rule-macros = { path = "../conjure-cp-rule-macros" }
-minion-sys = { git = "https://github.com/minion/minion.git", rev = "a3e3d6706523b2e4f02a8339c5336b645dbce262" }
+# Minion subtracts the lower bound when computing discrete storage offsets.
+# Even a two-value domain starting at i32::MIN needs a wider offset.
+minion-sys = { git = "https://github.com/minion/minion.git", rev = "a3e3d6706523b2e4f02a8339c5336b645dbce262", features = ["domains64"] }
 
 anyhow = { workspace = true }
 bimap = { workspace = true }
