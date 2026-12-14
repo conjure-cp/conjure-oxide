@@ -57,7 +57,12 @@ fn maps(f: &Moo<Expr>, key: &Moo<Expr>, value: &Moo<Expr>) -> Expr {
 fn function_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     crate::passes::comprehensions::membership::lower_guarded_membership_generator(
         expr,
-        |source| matches!(source.try_return_type(), Some(ReturnType::Function(..))),
+        // The constant expander visits known mappings in key order without enumerating
+        // the Cartesian product of the key and image domains.
+        |source| {
+            matches!(source.try_return_type(), Some(ReturnType::Function(..)))
+                && eval_constant(source).is_none()
+        },
         graph_guard,
     )
 }
@@ -66,9 +71,6 @@ fn function_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 fn graph_guard(source: &Expr) -> Option<Expr> {
     use conjure_cp::ast::eval::{function_literal_guards, function_mappings};
 
-    if eval_constant(source).is_some() {
-        return None;
-    }
     let pairs = function_mappings(source)?;
     let mut checks = function_literal_guards(&pairs).collect::<Vec<_>>();
     for (key, value) in &pairs {
