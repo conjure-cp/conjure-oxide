@@ -49,6 +49,53 @@ fn maps(f: &Moo<Expr>, key: &Moo<Expr>, value: &Moo<Expr>) -> Expr {
     )
 }
 
+/// Iterate over the graph of a function through the same membership test as a set.
+/// `[e | p <- f] ~~> [e | p : (K,V), p in f]`.
+/// For a partial expression `f(i)`, require a valid graph at every reachable `i`.
+/// `[e | i : D, g, p <- f(i)] ~~> {[e | i : D, g, p : (K,V), p in f(i)] @ and([valid(f(i)) | i : D, g])}`.
+#[register_rule("Minion", 8600, [Comprehension])]
+fn function_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    crate::passes::comprehensions::membership::lower_guarded_membership_generator(
+        expr,
+        // The constant expander visits known mappings in key order without enumerating
+        // the Cartesian product of the key and image domains.
+        |source| {
+            matches!(source.try_return_type(), Some(ReturnType::Function(..)))
+                && eval_constant(source).is_none()
+        },
+        graph_guard,
+    )
+}
+
+/// A function literal must have defined entries and equal images for coincident keys.
+fn graph_guard(source: &Expr) -> Option<Expr> {
+    use conjure_cp::ast::eval::{function_literal_guards, function_mappings};
+
+    let pairs = function_mappings(source)?;
+    let mut checks = function_literal_guards(&pairs).collect::<Vec<_>>();
+    for (key, value) in &pairs {
+        for entry in [key, value] {
+            if !entry.is_safe_resolving_lettings() {
+                checks.push(essence_expr!(&entry = &entry));
+            }
+        }
+    }
+    (!checks.is_empty()).then(|| Expr::And(Metadata::new(), Moo::new(into_matrix_expr![checks])))
+}
+
+/// Project a candidate mapping onto its key and image.
+fn contains_mapping(f: &Moo<Expr>, member: &Moo<Expr>) -> Expr {
+    let field = |i| {
+        Moo::new(Expr::SafeIndex(
+            Metadata::new(),
+            member.clone(),
+            vec![Expr::from(i)],
+        ))
+    };
+    maps(f, &field(1), &field(2))
+}
+
+/// `(x,y) in f ~~> x in defined(f) /\ f(x) = y`.
 /// `y in imageSet(f,x) ~~> x in defined(f) /\ f(x) = y`.
 /// `x in preImage(f,y) ~~> y in imageSet(f,x)`.
 /// `x in defined(restrict(f,D)) ~~> x in defined(f) /\ x in D`.
@@ -76,18 +123,12 @@ fn graph_membership(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
                 Some(ReturnType::Relation(_)) => {
                     Expr::In(Metadata::new(), member.clone(), f.clone())
                 }
-                Some(ReturnType::Function(..)) => {
-                    let field = |i| {
-                        Moo::new(Expr::SafeIndex(
-                            Metadata::new(),
-                            member.clone(),
-                            vec![Expr::from(i)],
-                        ))
-                    };
-                    maps(f, &field(1), &field(2))
-                }
+                Some(ReturnType::Function(..)) => contains_mapping(f, member),
                 _ => return Err(RuleNotApplicable),
             }
+        }
+        _ if matches!(source.try_return_type(), Some(ReturnType::Function(..))) => {
+            contains_mapping(source, member)
         }
         _ => return Err(RuleNotApplicable),
     };

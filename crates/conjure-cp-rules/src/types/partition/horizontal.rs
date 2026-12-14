@@ -16,26 +16,82 @@ use conjure_cp::ast::{
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
+use conjure_cp::{essence_expr, into_matrix_expr};
 use uniplate::{Biplate, Uniplate};
 
 fn is_partition(e: &Expr) -> bool {
     matches!(e.return_type(), ReturnType::Partition(_))
 }
 
+/// Look through lettings before projecting a partition with decision-valued parts.
+fn literal_parts(p: &Expr) -> Option<Vec<Vec<Expr>>> {
+    p.with_resolved(|value| match value {
+        Expr::AbstractLiteral(_, AbstractLiteral::Partition(parts)) => Some(parts.clone()),
+        _ => None,
+    })?
+}
+
+/// Two parts must be identical or disjoint. Repeated parts count only once.
+fn parts_guard(parts: &[Vec<Expr>]) -> Option<Expr> {
+    // Two singletons either coincide or have no element in common.
+    if parts.iter().all(|part| part.len() == 1) {
+        return None;
+    }
+    let set = |part: &[Expr]| Expr::from(AbstractLiteral::Set(part.to_vec()));
+    let mut checks = Vec::new();
+    for (i, a) in parts.iter().enumerate() {
+        for b in &parts[..i] {
+            if a.len() == 1 && b.len() == 1 {
+                continue;
+            }
+            let left = set(a);
+            let right = set(b);
+            let mut distinct = Vec::new();
+            for x in a {
+                for y in b {
+                    distinct.push(essence_expr!(&x != &y));
+                }
+            }
+            let disjoint = ACOperatorKind::And.as_expression(into_matrix_expr![distinct]);
+            checks.push(essence_expr!(r"(&left = &right) \/ &disjoint"));
+        }
+    }
+    (!checks.is_empty()).then(|| Expr::And(Metadata::new(), Moo::new(into_matrix_expr![checks])))
+}
+
+/// Guard the projection before an enclosing predicate or default sees it.
+fn project_parts(parts: &[Vec<Expr>], value: Expr) -> Expr {
+    match parts_guard(parts) {
+        Some(valid) => Expr::Bubble(Metadata::new(), Moo::new(value), Moo::new(valid)),
+        None => value,
+    }
+}
+
 /// The parts of a partition literal are the sets written inside it.
+/// `parts(partition(a,b)) ~~> {{a,b} @ a = b \/ disjoint(a,b)}`.
 #[register_rule("Base", 8800, [Parts])]
 fn parts_of_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Parts(_, partition) = expr else {
         return Err(RuleNotApplicable);
     };
+    if let Some(parts) = literal_parts(partition) {
+        let sets = parts
+            .iter()
+            .map(|p| AbstractLiteral::Set(p.clone()).into())
+            .collect();
+        return Ok(RuleEffect::pure(project_parts(
+            &parts,
+            AbstractLiteral::Set(sets).into(),
+        )));
+    }
     let result: Expr = match partition.as_ref() {
-        Expr::AbstractLiteral(_, AbstractLiteral::Partition(parts)) => AbstractLiteral::Set(
-            parts
-                .iter()
-                .map(|part| AbstractLiteral::Set(part.clone()).into())
-                .collect(),
-        )
-        .into(),
+        Expr::Comprehension(_, c)
+            if c.kind == conjure_cp::ast::comprehension::ComprehensionKind::Partition =>
+        {
+            let mut sets = c.as_ref().clone();
+            sets.kind = conjure_cp::ast::comprehension::ComprehensionKind::Set;
+            Expr::Comprehension(Metadata::new(), Moo::new(sets))
+        }
         Expr::Atomic(
             _,
             Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Partition(parts))),

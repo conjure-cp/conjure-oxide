@@ -1,5 +1,8 @@
 #![allow(clippy::arc_with_non_send_sync)]
 
+mod collection;
+pub use collection::ComprehensionKind;
+
 use std::{collections::BTreeSet, fmt::Display};
 
 use crate::bug_assert;
@@ -11,8 +14,7 @@ use serde_with::serde_as;
 use uniplate::{Biplate, Uniplate};
 
 use super::{
-    DeclarationPtr, Domain, DomainPtr, Expression, Model, Name, Range, SymbolTable, SymbolTablePtr,
-    Typeable,
+    DeclarationPtr, DomainPtr, Expression, Model, Name, SymbolTable, SymbolTablePtr, Typeable,
     ac_operators::ACOperatorKind,
     categories::{Category, CategoryOf},
     serde::{AsId, PtrAsInner},
@@ -32,6 +34,11 @@ pub enum ComprehensionQualifier {
         #[serde_as(as = "AsId")]
         ptr: DeclarationPtr,
     },
+    /// A value in scope for subsequent qualifiers and the result, never a search variable.
+    Letting {
+        #[serde_as(as = "AsId")]
+        ptr: DeclarationPtr,
+    },
     Condition(Expression),
 }
 
@@ -44,9 +51,9 @@ pub enum ComprehensionQualifier {
 #[non_exhaustive]
 pub struct Comprehension {
     pub return_expression: Expression,
-    /// A function comprehension generates key-image tuples instead of matrix entries.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub is_function: bool,
+    /// The type of collection to construct after applying the qualifiers.
+    #[serde(default, skip_serializing_if = "ComprehensionKind::is_matrix")]
+    pub kind: ComprehensionKind,
     pub qualifiers: Vec<ComprehensionQualifier>,
     /// When this comprehension appears inside an AC operator, records which operator so
     /// expansion can apply the correct skip semantics for symbolic guards.
@@ -58,6 +65,15 @@ pub struct Comprehension {
 }
 
 impl Comprehension {
+    /// An explicit set per row lets expansion check that the parts are disjoint.
+    pub fn builds_partition_literal(&self) -> bool {
+        self.kind == ComprehensionKind::Partition
+            && matches!(
+                self.return_expression,
+                Expression::AbstractLiteral(_, super::AbstractLiteral::Set(_))
+            )
+    }
+
     /// Match generator sources in qualifier order, following aliases in declarations.
     /// Only the matched result escapes the read guard. Matrix substitution can
     /// search backwards with `next_back()` when later sources depend on earlier ones.
@@ -99,24 +115,31 @@ impl Comprehension {
         })
     }
 
-    /// Infer the domain of the collection built by the comprehension.
-    pub fn domain_of(&self) -> Option<DomainPtr> {
-        let return_expr_domain = self.return_expression.domain_of()?;
+    /// Estimate the maximum number of generator assignments before guards are applied.
+    ///
+    /// Return `None` for collection generators or unresolved domains. Saturate
+    /// on overflow so large products never give a spuriously small upper bound.
+    pub fn candidate_count(&self) -> Option<u64> {
+        let mut assignments = 1u64;
 
-        if self.is_function {
-            let [key, image] = return_expr_domain.as_tuple()?.try_into().ok()?;
-            return Some(Domain::function(
-                super::FuncAttr::<super::domains::Int>::default(),
-                key,
-                image,
-            ));
+        for qualifier in &self.qualifiers {
+            match qualifier {
+                ComprehensionQualifier::Generator { ptr } => {
+                    let domain = ptr.domain()?;
+                    let length = domain.resolve().ok()?.length().ok()?;
+                    assignments = assignments.saturating_mul(length);
+                }
+                ComprehensionQualifier::ExpressionGenerator { .. } => return None,
+                ComprehensionQualifier::Condition(_) | ComprehensionQualifier::Letting { .. } => {}
+            }
         }
 
-        // return a list (matrix with index domain int(1..)) of return_expr elements
-        Some(Domain::matrix(
-            return_expr_domain,
-            vec![Domain::int(vec![Range::UnboundedR(1)])],
-        ))
+        Some(assignments)
+    }
+
+    /// Infer the domain of the collection built by the comprehension.
+    pub fn domain_of(&self) -> Option<DomainPtr> {
+        self.kind.domain(self.return_expression.domain_of()?, self)
     }
 
     pub fn return_expression(self) -> Expression {
@@ -131,26 +154,36 @@ impl Comprehension {
         self.symbols.read()
     }
 
+    /// Names to enumerate, excluding local value bindings.
     pub fn quantified_vars(&self) -> Vec<Name> {
         self.qualifiers
             .iter()
             .filter_map(|q| match q {
                 ComprehensionQualifier::ExpressionGenerator { ptr } => Some(ptr.name().clone()),
                 ComprehensionQualifier::Generator { ptr } => Some(ptr.name().clone()),
-                ComprehensionQualifier::Condition(_) => None,
+                ComprehensionQualifier::Condition(_) | ComprehensionQualifier::Letting { .. } => {
+                    None
+                }
             })
             .collect()
     }
 
+    /// Guards in source order.
     pub fn generator_conditions(&self) -> Vec<Expression> {
         self.qualifiers
             .iter()
             .filter_map(|q| match q {
                 ComprehensionQualifier::Condition(c) => Some(c.clone()),
-                ComprehensionQualifier::Generator { .. } => None,
-                ComprehensionQualifier::ExpressionGenerator { .. } => None,
+                _ => None,
             })
             .collect()
+    }
+
+    /// Whether this scope binds any named intermediate values.
+    pub fn has_local_lettings(&self) -> bool {
+        self.qualifiers
+            .iter()
+            .any(|q| matches!(q, ComprehensionQualifier::Letting { .. }))
     }
 
     /// Builds a temporary model containing generator qualifiers and guards.
@@ -167,13 +200,15 @@ impl Comprehension {
         model
     }
 
+    /// Share the bindings while instantiating the result.
     fn empty_model_with_symbols(&self) -> Model {
-        let parent = self.symbols.read().parent().clone();
-        let mut model = if let Some(parent) = parent {
-            Model::new_in_parent_scope(parent)
-        } else {
-            Model::default()
-        };
+        let mut model = self
+            .symbols
+            .read()
+            .parent()
+            .clone()
+            .map(Model::new_in_parent_scope)
+            .unwrap_or_default();
         *model.symbols_ptr_unchecked_mut() = self.symbols.clone();
         model
     }
@@ -199,17 +234,10 @@ impl Comprehension {
 }
 
 impl Typeable for Comprehension {
-    /// A function comprehension has the type of its keys and images.
     fn return_type(&self) -> ReturnType {
-        if self.is_function {
-            if let ReturnType::Tuple(fields) = self.return_expression.return_type()
-                && let Ok([key, image]) = <[_; 2]>::try_from(fields)
-            {
-                return ReturnType::Function(Box::new(key), Box::new(image));
-            }
-            return ReturnType::Unknown;
-        }
-        ReturnType::Matrix(Box::new(self.return_expression.return_type()))
+        self.kind
+            .result_type(self.return_expression.return_type())
+            .unwrap_or(ReturnType::Unknown)
     }
 }
 
@@ -231,20 +259,35 @@ impl Display for Comprehension {
                         panic!("Oh nein! Dat is nicht gut!")
                     }
                 }
+                ComprehensionQualifier::Letting { ptr } => {
+                    let value = ptr.as_value_letting().expect("local letting has a value");
+                    format!("letting {} be {value}", ptr.name())
+                }
                 ComprehensionQualifier::Condition(expr) => format!("{expr}"),
             })
             .join(", ");
 
-        if self.is_function
+        if self.kind == ComprehensionKind::Function
             && let Some(pair) = self.return_expression.tuple_entries()
             && let [key, image] = pair.as_slice()
         {
             return write!(f, "function({key} --> {image} | {generators_and_guards})");
         }
 
+        use ComprehensionKind as K;
+        let (open, close) = match self.kind {
+            K::Matrix => ("[ ", " ]"),
+            K::Sequence => ("sequence(", ")"),
+            K::Set => ("{", "}"),
+            K::MSet => ("mset(", ")"),
+            K::Function => ("function(", ")"),
+            K::Relation => ("relation(", ")"),
+            K::Partition => ("partition(", ")"),
+            K::Permutation => ("permutation(", ")"),
+        };
         write!(
             f,
-            "[ {} | {generators_and_guards} ]",
+            "{open}{} | {generators_and_guards}{close}",
             self.return_expression
         )
     }
@@ -278,6 +321,16 @@ impl ComprehensionBuilder {
         self.symbols.clone()
     }
 
+    /// Bind a name in qualifier order without introducing another generator.
+    pub fn letting(mut self, name: Name, value: Expression) -> Self {
+        let ptr = DeclarationPtr::new_value_letting(name, value);
+        self.symbols.write().insert(ptr.clone());
+        self.qualifiers
+            .push(ComprehensionQualifier::Letting { ptr });
+        self
+    }
+
+    /// Restrict the assignments that reach later qualifiers.
     pub fn guard(mut self, guard: Expression) -> Self {
         self.qualifiers
             .push(ComprehensionQualifier::Condition(guard));
@@ -328,7 +381,7 @@ impl ComprehensionBuilder {
             return_expression: expression,
             qualifiers: self.qualifiers,
             skip_operator: None,
-            is_function: false,
+            kind: ComprehensionKind::Matrix,
             symbols: self.symbols,
         }
     }

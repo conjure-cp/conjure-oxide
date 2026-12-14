@@ -1,5 +1,6 @@
 //! Comprehension expansion rules
 
+mod collections;
 mod expand_native;
 mod expand_via_solver;
 mod expand_via_solver_ac;
@@ -47,7 +48,7 @@ fn selected_comprehension_expander(comprehension: &Comprehension) -> QuantifiedE
 /// Choose native expansion unless the candidate space is large and the temporary solver model
 /// has a constraint that can potentially discard quantified assignments.
 fn auto_comprehension_expander(comprehension: &Comprehension) -> QuantifiedExpander {
-    let Some(candidate_assignments) = estimated_candidate_assignments(comprehension) else {
+    let Some(candidate_assignments) = comprehension.candidate_count() else {
         if has_dependent_generators_and_nested_return(comprehension) {
             return QuantifiedExpander::ViaSolverAc;
         }
@@ -76,30 +77,6 @@ fn auto_comprehension_expander(comprehension: &Comprehension) -> QuantifiedExpan
     }
 }
 
-/// Estimate the maximum number of generator assignments before guards are applied.
-///
-/// Dependent or otherwise unresolved domains deliberately return `None`: native expansion already
-/// handles them one binding at a time, whereas guessing a solver-backed path risks changing which
-/// models are supported. Multiplication saturates because only comparison with the threshold is
-/// relevant.
-fn estimated_candidate_assignments(comprehension: &Comprehension) -> Option<u64> {
-    let mut assignments = 1u64;
-
-    for qualifier in &comprehension.qualifiers {
-        match qualifier {
-            ComprehensionQualifier::Generator { ptr } => {
-                let domain = ptr.domain()?;
-                let length = domain.resolve().ok()?.length().ok()?;
-                assignments = assignments.saturating_mul(length);
-            }
-            ComprehensionQualifier::ExpressionGenerator { .. } => return None,
-            ComprehensionQualifier::Condition(_) => {}
-        }
-    }
-
-    Some(assignments)
-}
-
 /// Detect the supported dependent-generator shape where native expansion repeatedly duplicates a
 /// nested comprehension. The solver expander binds the outer assignment first and then expands the
 /// nested return, which is substantially cheaper for models such as car sequencing.
@@ -126,7 +103,7 @@ fn has_dependent_generators_and_nested_return(comprehension: &Comprehension) -> 
             }
             ComprehensionQualifier::Generator { .. }
             | ComprehensionQualifier::ExpressionGenerator { .. } => return false,
-            ComprehensionQualifier::Condition(_) => {}
+            ComprehensionQualifier::Letting { .. } | ComprehensionQualifier::Condition(_) => {}
         }
     }
 
@@ -255,7 +232,7 @@ pub(crate) fn expand_guarded_entries(
     let guard = Expr::And(Metadata::new(), Moo::new(into_matrix_expr![guards]));
     paired.return_expression = AbstractLiteral::Tuple(vec![guard, paired.return_expression]).into();
     paired.skip_operator = None;
-    paired.is_function = false;
+    paired.kind = Default::default();
     let entries = match selected_comprehension_expander(comp) {
         QuantifiedExpander::ViaSolver | QuantifiedExpander::ViaSolverAc => {
             expand_via_solver(paired.clone()).or_else(|_| expand_native(paired, symbols))
@@ -413,22 +390,29 @@ fn expanded_collection(
     comp: &Comprehension,
     results: Vec<Expr>,
 ) -> Result<Expr, conjure_cp::solver::SolverError> {
-    if !comp.is_function {
-        return Ok(into_matrix_expr!(results));
-    }
-    let mappings = results
-        .iter()
-        .map(|pair| {
-            let [key, image] = pair.tuple_entries()?.try_into().ok()?;
-            Some((key, image))
-        })
-        .collect::<Option<Vec<_>>>()
+    comp.kind
+        .collect_expressions(results)
+        .map(Expr::from)
         .ok_or_else(|| {
-            conjure_cp::solver::SolverError::ModelInvalid(
-                "Expected a key and an image in a function comprehension".to_owned(),
-            )
-        })?;
-    Ok(conjure_cp::ast::AbstractLiteral::Function(mappings).into())
+            conjure_cp::solver::SolverError::ModelInvalid(format!(
+                "Invalid element in {:?} comprehension",
+                comp.kind
+            ))
+        })
+}
+
+/// Materialise the part sets before an enclosing projection can discard their
+/// disjointness check. `partition({i,x} | i : int(0..1)) ~~> partition({0,x},{1,x})`.
+#[register_rule("Base", 9010, [Comprehension])]
+fn expand_partition_literal(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
+    let Expr::Comprehension(_, c) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if !c.builds_partition_literal() {
+        return Err(RuleNotApplicable);
+    }
+    expand_comprehension_native(expr, symbols)
+        .or_else(|_| expand_comprehension_via_solver(expr, symbols))
 }
 
 /// Expand comprehensions using `--comprehension-expander native`.
@@ -485,7 +469,7 @@ fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applicatio
 /// 6. Solve the rewritten temporary model with Minion and keep only quantified assignments from
 ///    each solution.
 /// 7. Instantiate the original return expression under each quantified assignment.
-/// 8. Replace the comprehension by a matrix literal containing all instantiated return values.
+/// 8. Replace the comprehension by a collection literal containing all instantiated return values.
 #[register_rule("Base", 2000, [Comprehension])]
 fn expand_comprehension_via_solver(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::Comprehension(_, comprehension) = expr else {
@@ -602,9 +586,13 @@ fn expand_comprehension_via_solver_ac(expr: &Expr, symbols: &SymbolTable) -> App
     Ok(RuleEffect::with_symbols(new_expr, symbols.clone()))
 }
 
-fn as_single_comprehension(expr: &Expr) -> Option<Comprehension> {
+/// Recognise a matrix comprehension directly or in a singleton list.
+pub(super) fn as_single_comprehension(expr: &Expr) -> Option<Comprehension> {
     if let Expr::Comprehension(_, comprehension) = expr {
-        return Some(comprehension.as_ref().clone());
+        return comprehension
+            .kind
+            .is_matrix()
+            .then(|| comprehension.as_ref().clone());
     }
 
     // Borrow the elements: this runs on every `Or` the rewriter visits, and copying the list
@@ -613,7 +601,10 @@ fn as_single_comprehension(expr: &Expr) -> Option<Comprehension> {
         return None;
     };
 
-    Some(comprehension.as_ref().clone())
+    comprehension
+        .kind
+        .is_matrix()
+        .then(|| comprehension.as_ref().clone())
 }
 
 fn as_exists_comprehension(expr: &Expr) -> Option<Comprehension> {

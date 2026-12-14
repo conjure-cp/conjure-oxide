@@ -15,8 +15,8 @@ pub struct ParseContext<'a> {
     pub source_code: &'a str,
     pub root: &'a Node<'a>,
     pub symbols: Option<SymbolTablePtr>,
-    /// Comprehension-local values that must also be substituted in domain bounds.
-    pub(crate) comprehension_lettings: &'a [(DeclarationPtr, Expression)],
+    /// Projections introduced by generator patterns, including those in domain bounds.
+    pub(crate) pattern_bindings: &'a [(DeclarationPtr, Expression)],
     /// Integer bounds in a generator domain must be known before solving.
     pub(crate) in_generator_domain: bool,
     pub errors: &'a mut Vec<RecoverableParseError>,
@@ -42,7 +42,7 @@ impl<'a> ParseContext<'a> {
             source_code,
             root,
             symbols,
-            comprehension_lettings: &[],
+            pattern_bindings: &[],
             in_generator_domain: false,
             errors,
             source_map,
@@ -62,7 +62,7 @@ impl<'a> ParseContext<'a> {
             source_code: self.source_code,
             root: self.root,
             symbols,
-            comprehension_lettings: self.comprehension_lettings,
+            pattern_bindings: self.pattern_bindings,
             in_generator_domain: self.in_generator_domain,
             errors: self.errors,
             source_map: self.source_map,

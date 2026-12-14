@@ -1,0 +1,19 @@
+find x : int(0..2)
+letting s be {i % 2 | i : int(0..3), i <= x}
+letting ms be mset(i % 2 | i : int(0..3), i <= x)
+letting seq be sequence(i | i : int(0..1), i < x)
+letting f be function((i,i+1) | i : int(0..1), i < x)
+letting r be relation((i,i) | i : int(0..1), i < x)
+letting p be partition({i} | i : int(0..1), i < x)
+letting cycles be permutation((i,i+1) | i : int(0,2), i <= x)
+find n, copies, result : int(0..6)
+find singleton, mapped, member, onePart, swap : bool
+such that
+    n = |s|,
+    copies = freq(ms,0),
+    result = sum({x + i % 2 | i : int(0..2)}),
+    singleton = (seq = sequence(0)),
+    mapped = (image(f,1) = 2),
+    member = ((0,0) in r),
+    onePart = (p = partition({0})),
+    swap = (cycles = permutation((0,1)))

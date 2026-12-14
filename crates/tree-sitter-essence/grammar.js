@@ -427,11 +427,11 @@ module.exports = grammar ({
       ")"
     ),
 
-    relation_literal_tuple: $ => seq(
+    relation_literal_tuple: $ => prec(5, seq(
       "(",
       field("element", commaSep1(choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.atom))),
       ")"
-    ),
+    )),
 
     // e.g. partition(), partition({1}), partition({1,3},{6}). Each part is itself a set literal.
     partition_literal: $ => seq(
@@ -451,11 +451,11 @@ module.exports = grammar ({
       ")"
     ),
 
-    permutation_literal_cycle: $ => seq(
+    permutation_literal_cycle: $ => prec(5, seq(
       "(",
       field("element", commaSep1(choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.atom))),
       ")"
-    ),
+    )),
 
     // Partition operators, all function-call style: keyword immediately followed by a
     // parenthesised, comma-separated argument list (not infix operators).
@@ -951,8 +951,7 @@ module.exports = grammar ({
     ),
 
     // A name bound for the rest of the comprehension, e.g.
-    // `[ x[i] | i : int(1..3), letting j be i + 1, x[j] > 0 ]`. Pure sugar: the parser
-    // substitutes the bound expression wherever the name is used.
+    // `[ x[i] | i : int(1..3), letting j be i + 1, x[j] > 0 ]`.
     comprehension_letting: $ => seq(
       repeat($._qualifier_prefix),
       "letting",
@@ -961,22 +960,20 @@ module.exports = grammar ({
       field("value", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom))
     ),
 
-    comprehension: $ => prec(1, choice(
-      seq(
-        "[",
-        field("expression", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom)),
-        "|",
-        $._comprehension_qualifiers,
-        "]"
-      ),
-      seq(
-        "function", "(",
-        field("expression", $.function_literal_pair),
-        "|",
-        $._comprehension_qualifiers,
-        ")"
-      )
-    )),
+    comprehension: $ => {
+      const value = choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom);
+      const build = (open, expression, close) => seq(
+        open, field("expression", expression), "|", $._comprehension_qualifiers, close
+      );
+      return prec(1, choice(
+        build("[", value, "]"),
+        build("{", value, "}"),
+        build(seq(choice("sequence", "mset", "partition"), "("), value, ")"),
+        build(seq("function", "("), choice($.function_literal_pair, value), ")"),
+        build(seq("relation", "("), choice($.relation_literal_tuple, value), ")"),
+        build(seq("permutation", "("), choice($.permutation_literal_cycle, value), ")")
+      ));
+    },
 
     _comprehension_qualifiers: $ => field("generator_or_condition", seq(
       repeat(seq($._comprehension_qualifier, ",")),

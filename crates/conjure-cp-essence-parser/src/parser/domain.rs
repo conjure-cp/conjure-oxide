@@ -403,7 +403,7 @@ fn parse_integer_bound(
         }
     }
 
-    if node.kind() == "identifier" && ctx.comprehension_lettings.is_empty() {
+    if node.kind() == "identifier" && ctx.pattern_bindings.is_empty() {
         let Some(decl) = get_declaration_ptr_from_identifier(ctx, node)? else {
             // If identifier isn't defined, it's a semantic error.
             return Ok(None);
@@ -423,7 +423,7 @@ fn parse_integer_bound(
         return Ok(None);
     };
 
-    let expr = super::comprehension::substitute_lettings(expr, ctx.comprehension_lettings);
+    let expr = super::comprehension::substitute_patterns(expr, ctx.pattern_bindings);
     if let Expression::Atomic(_, Atom::Reference(reference)) = &expr
         && let Ok(reference_val) = IntVal::new_ref(reference)
     {

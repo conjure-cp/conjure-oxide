@@ -715,7 +715,7 @@ pub fn replace_expression_generator_source(
             | ComprehensionQualifier::Generator { ptr } => {
                 comprehension.symbols.write().update_insert(ptr.clone());
             }
-            ComprehensionQualifier::Condition(_) => {}
+            ComprehensionQualifier::Letting { .. } | ComprehensionQualifier::Condition(_) => {}
         }
     }
 

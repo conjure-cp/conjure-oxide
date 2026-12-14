@@ -95,6 +95,27 @@ fn inline_decision_integer_letting(expr: &Expr, _: &SymbolTable) -> ApplicationR
         .ok_or(RuleNotApplicable)?
 }
 
+/// Expose computed collections behind lettings so their consumers can see the entries.
+/// `letting s be {x+i | i : int(1..2)}; |s| ~~> |{x+i | i : int(1..2)}|`.
+#[register_rule("Minion", 10050, [Atomic / Reference])]
+fn inline_collection_expression(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Atomic(_, Atom::Reference(reference)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    reference
+        .with_alias_body(|value| match value {
+            Expr::Comprehension(_, c) if !c.kind.is_matrix() => Ok(RuleEffect::pure(value.clone())),
+            // Baseline expansion can already have replaced the comprehension
+            // in the letting when an aggregate reaches the reference.
+            Expr::AbstractLiteral(
+                _,
+                AbstractLiteral::Set(_) | AbstractLiteral::Sequence(_) | AbstractLiteral::MSet(_),
+            ) if value.category_of() == Category::Decision => Ok(RuleEffect::pure(value.clone())),
+            _ => Err(RuleNotApplicable),
+        })
+        .ok_or(RuleNotApplicable)?
+}
+
 /// Expose a computed matrix behind a letting, including a matrix-valued image.
 /// `letting m be f(k); m[i] ~~> f(k)[i]` when the image is a matrix.
 #[register_rule("Minion", 10050, [Atomic / Reference])]

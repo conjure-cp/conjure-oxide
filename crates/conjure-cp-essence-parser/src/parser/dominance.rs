@@ -38,7 +38,7 @@ pub fn parse_dominance_relation(
         source_code: ctx.source_code,
         root: node,
         symbols: ctx.symbols.clone(),
-        comprehension_lettings: ctx.comprehension_lettings,
+        pattern_bindings: ctx.pattern_bindings,
         in_generator_domain: ctx.in_generator_domain,
         errors: ctx.errors,
         source_map: &mut *ctx.source_map,

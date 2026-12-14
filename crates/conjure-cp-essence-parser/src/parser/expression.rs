@@ -1274,6 +1274,8 @@ fn list_combining_skip_operator(operator_str: &str) -> Option<ACOperatorKind> {
     }
 }
 
+/// Only a matrix can pass its entries directly to an aggregate. A set must
+/// remove duplicates first, including duplicates introduced by substitution.
 fn set_comprehension_skip_operator(
     inner: Expression,
     skip_operator: Option<ACOperatorKind>,
@@ -1281,7 +1283,9 @@ fn set_comprehension_skip_operator(
     let Expression::Comprehension(meta, comprehension) = inner else {
         return inner;
     };
-    if let Some(skip_operator) = skip_operator {
+    if let Some(skip_operator) = skip_operator
+        && comprehension.kind.is_matrix()
+    {
         let mut comprehension = Moo::unwrap_or_clone(comprehension);
         comprehension.skip_operator = Some(skip_operator);
         Expression::Comprehension(meta, Moo::new(comprehension))

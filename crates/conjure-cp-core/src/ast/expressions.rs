@@ -1576,6 +1576,7 @@ impl Expression {
                 if elements.list_len().is_none_or(|length| length == 0))
                 || matches!(expr, Expression::Image(_, subject, argument)
                     if image_can_be_undefined(subject, argument))
+                || expr.has_collection_literal_guard()
         })
     }
 

@@ -218,6 +218,7 @@ impl Estimator {
         Some(cost)
     }
 
+    /// Estimate expression work, counting each local binding once per candidate.
     fn expression(&mut self, expression: &Expression) -> Option<u64> {
         self.remaining = self.remaining.checked_sub(1)?;
         if let Expression::Comprehension(_, comprehension) = expression {
@@ -232,6 +233,9 @@ impl Estimator {
                         let source = ptr.as_quantified_expr()?;
                         let ground = source.domain_of()?.resolve().ok()?;
                         iterations = iterations.checked_mul(collection_extent(ground.as_ref())?)?;
+                    }
+                    ComprehensionQualifier::Letting { ptr } => {
+                        body = body.checked_add(self.expression(&*ptr.as_value_letting()?)?)?;
                     }
                     ComprehensionQualifier::Condition(condition) => {
                         body = body.checked_add(self.expression(condition)?)?;

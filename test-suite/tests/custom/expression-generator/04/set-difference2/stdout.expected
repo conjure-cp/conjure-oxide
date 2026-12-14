@@ -9,12 +9,9 @@ find a#occurrence_2: bool
 find a#occurrence_3: bool
 find b#explicit_1: matrix indexed by [int(1..1)] of int(1..3)
 find b#explicit_1#components_1: int(1..3)
-findAux __0: int(1)
-findAux __1: int(2)
-findAux __2: int(3)
-findAux __3: bool
-findAux __4: bool
-findAux __5: bool
+findAux __0: bool
+findAux __1: bool
+findAux __2: bool
 
 such that
 
@@ -24,9 +21,9 @@ or([WatchedLiteral(c#occurrence_2,false),a#occurrence_2;int(1..)]),
 or([WatchedLiteral(c#occurrence_2,false),b#explicit_1#components_1 != 2;int(1..)]),
 or([WatchedLiteral(c#occurrence_3,false),a#occurrence_3;int(1..)]),
 or([WatchedLiteral(c#occurrence_3,false),b#explicit_1#components_1 != 3;int(1..)]),
-Ineq(__5, c#occurrence_1, 0),
-Ineq(__3, c#occurrence_2, 0),
-Ineq(__4, c#occurrence_3, 0),
+Ineq(__2, c#occurrence_1, 0),
+Ineq(__0, c#occurrence_2, 0),
+Ineq(__1, c#occurrence_3, 0),
 a#occurrence_1,
 a#occurrence_2,
 WatchedLiteral(a#occurrence_3,false),
@@ -35,9 +32,9 @@ SumGeq([c#occurrence_1, c#occurrence_2, c#occurrence_3], 0),
 SumLeq([c#occurrence_1, c#occurrence_2, c#occurrence_3], 3),
 SumLeq([a#occurrence_1, a#occurrence_2, a#occurrence_3], 2),
 SumGeq([a#occurrence_1, a#occurrence_2, a#occurrence_3], 2),
-Reify(and([a#occurrence_2,b#explicit_1#components_1 != 2;int(1..)]), __3),
-Reify(and([a#occurrence_3,b#explicit_1#components_1 != 3;int(1..)]), __4),
-Reify(and([a#occurrence_1,b#explicit_1#components_1 != 1;int(1..)]), __5)
+Reify(and([a#occurrence_2,b#explicit_1#components_1 != 2;int(1..)]), __0),
+Reify(and([a#occurrence_3,b#explicit_1#components_1 != 3;int(1..)]), __1),
+Reify(and([a#occurrence_1,b#explicit_1#components_1 != 1;int(1..)]), __2)
 
 Model before rewriting:
 
@@ -432,10 +429,6 @@ WatchedLiteral(c#occurrence_3,false)
 [ SafeIndex([1,2,3;int(1..)],[__0]) in c | __0 : int(1..3), SafeIndex([a#occurrence_1,a#occurrence_2,a#occurrence_3;int(1..)],[__0]), !(SafeIndex([1,2,3;int(1..)],[__0]) in b) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
 [(a#occurrence_1) -> (and([(!(1 in b)) -> (and([1 in c;int(1..)]));int(1..)])),(a#occurrence_2) -> (and([(!(2 in b)) -> (and([2 in c;int(1..)]));int(1..)])),(a#occurrence_3) -> (and([(!(3 in b)) -> (and([3 in c;int(1..)]));int(1..)]));int(1..)]
-new variables:
-  findAux __0: int(1)
-  findAux __1: int(2)
-  findAux __2: int(3)
 
 --
 
@@ -627,67 +620,67 @@ b#explicit_1#components_1
 
 (and([a#occurrence_2,b#explicit_1#components_1 != 2;int(1..)])) -> (c#occurrence_2)
    ~~> flatten_imply ([("Minion", 4200)])
-(__3) -> (c#occurrence_2)
+(__0) -> (c#occurrence_2)
 new variables:
-  findAux __3: bool
+  findAux __0: bool
 new constraints:
-  __3 =aux and([a#occurrence_2,b#explicit_1#components_1 != 2;int(1..)])
+  __0 =aux and([a#occurrence_2,b#explicit_1#components_1 != 2;int(1..)])
 
 --
 
-__3 =aux and([a#occurrence_2,b#explicit_1#components_1 != 2;int(1..)])
+__0 =aux and([a#occurrence_2,b#explicit_1#components_1 != 2;int(1..)])
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(and([a#occurrence_2,b#explicit_1#components_1 != 2;int(1..)]), __3)
+Reify(and([a#occurrence_2,b#explicit_1#components_1 != 2;int(1..)]), __0)
 
 --
 
-(__3) -> (c#occurrence_2)
+(__0) -> (c#occurrence_2)
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-Ineq(__3, c#occurrence_2, 0)
+Ineq(__0, c#occurrence_2, 0)
 
 --
 
 (and([a#occurrence_3,b#explicit_1#components_1 != 3;int(1..)])) -> (c#occurrence_3)
    ~~> flatten_imply ([("Minion", 4200)])
-(__4) -> (c#occurrence_3)
+(__1) -> (c#occurrence_3)
 new variables:
-  findAux __4: bool
+  findAux __1: bool
 new constraints:
-  __4 =aux and([a#occurrence_3,b#explicit_1#components_1 != 3;int(1..)])
+  __1 =aux and([a#occurrence_3,b#explicit_1#components_1 != 3;int(1..)])
 
 --
 
-__4 =aux and([a#occurrence_3,b#explicit_1#components_1 != 3;int(1..)])
+__1 =aux and([a#occurrence_3,b#explicit_1#components_1 != 3;int(1..)])
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(and([a#occurrence_3,b#explicit_1#components_1 != 3;int(1..)]), __4)
+Reify(and([a#occurrence_3,b#explicit_1#components_1 != 3;int(1..)]), __1)
 
 --
 
-(__4) -> (c#occurrence_3)
+(__1) -> (c#occurrence_3)
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-Ineq(__4, c#occurrence_3, 0)
+Ineq(__1, c#occurrence_3, 0)
 
 --
 
 (and([a#occurrence_1,b#explicit_1#components_1 != 1;int(1..)])) -> (c#occurrence_1)
    ~~> flatten_imply ([("Minion", 4200)])
-(__5) -> (c#occurrence_1)
+(__2) -> (c#occurrence_1)
 new variables:
-  findAux __5: bool
+  findAux __2: bool
 new constraints:
-  __5 =aux and([a#occurrence_1,b#explicit_1#components_1 != 1;int(1..)])
+  __2 =aux and([a#occurrence_1,b#explicit_1#components_1 != 1;int(1..)])
 
 --
 
-__5 =aux and([a#occurrence_1,b#explicit_1#components_1 != 1;int(1..)])
+__2 =aux and([a#occurrence_1,b#explicit_1#components_1 != 1;int(1..)])
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(and([a#occurrence_1,b#explicit_1#components_1 != 1;int(1..)]), __5)
+Reify(and([a#occurrence_1,b#explicit_1#components_1 != 1;int(1..)]), __2)
 
 --
 
-(__5) -> (c#occurrence_1)
+(__2) -> (c#occurrence_1)
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-Ineq(__5, c#occurrence_1, 0)
+Ineq(__2, c#occurrence_1, 0)
 
 --
 
@@ -704,24 +697,21 @@ find a#occurrence_2: bool
 find a#occurrence_3: bool
 find b#explicit_1: matrix indexed by [int(1..1)] of int(1..3)
 find b#explicit_1#components_1: int(1..3)
-findAux __0: int(1)
-findAux __1: int(2)
-findAux __2: int(3)
-findAux __3: bool
-findAux __4: bool
-findAux __5: bool
+findAux __0: bool
+findAux __1: bool
+findAux __2: bool
 
 such that
 
-and([or([WatchedLiteral(c#occurrence_1,false),a#occurrence_1;int(1..)]),or([WatchedLiteral(c#occurrence_1,false),b#explicit_1#components_1 != 1;int(1..)]),or([WatchedLiteral(c#occurrence_2,false),a#occurrence_2;int(1..)]),or([WatchedLiteral(c#occurrence_2,false),b#explicit_1#components_1 != 2;int(1..)]),or([WatchedLiteral(c#occurrence_3,false),a#occurrence_3;int(1..)]),or([WatchedLiteral(c#occurrence_3,false),b#explicit_1#components_1 != 3;int(1..)]),Ineq(__5, c#occurrence_1, 0),Ineq(__3, c#occurrence_2, 0),Ineq(__4, c#occurrence_3, 0);int(1..)]),
+and([or([WatchedLiteral(c#occurrence_1,false),a#occurrence_1;int(1..)]),or([WatchedLiteral(c#occurrence_1,false),b#explicit_1#components_1 != 1;int(1..)]),or([WatchedLiteral(c#occurrence_2,false),a#occurrence_2;int(1..)]),or([WatchedLiteral(c#occurrence_2,false),b#explicit_1#components_1 != 2;int(1..)]),or([WatchedLiteral(c#occurrence_3,false),a#occurrence_3;int(1..)]),or([WatchedLiteral(c#occurrence_3,false),b#explicit_1#components_1 != 3;int(1..)]),Ineq(__2, c#occurrence_1, 0),Ineq(__0, c#occurrence_2, 0),Ineq(__1, c#occurrence_3, 0);int(1..)]),
 and([a#occurrence_1,a#occurrence_2,WatchedLiteral(a#occurrence_3,false);int(1..)]),
 WatchedLiteral(b#explicit_1#components_1,2),
 and([SumGeq([c#occurrence_1, c#occurrence_2, c#occurrence_3], 0),SumLeq([c#occurrence_1, c#occurrence_2, c#occurrence_3], 3);int(1..)]),
 and([SumLeq([a#occurrence_1, a#occurrence_2, a#occurrence_3], 2),SumGeq([a#occurrence_1, a#occurrence_2, a#occurrence_3], 2);int(1..)]),
 true,
-Reify(and([a#occurrence_2,b#explicit_1#components_1 != 2;int(1..)]), __3),
-Reify(and([a#occurrence_3,b#explicit_1#components_1 != 3;int(1..)]), __4),
-Reify(and([a#occurrence_1,b#explicit_1#components_1 != 1;int(1..)]), __5)
+Reify(and([a#occurrence_2,b#explicit_1#components_1 != 2;int(1..)]), __0),
+Reify(and([a#occurrence_3,b#explicit_1#components_1 != 3;int(1..)]), __1),
+Reify(and([a#occurrence_1,b#explicit_1#components_1 != 1;int(1..)]), __2)
 
 
 

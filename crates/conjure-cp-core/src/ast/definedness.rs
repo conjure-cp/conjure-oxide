@@ -42,10 +42,13 @@ impl Expression {
         }
     }
 
-    /// Whether a function literal has mappings that may disagree at the same key.
-    pub(super) fn has_function_literal_guard(&self) -> bool {
+    /// Whether a collection literal needs a check across entries.
+    pub(super) fn has_collection_literal_guard(&self) -> bool {
         matches!(self, Self::AbstractLiteral(_, AbstractLiteral::Function(entries))
             if super::eval::function_literal_guards(entries).next().is_some())
+            || matches!(self, Self::AbstractLiteral(_, AbstractLiteral::Partition(parts))
+                if parts.len() > 1 && parts.iter().any(|p| p.len() > 1) && super::eval_constant(self).is_none())
+            || matches!(self, Self::Comprehension(_, comp) if comp.builds_partition_literal())
     }
 
     /// Inspect definedness through value lettings. An unexpanded comprehension remains unknown.
@@ -63,6 +66,14 @@ impl Expression {
             }
             Self::MinionWInIntervalSet(_, atom, _) | Self::MinionWInSet(_, atom, _) => {
                 guard_definedness(atom_definedness(atom, aliases))
+            }
+            Self::MinionReify(_, constraint, truth)
+            | Self::MinionReifyImply(_, constraint, truth) => {
+                if matches!(constraint.inspect_definedness(aliases), Definedness::Total) {
+                    guard_definedness(atom_definedness(truth, aliases))
+                } else {
+                    Definedness::Unknown
+                }
             }
             // A partial function's definedness flag can already be an element constraint.
             Self::MinionElementOne(_, entries, index, result) => {
@@ -127,7 +138,7 @@ impl Expression {
             {
                 Definedness::Unknown
             }
-            _ if self.has_function_literal_guard() => Definedness::Unknown,
+            _ if self.has_collection_literal_guard() => Definedness::Unknown,
             _ if self.is_empty_function_image() => Definedness::Undefined,
             Self::Image(_, subject, argument) if image_can_be_undefined(subject, argument) => {
                 Definedness::Unknown
