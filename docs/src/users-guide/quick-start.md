@@ -135,13 +135,13 @@ different encodings are channelled together automatically where a constraint nee
 ### Choosing a representation in the model
 
 Any domain can carry a representation preference, written as an attribute straight after the
-domain's first word, so the choice sits next to the declaration it applies to. A declaration with a
-preference is given that representation instead of asking the heuristic.
+domain's first word. Oxide uses the preferred representation when it applies to the declaration.
+Otherwise the heuristic chooses from the available representations.
 
 ```essence
 find a : int(representation order, 1..4)
 find s : set (representation occurrence) of int(1..9)
-find m : matrix (representation packed) indexed by [int(1..3)] of bool
+find m : matrix (representation components) indexed by [int(1..3)] of bool
 find t : tuple (representation components, int(1..3), bool)
 find r : record (representation packed) {x: int(1..3), y: bool}
 find f : function (representation explicit, total) int(1..3) --> int(1..3)

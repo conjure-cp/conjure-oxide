@@ -290,6 +290,42 @@ x#explicit_1#components_2
 
 --
 
+SafeIndex(x#explicit_1,[3])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_1#components_3
+
+--
+
+x#explicit_1#components_3
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_1#components_3
+
+--
+
+SafeIndex(x#explicit_1#components_1#components_2#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_1#components_1#components_2#explicit_1#components_1
+
+--
+
+SafeIndex(x#explicit_1#components_1#components_2#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_1#components_1#components_2#explicit_1#components_2
+
+--
+
+SafeIndex(x#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_1#components_2
+
+--
+
+x#explicit_1#components_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_1#components_2
+
+--
+
 ([x#explicit_1#components_1;int(1..)] <lex [x#explicit_1#components_2;int(1..)])
    ~~> tuple_var_cmp_var ([("ReprGeneral", 9400)])
 or([and([x#explicit_1#components_1#components_1 < x#explicit_1#components_2#components_1;int(1..)]),and([x#explicit_1#components_1#components_1 = x#explicit_1#components_2#components_1,([x#explicit_1#components_1#components_2;int(1..)] <lex [x#explicit_1#components_2#components_2;int(1..)]);int(1..)]);int(1..)])
@@ -386,15 +422,87 @@ x#explicit_1#components_3
 
 --
 
-SafeIndex(x#explicit_1,[3])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#explicit_1#components_3
+([x#explicit_1#components_2;int(1..)] <lex [x#explicit_1#components_3;int(1..)])
+   ~~> tuple_var_cmp_var ([("ReprGeneral", 9400)])
+or([and([x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1;int(1..)]),and([x#explicit_1#components_2#components_1 = x#explicit_1#components_3#components_1,([x#explicit_1#components_2#components_2;int(1..)] <lex [x#explicit_1#components_3#components_2;int(1..)]);int(1..)]);int(1..)])
 
 --
 
-x#explicit_1#components_3
+x#explicit_1#components_2#components_2
    ~~> select_representation ([("ReprGeneral", 10000)])
-x#explicit_1#components_3
+x#explicit_1#components_2#components_2
+
+--
+
+x#explicit_1#components_3#components_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_1#components_3#components_2
+
+--
+
+([x#explicit_1#components_2#components_2;int(1..)] <lex [x#explicit_1#components_3#components_2;int(1..)])
+   ~~> lex_explicit_sets ([("ReprGeneral", 9500)])
+or([2 < 2,and([2 = 2,([SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2]);int(1..)]);int(1..)]);int(1..)])
+
+--
+
+x#explicit_1#components_2#components_2#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_1#components_2#components_2#explicit_1
+
+--
+
+x#explicit_1#components_2#components_2#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_1#components_2#components_2#explicit_1
+
+--
+
+x#explicit_1#components_3#components_2#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_1#components_3#components_2#explicit_1
+
+--
+
+x#explicit_1#components_3#components_2#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_1#components_3#components_2#explicit_1
+
+--
+
+and([x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1
+
+--
+
+or([and([([SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2]);int(1..)]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([([SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2]);int(1..)]);int(1..)])
+
+--
+
+and([([SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+([SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2]);int(1..)])
+
+--
+
+or([x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1,and([x#explicit_1#components_2#components_1 = x#explicit_1#components_3#components_1,([SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2]);int(1..)]);int(1..)]);int(1..)])
+   ~~> distribute_or_over_and ([("Base", 8400)])
+and([or([x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1,x#explicit_1#components_2#components_1 = x#explicit_1#components_3#components_1;int(1..)]),or([x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1,([SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2]);int(1..)]);int(1..)]);int(1..)])
+
+--
+
+x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1
+   ~~> lt_to_leq ([("Minion", 8400)])
+x#explicit_1#components_2#components_1 <= sum([x#explicit_1#components_3#components_1,-1;int(1..)])
+
+--
+
+x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1
+   ~~> lt_to_leq ([("Minion", 8400)])
+x#explicit_1#components_2#components_1 <= sum([x#explicit_1#components_3#components_1,-1;int(1..)])
 
 --
 
@@ -494,111 +602,51 @@ x#explicit_1#components_3#components_1 <= sum([x#explicit_1#components_4#compone
 
 --
 
+SafeIndex(x#explicit_1#components_1#components_2#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_1#components_1#components_2#explicit_1#components_1
+
+--
+
 SafeIndex(x#explicit_1#components_1#components_2#explicit_1,[2])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
 x#explicit_1#components_1#components_2#explicit_1#components_2
 
 --
 
-SafeIndex(x#explicit_1,[2])
+SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#explicit_1#components_2
+x#explicit_1#components_2#components_2#explicit_1#components_1
 
 --
 
-x#explicit_1#components_2
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#explicit_1#components_2
-
---
-
-([x#explicit_1#components_2;int(1..)] <lex [x#explicit_1#components_3;int(1..)])
-   ~~> tuple_var_cmp_var ([("ReprGeneral", 9400)])
-or([and([x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1;int(1..)]),and([x#explicit_1#components_2#components_1 = x#explicit_1#components_3#components_1,([x#explicit_1#components_2#components_2;int(1..)] <lex [x#explicit_1#components_3#components_2;int(1..)]);int(1..)]);int(1..)])
-
---
-
-x#explicit_1#components_2#components_2
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#explicit_1#components_2#components_2
-
---
-
-x#explicit_1#components_3#components_2
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#explicit_1#components_3#components_2
-
---
-
-([x#explicit_1#components_2#components_2;int(1..)] <lex [x#explicit_1#components_3#components_2;int(1..)])
-   ~~> lex_explicit_sets ([("ReprGeneral", 9500)])
-or([2 < 2,and([2 = 2,([SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2]);int(1..)]);int(1..)]);int(1..)])
-
---
-
-x#explicit_1#components_2#components_2#explicit_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#explicit_1#components_2#components_2#explicit_1
-
---
-
-x#explicit_1#components_2#components_2#explicit_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#explicit_1#components_2#components_2#explicit_1
-
---
-
-x#explicit_1#components_3#components_2#explicit_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#explicit_1#components_3#components_2#explicit_1
-
---
-
-x#explicit_1#components_3#components_2#explicit_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#explicit_1#components_3#components_2#explicit_1
-
---
-
-and([x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1;int(1..)])
-   ~~> remove_unit_vector_and ([("Base", 8800)])
-x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1
-
---
-
-or([and([([SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2]);int(1..)]);int(1..)]);int(1..)])
-   ~~> remove_unit_vector_or ([("Base", 8800)])
-and([([SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2]);int(1..)]);int(1..)])
-
---
-
-and([([SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2]);int(1..)]);int(1..)])
-   ~~> remove_unit_vector_and ([("Base", 8800)])
-([SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2]);int(1..)])
-
---
-
-or([x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1,and([x#explicit_1#components_2#components_1 = x#explicit_1#components_3#components_1,([SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2]);int(1..)]);int(1..)]);int(1..)])
-   ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1,x#explicit_1#components_2#components_1 = x#explicit_1#components_3#components_1;int(1..)]),or([x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1,([SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2]);int(1..)]);int(1..)]);int(1..)])
-
---
-
-x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1
-   ~~> lt_to_leq ([("Minion", 8400)])
-x#explicit_1#components_2#components_1 <= sum([x#explicit_1#components_3#components_1,-1;int(1..)])
-
---
-
-x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1
-   ~~> lt_to_leq ([("Minion", 8400)])
-x#explicit_1#components_2#components_1 <= sum([x#explicit_1#components_3#components_1,-1;int(1..)])
-
---
-
-SafeIndex(x#explicit_1#components_1#components_2#explicit_1,[1])
+SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#explicit_1#components_1#components_2#explicit_1#components_1
+x#explicit_1#components_2#components_2#explicit_1#components_2
+
+--
+
+SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_1#components_2#components_2#explicit_1#components_1
+
+--
+
+SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_1#components_2#components_2#explicit_1#components_2
+
+--
+
+SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_1#components_3#components_2#explicit_1#components_1
+
+--
+
+SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_1#components_3#components_2#explicit_1#components_2
 
 --
 
@@ -626,72 +674,12 @@ x#explicit_1#components_4#components_2#explicit_1#components_2
 
 --
 
-SafeIndex(x#explicit_1#components_1#components_2#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#explicit_1#components_1#components_2#explicit_1#components_1
-
---
-
-SafeIndex(x#explicit_1#components_1#components_2#explicit_1,[2])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#explicit_1#components_1#components_2#explicit_1#components_2
-
---
-
-SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#explicit_1#components_2#components_2#explicit_1#components_1
-
---
-
-SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#explicit_1#components_2#components_2#explicit_1#components_2
-
---
-
-SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#explicit_1#components_2#components_2#explicit_1#components_1
-
---
-
-SafeIndex(x#explicit_1#components_2#components_2#explicit_1,[2])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#explicit_1#components_2#components_2#explicit_1#components_2
-
---
-
-SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#explicit_1#components_3#components_2#explicit_1#components_1
-
---
-
-SafeIndex(x#explicit_1#components_3#components_2#explicit_1,[2])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#explicit_1#components_3#components_2#explicit_1#components_2
-
---
-
 x#explicit_1#components_1#components_1 <= sum([x#explicit_1#components_2#components_1,-1;int(1..)])
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
 SumGeq([-1, x#explicit_1#components_2#components_1], x#explicit_1#components_1#components_1)
 
 --
 
-x#explicit_1#components_3#components_1 <= sum([x#explicit_1#components_4#components_1,-1;int(1..)])
-   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-SumGeq([-1, x#explicit_1#components_4#components_1], x#explicit_1#components_3#components_1)
-
---
-
-x#explicit_1#components_3#components_1 <= sum([x#explicit_1#components_4#components_1,-1;int(1..)])
-   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-SumGeq([-1, x#explicit_1#components_4#components_1], x#explicit_1#components_3#components_1)
-
---
-
 x#explicit_1#components_2#components_1 <= sum([x#explicit_1#components_3#components_1,-1;int(1..)])
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
 SumGeq([-1, x#explicit_1#components_3#components_1], x#explicit_1#components_2#components_1)
@@ -701,6 +689,18 @@ SumGeq([-1, x#explicit_1#components_3#components_1], x#explicit_1#components_2#c
 x#explicit_1#components_2#components_1 <= sum([x#explicit_1#components_3#components_1,-1;int(1..)])
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
 SumGeq([-1, x#explicit_1#components_3#components_1], x#explicit_1#components_2#components_1)
+
+--
+
+x#explicit_1#components_3#components_1 <= sum([x#explicit_1#components_4#components_1,-1;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([-1, x#explicit_1#components_4#components_1], x#explicit_1#components_3#components_1)
+
+--
+
+x#explicit_1#components_3#components_1 <= sum([x#explicit_1#components_4#components_1,-1;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([-1, x#explicit_1#components_4#components_1], x#explicit_1#components_3#components_1)
 
 --
 
