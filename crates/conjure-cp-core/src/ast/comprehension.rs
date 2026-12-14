@@ -1,6 +1,7 @@
 #![allow(clippy::arc_with_non_send_sync)]
 
 mod collection;
+pub mod scope;
 pub use collection::ComprehensionKind;
 
 use std::{collections::BTreeSet, fmt::Display};
