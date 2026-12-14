@@ -10,7 +10,7 @@ true
 new variables:
   find x#explicit_1: matrix indexed by [int(1..2)] of set (maxSize 3) of int(1..2)
 new constraints:
-  or([2 < 2,([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)])
+  or([2 < 2,([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)])
   or([1 <= 2,SafeIndex(x#explicit_1,[1]) = {};int(1..)])
   or([2 <= 2,SafeIndex(x#explicit_1,[2]) = {};int(1..)])
 
@@ -32,12 +32,12 @@ x#explicit_1
 --
 
 true,
-or([([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
 true,
 true
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 true,
-or([([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
 true,
 true
 new variables:
@@ -46,10 +46,10 @@ new variables:
   find x#explicit_1#components_2#explicit_1: matrix indexed by [int(1..2)] of int(1..2)
   find x#explicit_1#components_2#explicit_2: int(0..2)
 new constraints:
-  or([x#explicit_1#components_1#explicit_2 < 2,([SafeIndex(x#explicit_1#components_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1#components_1#explicit_1,[2]);int(1..)]);int(1..)])
+  or([x#explicit_1#components_1#explicit_2 < 2,([SafeIndex(x#explicit_1#components_1#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1#components_1#explicit_1,[2]);int(1..)]);int(1..)])
   or([1 <= x#explicit_1#components_1#explicit_2,SafeIndex(x#explicit_1#components_1#explicit_1,[1]) = 1;int(1..)])
   or([2 <= x#explicit_1#components_1#explicit_2,SafeIndex(x#explicit_1#components_1#explicit_1,[2]) = 1;int(1..)])
-  or([x#explicit_1#components_2#explicit_2 < 2,([SafeIndex(x#explicit_1#components_2#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1#components_2#explicit_1,[2]);int(1..)]);int(1..)])
+  or([x#explicit_1#components_2#explicit_2 < 2,([SafeIndex(x#explicit_1#components_2#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1#components_2#explicit_1,[2]);int(1..)]);int(1..)])
   or([1 <= x#explicit_1#components_2#explicit_2,SafeIndex(x#explicit_1#components_2#explicit_1,[1]) = 1;int(1..)])
   or([2 <= x#explicit_1#components_2#explicit_2,SafeIndex(x#explicit_1#components_2#explicit_1,[2]) = 1;int(1..)])
 
@@ -109,9 +109,9 @@ x#explicit_1#components_2#explicit_1
 
 --
 
-or([([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)])
+or([([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
-([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)])
+([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)])
 
 --
 
@@ -151,9 +151,9 @@ x#explicit_1#components_2
 
 --
 
-([x#explicit_1#components_1;int(1..)] <lex [x#explicit_1#components_2;int(1..)])
+([x#explicit_1#components_1;int(1..)] < [x#explicit_1#components_2;int(1..)])
    ~~> lex_explicit_sets ([("ReprGeneral", 9500)])
-or([x#explicit_1#components_1#explicit_2 < x#explicit_1#components_2#explicit_2,and([x#explicit_1#components_1#explicit_2 = x#explicit_1#components_2#explicit_2,([SafeIndex(x#explicit_1#components_1#explicit_1,[1]),SafeIndex(x#explicit_1#components_1#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#explicit_1,[2]);int(1..)]);int(1..)]);int(1..)])
+or([x#explicit_1#components_1#explicit_2 < x#explicit_1#components_2#explicit_2,and([x#explicit_1#components_1#explicit_2 = x#explicit_1#components_2#explicit_2,([SafeIndex(x#explicit_1#components_1#explicit_1,[1]),SafeIndex(x#explicit_1#components_1#explicit_1,[2]);int(1..)] < [SafeIndex(x#explicit_1#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#explicit_1,[2]);int(1..)]);int(1..)]);int(1..)])
 
 --
 
@@ -181,9 +181,9 @@ x#explicit_1#components_2#explicit_1
 
 --
 
-or([x#explicit_1#components_1#explicit_2 < x#explicit_1#components_2#explicit_2,and([x#explicit_1#components_1#explicit_2 = x#explicit_1#components_2#explicit_2,([SafeIndex(x#explicit_1#components_1#explicit_1,[1]),SafeIndex(x#explicit_1#components_1#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#explicit_1,[2]);int(1..)]);int(1..)]);int(1..)])
+or([x#explicit_1#components_1#explicit_2 < x#explicit_1#components_2#explicit_2,and([x#explicit_1#components_1#explicit_2 = x#explicit_1#components_2#explicit_2,([SafeIndex(x#explicit_1#components_1#explicit_1,[1]),SafeIndex(x#explicit_1#components_1#explicit_1,[2]);int(1..)] < [SafeIndex(x#explicit_1#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#explicit_1,[2]);int(1..)]);int(1..)]);int(1..)])
    ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([x#explicit_1#components_1#explicit_2 < x#explicit_1#components_2#explicit_2,x#explicit_1#components_1#explicit_2 = x#explicit_1#components_2#explicit_2;int(1..)]),or([x#explicit_1#components_1#explicit_2 < x#explicit_1#components_2#explicit_2,([SafeIndex(x#explicit_1#components_1#explicit_1,[1]),SafeIndex(x#explicit_1#components_1#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#explicit_1,[2]);int(1..)]);int(1..)]);int(1..)])
+and([or([x#explicit_1#components_1#explicit_2 < x#explicit_1#components_2#explicit_2,x#explicit_1#components_1#explicit_2 = x#explicit_1#components_2#explicit_2;int(1..)]),or([x#explicit_1#components_1#explicit_2 < x#explicit_1#components_2#explicit_2,([SafeIndex(x#explicit_1#components_1#explicit_1,[1]),SafeIndex(x#explicit_1#components_1#explicit_1,[2]);int(1..)] < [SafeIndex(x#explicit_1#components_2#explicit_1,[1]),SafeIndex(x#explicit_1#components_2#explicit_1,[2]);int(1..)]);int(1..)]);int(1..)])
 
 --
 
@@ -343,19 +343,19 @@ Ineq(1, x#explicit_1#components_1#explicit_2, 0)
 
 --
 
-([x#explicit_1#components_2#explicit_1#components_1;int(1..)] <lex [x#explicit_1#components_2#explicit_1#components_2;int(1..)])
+([x#explicit_1#components_2#explicit_1#components_1;int(1..)] < [x#explicit_1#components_2#explicit_1#components_2;int(1..)])
    ~~> flatten_lex_lt_leq ([("Minion", 2000)])
 FlatLexLt([x#explicit_1#components_2#explicit_1#components_1], [x#explicit_1#components_2#explicit_1#components_2])
 
 --
 
-([x#explicit_1#components_1#explicit_1#components_1;int(1..)] <lex [x#explicit_1#components_1#explicit_1#components_2;int(1..)])
+([x#explicit_1#components_1#explicit_1#components_1;int(1..)] < [x#explicit_1#components_1#explicit_1#components_2;int(1..)])
    ~~> flatten_lex_lt_leq ([("Minion", 2000)])
 FlatLexLt([x#explicit_1#components_1#explicit_1#components_1], [x#explicit_1#components_1#explicit_1#components_2])
 
 --
 
-([x#explicit_1#components_1#explicit_1#components_1,x#explicit_1#components_1#explicit_1#components_2;int(1..)] <lex [x#explicit_1#components_2#explicit_1#components_1,x#explicit_1#components_2#explicit_1#components_2;int(1..)])
+([x#explicit_1#components_1#explicit_1#components_1,x#explicit_1#components_1#explicit_1#components_2;int(1..)] < [x#explicit_1#components_2#explicit_1#components_1,x#explicit_1#components_2#explicit_1#components_2;int(1..)])
    ~~> flatten_lex_lt_leq ([("Minion", 2000)])
 FlatLexLt([x#explicit_1#components_1#explicit_1#components_1, x#explicit_1#components_1#explicit_1#components_2], [x#explicit_1#components_2#explicit_1#components_1, x#explicit_1#components_2#explicit_1#components_2])
 

@@ -77,13 +77,13 @@ s
 new variables:
   find s#explicit_1: matrix indexed by [int(1..2)] of int(1..10000)
 new constraints:
-  or([2 < 2,([SafeIndex(s#explicit_1,[1]);int(1..)] <lex [SafeIndex(s#explicit_1,[2]);int(1..)]);int(1..)])
+  or([2 < 2,([SafeIndex(s#explicit_1,[1]);int(1..)] < [SafeIndex(s#explicit_1,[2]);int(1..)]);int(1..)])
   or([1 <= 2,SafeIndex(s#explicit_1,[1]) = 1;int(1..)])
   or([2 <= 2,SafeIndex(s#explicit_1,[2]) = 1;int(1..)])
 
 --
 
-([SafeIndex(s#explicit_1,[1]);int(1..)] <lex [SafeIndex(s#explicit_1,[2]);int(1..)])
+([SafeIndex(s#explicit_1,[1]);int(1..)] < [SafeIndex(s#explicit_1,[2]);int(1..)])
    ~~> scalar_lex_comparison ([("SAT", 18500)])
 or([SafeIndex(s#explicit_1,[1]) < SafeIndex(s#explicit_1,[2]),and([SafeIndex(s#explicit_1,[1]) = SafeIndex(s#explicit_1,[2]),false;int(1..)]);int(1..)])
 

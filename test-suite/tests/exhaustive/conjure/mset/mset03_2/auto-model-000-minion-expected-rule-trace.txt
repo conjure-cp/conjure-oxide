@@ -16,9 +16,9 @@ new constraints:
   or([SafeIndex(x#counts_1,[2]) > 0,SafeIndex(x#counts_2,[2]) = 1;int(1..)])
   or([SafeIndex(x#counts_1,[3]) > 0,SafeIndex(x#counts_2,[3]) = 1;int(1..)])
   or([SafeIndex(x#counts_1,[2]) = 0,SafeIndex(x#counts_1,[1]) > 0;int(1..)])
-  or([SafeIndex(x#counts_1,[2]) = 0,([SafeIndex(x#counts_2,[1]);int(1..)] <lex [SafeIndex(x#counts_2,[2]);int(1..)]);int(1..)])
+  or([SafeIndex(x#counts_1,[2]) = 0,([SafeIndex(x#counts_2,[1]);int(1..)] < [SafeIndex(x#counts_2,[2]);int(1..)]);int(1..)])
   or([SafeIndex(x#counts_1,[3]) = 0,SafeIndex(x#counts_1,[2]) > 0;int(1..)])
-  or([SafeIndex(x#counts_1,[3]) = 0,([SafeIndex(x#counts_2,[2]);int(1..)] <lex [SafeIndex(x#counts_2,[3]);int(1..)]);int(1..)])
+  or([SafeIndex(x#counts_1,[3]) = 0,([SafeIndex(x#counts_2,[2]);int(1..)] < [SafeIndex(x#counts_2,[3]);int(1..)]);int(1..)])
 
 --
 
@@ -408,13 +408,13 @@ WatchedLiteral(x#counts_1#components_2,0)
 
 --
 
-([x#counts_2#components_2;int(1..)] <lex [x#counts_2#components_3;int(1..)])
+([x#counts_2#components_2;int(1..)] < [x#counts_2#components_3;int(1..)])
    ~~> flatten_lex_lt_leq ([("Minion", 2000)])
 FlatLexLt([x#counts_2#components_2], [x#counts_2#components_3])
 
 --
 
-([x#counts_2#components_1;int(1..)] <lex [x#counts_2#components_2;int(1..)])
+([x#counts_2#components_1;int(1..)] < [x#counts_2#components_2;int(1..)])
    ~~> flatten_lex_lt_leq ([("Minion", 2000)])
 FlatLexLt([x#counts_2#components_1], [x#counts_2#components_2])
 

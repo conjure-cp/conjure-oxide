@@ -15,7 +15,7 @@ new variables:
   find a#explicit_1: matrix indexed by [int(1..2)] of int(1..2)
   find a#explicit_2: int(0..2)
 new constraints:
-  or([a#explicit_2 < 2,([SafeIndex(a#explicit_1,[1]);int(1..)] <lex [SafeIndex(a#explicit_1,[2]);int(1..)]);int(1..)])
+  or([a#explicit_2 < 2,([SafeIndex(a#explicit_1,[1]);int(1..)] < [SafeIndex(a#explicit_1,[2]);int(1..)]);int(1..)])
   or([1 <= a#explicit_2,SafeIndex(a#explicit_1,[1]) = 1;int(1..)])
   or([2 <= a#explicit_2,SafeIndex(a#explicit_1,[2]) = 1;int(1..)])
 
@@ -68,12 +68,12 @@ a#explicit_1
 --
 
 true,
-or([a#explicit_2 < 2,([SafeIndex(a#explicit_1,[1]);int(1..)] <lex [SafeIndex(a#explicit_1,[2]);int(1..)]);int(1..)]),
+or([a#explicit_2 < 2,([SafeIndex(a#explicit_1,[1]);int(1..)] < [SafeIndex(a#explicit_1,[2]);int(1..)]);int(1..)]),
 or([1 <= a#explicit_2,SafeIndex(a#explicit_1,[1]) = 1;int(1..)]),
 or([2 <= a#explicit_2,SafeIndex(a#explicit_1,[2]) = 1;int(1..)])
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 true,
-or([a#explicit_2 < 2,([SafeIndex(a#explicit_1,[1]);int(1..)] <lex [SafeIndex(a#explicit_1,[2]);int(1..)]);int(1..)]),
+or([a#explicit_2 < 2,([SafeIndex(a#explicit_1,[1]);int(1..)] < [SafeIndex(a#explicit_1,[2]);int(1..)]);int(1..)]),
 or([1 <= a#explicit_2,SafeIndex(a#explicit_1,[1]) = 1;int(1..)]),
 or([2 <= a#explicit_2,SafeIndex(a#explicit_1,[2]) = 1;int(1..)])
 new variables:
@@ -177,7 +177,7 @@ a#explicit_1#array_1#bv_1
 
 --
 
-([SafeIndex(a#explicit_1#array_1#bv_1,[1]);int(1..)] <lex [SafeIndex(a#explicit_1#array_1#bv_1,[2]);int(1..)])
+([SafeIndex(a#explicit_1#array_1#bv_1,[1]);int(1..)] < [SafeIndex(a#explicit_1#array_1#bv_1,[2]);int(1..)])
    ~~> expand_lex_lt_leq ([("Smt", 2001)])
 or([SafeIndex(a#explicit_1#array_1#bv_1,[1]) < SafeIndex(a#explicit_1#array_1#bv_1,[2]),and([SafeIndex(a#explicit_1#array_1#bv_1,[1]) = SafeIndex(a#explicit_1#array_1#bv_1,[2]),false;int(1..)]);int(1..)])
 

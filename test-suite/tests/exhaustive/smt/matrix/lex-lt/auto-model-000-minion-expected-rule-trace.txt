@@ -5,7 +5,7 @@ find b: matrix indexed by [int(1..2)] of int(1..2)
 
 such that
 
-(a <lex b)
+a < b
 
 --
 
@@ -18,22 +18,28 @@ new variables:
 
 --
 
-(a <lex b)
+a < b
    ~~> uniform_repr_in_comparison_op ([("ReprGeneral", 10100)])
-(a <lex b)
+a < b
 new variables:
   find b#components_1: int(1..2)
   find b#components_2: int(1..2)
 
 --
 
-(a <lex b)
-   ~~> expand_matrix_components_reference ([("ReprMatrixComponents", 2000)])
-([a#components_1,a#components_2;int(1..2)] <lex [b#components_1,b#components_2;int(1..2)])
+a < b
+   ~~> promote_abstract_cmp_to_lex ([("Base", 9100)])
+(a < b)
 
 --
 
-([a#components_1,a#components_2;int(1..2)] <lex [b#components_1,b#components_2;int(1..2)])
+(a < b)
+   ~~> expand_matrix_components_reference ([("ReprMatrixComponents", 2000)])
+([a#components_1,a#components_2;int(1..2)] < [b#components_1,b#components_2;int(1..2)])
+
+--
+
+([a#components_1,a#components_2;int(1..2)] < [b#components_1,b#components_2;int(1..2)])
    ~~> flatten_lex_lt_leq ([("Minion", 2000)])
 FlatLexLt([a#components_1, a#components_2], [b#components_1, b#components_2])
 
