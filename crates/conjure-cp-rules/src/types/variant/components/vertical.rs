@@ -36,6 +36,9 @@ fn variant_components_field_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResul
         let Some((repr, index)) = component_field(field_expr) else {
             continue;
         };
+        if super::super::needs_boolean_projection(field_expr, other, neq) {
+            continue;
+        }
         let tag = i32::try_from(index + 1).map_err(|_| RuleNotApplicable)?;
         let tag_expr = repr.tag_expr();
         let active = essence_expr!(&tag_expr = &tag);
