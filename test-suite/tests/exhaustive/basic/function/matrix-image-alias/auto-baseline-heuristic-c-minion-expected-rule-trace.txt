@@ -46,51 +46,15 @@ new variables:
 
 --
 
-SafeIndex([f#explicit_1#components_1;int(1..)],[sum([product([1,(indexOf([1;int(1..1)], 1) - 1);int(1..)]),1;int(1..)])])
-   ~~> select_matrix_row ([("Minion", 9100)])
-[SafeIndex([f#explicit_1#components_1#components_1;int(1..)],[sum([product([1,(indexOf([1;int(1..1)], 1) - 1);int(1..)]),1;int(1..)])]);int(3)]
-
---
-
-product([1,(indexOf([1;int(1..1)], 1) - 1);int(1..)])
-   ~~> reorder_product ([("Base", 8800)])
-product([(indexOf([1;int(1..1)], 1) - 1);int(1..)])
-
---
-
-product([(indexOf([1;int(1..1)], 1) - 1);int(1..)])
-   ~~> remove_unit_vector_products ([("Base", 8800)])
-(indexOf([1;int(1..1)], 1) - 1)
-
---
-
-(indexOf([1;int(1..1)], 1) - 1)
-   ~~> minus_to_sum ([("Base", 8400)])
-sum([indexOf([1;int(1..1)], 1),-(1);int(1..)])
-
---
-
-sum([sum([indexOf([1;int(1..1)], 1),-(1);int(1..)]),1;int(1..)])
-   ~~> normalise_associative_commutative ([("Base", 8900)])
-sum([indexOf([1;int(1..1)], 1),-(1),1;int(1..)])
-
---
-
 m
-   ~~> inline_matrix_expression ([("Minion", 10050)])
-[SafeIndex([f#explicit_1#components_1#components_1;int(1..)],[sum([indexOf([1;int(1..1)], 1),-(1),1;int(1..)])]);int(3)]
+   ~~> follow_decision_alias ([("ReprGeneral", 10100)])
+f#explicit_1#components_1
 
 --
 
-[SafeIndex([f#explicit_1#components_1#components_1;int(1..)],[sum([indexOf([1;int(1..1)], 1),-(1),1;int(1..)])]);int(3)][3]
-   ~~> index_to_bubble ([("Bubble", 6000)])
-SafeIndex([SafeIndex([f#explicit_1#components_1#components_1;int(1..)],[sum([indexOf([1;int(1..1)], 1),-(1),1;int(1..)])]);int(3)],[3])
-
---
-
-a = SafeIndex([SafeIndex([f#explicit_1#components_1#components_1;int(1..)],[sum([indexOf([1;int(1..1)], 1),-(1),1;int(1..)])]);int(3)],[3])
-   ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(SafeIndex([SafeIndex([f#explicit_1#components_1#components_1;int(1..)],[sum([indexOf([1;int(1..1)], 1),-(1),1;int(1..)])]);int(3)],[3]), a)
+f#explicit_1#components_1[3]
+   ~~> unsafe_const_index_matrix_components ([("ReprMatrixComponents", 6500)])
+f#explicit_1#components_1#components_1
 
 --
 
@@ -98,12 +62,12 @@ Final model:
 
 find f: function (total) int(1) --> matrix indexed by [int(3)] of bool 
 find a: bool
-letting m be [SafeIndex([f#explicit_1#components_1#components_1;int(1..)],[sum([indexOf([1;int(1..1)], 1),-(1),1;int(1..)])]);int(3)]
+letting m be f#explicit_1#components_1
 find f#explicit_1: matrix indexed by [int(1..1)] of matrix indexed by [int(3)] of bool
 find f#explicit_1#components_1: matrix indexed by [int(3)] of bool
 find f#explicit_1#components_1#components_1: bool
 
 such that
 
-Reify(f#explicit_1#components_1#components_1, a)
+a = f#explicit_1#components_1#components_1
 
