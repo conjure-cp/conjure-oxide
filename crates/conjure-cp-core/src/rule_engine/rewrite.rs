@@ -2055,6 +2055,7 @@ pub fn rewrite_model<'a>(
     Ok(model)
 }
 
+/// Apply the selected rewrite strategy until no rule makes progress.
 #[allow(clippy::too_many_arguments)]
 fn rewrite_to_fixpoint<'rules, O: RuleAttemptObserver>(
     model: &mut Model,
@@ -2076,6 +2077,12 @@ fn rewrite_to_fixpoint<'rules, O: RuleAttemptObserver>(
     if config.worklist {
         let _ = try_rewrite_model(model, &mut pass_ctx);
     } else {
+        // The baseline normally rewrites lettings first. A letting such as
+        // `letting g be f` would then choose a layout for f before a higher
+        // priority annotation in a constraint could select one.
+        if model.root().any_expression(has_representation_annotation) {
+            let _ = try_rewrite_root(model, &mut pass_ctx, true);
+        }
         let mut done_something = true;
         while done_something {
             done_something = try_rewrite_model(model, &mut pass_ctx).is_some();
@@ -2122,6 +2129,22 @@ fn try_rewrite_model<'ctx, 'rules, O: RuleAttemptObserver>(
         }
     }
 
+    try_rewrite_root(submodel, ctx, false)
+}
+
+/// Whether this occurrence selects its storage explicitly.
+fn has_representation_annotation(expr: &Expr) -> bool {
+    matches!(expr,
+        Expr::TypeAnnotation(_, _, domain) | Expr::DomainAnnotation(_, _, domain)
+            if domain.representation_preference().is_some())
+}
+
+/// Rewrite the root, optionally confining the baseline scan to explicit choices.
+fn try_rewrite_root<'ctx, 'rules, O: RuleAttemptObserver>(
+    submodel: &mut Model,
+    ctx: &mut RewritePassContext<'ctx, 'rules, O>,
+    annotations_only: bool,
+) -> Option<()> {
     let mut did_rewrite = false;
     let mut arena = ExpressionArena::from_root(take_model_root(submodel));
     normalise_evaluators_bottom_up(&mut arena, ctx.dirty_trace);
@@ -2141,6 +2164,9 @@ fn try_rewrite_model<'ctx, 'rules, O: RuleAttemptObserver>(
                 let mut attempted_rule = false;
                 {
                     let expr = arena.expression(node_id);
+                    if annotations_only && !has_representation_annotation(expr) {
+                        continue;
+                    }
                     for rd in rule_group.candidates(ctx.config, expr) {
                         attempted_rule = true;
                         ctx.dirty_trace

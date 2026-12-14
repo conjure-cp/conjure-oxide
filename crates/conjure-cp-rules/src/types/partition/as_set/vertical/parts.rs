@@ -18,7 +18,7 @@ fn lower_partition_as_set_parts(expr: &Expr, _: &SymbolTable) -> ApplicationResu
     let Expr::Atomic(_, Atom::Reference(reference)) = partition_expr.as_ref() else {
         return Err(RuleNotApplicable);
     };
-    let Some(representation) = reference.ptr().get_repr::<PartitionAsSet>() else {
+    let Some(representation) = reference.get_repr_as::<PartitionAsSet>() else {
         return Err(RuleNotApplicable);
     };
 

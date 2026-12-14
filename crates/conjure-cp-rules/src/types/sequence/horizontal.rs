@@ -56,8 +56,12 @@ fn image_sequence_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     )))
 }
 
+/// Expose the active length and slots of a represented sequence or a defined literal.
 fn sequence_side(expr: &Expr) -> Option<SeqSide> {
-    if let Some(elems) = sequence_expr_entries(expr) {
+    if let Some(elems) = expr.with_resolved(sequence_expr_entries)? {
+        if !elems.iter().all(Expr::is_safe_resolving_lettings) {
+            return None;
+        }
         let max_size = elems.len() as i32;
         return Some(SeqSide {
             max_size,
@@ -149,7 +153,18 @@ fn sequence_order(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     Ok(Reduction::pure(suffix))
 }
 
-/// Equality between two sequences (at least one represented by a variable).
+/// Leave constant comparisons to the evaluator.
+fn needs_sequence_comparison(lhs: &Expr, rhs: &Expr) -> bool {
+    !matches!(
+        (lhs, rhs),
+        (
+            Expr::Atomic(_, Atom::Literal(_)),
+            Expr::Atomic(_, Atom::Literal(_))
+        )
+    )
+}
+
+/// Equality between two sequences, including literals containing decision expressions.
 ///
 /// Positions beyond the shorter side's own maximum size are unreachable once the lengths are
 /// forced equal, so only the common prefix needs comparing.
@@ -165,7 +180,7 @@ fn sequence_side_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
         let Some(lhs_side) = sequence_side(lhs) &&
         let Some(rhs_side) = sequence_side(rhs) &&
-        (is_reference(lhs) || is_reference(rhs))
+        needs_sequence_comparison(lhs, rhs)
         else {
             return Err(RuleNotApplicable);
         }
@@ -217,7 +232,7 @@ fn sequence_substring(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         let Expr::Substring(_, a, b) = expr &&
         let Some(a_side) = sequence_side(a) &&
         let Some(b_side) = sequence_side(b) &&
-        (is_reference(a) || is_reference(b))
+        needs_sequence_comparison(a, b)
         else {
             return Err(RuleNotApplicable);
         }
@@ -291,7 +306,7 @@ fn sequence_subsequence(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         let Expr::Subsequence(_, a, b) = expr &&
         let Some(a_side) = sequence_side(a) &&
         let Some(b_side) = sequence_side(b) &&
-        (is_reference(a) || is_reference(b))
+        needs_sequence_comparison(a, b)
         else {
             return Err(RuleNotApplicable);
         }

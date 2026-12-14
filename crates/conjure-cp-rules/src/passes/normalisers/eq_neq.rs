@@ -5,7 +5,7 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 
-use conjure_cp::ast::ReturnType::{Matrix, Set};
+use conjure_cp::ast::ReturnType::{MSet, Matrix, Set};
 use conjure_cp::essence_expr;
 
 /// Normalises boolean `x = true` to `x` before Minion flattening of nested equalities.
@@ -42,7 +42,8 @@ fn negated_neq_to_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     }
 }
 
-/// `!(x = y) ~~> x != y` for defined operands other than sets and matrices.
+/// `!(x = y) ~~> x != y` for defined operands other than sets, multisets and matrices.
+/// Minion lowers multiset inequality in the opposite direction.
 /// Matrix comparisons can also be undefined when the index domains differ.
 #[register_rule("Base", 8800, [Not])]
 fn negated_eq_to_neq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
@@ -51,10 +52,10 @@ fn negated_eq_to_neq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
             Expr::Eq(_, b, c)
                 if b.is_safe_resolving_lettings() && c.is_safe_resolving_lettings() =>
             {
-                if matches!(b.as_ref().return_type(), Set(_) | Matrix(_)) {
+                if matches!(b.as_ref().return_type(), Set(_) | MSet(_) | Matrix(_)) {
                     return Err(RuleNotApplicable);
                 }
-                if matches!(c.as_ref().return_type(), Set(_) | Matrix(_)) {
+                if matches!(c.as_ref().return_type(), Set(_) | MSet(_) | Matrix(_)) {
                     return Err(RuleNotApplicable);
                 }
                 Ok(RuleEffect::pure(essence_expr!(&b != &c)))

@@ -234,13 +234,24 @@ impl<A> SequenceAttr<A> {
 }
 
 impl<A: Clone + From<i32>> SequenceAttr<A> {
-    /// Possible positions start at one and extend to the declared maximum length, if any.
-    pub fn position_range(&self) -> Range<A> {
-        match &self.size {
-            Range::Single(max) | Range::UnboundedL(max) | Range::Bounded(_, max) => {
-                Range::Bounded(1.into(), max.clone())
-            }
-            Range::UnboundedR(_) | Range::Unbounded => Range::UnboundedR(1.into()),
+    /// An empty alphabet has no positions. An injective sequence can use each value once.
+    pub fn position_range(&self, alphabet_size: Option<u64>) -> Range<A> {
+        let max = match alphabet_size {
+            Some(0) => Some(0.into()),
+            n => self.size.high().cloned().or_else(|| {
+                if matches!(
+                    self.jectivity,
+                    JectivityAttr::Injective | JectivityAttr::Bijective
+                ) {
+                    Some(i32::try_from(n?).ok()?.into())
+                } else {
+                    None
+                }
+            }),
+        };
+        match max {
+            Some(last) => Range::Bounded(1.into(), last),
+            None => Range::UnboundedR(1.into()),
         }
     }
 }

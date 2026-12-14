@@ -1,5 +1,5 @@
 use crate::shared::representation_prelude::*;
-use conjure_cp::ast::{Domain, GroundDomain, JectivityAttr, Moo, Range, Reference};
+use conjure_cp::ast::{Domain, GroundDomain, JectivityAttr, Moo, Reference};
 use conjure_cp::{domain_int, essence_expr, matrix_expr, range};
 
 register_representation!(
@@ -7,12 +7,12 @@ register_representation!(
     struct State<T> {
         /// Inclusive lower and upper bounds for the length marker.
         pub size_bounds: (i32, i32),
-        /// Values in position order, padded with `padding` after the active length.
+        /// No allowed length fits the alphabet.
+        pub impossible: bool,
+        /// Values in position order, padded with the first value after the active length.
         pub values_matrix: T,
         /// Number of active values in `values_matrix`, omitted for fixed-length sequences.
         pub length: Option<T>,
-        /// Canonical value stored in every inactive position (the inner domain's first value).
-        pub padding: Literal,
         /// Every value of the inner domain, used by the surjective structural constraint.
         pub inner_values: Moo<Vec<Literal>>,
         /// A witness matrix indexed by inner-domain value, present only for surjective/bijective
@@ -53,6 +53,7 @@ register_representation!(
             )
         }
     }
+    /// Allocate only the positions that can occur in a sequence.
     fn init(dom: DomainPtr) -> Result<State<DomainPtr>, ReprInitError> {
         let domain_err = |msg: &str| ReprInitError::UnsupportedDomain(
             dom.clone(),
@@ -62,16 +63,12 @@ register_representation!(
         let Some(GroundDomain::Sequence(attr, inner_dom)) = dom.as_ground() else {
             return Err(domain_err("expected a ground sequence domain"));
         };
-        let size_bounds @ (min, max) = size_bounds(&attr.size)
+        let (size_bounds @ (min, max), impossible) = super::super::size_bounds(attr, inner_dom)
             .ok_or_else(|| domain_err("explicit representation requires a bounded maximum size"))?;
         let inner_values: Vec<Literal> = inner_dom
             .values()
             .map_err(|e| domain_err(&format!("could not enumerate sequence inner domain: {e}")))?
             .collect();
-        let padding = inner_values
-            .first()
-            .cloned()
-            .ok_or_else(|| domain_err("sequence inner domain is empty"))?;
         let length = (min != max).then(|| domain_int!(min..max));
         let values_matrix = Domain::matrix(inner_dom.clone().into(), vec![domain_int!(1..max)]);
         let surjective = matches!(
@@ -82,9 +79,9 @@ register_representation!(
             .then(|| Domain::matrix(domain_int!(1..max), vec![inner_dom.clone().into()]));
         Ok(State {
             size_bounds,
+            impossible,
             values_matrix,
             length,
-            padding,
             inner_values: Moo::new(inner_values),
             witness_matrix,
             jectivity: attr.jectivity.clone(),
@@ -92,6 +89,12 @@ register_representation!(
     }
     /// Enforce padding, jectivity and a unique first witness for each required value.
     fn structural(state: &State<DeclarationPtr>) -> Vec<Expression> {
+        if state.impossible {
+            return vec![false.into()];
+        }
+        let Some(padding) = state.inner_values.first() else {
+            return Vec::new();
+        };
         let (_min, max) = state.size_bounds;
         if max == 0 && matches!(state.jectivity, JectivityAttr::Surjective | JectivityAttr::Bijective) {
             return vec![false.into()];
@@ -109,7 +112,7 @@ register_representation!(
                         Expression::Eq(
                             Metadata::new(),
                             Moo::new(elem),
-                            Moo::new(state.padding.clone().into()),
+                            Moo::new(padding.clone().into()),
                         ),
                     ]),
                 )
@@ -191,6 +194,7 @@ register_representation!(
 
         constraints
     }
+    /// Encode the active values, padding only when the alphabet is nonempty.
     fn down(state: &State<DomainPtr>, value: Literal) -> Result<State<Literal>, ReprDownError> {
         let Literal::AbstractLiteral(AbstractLiteral::Sequence(mut elems)) = value else {
             return Err(ReprDownError::BadValue(value, String::from("expected a sequence literal")));
@@ -198,7 +202,7 @@ register_representation!(
 
         let (min, max) = state.size_bounds;
         let elems_sz = elems.len() as i32;
-        if elems_sz < min || elems_sz > max {
+        if state.impossible || elems_sz < min || elems_sz > max {
             return Err(ReprDownError::BadValue(
                 AbstractLiteral::Sequence(elems).into(),
                 format!("expected between {min} and {max} elements, got {elems_sz}"),
@@ -232,12 +236,14 @@ register_representation!(
             None
         };
 
-        elems.resize(max as usize, state.padding.clone());
+        if let Some(padding) = state.inner_values.first() {
+            elems.resize(max as usize, padding.clone());
+        }
         Ok(State {
+            impossible: state.impossible,
             size_bounds: (min, max),
             length: (min != max).then(|| Literal::from(elems_sz)),
             values_matrix: Literal::from(into_matrix!(elems)),
-            padding: state.padding.clone(),
             inner_values: state.inner_values.clone(),
             witness_matrix,
             jectivity: state.jectivity.clone(),
@@ -256,17 +262,3 @@ register_representation!(
         Literal::AbstractLiteral(AbstractLiteral::Sequence(elems))
     }
 );
-
-/// Inclusive `(min, max)` length bounds for the explicit representation.
-///
-/// Mirrors Conjure's `hasMaxSize` check: the representation only applies when an explicit
-/// maximum is known (`size`, `maxSize` or `minSize, maxSize`), never for an unbounded size.
-fn size_bounds(size: &Range<i32>) -> Option<(i32, i32)> {
-    let (min, max) = match size {
-        Range::Single(n) => (*n, *n),
-        Range::UnboundedR(_) | Range::Unbounded => return None,
-        Range::UnboundedL(max) => (0, *max),
-        Range::Bounded(min, max) => (*min, *max),
-    };
-    (0 <= min && min <= max).then_some((min, max))
-}

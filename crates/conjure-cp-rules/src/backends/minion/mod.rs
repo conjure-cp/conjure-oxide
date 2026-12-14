@@ -123,6 +123,8 @@ fn inline_decision_integer_letting(expr: &Expr, _: &SymbolTable) -> ApplicationR
 
 /// Expose computed collections behind lettings so their consumers can see the entries.
 /// `letting s be {x+i | i : int(1..2)}; |s| ~~> |{x+i | i : int(1..2)}|`.
+/// `letting ps be parts(p); s in ps ~~> s in parts(p)`.
+/// `letting a be party(x,p); y in a ~~> y in party(x,p)`.
 #[register_rule("Minion", 10050, [Atomic / Reference])]
 fn inline_collection_expression(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Atomic(_, Atom::Reference(reference)) = expr else {
@@ -130,6 +132,11 @@ fn inline_collection_expression(expr: &Expr, _: &SymbolTable) -> ApplicationResu
     };
     reference
         .with_alias_body(|value| match value {
+            Expr::Restrict(..)
+            | Expr::ImageSet(..)
+            | Expr::PreImage(..)
+            | Expr::Parts(..)
+            | Expr::Party(..) => Ok(RuleEffect::pure(value.clone())),
             Expr::Comprehension(_, c) if !c.kind.is_matrix() => Ok(RuleEffect::pure(value.clone())),
             // Baseline expansion can already have replaced the comprehension
             // in the letting when an aggregate reaches the reference.
@@ -203,6 +210,81 @@ fn select_matrix_row(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     Ok(RuleEffect::pure(
         AbstractLiteral::Matrix(selected, inner).into(),
     ))
+}
+
+/// Select a collection before applying its own operators.
+/// `freq([a,b][i],x) ~~> freq(v,x)` with `i=2 -> v=b` and `i!=2 -> v=a`.
+/// Bounds guards are already separate. Using the first entry for a missing
+/// label keeps the auxiliary deterministic even when its value is ignored.
+#[register_rule("Minion", 9050, [SafeIndex])]
+fn select_collection_entry(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::SafeIndex(_, matrix, indices) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let [index] = indices.as_slice() else {
+        return Err(RuleNotApplicable);
+    };
+    let (entries, axis) = matrix
+        .unwrap_matrix_unchecked_ref()
+        .ok_or(RuleNotApplicable)?;
+    let first = entries.first().ok_or(RuleNotApplicable)?;
+    if !matches!(
+        first.try_return_type(),
+        Some(
+            ReturnType::MSet(_)
+                | ReturnType::Sequence(_)
+                | ReturnType::Function(..)
+                | ReturnType::Relation(_)
+                | ReturnType::Partition(_)
+                | ReturnType::Permutation(_)
+        )
+    ) || matches!(index, Expr::IndexOf(..))
+        || eval_constant(index).is_some()
+        || !index.is_safe_resolving_lettings()
+    {
+        return Err(RuleNotApplicable);
+    }
+    let domain = first.domain_of().ok_or(RuleNotApplicable)?;
+    if !entries.iter().all(|entry| {
+        matches!(entry, Expr::Atomic(_, Atom::Reference(_)))
+            && entry.domain_of().as_ref() == Some(&domain)
+    }) {
+        return Err(RuleNotApplicable);
+    }
+    let labels = if matrix.is_list() {
+        let n = i32::try_from(entries.len()).map_err(|_| RuleNotApplicable)?;
+        (1..=n).map(Lit::Int).collect::<Vec<_>>()
+    } else {
+        axis.values()
+            .map_err(|_| RuleNotApplicable)?
+            .take(entries.len() + 1)
+            .collect::<Vec<_>>()
+    };
+    if labels.len() != entries.len() {
+        return Err(RuleNotApplicable);
+    }
+    let index = index.clone();
+    let entries = entries.to_vec();
+    Ok(RuleEffect::deferred(move |symbols| {
+        use conjure_cp::essence_expr;
+        let mut symbols = symbols.clone();
+        let aux = Expr::from(Reference::new(symbols.gen_find_auxiliary(&domain)));
+        let mut choices = Vec::new();
+        let mut constraints = Vec::new();
+        for (entry, label) in entries.iter().zip(&labels).skip(1) {
+            let label = Expr::from(label.clone());
+            let here = essence_expr!(&index = &label);
+            constraints.push(essence_expr!(&here -> (&aux = &entry)));
+            choices.push(here);
+        }
+        let first = &entries[0];
+        choices.push(essence_expr!(&aux = &first));
+        constraints.push(Expr::Or(
+            Metadata::new(),
+            Moo::new(into_matrix_expr![choices]),
+        ));
+        RuleEffect::new(aux, constraints, symbols)
+    }))
 }
 
 /// Read a literal or component-represented row with its original index labels.
@@ -2050,7 +2132,20 @@ fn introduce_index_of_from_aux_decl(expr: &Expr, _: &SymbolTable) -> Application
             return Ok(RuleEffect::pure(lookup));
         }
         let Expr::Atomic(_, value_atom) = value_expr else {
-            return Err(RuleNotApplicable);
+            // The key may itself be an image, as in f(f(x)).
+            // indexOf(keys, a[i]) ~~> indexOf(keys, v), v =aux a[i].
+            let reference = reference.clone();
+            let matrix = matrix.clone();
+            return defer_aux_var(value_expr, move |aux| {
+                let lookup =
+                    Expr::IndexOf(Metadata::new(), matrix.clone(), Moo::new(aux.as_expr()));
+                RuleEffect::new(
+                    Expr::AuxDeclaration(Metadata::new(), reference.clone(), Moo::new(lookup)),
+                    vec![aux.top_level_expr()],
+                    aux.symbols(),
+                )
+            })
+            .ok_or(RuleNotApplicable);
         };
 
         if let Some(search_values) = literal_matrix_int_values(&atom_list)

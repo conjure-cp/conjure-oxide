@@ -953,6 +953,32 @@ impl Domain {
         None
     }
 
+    /// View a sequence as a partial function on one-based positions.
+    /// Keep `as_function` for operations specific to function domains.
+    pub fn as_mapping(&self) -> Option<(FuncAttr<IntVal>, DomainPtr, DomainPtr)> {
+        if let Some(function) = self.as_function() {
+            return Some(function);
+        }
+        let (attrs, codomain) = self.as_sequence()?;
+        let positions = attrs.position_range(codomain.length().ok());
+        let domain = match &positions {
+            Range::Bounded(_, last) if last.resolve().is_ok_and(|n| n < 1) => {
+                Domain::empty(ReturnType::Int)
+            }
+            _ => Domain::int(vec![positions]),
+        };
+        Some((
+            FuncAttr {
+                size: attrs.size,
+                partiality: crate::ast::PartialityAttr::Partial,
+                jectivity: attrs.jectivity,
+                representation: None,
+            },
+            domain,
+            codomain,
+        ))
+    }
+
     /// If this is a function domain, get its (attributes, domain, co-domain)
     pub fn as_function(&self) -> Option<(FuncAttr<IntVal>, Moo<Domain>, Moo<Domain>)> {
         if let Some(GroundDomain::Function(attrs, dom, codom)) = self.as_ground() {

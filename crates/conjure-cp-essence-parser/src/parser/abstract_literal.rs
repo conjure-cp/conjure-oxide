@@ -77,7 +77,11 @@ fn check_literal(literal: &AbstractLiteral<Expression>) -> Result<(), String> {
             check_entries(pairs.iter().map(|(k, _)| k))?;
             check_entries(pairs.iter().map(|(_, v)| v))
         }
-        Partition(rows) | Permutation(rows) => check_entries(rows.iter().flatten()),
+        Partition(rows) => {
+            check_entries(rows.iter().flatten())?;
+            conjure_cp_core::ast::eval::validate_partition_literal(rows).map_err(|e| e.to_string())
+        }
+        Permutation(rows) => check_entries(rows.iter().flatten()),
         Relation(rows) => {
             if let Some(first) = rows.first() {
                 if rows.iter().any(|row| row.len() != first.len()) {
@@ -489,6 +493,7 @@ fn parse_relation_literal(
     }
 }
 
+/// Parse a collection of set literals as the parts of a partition.
 fn parse_partition_literal(
     ctx: &mut ParseContext,
     node: &Node,

@@ -4,24 +4,13 @@
 //! which produces the same formula the lifting path would have merged, for exactly the same
 //! reason: a bare `attr(x)`/`attr(x, val)` predicate can appear anywhere a bool expression can,
 //! not only as a bare top-level constraint.
-//!
-//! Coverage is narrower than Conjure's own dispatch table in one respect: `size`/`minSize`/
-//! `maxSize`/`minOccur`/`maxOccur` expand via [`Expression::Card`], and binary relation attributes
-//! expand via the same [`binary_relation_constraints`] helper every relation representation's own
-//! structural constraints already share -- both routes only work because `Card` and `In` already
-//! have rules for every relevant representation (Set, MSet, Relation). Function jectivity/
-//! totality and MSet's per-element occurrence bound have no such representation-independent
-//! realisation in this codebase (`Image`/`Defined` have no rules for any function representation,
-//! and there is no generic "count of x in mset" operator), so those combinations are only usable
-//! via the lifting path; if lifting declines them too (e.g. because the target isn't a bare
-//! top-level reference), the model fails to translate rather than being silently wrong.
 
 use conjure_cp::{
     ast::{
         Atom, BinaryAttr, Domain, DomainPtr, Expression as Expr, GroundDomain, Literal as Lit,
         Metadata, Moo, UnresolvedDomain,
     },
-    into_matrix_expr,
+    essence_expr, into_matrix_expr,
     rule_engine::{ApplicationError, ApplicationResult, RuleEffect, register_rule},
 };
 
@@ -35,25 +24,32 @@ enum SizeCmp {
     Leq,
 }
 
+/// Comparison used by a cardinality predicate.
 fn size_cmp(attr_name: &str) -> Option<SizeCmp> {
     match attr_name {
         "size" => Some(SizeCmp::Eq),
-        "minSize" | "minOccur" => Some(SizeCmp::Geq),
-        "maxSize" | "maxOccur" => Some(SizeCmp::Leq),
+        "minSize" => Some(SizeCmp::Geq),
+        "maxSize" => Some(SizeCmp::Leq),
         _ => None,
     }
 }
 
-/// Expands one un-lifted `AttributeAsConstraint` node in place.
+/// Expand an attribute predicate that could not be lifted into a declaration.
+/// `minOccur(m,n) ~~> forAll x : D . freq(m,x) = 0 \/ freq(m,x) >= n`.
+/// `maxOccur(m,n) ~~> forAll x : D . freq(m,x) <= n`.
 #[register_rule("Base", 9800, [AttributeAsConstraint])]
 fn expand_attribute_as_constraint(
     expr: &Expr,
     _symbols: &conjure_cp::ast::SymbolTable,
 ) -> ApplicationResult {
-    let Expr::AttributeAsConstraint(_, target, attr, value) = expr else {
+    let Expr::AttributeAsConstraint(_, target, attr, value, declared) = expr else {
         return Err(RuleNotApplicable);
     };
     let attr_name = attr.as_str();
+    let target_domain = || match declared {
+        Some(domain) => domain.resolve().ok().map(|d| Moo::new(Domain::Ground(d))),
+        None => target.domain_of(),
+    };
 
     if let Some(cmp) = size_cmp(attr_name) {
         let value_expr = value.clone().ok_or(RuleNotApplicable)?;
@@ -66,8 +62,43 @@ fn expand_attribute_as_constraint(
         return Ok(RuleEffect::pure(formula));
     }
 
+    if matches!(attr_name, "minOccur" | "maxOccur") {
+        let bound = value.as_deref().ok_or(RuleNotApplicable)?;
+        let (_, inner) = target_domain()
+            .and_then(|d| d.as_mset())
+            .ok_or(RuleNotApplicable)?;
+        let checks: Vec<_> = inner
+            .values()
+            .map_err(|_| RuleNotApplicable)?
+            .map(|member| {
+                let count = Expr::Freq(Metadata::new(), target.clone(), Moo::new(member.into()));
+                if attr_name == "minOccur" {
+                    essence_expr!(r"(&count = 0) \/ (&count >= &bound)")
+                } else {
+                    essence_expr!(&count <= &bound)
+                }
+            })
+            .collect();
+        return Ok(RuleEffect::pure(Expr::And(
+            Metadata::new(),
+            Moo::new(into_matrix_expr![checks]),
+        )));
+    }
+
+    if matches!(
+        attr_name,
+        "total" | "injective" | "surjective" | "bijective"
+    ) && value.is_none()
+    {
+        return mapping_predicate(
+            target,
+            &target_domain().ok_or(RuleNotApplicable)?,
+            attr_name,
+        );
+    }
+
     if let Some(bin_attr) = BinaryAttr::from_keyword(attr_name) {
-        let domain = target.as_ref().domain_of().ok_or(RuleNotApplicable)?;
+        let domain = target_domain().ok_or(RuleNotApplicable)?;
         let col_domain = binary_relation_column_domain(&domain).ok_or(RuleNotApplicable)?;
         let target = target.clone();
         let member = move |x: &Expr, y: &Expr| {
@@ -85,6 +116,34 @@ fn expand_attribute_as_constraint(
     }
 
     Err(RuleNotApplicable)
+}
+
+/// Compare the number of mappings with the number of distinct images.
+/// For a function from K to V, `total(f) ~~> |f| = |K|`.
+/// For functions and sequences, `injective(f) ~~> |range(f)| = |f|` and
+/// `surjective(f) ~~> |range(f)| = |V|`. A partial bijection may omit keys.
+/// `bijective(f) ~~> injective(f) /\ surjective(f)`.
+fn mapping_predicate(target: &Moo<Expr>, domain: &DomainPtr, attr: &str) -> ApplicationResult {
+    let size = Expr::Card(Metadata::new(), target.clone());
+    if attr == "total" {
+        let (_, keys, _) = domain.as_function().ok_or(RuleNotApplicable)?;
+        let n = keys.length_signed().map_err(|_| RuleNotApplicable)?;
+        return Ok(RuleEffect::pure(essence_expr!(&size = &n)));
+    }
+
+    let (_, _, images) = domain.as_mapping().ok_or(RuleNotApplicable)?;
+    let range = Expr::Range(Metadata::new(), target.clone());
+    let distinct = Expr::Card(Metadata::new(), Moo::new(range));
+    if attr == "injective" {
+        return Ok(RuleEffect::pure(essence_expr!(&distinct = &size)));
+    }
+    let n = images.length_signed().map_err(|_| RuleNotApplicable)?;
+    let result = match attr {
+        "surjective" => essence_expr!(&distinct = &n),
+        "bijective" => essence_expr!(r"(&distinct = &size) /\ (&distinct = &n)"),
+        _ => return Err(RuleNotApplicable),
+    };
+    Ok(RuleEffect::pure(result))
 }
 
 /// Returns the shared column domain of a binary (arity-2, equal-column) relation domain, or
@@ -123,6 +182,7 @@ mod tests {
             Moo::new(target),
             Ustr::from(attr),
             value.map(Moo::new),
+            None,
         )
     }
 
@@ -218,7 +278,7 @@ mod tests {
     }
 
     #[test]
-    fn declines_when_no_expansion_route_exists() {
+    fn expands_injectivity_into_a_cardinality_equality() {
         let mut symbols = SymbolTable::new();
         let f = DeclarationPtr::new_find(
             Name::user("f"),
@@ -231,7 +291,7 @@ mod tests {
         symbols.insert(f.clone()).expect("insert f");
 
         let expr = attr_expr(ref_expr(&f), "injective", None);
-        let err = rule().apply(&expr, &symbols).unwrap_err();
-        assert!(matches!(err, ApplicationError::RuleNotApplicable));
+        let result = rule().apply(&expr, &symbols).expect("expand injectivity");
+        assert!(matches!(result.new_expression, Expr::Eq(_, _, _)));
     }
 }

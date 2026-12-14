@@ -155,6 +155,7 @@ pub fn parse_atom(
     }
 }
 
+/// Validate the matrix operand before inferring the flattened element type.
 fn parse_flatten(
     ctx: &mut ParseContext,
     node: &Node,
@@ -186,6 +187,15 @@ fn parse_flatten(
     let Some(expr) = parsed? else {
         return Ok(None);
     };
+    if let Some(ty) = expr.try_return_type()
+        && !matches!(ty, ReturnType::Matrix(_) | ReturnType::Unknown)
+    {
+        ctx.record_error(RecoverableParseError::new(
+            format!("flatten expects a matrix, got {ty}"),
+            Some(expr_node.range()),
+        ));
+        return Ok(None);
+    }
     if let Some(expected) = expected_leaf
         && let Some(actual) = mismatched_flatten_leaf(&expr, &expected)
     {
@@ -384,6 +394,36 @@ fn parse_function_unary_operator(
 
     ctx.typechecking_context = saved_context;
 
+    use ReturnType::{Function, MSet, Matrix, Permutation, Relation, Sequence, Set, Unknown};
+    if let Some(ty) = function.try_return_type().filter(|ty| *ty != Unknown) {
+        let expected = match node.kind() {
+            "defined_expr" | "range_expr" if !matches!(ty, Function(..) | Sequence(_)) => {
+                Some("a function or sequence")
+            }
+            "to_set_expr" if !matches!(ty, Function(..) | Matrix(_) | MSet(_) | Relation(_)) => {
+                Some("a function, matrix, multiset or relation")
+            }
+            "to_mset_expr" if !matches!(ty, Function(..) | Set(_) | Relation(_)) => {
+                Some("a function, set or relation")
+            }
+            "to_relation_expr" if !matches!(ty, Function(..)) => Some("a function"),
+            "perm_inverse_expr" if !matches!(ty, Permutation(_)) => Some("a permutation"),
+            _ => None,
+        };
+        if let Some(expected) = expected {
+            let op = ctx.source_code[node.byte_range()]
+                .split('(')
+                .next()
+                .unwrap_or_default()
+                .trim();
+            ctx.record_error(RecoverableParseError::new(
+                format!("{op} expects {expected}, got {ty}"),
+                Some(function_node.range()),
+            ));
+            return Ok(None);
+        }
+    }
+
     match node.kind() {
         "defined_expr" => Ok(Some(Expression::Defined(
             Metadata::new(),
@@ -413,10 +453,46 @@ fn parse_function_unary_operator(
     }
 }
 
-/// Parses an attribute-as-constraint predicate, e.g. `reflexive(r)` or `size(s, 3)`: a keyword
-/// naming the attribute, immediately followed by a parenthesised target and an optional value.
-/// Arity is not checked here (the grammar allows any attribute name with or without a value); a
-/// later pass validates it against the target's actual domain kind.
+/// Check the arity and operand types before the predicate can be lifted into a domain.
+fn attribute_argument_error(
+    attr: &str,
+    target: &Expression,
+    bound: Option<&Expression>,
+) -> Option<&'static str> {
+    use ReturnType::{
+        Function, Int, MSet, Matrix, Partition, Permutation, Relation, Sequence, Set, Unknown,
+    };
+    let bounded = matches!(
+        attr,
+        "size" | "minSize" | "maxSize" | "minOccur" | "maxOccur"
+    );
+    match (bounded, bound) {
+        (true, None) => return Some("two arguments"),
+        (false, Some(_)) => return Some("one argument"),
+        (true, Some(n)) if !matches!(n.try_return_type()?, Int | Unknown) => {
+            return Some("an integer bound");
+        }
+        _ => {}
+    }
+
+    match (attr, target.try_return_type()?) {
+        (_, Unknown) => None,
+        ("size" | "minSize" | "maxSize", ty) => match ty {
+            Matrix(_) | Sequence(_) | Set(_) | MSet(_) | Function(..) | Relation(_)
+            | Partition(_) | Permutation(_) => None,
+            _ => Some("a collection"),
+        },
+        ("minOccur" | "maxOccur", ty) => (!matches!(ty, MSet(_))).then_some("a multiset"),
+        ("total", ty) => (!matches!(ty, Function(..))).then_some("a function"),
+        ("injective" | "surjective" | "bijective", ty) => {
+            (!matches!(ty, Function(..) | Sequence(_))).then_some("a function or sequence")
+        }
+        (_, Relation(columns)) if columns.len() == 2 => None,
+        _ => Some("a binary relation"),
+    }
+}
+
+/// Parse an attribute predicate such as `reflexive(r)` or `size(s, 3)`.
 fn parse_attribute_as_constraint(
     ctx: &mut ParseContext,
     node: &Node,
@@ -451,12 +527,67 @@ fn parse_attribute_as_constraint(
 
     ctx.typechecking_context = saved_context;
 
+    if let Some(expected) = attribute_argument_error(attr.as_str(), &target, value.as_deref()) {
+        ctx.record_error(RecoverableParseError::new(
+            format!("{attr} expects {expected}"),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
+
+    // Constant folding can leave only the members seen in a parameter file.
+    // Keep the universe that totality, surjectivity and relation attributes quantify over.
+    let declared = target
+        .with_resolved(|expr| match expr {
+            Expression::Atomic(_, Atom::Reference(reference)) => {
+                reference.ptr().as_given().map(|domain| domain.clone())
+            }
+            _ => None,
+        })
+        .flatten();
     Ok(Some(Expression::AttributeAsConstraint(
         Metadata::new(),
         Moo::new(target),
         attr,
         value,
+        declared,
     )))
+}
+
+/// Check the partition and, for a binary operator, the participant or set of participants.
+fn partition_operands(
+    ctx: &mut ParseContext,
+    node: &Node,
+    partition: &Expression,
+    first: Option<&Expression>,
+) -> bool {
+    let actual = partition.try_return_type().unwrap_or(ReturnType::Unknown);
+    let expected = match actual {
+        ReturnType::Partition(ty) => ty,
+        ReturnType::Unknown => Box::new(ReturnType::Unknown),
+        _ => {
+            ctx.record_error(RecoverableParseError::new(
+                format!("Expected a partition, got {actual}"),
+                Some(node.range()),
+            ));
+            return false;
+        }
+    };
+    if let Some(ty) = first.and_then(Expression::try_return_type) {
+        let expected = if node.kind() == "party_expr" {
+            *expected
+        } else {
+            ReturnType::Set(expected)
+        };
+        if !type_accepts(&expected, &ty) {
+            ctx.record_error(RecoverableParseError::new(
+                format!("Expected {expected}, got {ty}"),
+                Some(node.range()),
+            ));
+            return false;
+        }
+    }
+    true
 }
 
 /// Parses a unary partition operator (`parts`, `participants`): keyword immediately followed by
@@ -479,6 +610,9 @@ fn parse_partition_unary_operator(
 
     ctx.typechecking_context = saved_context;
 
+    if !partition_operands(ctx, node, &partition, None) {
+        return Ok(None);
+    }
     match node.kind() {
         "parts_expr" => Ok(Some(Expression::Parts(
             Metadata::new(),
@@ -535,6 +669,9 @@ fn parse_partition_binary_operator(
 
     ctx.typechecking_context = saved_context;
 
+    if !partition_operands(ctx, node, &partition, Some(&first)) {
+        return Ok(None);
+    }
     match node.kind() {
         "together_expr" => Ok(Some(Expression::Together(
             Metadata::new(),
@@ -605,7 +742,23 @@ fn parse_apply_expr(
     parsed
 }
 
-/// Check the argument type for both `f(x)` and `image(f,x)`.
+/// A literal only shows the variant alternatives that occur in its keys
+/// or rows. The argument can supply the rest of the type. Keep the usual
+/// directional check for a declared function or relation.
+fn accepts_argument(source: &Expression, expected: &ReturnType, actual: &ReturnType) -> bool {
+    type_accepts(expected, actual)
+        || (type_accepts(actual, expected)
+            && source.with_resolved(|value| {
+                matches!(
+                    value,
+                    Expression::AbstractLiteral(..)
+                        | Expression::Atomic(_, Atom::Literal(Literal::AbstractLiteral(_)))
+                        | Expression::Comprehension(..)
+                )
+            }) == Some(true))
+}
+
+/// Check the argument type for `f(x)`, `image(f,x)` and `imageSet(f,x)`.
 /// Values outside the domain are partial applications, not type errors.
 fn checked_image(
     ctx: &mut ParseContext,
@@ -626,7 +779,7 @@ fn checked_image(
         }
     };
     if let Some(actual) = argument.try_return_type()
-        && !type_accepts(&expected, &actual)
+        && !accepts_argument(&function, &expected, &actual)
     {
         ctx.record_error(RecoverableParseError::new(
             format!("Expected {expected} as an argument of {function}, got {actual}"),
@@ -634,7 +787,12 @@ fn checked_image(
         ));
         return None;
     }
-    Some(Expression::Image(
+    let image = if node.kind() == "image_set_expr" {
+        Expression::ImageSet
+    } else {
+        Expression::Image
+    };
+    Some(image(
         Metadata::new(),
         Moo::new(function),
         Moo::new(argument),
@@ -682,7 +840,7 @@ fn parse_relation_application(
         };
         if let Some(expected) = fields.as_ref().map(|fields| &fields[index])
             && let Some(actual) = value.try_return_type()
-            && !type_accepts(expected, &actual)
+            && !accepts_argument(&relation, expected, &actual)
         {
             let operation = if projection {
                 "projection"
@@ -765,7 +923,7 @@ fn is_relation_application_target(expr: &Expression) -> bool {
     }
 }
 
-/// Parse the two operands of an explicit function operator such as `image` or `inverse`.
+/// Check both operands before constructing a mapping or permutation operation.
 fn parse_function_binary_operator(
     ctx: &mut ParseContext,
     node: &Node,
@@ -799,13 +957,48 @@ fn parse_function_binary_operator(
 
     ctx.typechecking_context = saved_context;
 
+    use ReturnType::{Function, Permutation, Sequence, Unknown};
+    let lhs = first.try_return_type().unwrap_or(Unknown);
+    let rhs = second.try_return_type().unwrap_or(Unknown);
+    let compatible = |x, y| type_accepts(x, y) || type_accepts(y, x);
+    let error = match (node.kind(), &lhs, &rhs) {
+        ("pre_image_expr", Function(_, value) | Sequence(value), arg)
+            if !accepts_argument(&first, value, arg) =>
+        {
+            Some(format!(
+                "preImage expects a value of type {value}, got {arg}"
+            ))
+        }
+        ("pre_image_expr", Function(..) | Sequence(_) | Unknown, _) => None,
+        ("pre_image_expr", _, _) => Some(format!(
+            "preImage expects a function or sequence, got {lhs}"
+        )),
+        ("compose_expr" | "inverse_expr", Permutation(a), Permutation(b)) if compatible(a, b) => {
+            None
+        }
+        ("compose_expr" | "inverse_expr", Unknown, Permutation(_) | Unknown)
+        | ("compose_expr" | "inverse_expr", Permutation(_), Unknown) => None,
+        ("compose_expr", _, _) => Some(format!(
+            "compose expects compatible permutations, got {lhs} and {rhs}"
+        )),
+        ("inverse_expr", Function(a, b), Function(c, d))
+            if compatible(a, d) && compatible(b, c) =>
+        {
+            None
+        }
+        ("inverse_expr", Unknown, Function(..)) | ("inverse_expr", Function(..), Unknown) => None,
+        ("inverse_expr", _, _) => Some(format!(
+            "inverse expects compatible permutations or functions with opposite key and value types, got {lhs} and {rhs}"
+        )),
+        _ => None,
+    };
+    if let Some(message) = error {
+        ctx.record_error(RecoverableParseError::new(message, Some(node.range())));
+        return Ok(None);
+    }
+
     match node.kind() {
-        "image_expr" => Ok(checked_image(ctx, node, first, second)),
-        "image_set_expr" => Ok(Some(Expression::ImageSet(
-            Metadata::new(),
-            Moo::new(first),
-            Moo::new(second),
-        ))),
+        "image_expr" | "image_set_expr" => Ok(checked_image(ctx, node, first, second)),
         "pre_image_expr" => Ok(Some(Expression::PreImage(
             Metadata::new(),
             Moo::new(first),
@@ -831,8 +1024,7 @@ fn parse_function_binary_operator(
     }
 }
 
-/// Parses the domain argument of `restrict(f, dom)` as a reference for a named domain
-/// or a domain annotation on `true` for an inline domain.
+/// Keep the restriction as a domain throughout rewriting.
 fn parse_restrict_expr(
     ctx: &mut ParseContext,
     node: &Node,
@@ -853,49 +1045,27 @@ fn parse_restrict_expr(
         ctx.typechecking_context = saved_context;
         return Ok(None);
     };
-    let Some(domain_expr) = parse_restrict_domain_argument(ctx, domain_node)? else {
+    let Some(domain_expr) = parse_domain(ctx, domain_node)? else {
         ctx.typechecking_context = saved_context;
         return Ok(None);
     };
 
     ctx.typechecking_context = saved_context;
 
+    if let Some(ty) = function.try_return_type()
+        && ty != ReturnType::Unknown
+        && !matches!(&ty, ReturnType::Function(key,_) if accepts_argument(&function,key,&domain_expr.return_type()))
+    {
+        ctx.record_error(RecoverableParseError::new(
+            format!("Cannot restrict {ty} to {domain_expr}"),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
     Ok(Some(Expression::Restrict(
         Metadata::new(),
         Moo::new(function),
-        Moo::new(domain_expr),
-    )))
-}
-
-fn parse_restrict_domain_argument(
-    ctx: &mut ParseContext,
-    domain_node: Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    // Unwrap the generic "domain"/"annotation_domain" wrapper node(s) to see what's underneath.
-    let mut inner = domain_node;
-    while matches!(inner.kind(), "domain" | "annotation_domain") {
-        let Some(child) = inner.child(0) else {
-            break;
-        };
-        inner = child;
-    }
-
-    if inner.kind() == "identifier" {
-        // A name referring to a domain: keep it as a plain reference expression, so it prints
-        // back out as just the name (e.g. `restrict(f,D)`).
-        return parse_atom(ctx, &inner);
-    }
-
-    let Some(domain) = parse_domain(ctx, domain_node)? else {
-        return Ok(None);
-    };
-    Ok(Some(Expression::DomainAnnotation(
-        Metadata::new(),
-        Moo::new(Expression::Atomic(
-            Metadata::new(),
-            Atom::Literal(Literal::Bool(true)),
-        )),
-        domain,
+        domain_expr,
     )))
 }
 

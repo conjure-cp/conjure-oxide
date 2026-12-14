@@ -5,6 +5,7 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 
+/// Read the domain or range from the representation selected at this use of the function.
 #[register_rule("Base", 8700, [In])]
 fn membership_in_function_as_relation(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::In(_, member, collection) = expr else {
@@ -19,8 +20,7 @@ fn membership_in_function_as_relation(expr: &Expr, _: &SymbolTable) -> Applicati
         return Err(RuleNotApplicable);
     };
     let representation = reference
-        .ptr()
-        .get_repr::<FunctionAsRelation>()
+        .get_repr_as::<FunctionAsRelation>()
         .ok_or(RuleNotApplicable)?;
     Ok(RuleEffect::pure(exists_entry(
         &representation.relation_expr(),

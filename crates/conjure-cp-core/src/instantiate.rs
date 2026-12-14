@@ -154,7 +154,10 @@ fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
     use crate::ast::{
         AbstractLiteral, Expression,
         comprehension::ComprehensionKind,
-        eval::{checked_comprehension, validate_function_literal, validate_permutation_literal},
+        eval::{
+            checked_comprehension, validate_function_literal, validate_partition_literal,
+            validate_permutation_literal,
+        },
     };
     use uniplate::Biplate;
 
@@ -165,7 +168,9 @@ fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
                 Expression::Comprehension(_, comp)
                     if matches!(
                         comp.kind,
-                        ComprehensionKind::Permutation | ComprehensionKind::Function
+                        ComprehensionKind::Permutation
+                            | ComprehensionKind::Function
+                            | ComprehensionKind::Partition
                     ) =>
                 {
                     checked_comprehension(comp).map(|_| ())
@@ -175,6 +180,9 @@ fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
                 }
                 Expression::AbstractLiteral(_, AbstractLiteral::Function(entries)) => {
                     validate_function_literal(entries)
+                }
+                Expression::AbstractLiteral(_, AbstractLiteral::Partition(parts)) => {
+                    validate_partition_literal(parts)
                 }
                 Expression::AbstractLiteral(_, AbstractLiteral::Permutation(cycles)) => {
                     validate_permutation_literal(cycles)

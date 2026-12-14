@@ -1,10 +1,4 @@
-//! Representation-independent horizontal rules for partitions, mirroring Conjure's
-//! `Rules/Horizontal/Partition.hs`. Every rule here reduces to `parts(p)`/`participants(p)`,
-//! which each partition representation implements via its own vertical comprehension rule (e.g.
-//! `PartitionAsSet`'s `lower_partition_as_set_expression_generator`), or -- for `participants`/
-//! `party`, which only make sense when iterated -- expands the comprehension generator directly
-//! into a `parts(p)`-sourced one, matching Conjure's own restriction that these two operators are
-//! only usable as a comprehension generator's source.
+//! Representation-independent rules for partitions, their parts and participants.
 
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationPtr, Expression as Expr, Literal, Metadata, Moo, Name,
@@ -19,6 +13,7 @@ use conjure_cp::rule_engine::{
 use conjure_cp::{essence_expr, into_matrix_expr};
 use uniplate::{Biplate, Uniplate};
 
+/// Recognise a partition operand after resolving its type.
 fn is_partition(e: &Expr) -> bool {
     matches!(e.return_type(), ReturnType::Partition(_))
 }
@@ -155,6 +150,40 @@ fn partition_card(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     )))
 }
 
+/// A decision partition covers its entire declared universe.
+/// `participants(p) ~~> {false,true}` for `p : partition from bool`.
+#[register_rule("Base", 8800, [Participants])]
+fn partition_participants(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Participants(_, p) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if let Some(Literal::AbstractLiteral(AbstractLiteral::Partition(parts))) = eval_constant(p) {
+        let values = parts.into_iter().flatten().collect();
+        return Ok(RuleEffect::pure(
+            Literal::AbstractLiteral(AbstractLiteral::Set(values)).into(),
+        ));
+    }
+    if let Some(parts) = literal_parts(p) {
+        let values = AbstractLiteral::Set(parts.iter().flatten().cloned().collect());
+        return Ok(RuleEffect::pure(project_parts(&parts, values.into())));
+    }
+    let Expr::Atomic(_, Atom::Reference(reference)) = p.as_ref() else {
+        return Err(RuleNotApplicable);
+    };
+    let Ok(conjure_cp::ast::ResolvedReference::Decision(_)) = reference.resolve() else {
+        return Err(RuleNotApplicable);
+    };
+    let (_, domain) = p
+        .domain_of()
+        .and_then(|d| d.as_partition())
+        .ok_or(RuleNotApplicable)?;
+    let values = domain.values().map_err(|_| RuleNotApplicable)?.collect();
+    Ok(RuleEffect::pure(
+        Literal::AbstractLiteral(AbstractLiteral::Set(values)).into(),
+    ))
+}
+
+/// `x in party(y,p) ~~> together({x,y},p)`.
 /// `x in p` ⟺ `x in parts(p)`: `x` is checked against the partition's parts directly. Mirrors
 /// Conjure's `partition-in`.
 #[register_rule("Base", 8700, [In])]
@@ -162,6 +191,14 @@ fn partition_in(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::In(_, x, p) = expr else {
         return Err(RuleNotApplicable);
     };
+    if let Expr::Party(_, y, partition) = p.as_ref() {
+        let pair = AbstractLiteral::Set(vec![x.as_ref().clone(), y.as_ref().clone()]);
+        return Ok(RuleEffect::pure(Expr::Together(
+            Metadata::new(),
+            Moo::new(pair.into()),
+            partition.clone(),
+        )));
+    }
     if !is_partition(p) {
         return Err(RuleNotApplicable);
     }
@@ -187,6 +224,7 @@ fn any_member(scope: &SymbolTable, collection: Expr, guard: impl FnOnce(Expr) ->
 }
 
 /// Check for a part containing every selected element. Both predicates require all elements to participate.
+/// `together(s, partition(a,b)) ~~> {s subsetEq a \/ s subsetEq b @ valid(partition(a,b))}`.
 #[register_rule("Base", 8700, [Together, Apart])]
 fn partition_grouping(expr: &Expr, scope: &SymbolTable) -> ApplicationResult {
     let (Expr::Together(_, elements, partition) | Expr::Apart(_, elements, partition)) = expr
@@ -194,6 +232,21 @@ fn partition_grouping(expr: &Expr, scope: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     };
     let apart = matches!(expr, Expr::Apart(..));
+    if let Some(parts) = literal_parts(partition) {
+        let subset = |values| {
+            let part = Expr::from(AbstractLiteral::Set(values));
+            essence_expr!(&elements subsetEq &part)
+        };
+        let tests = parts.iter().cloned().map(subset).collect::<Vec<_>>();
+        let same = ACOperatorKind::Or.as_expression(into_matrix_expr![tests]);
+        let test = if apart {
+            let covered = subset(parts.iter().flatten().cloned().collect());
+            essence_expr!(r"&covered /\ !(&same)")
+        } else {
+            same
+        };
+        return Ok(RuleEffect::pure(project_parts(&parts, test)));
+    }
     let set = |values| Literal::AbstractLiteral(AbstractLiteral::Set(values));
     let (parts, covered) =
         if let Some(Literal::AbstractLiteral(AbstractLiteral::Partition(parts))) =
@@ -241,6 +294,23 @@ fn partition_grouping(expr: &Expr, scope: &SymbolTable) -> ApplicationResult {
         same_part
     };
     Ok(RuleEffect::pure(test))
+}
+
+/// Partition generators bind whole parts, as in a membership test.
+/// `[e | s <- p] ~~> [e | s : partDomain(p), s in p]`.
+#[register_rule("Base", 8600, [Comprehension])]
+fn partition_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    crate::passes::comprehensions::membership::lower_guarded_membership_generator(
+        expr,
+        is_partition,
+        |p| {
+            if let Some(parts) = literal_parts(p) {
+                return parts_guard(&parts);
+            }
+            // An inline source has no enclosing expression to expand it first.
+            (!p.is_safe_resolving_lettings()).then(|| essence_expr!(&p = &p))
+        },
+    )
 }
 
 /// Iterate over each participant by visiting every element of every part.
@@ -294,8 +364,7 @@ fn expand_participants_comprehension_generator(expr: &Expr, _: &SymbolTable) -> 
 }
 
 /// `j <- party(wanted, p)` ⟺ `i <- parts(p), wanted in i, j <- i`: find the part containing
-/// `wanted`, then iterate its elements. `party` only makes sense when iterated, matching
-/// Conjure's own restriction (`rule_Party` only matches inside a comprehension generator).
+/// `wanted`, then iterate its elements.
 #[register_rule("Base", 8700, [Comprehension])]
 fn expand_party_comprehension_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Comprehension(metadata, comprehension) = expr else {

@@ -13,15 +13,19 @@ mod union;
 
 use conjure_cp::ast::{Expression, ReturnType, Typeable};
 
-/// Whether an abstract set value is still hidden behind matrix indexing.
-///
-/// Horizontal set rules must leave these expressions alone until matrix representation lowers the
-/// index to the declaration representing that element. Otherwise generic equality/subset lowering
-/// creates expression-generator comprehensions over a decision-valued set, which the native
-/// comprehension expander intentionally cannot enumerate.
-fn is_set_valued_index(expr: &Expression) -> bool {
-    matches!(
-        expr,
-        Expression::SafeIndex(..) | Expression::UnsafeIndex(..)
-    ) && matches!(expr.return_type(), ReturnType::Set(_))
+/// Wait for a matrix element to acquire its representation and for a
+/// partial projection argument to expose its guard. Expanding a set too
+/// soon treats an undefined source as an empty set.
+fn defer_set_lowering(expr: &Expression) -> bool {
+    expr.with_resolved(|source| match source {
+        Expression::SafeIndex(..) | Expression::UnsafeIndex(..) => {
+            matches!(source.return_type(), ReturnType::Set(_))
+        }
+        Expression::ImageSet(_, _, arg) | Expression::PreImage(_, _, arg) => {
+            !arg.is_safe_resolving_lettings()
+        }
+        Expression::Bubble(..) => true,
+        _ => false,
+    })
+    .unwrap_or(false)
 }

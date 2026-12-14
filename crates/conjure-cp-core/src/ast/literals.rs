@@ -756,7 +756,16 @@ impl AbstractLiteral<Expression> {
             }
             AbstractLiteral::Variant(_) => None,
             AbstractLiteral::Relation(rows) => {
-                let (first, rest) = rows.split_first()?;
+                let Some((first, rest)) = rows.split_first() else {
+                    // The other operand of a union can supply the missing columns.
+                    return Some(Domain::relation(
+                        super::RelAttr::<Int> {
+                            size: Range::Single(0),
+                            ..Default::default()
+                        },
+                        vec![],
+                    ));
+                };
                 let mut columns = first
                     .iter()
                     .map(Expression::domain_of)

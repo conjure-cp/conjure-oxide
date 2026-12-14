@@ -38,6 +38,9 @@ fn variant_packed_field_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         let Some((repr, index)) = packed_field(field_expr) else {
             continue;
         };
+        if super::super::needs_boolean_projection(field_expr, other, neq) {
+            continue;
+        }
         let alternatives = repr.values[index]
             .iter()
             .enumerate()

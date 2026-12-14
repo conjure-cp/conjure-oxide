@@ -281,7 +281,7 @@ pub enum Expression {
     #[compatible(JsonInput)]
     Intersect(Metadata, Moo<Expression>, Moo<Expression>),
 
-    /// Set difference, `a - b`.
+    /// Difference of sets, multisets or relations, `a - b`.
     ///
     /// Spelled with minus in Essence, but kept apart from [`Expression::Minus`]: the two share a
     /// symbol and nothing else, and overloading one node for both made every arithmetic rule have
@@ -398,7 +398,15 @@ pub enum Expression {
     /// An attribute predicate used as a constraint, e.g. `reflexive(r)` or `size(s, 3)`.
     /// Lifted into the target's declaration domain attributes when possible (see
     /// `passes::attribute_as_constraint`); expanded in place to the equivalent formula otherwise.
-    AttributeAsConstraint(Metadata, Moo<Expression>, Ustr, Option<Moo<Expression>>),
+    /// The last field preserves the domain of a given before instantiation narrows it.
+    /// For example, reflexivity quantifies over the declared universe of the relation.
+    AttributeAsConstraint(
+        Metadata,
+        Moo<Expression>,
+        Ustr,
+        Option<Moo<Expression>>,
+        Option<DomainPtr>,
+    ),
 
     /// `allDifferent(<vec_expr>)`
     #[compatible(JsonInput)]
@@ -751,7 +759,7 @@ pub enum Expression {
     Compose(Metadata, Moo<Expression>, Moo<Expression>),
 
     #[compatible(JsonInput)]
-    Restrict(Metadata, Moo<Expression>, Moo<Expression>),
+    Restrict(Metadata, Moo<Expression>, DomainPtr),
 
     /// Compare matrices lexicographically. The first unequal entries decide the order.
     /// A proper prefix comes first, e.g. `[1] < [1, 0] < [1, 1]`.
@@ -828,6 +836,17 @@ impl Expression {
                 set_operation_domain(a, b, SetOperation::Union)
                     .or_else(|| mset_union_result_domain(a, b))
                     .or_else(|| lhs.union(&rhs).ok())
+            }
+            // Filtering rows preserves their column domains. It need not
+            // preserve a minimum size or any of the binary attributes.
+            Expression::Intersect(_, a, b) | Expression::Difference(_, a, b)
+                if matches!(a.try_return_type(), Some(ReturnType::Relation(_))) =>
+            {
+                let (_, mut columns) = a.domain_of()?.as_relation()?;
+                if columns.is_empty() {
+                    columns = b.domain_of()?.as_relation()?.1;
+                }
+                Some(Domain::relation(RelAttr::<IntVal>::default(), columns))
             }
             Expression::Intersect(_, a, b) => set_operation_domain(a, b, SetOperation::Intersect)
                 .or_else(|| super::expression_domains::reduced_mset_domain(a))
@@ -1196,7 +1215,13 @@ impl Expression {
             Expression::Range(_, function) => range_domain(function),
             Expression::Image(_, function, _) => get_function_codomain(function),
             Expression::PermInverse(_, perm) => perm.domain_of(),
-            Expression::Compose(_, g, _h) => g.domain_of(),
+            // Outside its base each permutation fixes the point. The product
+            // can move points from either base, even if the bases are disjoint.
+            Expression::Compose(_, g, h) => match (g.domain_of(), h.domain_of()) {
+                (Some(left), Some(right)) => left.union(&right).ok(),
+                // The empty cycle list has no inferred base.
+                (left, right) => left.or(right),
+            },
             Expression::ImageSet(_, function, argument) => image_set_domain(function, argument)
                 .or_else(|| {
                     get_function_codomain(function)
@@ -1208,7 +1233,7 @@ impl Expression {
             }
             Expression::Subsequence(_, _, _) => Some(Domain::bool()),
             Expression::Substring(_, _, _) => Some(Domain::bool()),
-            Expression::AttributeAsConstraint(_, _, _, _) => Some(Domain::bool()),
+            Expression::AttributeAsConstraint(..) => Some(Domain::bool()),
             Expression::Inverse(..) => Some(Domain::bool()),
             Expression::LexLt(..) => Some(Domain::bool()),
             Expression::LexLeq(..) => Some(Domain::bool()),
@@ -1305,50 +1330,21 @@ impl Expression {
             Expression::Apart(_, _, _) => Some(Domain::bool()),
             Expression::Together(_, _, _) => Some(Domain::bool()),
             Expression::Participants(_, p) => {
-                // Every single element of the domain _must_ be in the set, so fixed size on that.
+                // Every partition covers its universe, regardless of the grouping.
                 let (attr, inner) = p.domain_of()?.as_partition()?;
+                let attr = attr.resolve().ok()?;
                 let len = inner.length_signed().ok()?;
-
-                let p_parts = attr.resolve().ok()?.num_parts;
-                let p_card = attr.resolve().ok()?.part_len;
-
-                // if
-                match (p_parts.low(), p_parts.high(), p_card.low(), p_card.high()) {
-                    (Some(p), Some(q), Some(r), Some(s)) => {
-                        let lo = p * r;
-                        let hi = q * s;
-                        if len < lo || len > hi {
-                            return Some(Domain::empty(ReturnType::Set(Box::new(
-                                inner.return_type(),
-                            ))));
-                        }
-                    }
-
-                    (None, Some(q), None, Some(s)) => {
-                        let hi = q * s;
-                        if len > hi {
-                            return Some(Domain::empty(ReturnType::Set(Box::new(
-                                inner.return_type(),
-                            ))));
-                        }
-                    }
-
-                    (Some(p), None, Some(r), None) => {
-                        let lo = p * r;
-                        if len < lo {
-                            return Some(Domain::empty(ReturnType::Set(Box::new(
-                                inner.return_type(),
-                            ))));
-                        }
-                    }
-
-                    _ => {}
+                let product = |(x, y): (&i32, &i32)| i64::from(*x) * i64::from(*y);
+                let min = attr.num_parts.low().zip(attr.part_len.low()).map(product);
+                let max = attr.num_parts.high().zip(attr.part_len.high()).map(product);
+                if min.is_some_and(|n| n > i64::from(len))
+                    || max.is_some_and(|n| n < i64::from(len))
+                {
+                    return Some(Domain::empty(ReturnType::Set(Box::new(
+                        inner.return_type(),
+                    ))));
                 }
-
-                Some(Domain::set(
-                    SetAttr::new_size(len),
-                    Domain::int(inner.as_int()?),
-                ))
+                Some(Domain::set(SetAttr::new_size(len), inner))
             }
             Expression::Party(_, _, p) => {
                 // Will pick a part, so set will share same attrs
@@ -2257,7 +2253,7 @@ impl Expression {
                     write!(f, "flatten({m})")
                 }
             }
-            Expression::AttributeAsConstraint(_, target, attr, val) => {
+            Expression::AttributeAsConstraint(_, target, attr, val, _) => {
                 if let Some(val) = val {
                     write!(f, "{attr}({target}, {val})")
                 } else {
@@ -2440,19 +2436,7 @@ impl Expression {
             Expression::Inverse(_, a, b) => write!(f, "inverse({a},{b})"),
             Expression::PermInverse(_, p) => write!(f, "permInverse({p})"),
             Expression::Compose(_, g, h) => write!(f, "compose({g},{h})"),
-            Expression::Restrict(_, function, argument) => match argument.as_ref() {
-                // Inline restriction domains are stored as an annotation on true.
-                Expression::DomainAnnotation(_, expression, domain)
-                    if matches!(
-                        expression.as_ref(),
-                        Expression::Atomic(_, Atom::Literal(Literal::Bool(true)))
-                    ) =>
-                {
-                    write!(f, "restrict({function},{domain})")
-                }
-                named => write!(f, "restrict({function},{named})"),
-            },
-
+            Expression::Restrict(_, function, domain) => write!(f, "restrict({function},{domain})"),
             Expression::LexLt(_, left, right) => {
                 Fixity::LEX.write(f, Parenthesised, left, "<", right)
             }
@@ -2623,12 +2607,18 @@ impl Typeable for Expression {
             Expression::Lt(_, _, _) => ReturnType::Bool,
             Expression::Apart(_, _, _) => ReturnType::Bool,
             Expression::Together(_, _, _) => ReturnType::Bool,
-            Expression::Party(_, _, subject) => ReturnType::Set(Box::new(subject.return_type())),
-            Expression::Participants(_, subject) => {
-                ReturnType::Set(Box::new(subject.return_type()))
-            }
-            Expression::Parts(_, subject) => {
-                ReturnType::Set(Box::new(ReturnType::Set(Box::new(subject.return_type()))))
+            Expression::Party(_, _, subject)
+            | Expression::Participants(_, subject)
+            | Expression::Parts(_, subject) => {
+                let ReturnType::Partition(inner) = subject.return_type() else {
+                    return ReturnType::Unknown;
+                };
+                let part = ReturnType::Set(inner);
+                if matches!(self, Expression::Parts(..)) {
+                    ReturnType::Set(Box::new(part))
+                } else {
+                    part
+                }
             }
             Expression::CatchUndefined(_, value, _) => value.return_type(),
             Expression::SafeDiv(_, _, _) => ReturnType::Int,
@@ -2722,6 +2712,7 @@ impl Typeable for Expression {
                 let subject = function.return_type();
                 match subject {
                     ReturnType::Function(domain, _) => ReturnType::Set(Box::new(*domain)),
+                    ReturnType::Sequence(_) => ReturnType::Set(Box::new(ReturnType::Int)),
                     _ => bug!(
                         "Invalid defined operation: expected the operand to be a function, got {self}: {subject}"
                     ),
@@ -2731,6 +2722,7 @@ impl Typeable for Expression {
                 let subject = function.return_type();
                 match subject {
                     ReturnType::Function(_, codomain) => ReturnType::Set(Box::new(*codomain)),
+                    ReturnType::Sequence(inner) => ReturnType::Set(inner),
                     _ => bug!(
                         "Invalid range operation: expected the operand to be a function, got {self}: {subject}"
                     ),
@@ -2753,6 +2745,7 @@ impl Typeable for Expression {
                 match subject {
                     ReturnType::Function(_, codomain) => ReturnType::Set(Box::new(*codomain)),
                     ReturnType::Permutation(inner) => ReturnType::Set(inner),
+                    ReturnType::Sequence(inner) => ReturnType::Set(inner),
                     _ => bug!(
                         "Invalid imageSet operation: expected the operand to be a function or permutation, got {self}: {subject}"
                     ),
@@ -2768,17 +2761,7 @@ impl Typeable for Expression {
                     ),
                 }
             }
-            Expression::Restrict(_, function, new_domain) => {
-                let subject = function.return_type();
-                match subject {
-                    ReturnType::Function(_, codomain) => {
-                        ReturnType::Function(Box::new(new_domain.return_type()), codomain)
-                    }
-                    _ => bug!(
-                        "Invalid preImage operation: expected the operand to be a function, got {self}: {subject}"
-                    ),
-                }
-            }
+            Expression::Restrict(_, function, _) => function.return_type(),
             Expression::Inverse(..) => ReturnType::Bool,
             Expression::PermInverse(_, p) => p.return_type(),
             Expression::Compose(_, g, _h) => g.return_type(),
@@ -2859,7 +2842,7 @@ impl Typeable for Expression {
             Expression::Freq(..) | Expression::Card(..) => ReturnType::Int,
             Expression::Subsequence(_, _, _) => ReturnType::Bool,
             Expression::Substring(_, _, _) => ReturnType::Bool,
-            Expression::AttributeAsConstraint(_, _, _, _) => ReturnType::Bool,
+            Expression::AttributeAsConstraint(..) => ReturnType::Bool,
         }
     }
 }
@@ -2998,7 +2981,6 @@ impl Expression {
             | Expression::PreImage(_, m1, m2)
             | Expression::Inverse(_, m1, m2)
             | Expression::Compose(_, m1, m2)
-            | Expression::Restrict(_, m1, m2)
             | Expression::Apart(_, m1, m2)
             | Expression::Together(_, m1, m2)
             | Expression::Party(_, m1, m2)
@@ -3050,7 +3032,7 @@ impl Expression {
             }
 
             // Moo<Expression> + DomainPtr
-            Expression::InDomain(_, m, _) => {
+            Expression::InDomain(_, m, _) | Expression::Restrict(_, m, _) => {
                 f(m);
             }
 
@@ -3063,7 +3045,7 @@ impl Expression {
             }
 
             // Moo<Expression> + AttrName + Option<Moo<Expression>>
-            Expression::AttributeAsConstraint(_, target, _, val) => {
+            Expression::AttributeAsConstraint(_, target, _, val, _) => {
                 f(target);
                 if let Some(v) = val {
                     f(v);
@@ -3332,7 +3314,6 @@ impl Expression {
             | Expression::PreImage(_, m1, m2)
             | Expression::Inverse(_, m1, m2)
             | Expression::Compose(_, m1, m2)
-            | Expression::Restrict(_, m1, m2)
             | Expression::LexLt(_, m1, m2)
             | Expression::LexLeq(_, m1, m2)
             | Expression::LexGt(_, m1, m2)
@@ -3390,7 +3371,7 @@ impl Expression {
             }
 
             // Moo<Expression> + DomainPtr
-            Expression::InDomain(_, m, d) => {
+            Expression::InDomain(_, m, d) | Expression::Restrict(_, m, d) => {
                 child_hash(child_hashes).hash(&mut hasher);
                 d.hash(&mut hasher);
             }
@@ -3403,10 +3384,10 @@ impl Expression {
                 child_hash(child_hashes).hash(&mut hasher);
             }
 
-            // Moo<Expression> + AttrName + Option<Moo<Expression>>
-            Expression::AttributeAsConstraint(_, target, attr, val) => {
+            Expression::AttributeAsConstraint(_, target, attr, val, domain) => {
                 child_hash(child_hashes).hash(&mut hasher);
                 attr.hash(&mut hasher);
+                domain.hash(&mut hasher);
                 if let Some(v) = val {
                     child_hash(child_hashes).hash(&mut hasher);
                 }

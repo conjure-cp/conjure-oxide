@@ -42,12 +42,12 @@ fn lower_sequence_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicat
         let last = values.len().try_into().map_err(|_| RuleNotApplicable)?;
         Range::Bounded(1, last)
     } else {
-        let (attrs, _) = source
+        let (attrs, domain) = source
             .domain_of()
             .and_then(|d| d.as_sequence())
             .ok_or(RuleNotApplicable)?;
         let positions = attrs
-            .position_range()
+            .position_range(domain.length().ok())
             .resolve()
             .map_err(|_| RuleNotApplicable)?;
         if !positions.is_finite() {

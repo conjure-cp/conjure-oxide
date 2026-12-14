@@ -184,9 +184,15 @@ fn compare_occurrences(expr: &Expr, filtered: Option<Moo<Comprehension>>) -> App
                 conditions.extend(function_literal_guards(&pairs));
                 (vars, pairs)
             } else {
-                // A decision function has one potential mapping per key in its domain.
+                // Restriction narrows the candidate keys. Retain the definedness test
+                // for partial functions even within that smaller domain.
                 if !f
-                    .with_resolved(|body| matches!(body, Expr::Atomic(_, Atom::Reference(_))))
+                    .with_resolved(|body| {
+                        matches!(
+                            body,
+                            Expr::Atomic(_, Atom::Reference(_)) | Expr::Restrict(..)
+                        )
+                    })
                     .unwrap_or(false)
                 {
                     return Err(RuleNotApplicable);
