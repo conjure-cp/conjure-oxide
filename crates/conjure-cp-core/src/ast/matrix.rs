@@ -16,6 +16,20 @@ use uniplate::Biplate;
 // = "Shape" operations for matrices and matrix domains =
 // ======================================================
 
+/// A finite index domain gives one label per entry. Open list domains
+/// take their length from the literal and parameters may still be unbound.
+pub fn validate_literal_length(axis: &DomainPtr, count: usize) -> anyhow::Result<()> {
+    if let Ok(domain) = axis.resolve()
+        && let Ok(length) = domain.length()
+        && length != count as u64
+    {
+        anyhow::bail!(
+            "matrix literal has {count} entries but index domain {axis} has {length} values"
+        );
+    }
+    Ok(())
+}
+
 /// Given an [AbstractLiteral::Matrix], get its [MatrixShape]
 pub fn shape_of<T: MatrixValue>(matrix: &AbstractLiteral<T>) -> Option<MatrixShape<T::Dom>> {
     // put the dimensions in correct order
@@ -374,24 +388,23 @@ pub fn enumerate_index_union_indices(
     try_enumerate_indices(idx_domains)
 }
 
-/// Given index domains for a multi-dimensional matrix and
-/// the nth index in the flattened matrix, find the coordinates in the original matrix
-pub fn flat_index_to_full_index(index_domains: &[Moo<GroundDomain>], index: u64) -> Vec<Literal> {
-    let mut remaining = index;
-    let mut multipliers = vec![1; index_domains.len()];
-
-    for i in (1..index_domains.len()).rev() {
-        multipliers[i - 1] = multipliers[i] * index_domains[i].as_ref().length().unwrap();
+/// Convert a one-based position in `flatten(m)` to the original index labels.
+/// Divide from the innermost axis outwards so the product of the lengths
+/// never needs to fit in a machine integer.
+pub fn flat_index_to_full_index(
+    index_domains: &[Moo<GroundDomain>],
+    index: i32,
+) -> Option<Vec<Literal>> {
+    let mut remaining = u64::try_from(index).ok()?.checked_sub(1)?;
+    let mut labels = Vec::with_capacity(index_domains.len());
+    for domain in index_domains.iter().rev() {
+        let len = domain.length().ok()?;
+        let position = usize::try_from(remaining.checked_rem(len)?).ok()?;
+        remaining /= len;
+        labels.push(domain.values().ok()?.nth(position)?);
     }
-
-    let mut coords = Vec::new();
-    for m in multipliers.iter() {
-        // adjust for 1-based indexing
-        coords.push(((remaining / m + 1) as i32).into());
-        remaining %= *m;
-    }
-
-    coords
+    labels.reverse();
+    (remaining == 0).then_some(labels)
 }
 
 /// Gets concrete index domains for a matrix expression.
@@ -425,13 +438,18 @@ pub fn bound_index_domains_of_expr(expr: &Expr) -> Option<Vec<Moo<GroundDomain>>
     )
 }
 
-/// Whether two matrix shapes have the same index labels in each dimension.
+/// Compare the labels of every realised axis, as for nested matrix literals.
+/// An empty axis has no rows in which to observe any subsequent labels.
 pub fn same_index_domains(lhs: &[Moo<GroundDomain>], rhs: &[Moo<GroundDomain>]) -> bool {
+    for (a, b) in lhs.iter().zip(rhs) {
+        if !super::literals::matrix_index::compare(a, b).is_eq() {
+            return false;
+        }
+        if a.length() == Ok(0) {
+            return true;
+        }
+    }
     lhs.len() == rhs.len()
-        && lhs
-            .iter()
-            .zip(rhs)
-            .all(|(a, b)| super::literals::matrix_index::compare(a, b).is_eq())
 }
 
 /// Select the index domains retained by the open dimensions of a slice.
@@ -513,16 +531,12 @@ pub fn safe_index_optimised(m: Expr, idx: Literal) -> Option<Expr> {
             }
         }
         Expr::Flatten(_, None, inner) => {
-            // Similar to indexed_flatten_matrix rule, but we don't care about out of bounds here
             let Literal::Int(index) = idx else {
                 return None;
             };
 
             let index_domains = bound_index_domains_of_expr(inner.as_ref())?;
-            if index_domains.iter().any(|domain| domain.length().is_err()) {
-                return None;
-            }
-            let flat_index = flat_index_to_full_index(&index_domains, (index - 1) as u64);
+            let flat_index = flat_index_to_full_index(&index_domains, index)?;
             let flat_index: Vec<Expr> = flat_index.into_iter().map(Into::into).collect();
 
             Some(Expr::SafeIndex(Metadata::new(), inner, flat_index))

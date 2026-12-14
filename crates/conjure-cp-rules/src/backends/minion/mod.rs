@@ -44,8 +44,9 @@ register_rule_set!("Minion", ("Base"), |f: &SolverFamily| {
 
 /// Expose named Boolean formulae before Minion treats a reference as a variable.
 /// `letting a be (x = 0); y = a ~~> y = (x = 0)` for Boolean equality.
+/// `letting a be (x = 0); a -> b ~~> (x = 0) -> b`.
 /// `letting a be m[i]; toInt(a) ~~> toInt(m[i])` for a Boolean matrix.
-#[register_rule("Minion", 10050, [Eq, Neq, Iff, ToInt / Atomic])]
+#[register_rule("Minion", 10050, [Eq, Neq, Iff, Imply, ToInt / Atomic])]
 fn expose_boolean_operands(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let formula = |operand: &Expr| match operand {
         Expr::Atomic(_, Atom::Reference(reference)) => reference.boolean_formula_letting_body(),
@@ -55,7 +56,11 @@ fn expose_boolean_operands(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         let body = formula(input).ok_or(RuleNotApplicable)?;
         return Ok(RuleEffect::pure(Expr::ToInt(meta.clone(), Moo::new(body))));
     }
-    let (Expr::Eq(_, lhs, rhs) | Expr::Neq(_, lhs, rhs) | Expr::Iff(_, lhs, rhs)) = expr else {
+    let (Expr::Eq(_, lhs, rhs)
+    | Expr::Neq(_, lhs, rhs)
+    | Expr::Iff(_, lhs, rhs)
+    | Expr::Imply(_, lhs, rhs)) = expr
+    else {
         return Err(RuleNotApplicable);
     };
     let left = formula(lhs);
@@ -74,6 +79,25 @@ fn expose_boolean_operands(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     ))
 }
 
+/// Expose formulae before flattening the inputs of a global constraint.
+/// `letting a be (x = 0); allDifferent([a,b]) ~~> allDifferent([x = 0,b])`.
+/// Leave named conjunctions and disjunctions shared in ordinary constraints.
+#[register_rule("Minion", 10050, [AllDifferent, AllDifferentExcept, GlobalCardinality, AtLeast, AtMost, Table, NegativeTable, ShortTable])]
+fn expose_boolean_global_inputs(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let expanded = expr.transform(&|operand| {
+        if let Expr::Atomic(_, Atom::Reference(reference)) = &operand
+            && let Some(body) = reference.boolean_formula_letting_body()
+        {
+            return body;
+        }
+        operand
+    });
+    if expanded == *expr {
+        return Err(RuleNotApplicable);
+    }
+    Ok(RuleEffect::pure(expanded))
+}
+
 /// Expose a decision integer expression so Minion can flatten it at its use site.
 /// `letting c be freq(m,x); n = c ~~> n = freq(m,x)` when the expression is defined.
 #[register_rule("Minion", 10050, [Atomic / Reference])]
@@ -86,7 +110,9 @@ fn inline_decision_integer_letting(expr: &Expr, _: &SymbolTable) -> ApplicationR
             if matches!(value, Expr::Atomic(..))
                 || value.try_return_type() != Some(ReturnType::Int)
                 || value.category_of() != Category::Decision
-                || !value.is_safe_resolving_lettings()
+                // A filtered extremum must expand at the point that consumes
+                // its guard. Otherwise the guard can be stranded in the letting.
+                || (!value.is_safe_resolving_lettings() && !matches!(value, Expr::Min(..) | Expr::Max(..)))
             {
                 return Err(RuleNotApplicable);
             }
@@ -354,6 +380,70 @@ fn specialise_literal_matrix_index(resolved: &Expr, indices: &[Expr]) -> Option<
     ))
 }
 
+/// Numeric cells can go directly into a native Minion table.
+fn scalar_table_input(input: &Expr) -> bool {
+    matches!(
+        input.try_return_type(),
+        Some(ReturnType::Int | ReturnType::Bool)
+    )
+}
+
+/// Compare rows by Essence equality when Minion cannot store the cells.
+/// `table([x,y],[[y,1]]) ~~> (x = y) /\ (y = 1)` for total operands.
+/// The negative form negates the whole disjunction, including for empty tables.
+fn table_by_equality(
+    inputs: &[Expr],
+    rows: &[Expr],
+    negative: bool,
+    sparse: bool,
+) -> ApplicationResult {
+    use crate::shared::utils::{checked_short_table_row, table_ordered_entries};
+    if !inputs
+        .iter()
+        .chain(rows)
+        .all(Expr::is_safe_resolving_lettings)
+    {
+        return Err(RuleNotApplicable);
+    }
+    let equal = |i: usize, value: Expr| {
+        Expr::Eq(
+            Metadata::new(),
+            Moo::new(inputs[i].clone()),
+            Moo::new(value),
+        )
+    };
+    let mut matches = Vec::with_capacity(rows.len());
+    for row in rows {
+        let checks: Vec<_> = if sparse {
+            checked_short_table_row(row, inputs.len())
+                .ok_or(RuleNotApplicable)?
+                .into_iter()
+                .map(|(i, v)| equal(i, v))
+                .collect()
+        } else {
+            let cells = table_ordered_entries(row).ok_or(RuleNotApplicable)?;
+            if cells.len() != inputs.len() {
+                return Err(RuleNotApplicable);
+            }
+            cells
+                .into_iter()
+                .enumerate()
+                .map(|(i, v)| equal(i, v))
+                .collect()
+        };
+        matches.push(Expr::And(
+            Metadata::new(),
+            Moo::new(into_matrix_expr![checks]),
+        ));
+    }
+    let any = Expr::Or(Metadata::new(), Moo::new(into_matrix_expr![matches]));
+    Ok(RuleEffect::pure(if negative {
+        Expr::Not(Metadata::new(), Moo::new(any))
+    } else {
+        any
+    }))
+}
+
 /// Lower modelling collections to Minion's scalar table relation.
 #[register_rule("Minion", 4050, [Table, NegativeTable])]
 fn flatten_table(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
@@ -364,7 +454,10 @@ fn flatten_table(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     };
     let inputs = crate::shared::utils::table_ordered_entries(inputs).ok_or(RuleNotApplicable)?;
     let rows = crate::shared::utils::table_rows(rows).ok_or(RuleNotApplicable)?;
-    let rows = rows
+    if !inputs.iter().all(scalar_table_input) {
+        return table_by_equality(&inputs, &rows, negative, false);
+    }
+    let Some(rows) = rows
         .iter()
         .map(|row| {
             let row = crate::shared::utils::table_ordered_entries(row)?;
@@ -380,7 +473,9 @@ fn flatten_table(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
                 .collect::<Option<Vec<_>>>()
         })
         .collect::<Option<Vec<_>>>()
-        .ok_or(RuleNotApplicable)?;
+    else {
+        return table_by_equality(&inputs, &rows, negative, false);
+    };
     let mut symbols = symbols.clone();
     let mut top = vec![];
     let inputs = inputs
@@ -503,7 +598,8 @@ fn introduce_producteq(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult 
 /// Flatten each summand separately to keep its coefficient.
 /// `a + 2*b + 3*c*d <= 30 ~~> FlatWeightedSumLeq([(1,a), (2,b), (3,__0)],30)`
 /// with `__0 =aux c*d`. Use an ordinary sum if all remaining coefficients are one.
-#[register_rule("Minion", 4600, [Leq / Sum, Geq / Sum, Eq / Sum, AuxDeclaration / Sum])]
+/// `2*x <= 5 ~~> FlatWeightedSumLeq([(2,x)],5)` for an unbounded integer x.
+#[register_rule("Minion", 4600, [Leq / Sum, Geq / Sum, Eq / Sum, AuxDeclaration / Sum, Leq / Product, Geq / Product, Eq / Product])]
 fn introduce_weighted_sumleq_sumgeq(expr: &Expr, symtab: &SymbolTable) -> ApplicationResult {
     // Keep track of which type of (in)equality was in the input, and use this to decide what
     // constraints to make at the end
@@ -543,6 +639,24 @@ fn introduce_weighted_sumleq_sumgeq(expr: &Expr, symtab: &SymbolTable) -> Applic
         Geq,
     }
 
+    // An unbounded product cannot be put in a finite auxiliary. Keep its
+    // coefficient so Minion can propagate the comparison directly onto x.
+    fn scaled_unbounded(term: &Expr) -> bool {
+        let Expr::Product(_, factors) = term else {
+            return false;
+        };
+        let Some(
+            [
+                Expr::Atomic(_, Atom::Literal(Lit::Int(_))),
+                Expr::Atomic(_, Atom::Reference(x)),
+            ],
+        ) = factors.unwrap_list_ref()
+        else {
+            return false;
+        };
+        x.resolved_domain().is_some_and(|d| !d.is_finite())
+    }
+
     // Given the LHS, RHS, and the type of inequality, return the sum, total, and new inequality.
     //
     // The inequality returned is the one that puts the sum is on the left hand side and the total
@@ -559,6 +673,17 @@ fn introduce_weighted_sumleq_sumgeq(expr: &Expr, symtab: &SymbolTable) -> Applic
             Moo::unwrap_or_clone(b),
             equality_kind,
         ) {
+            (term, Expr::Atomic(_, total), kind) if scaled_unbounded(&term) => {
+                Ok((vec![term], total, kind))
+            }
+            (Expr::Atomic(_, total), term, kind) if scaled_unbounded(&term) => {
+                let reversed = match kind {
+                    EqualityKind::Eq => EqualityKind::Eq,
+                    EqualityKind::Leq => EqualityKind::Geq,
+                    EqualityKind::Geq => EqualityKind::Leq,
+                };
+                Ok((vec![term], total, reversed))
+            }
             (Expr::Sum(_, sum_terms), Expr::Atomic(_, total), EqualityKind::Leq) => {
                 let sum_terms = Moo::unwrap_or_clone(sum_terms)
                     .into_list()
@@ -2595,6 +2720,7 @@ fn introduce_wininterval_set_from_indomain(expr: &Expr, _: &SymbolTable) -> Appl
         return Err(RuleNotApplicable);
     };
 
+    let domain = DomainPtr::from(domain.resolve().map_err(|_| RuleNotApplicable)?);
     if let Some(axis @ (GroundDomain::EnumeratedType(..) | GroundDomain::UnnamedType(_))) =
         domain.as_ground()
     {
@@ -2981,6 +3107,56 @@ fn flatten_product(expr: &Expr, symtab: &SymbolTable) -> ApplicationResult {
     Ok(RuleEffect::new(new_expr, top_level_exprs, symtab))
 }
 
+/// Give Boolean products numeric auxiliaries before deriving the bounds of a matrix
+/// entry. A guard can become a bare Boolean factor when Minion strips `toInt`.
+fn flatten_matrix_products(
+    entry: &mut Expr,
+    symbols: &mut SymbolTable,
+    top_level: &mut Vec<Expr>,
+) -> bool {
+    let terms = match entry {
+        Expr::Sum(_, terms) => {
+            let Expr::AbstractLiteral(_, AbstractLiteral::Matrix(items, _)) = Moo::make_mut(terms)
+            else {
+                return false;
+            };
+            items.as_mut_slice()
+        }
+        _ => std::slice::from_mut(entry),
+    };
+    let mut changed = false;
+    for term in terms {
+        let Expr::Product(_, factors) = term else {
+            continue;
+        };
+        let Some(factors) = factors.unwrap_list_cow() else {
+            continue;
+        };
+        if !factors
+            .iter()
+            .all(|factor| matches!(factor, Expr::Atomic(..)))
+            || !factors
+                .iter()
+                .any(|factor| factor.try_return_type() == Some(ReturnType::Bool))
+            || term.category_of() != Category::Decision
+        {
+            continue;
+        }
+
+        let mut staged = symbols.clone();
+        let mut constraints = Vec::new();
+        let Ok(atom) = flatten_expression_to_atom(term.clone(), &mut staged, &mut constraints)
+        else {
+            continue;
+        };
+        *symbols = staged;
+        top_level.extend(constraints);
+        *term = atom.into();
+        changed = true;
+    }
+    changed
+}
+
 /// Flattens a matrix literal that contains expressions.
 ///
 /// For example,
@@ -3028,6 +3204,8 @@ fn flatten_matrix_literal(expr: &Expr, symtab: &SymbolTable) -> ApplicationResul
             if let Some((reference, top)) = to_aux_var_in(e, &mut symbols) {
                 *e = Expr::Atomic(Metadata::new(), Atom::Reference(reference));
                 top_level_exprs.push(top);
+                child_changed = true;
+            } else if flatten_matrix_products(e, &mut symbols, &mut top_level_exprs) {
                 child_changed = true;
             } else if let Expr::SafeIndex(_, subject, indices) = e {
                 let index_has_index_of = indices

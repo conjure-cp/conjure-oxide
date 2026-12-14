@@ -263,9 +263,16 @@ pub fn solutions_to_essence_with_unnamed_types(
 ) -> String {
     let mut solutions = solutions.iter().collect::<Vec<_>>();
     solutions.sort_by(|lhs, rhs| solution_essence_cmp(lhs, rhs));
+    solutions_to_essence_in_order(solutions, declared_unnamed_types)
+}
 
+/// Render the supplied order, including the improving order of optimisation solutions.
+pub fn solutions_to_essence_in_order<'a>(
+    solutions: impl IntoIterator<Item = &'a BTreeMap<Name, Literal>>,
+    declared_unnamed_types: &BTreeMap<Name, u32>,
+) -> String {
     let mut output = String::new();
-    for (index, solution) in solutions.iter().enumerate() {
+    for (index, solution) in solutions.into_iter().enumerate() {
         writeln!(output, "$ Solution: {:06}", index + 1).unwrap();
         writeln!(output, "language Essence 1.3\n").unwrap();
         let mut unnamed_types = declared_unnamed_types.clone();
@@ -280,7 +287,7 @@ pub fn solutions_to_essence_with_unnamed_types(
             let members = (1..=size).map(|index| format!("{name}_{index}")).join(", ");
             writeln!(output, "letting {name} be new type enum {{{members}}}").unwrap();
         }
-        for (name, value) in *solution {
+        for (name, value) in solution {
             writeln!(output, "letting {name} be {value}").unwrap();
         }
         output.push_str("\n\n");

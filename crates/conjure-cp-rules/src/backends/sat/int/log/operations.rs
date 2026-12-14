@@ -212,30 +212,21 @@ fn cnf_shift_add_multiply(
     s
 }
 
-/// This function calculates the range of the product of multiple integers.
-/// E.g.
-/// a : [2, 5], b : [-1, 2], c : [-10, -6], d : [0, 3]
-/// a * b * c *d : [-300, 150]
-fn product_of_ranges(ranges: Vec<&(i32, i32)>) -> (i32, i32) {
-    if ranges.is_empty() {
-        return (1, 1); // product of zero numbers = 1
-    }
-
-    let &(mut min_prod, mut max_prod) = ranges[0];
-
-    for &(a, b) in &ranges[1..] {
-        let candidates = [min_prod * a, min_prod * b, max_prod * a, max_prod * b];
-        min_prod = *candidates.iter().min().unwrap();
-        max_prod = *candidates.iter().max().unwrap();
-    }
-
-    (min_prod, max_prod)
+/// Extend the product interval without losing high bits before the SAT comparison.
+fn product_bounds((a, b): (i64, i64), (c, d): (i64, i64)) -> Option<(i64, i64)> {
+    let endpoints = [
+        a.checked_mul(c)?,
+        a.checked_mul(d)?,
+        b.checked_mul(c)?,
+        b.checked_mul(d)?,
+    ];
+    Some((*endpoints.iter().min()?, *endpoints.iter().max()?))
 }
 
 /// Converts product of SATInts to a single SATInt
 ///
 /// ```text
-/// Product(SATInt(a), SATInt(b), ...) ~> SATInt(c)
+/// Product(SATInt(a), SATInt(b), ...) ~~> SATInt(c)
 ///
 /// ```
 #[register_rule("SAT", 9000, [Product])]
@@ -252,57 +243,38 @@ fn cnf_int_product(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     };
 
-    let ranges: Result<Vec<_>, _> = exprs_list
-        .iter()
-        .map(|e| match e {
-            Expr::SATInt(_, _, _, x) => Ok(x),
-            _ => Err(RuleNotApplicable),
-        })
-        .collect();
-
-    let ranges = ranges?; // propagate error if any
-
-    let (min, max) = product_of_ranges(ranges.clone());
-
     let exprs_bits = validate_log_int_operands(exprs_list.clone(), None)?;
-
+    let mut factors = exprs_bits.into_iter().zip(exprs_list);
+    let (mut result, first) = factors.next().ok_or(RuleNotApplicable)?;
+    let bounds_of = |expr: &Expr| match expr {
+        Expr::SATInt(_, _, _, (low, high)) => Ok((i64::from(*low), i64::from(*high))),
+        _ => Err(RuleNotApplicable),
+    };
+    let mut bounds = bounds_of(first)?;
     let mut new_symbols = symbols.clone();
     let mut new_sat_decisions = vec![];
 
-    let (result, _) = exprs_bits
-        .iter()
-        .cloned()
-        .zip(ranges.into_iter().copied())
-        .reduce(|lhs, rhs| {
-            // Make both bit vectors the same length
-            let (lhs_bits, rhs_bits) = match_bits_length(lhs.0.clone(), rhs.0.clone());
+    for (rhs, factor) in factors {
+        bounds = product_bounds(bounds, bounds_of(factor)?).ok_or(RuleNotApplicable)?;
+        let width = bit_magnitude(bounds.0).max(bit_magnitude(bounds.1));
+        if width > crate::backends::sat::pseudo_boolean::MAX_LOG_BITS {
+            return Err(RuleNotApplicable);
+        }
+        let (lhs, rhs) = match_bits_length(result, rhs);
+        result = cnf_shift_add_multiply(
+            &lhs,
+            &rhs,
+            lhs.len(),
+            &mut new_sat_decisions,
+            &mut new_symbols,
+        );
+        result.truncate(width);
+    }
 
-            // Multiply operands
-            let mut values = cnf_shift_add_multiply(
-                &lhs_bits,
-                &rhs_bits,
-                lhs_bits.len(),
-                &mut new_sat_decisions,
-                &mut new_symbols,
-            );
-
-            // Determine new range of result
-            let (mut cum_min, mut cum_max) = lhs.1;
-            let candidates = [
-                cum_min * rhs.1.0,
-                cum_min * rhs.1.1,
-                cum_max * rhs.1.0,
-                cum_max * rhs.1.1,
-            ];
-            cum_min = *candidates.iter().min().unwrap();
-            cum_max = *candidates.iter().max().unwrap();
-
-            let new_bit_count = bit_magnitude(cum_min).max(bit_magnitude(cum_max));
-            values.truncate(new_bit_count);
-
-            (values, (cum_min, cum_max))
-        })
-        .unwrap();
+    // The domain metadata describes representable Essence integers. Keep the
+    // full product in the circuit so larger values cannot alias smaller ones.
+    let clamp = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+    let (min, max) = (clamp(bounds.0), clamp(bounds.1));
 
     Ok(RuleEffect::sat(
         Expr::SATInt(

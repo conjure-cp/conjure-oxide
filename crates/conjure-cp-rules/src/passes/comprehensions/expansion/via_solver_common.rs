@@ -1,13 +1,10 @@
-use std::{
-    collections::hash_map::Entry,
-    sync::{Arc, RwLock},
-};
+use std::sync::{Arc, RwLock};
 
 use crate::types::matrix::try_lower_const_unsafe_index_matrix_components;
 use conjure_cp::{
     ast::{
         Atom, DecisionVariable, DeclarationKind, DeclarationPtr, Expression, GroundDomain, Literal,
-        Metadata, Model, Moo, Name, Range, Reference, SymbolTable, SymbolTablePtr,
+        Metadata, Model, Moo, Name, Range, Reference, SymbolTable,
         ac_operators::ACOperatorKind,
         comprehension::{Comprehension, ComprehensionQualifier},
         eval_constant, run_partial_evaluator,
@@ -27,6 +24,7 @@ use conjure_cp::{
 use uniplate::{Biplate, Uniplate as _};
 
 use super::expand_via_solver;
+pub(super) use conjure_cp::ast::comprehension::scope::detach_comprehension_scopes;
 
 /// Whether any domain generator of `comprehension` ranges over nothing.
 pub(super) fn comprehension_has_empty_generator(comprehension: &Comprehension) -> bool {
@@ -444,137 +442,6 @@ fn guard_targets_safe_index_index(guard: &Expression, expr: &Expression) -> bool
 
         indices.iter().any(|index| index == guarded_index.as_ref())
     })
-}
-
-/// Copies nested comprehension scopes before instantiating an enclosing assignment.
-///
-/// DeclarationPtr traversal reconstructs declarations in place. Without fresh local
-/// declarations, concretising a nested collection generator changes the template used
-/// for every subsequent outer assignment. Preserve aliases within this copy, while
-/// retaining references to decisions and other declarations outside these scopes.
-pub(super) fn detach_comprehension_scopes(expr: Expression) -> Expression {
-    if !expr.any_expression(|expression| matches!(expression, Expression::Comprehension(_, _))) {
-        return expr;
-    }
-
-    let mut tables: HashMap<ObjId, SymbolTablePtr> = HashMap::new();
-    let mut declarations = HashMap::new();
-    let mut original_declarations = Vec::new();
-    // Allocate every local copy before rebinding references between nested scopes.
-    let mut pending = Biplate::<Comprehension>::children_bi(&expr);
-    while let Some(comprehension) = pending.pop_front() {
-        pending.extend(Biplate::<Comprehension>::children_bi(
-            &comprehension.return_expression,
-        ));
-        for qualifier in &comprehension.qualifiers {
-            if let ComprehensionQualifier::Condition(condition) = qualifier {
-                pending.extend(Biplate::<Comprehension>::children_bi(condition));
-            }
-        }
-        let Entry::Vacant(entry) = tables.entry(comprehension.symbols.id()) else {
-            continue;
-        };
-        entry.insert(comprehension.symbols.detach());
-        for (_, original) in comprehension.symbols().iter_local() {
-            if let Entry::Vacant(entry) = declarations.entry(original.id()) {
-                entry.insert(original.clone().detach());
-                if let DeclarationKind::QuantifiedExpr(source)
-                | DeclarationKind::ValueLetting(source, _) = &*original.kind()
-                {
-                    pending.extend(Biplate::<Comprehension>::children_bi(source));
-                }
-                original_declarations.push(original.clone());
-            }
-        }
-    }
-    let rebind = |declaration: DeclarationPtr| {
-        declarations
-            .get(&declaration.id())
-            .cloned()
-            .unwrap_or(declaration)
-    };
-    for original in original_declarations {
-        let kind = match original.kind().clone() {
-            DeclarationKind::Quantified(q) => {
-                let domain = if q.domain().as_ground().is_some() {
-                    q.domain().clone()
-                } else {
-                    super::replace_declaration_ptrs_in_domain(
-                        q.domain().clone(),
-                        &declarations,
-                        &HashMap::new(),
-                    )
-                };
-                DeclarationKind::Quantified(conjure_cp::ast::declaration::Quantified::new(
-                    domain,
-                    q.generator().cloned().map(rebind),
-                ))
-            }
-            DeclarationKind::ValueLetting(value, domain) => DeclarationKind::ValueLetting(
-                rebind_comprehension_references(value, &tables, &declarations),
-                domain,
-            ),
-            DeclarationKind::QuantifiedExpr(source) => DeclarationKind::QuantifiedExpr(
-                rebind_comprehension_references(source, &tables, &declarations),
-            ),
-            kind => kind.descend_bi(&rebind),
-        };
-        let mut detached = declarations[&original.id()].clone();
-        let _ = detached.replace_kind(kind);
-    }
-    for table in tables.values() {
-        let mut table = table.write();
-        for (_, declaration) in table.iter_local_mut() {
-            *declaration = rebind(declaration.clone());
-        }
-        let parent = table.parent_mut_unchecked();
-        if let Some(original) = parent
-            && let Some(detached) = tables.get(&original.id())
-        {
-            *parent = Some(detached.clone());
-        }
-    }
-    rebind_comprehension_references(expr, &tables, &declarations)
-}
-
-/// Expression's DeclarationPtr traversal treats a comprehension as opaque. Rebind
-/// its body and qualifier pointers explicitly, including conditions that open scopes.
-fn rebind_comprehension_references(
-    expr: Expression,
-    tables: &HashMap<ObjId, SymbolTablePtr>,
-    declarations: &HashMap<ObjId, DeclarationPtr>,
-) -> Expression {
-    let rebind = |declaration: DeclarationPtr| {
-        declarations
-            .get(&declaration.id())
-            .cloned()
-            .unwrap_or(declaration)
-    };
-    let expr = expr.descend_bi(&|mut comprehension: Comprehension| {
-        comprehension.symbols = tables[&comprehension.symbols.id()].clone();
-        comprehension.return_expression =
-            rebind_comprehension_references(comprehension.return_expression, tables, declarations);
-        comprehension.qualifiers = comprehension
-            .qualifiers
-            .into_iter()
-            .map(|qualifier| match qualifier {
-                ComprehensionQualifier::Generator { ptr } => {
-                    ComprehensionQualifier::Generator { ptr: rebind(ptr) }
-                }
-                ComprehensionQualifier::ExpressionGenerator { ptr } => {
-                    ComprehensionQualifier::ExpressionGenerator { ptr: rebind(ptr) }
-                }
-                ComprehensionQualifier::Letting { ptr } => {
-                    ComprehensionQualifier::Letting { ptr: rebind(ptr) }
-                }
-                ComprehensionQualifier::Condition(condition) => ComprehensionQualifier::Condition(
-                    rebind_comprehension_references(condition, tables, declarations),
-                ),
-            })
-            .collect();
-        comprehension
-    });
-    expr.descend_bi(&rebind)
 }
 
 /// Capture only the bindings used by this element while its generators are bound.

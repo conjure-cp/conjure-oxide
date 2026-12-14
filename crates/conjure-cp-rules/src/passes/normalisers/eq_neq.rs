@@ -25,16 +25,15 @@ fn bool_atom_eq_true(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         .ok_or(RuleNotApplicable)
 }
 
-/// Converts a negated `Neq` to an `Eq`
-///
-/// ```text
-/// not(neq(x)) ~> eq(x)
-/// ```
+/// `!(x != y) ~~> x = y` when both operands are defined, including through lettings.
+/// If either is undefined, both comparisons are false.
 #[register_rule("Base", 8800, [Not])]
 fn negated_neq_to_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     match expr {
         Expr::Not(_, a) => match a.as_ref() {
-            Expr::Neq(_, b, c) if (b.is_safe() && c.is_safe()) => {
+            Expr::Neq(_, b, c)
+                if b.is_safe_resolving_lettings() && c.is_safe_resolving_lettings() =>
+            {
                 Ok(RuleEffect::pure(essence_expr!(&b = &c)))
             }
             _ => Err(RuleNotApplicable),
@@ -43,20 +42,15 @@ fn negated_neq_to_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     }
 }
 
-/// Converts a negated `Eq` to an `Neq`
-///
-/// ```text
-/// not(eq(x)) ~> neq(x)
-/// ```
-/// don't want this to apply to sets
-///
-/// Also can't apply to matrices, since undefinedness between two matrices with different domains
-/// causes a != b to actually have a different meaning than !(a = b)
+/// `!(x = y) ~~> x != y` for defined operands other than sets and matrices.
+/// Matrix comparisons can also be undefined when the index domains differ.
 #[register_rule("Base", 8800, [Not])]
 fn negated_eq_to_neq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     match expr {
         Expr::Not(_, a) => match a.as_ref() {
-            Expr::Eq(_, b, c) if (b.is_safe() && c.is_safe()) => {
+            Expr::Eq(_, b, c)
+                if b.is_safe_resolving_lettings() && c.is_safe_resolving_lettings() =>
+            {
                 if matches!(b.as_ref().return_type(), Set(_) | Matrix(_)) {
                     return Err(RuleNotApplicable);
                 }

@@ -18,11 +18,13 @@ use conjure_cp_cli::stats::{
     RecordedRunConfig, RecordedRunStats, StatsFormat, replace_config_run_stats,
 };
 use conjure_cp_cli::utils::conjure::{
-    instantiate_parameter_file, solutions_to_essence_with_unnamed_types, solutions_to_json,
+    instantiate_parameter_file, solutions_to_essence_in_order,
+    solutions_to_essence_with_unnamed_types, solutions_to_json,
 };
 use conjure_cp_cli::utils::rule_trace::RuleApplicationCounter;
 use conjure_cp_cli::utils::simplified_json::{
-    solution_to_simplified_json, solutions_to_simplified_json_string,
+    solution_to_simplified_json, solutions_to_simplified_json_in_order,
+    solutions_to_simplified_json_string,
 };
 
 use crate::cli::{GlobalArgs, LOGGING_HELP_HEADING};
@@ -455,6 +457,13 @@ fn write_solutions(
 ) -> anyhow::Result<()> {
     if cmd_args.solutions_in_one_file {
         let body = match cmd_args.output_format {
+            OutputFormat::Essence if cmd_args.keep_intermediate_solutions => {
+                solutions_to_essence_in_order(solutions, unnamed_types)
+            }
+            OutputFormat::Json if cmd_args.keep_intermediate_solutions => {
+                let value = solutions_to_simplified_json_in_order(solutions)?;
+                format!("{}\n", serde_json::to_string_pretty(&value)?)
+            }
             OutputFormat::Essence => {
                 solutions_to_essence_with_unnamed_types(solutions, unnamed_types)
             }

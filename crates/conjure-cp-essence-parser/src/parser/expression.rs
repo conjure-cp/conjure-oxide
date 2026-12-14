@@ -49,6 +49,7 @@ pub fn parse_expression(
         | "enum_operator"
         | "perm_inverse_expr"
         | "compose_expr"
+        | "from_solution"
         | "apply_expr"
         | "image_expr"
         | "image_set_expr"

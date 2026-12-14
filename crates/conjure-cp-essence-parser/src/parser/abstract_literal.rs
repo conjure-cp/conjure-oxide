@@ -8,6 +8,7 @@ use conjure_cp_core::ast::{AbstractLiteral, Domain, DomainPtr, Expression};
 use conjure_cp_core::{domain_int, range};
 use tree_sitter::Node;
 
+/// Parse a literal and check any element types already known at this point.
 pub fn parse_abstract(
     ctx: &mut ParseContext,
     node: &Node,
@@ -16,7 +17,7 @@ pub fn parse_abstract(
         return Ok(None);
     }
 
-    match node.kind() {
+    let literal = match node.kind() {
         "record" => parse_record(ctx, node),
         "variant" => parse_variant(ctx, node),
         "tuple" => parse_tuple(ctx, node),
@@ -35,6 +36,69 @@ pub fn parse_abstract(
             ));
             Ok(None)
         }
+    }?;
+    if let Some(value) = &literal
+        && let Err(message) = check_literal(value)
+    {
+        ctx.record_error(RecoverableParseError::new(message, Some(node.range())));
+        return Ok(None);
+    }
+    Ok(literal)
+}
+
+/// Infer a single type from the known entries, leaving parameters for instantiation.
+fn check_entries<'a>(entries: impl Iterator<Item = &'a Expression>) -> Result<(), String> {
+    use conjure_cp_core::ast::ReturnType;
+    let mut common = ReturnType::Unknown;
+    for ty in entries.filter_map(Expression::try_return_type) {
+        common = common
+            .clone()
+            .merge_literal_type(ty.clone())
+            .ok_or_else(|| format!("Incompatible literal elements of types {common} and {ty}"))?;
+    }
+    Ok(())
+}
+
+/// Tuple positions are independent. Relation columns, function keys and
+/// function values each have a common type.
+fn check_literal(literal: &AbstractLiteral<Expression>) -> Result<(), String> {
+    use AbstractLiteral::{
+        Function, MSet, Matrix, Partition, Permutation, Record, Relation, Sequence, Set, Tuple,
+        Variant,
+    };
+    match literal {
+        Matrix(entries, axis) => {
+            conjure_cp_core::ast::matrix::validate_literal_length(axis, entries.len())
+                .map_err(|e| e.to_string())?;
+            check_entries(entries.iter())
+        }
+        Set(entries) | MSet(entries) | Sequence(entries) => check_entries(entries.iter()),
+        Function(pairs) => {
+            check_entries(pairs.iter().map(|(k, _)| k))?;
+            check_entries(pairs.iter().map(|(_, v)| v))
+        }
+        Partition(rows) | Permutation(rows) => check_entries(rows.iter().flatten()),
+        Relation(rows) => {
+            if let Some(first) = rows.first() {
+                if rows.iter().any(|row| row.len() != first.len()) {
+                    return Err("Each row of a relation must have the same number of fields".into());
+                }
+                for i in 0..first.len() {
+                    check_entries(rows.iter().map(|row| &row[i]))?;
+                }
+            }
+            Ok(())
+        }
+        Record(fields) => {
+            let mut names = std::collections::BTreeSet::new();
+            for field in fields {
+                if !names.insert(&field.name) {
+                    return Err(format!("Repeated record field `{}`", field.name));
+                }
+            }
+            Ok(())
+        }
+        Variant(_) | Tuple(_) => Ok(()),
     }
 }
 
