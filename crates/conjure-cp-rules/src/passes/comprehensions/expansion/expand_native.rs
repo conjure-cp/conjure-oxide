@@ -138,6 +138,7 @@ fn expand_qualifiers(
     Ok(expanded)
 }
 
+/// Expand nested collections while the enclosing generators are bound.
 fn expand_nested_comprehensions(
     expr: Expression,
     parent_symbols: &mut SymbolTable,
@@ -157,7 +158,10 @@ fn expand_nested_comprehensions(
             return Ok(expr);
         }
         let results = expand_native(comprehension.as_ref().clone(), parent_symbols)?;
-        let expanded = super::guard_extremum_presence(comprehension, into_matrix_expr!(results));
+        let expanded = super::guard_extremum_presence(
+            comprehension,
+            super::expanded_collection(comprehension, results)?,
+        );
         // A dependent witness must expand before the surrounding generator binding expires.
         return if matches!(expanded, Expression::Bubble(..)) {
             expand_nested_comprehensions(expanded, parent_symbols)

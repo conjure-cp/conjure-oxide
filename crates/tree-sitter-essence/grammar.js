@@ -647,7 +647,7 @@ module.exports = grammar ({
       choice(
         field("expr_or_domain", $.enum_type_declaration),
         field("expr_or_domain", $.unnamed_type_declaration),
-        field("expr_or_domain", choice($.bool_expr, $.arithmetic_expr, $.atom)),
+        field("expr_or_domain", choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.atom)),
         seq(
           field("domain", "domain"),
           field("expr_or_domain", $.domain)
@@ -729,9 +729,9 @@ module.exports = grammar ({
       ")"
     ),
 
-    // catchUndef(e, d): e when e is defined, d when it is not.
-    catch_undef_expr: $ => seq(
-      "catchUndef",
+    // catchUndefined(e, d): e when e is defined, d when it is not.
+    catch_undefined_expr: $ => seq(
+      "catchUndefined",
       "(",
       field("expression", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom)),
       ",",
@@ -785,35 +785,34 @@ module.exports = grammar ({
     // comparison expressions - split by operand types for type checking
     comparison_expr: $ => prec(5, choice(
       $.arithmetic_comparison,
-      $.lex_comparison,
       $.equality_comparison,
       $.set_comparison,
       $.sequence_comparison,
-      $.all_diff_comparison,
+      $.all_different_comparison,
       $.all_different_except_comparison,
       $.global_cardinality_comparison
     )),
 
-    // Arithmetic comparisons: require arithmetic operands, return boolean
+    // Ordering comparisons also cover matrices and other ordered types.
     arithmetic_comparison: $ => prec.left(seq(
       field("left", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       field("operator", choice("<=", ">=", "<", ">")),
       field("right", choice($.arithmetic_expr, $.annotation_expr, $.atom))
     )),
 
-    // Lexicographic comparisons: require collection operands, return boolean.
-    lex_comparison: $ => prec.left(seq(
-      field("left", $.atom),
-      field("operator", choice("<lex", "<=lex", ">lex", ">=lex")),
-      field("right", $.atom)
-    )),
-
     // Equality comparisons: work on any type, return boolean
-    equality_comparison: $ => prec.left(seq(
-      field("left", choice($.bool_expr, $.arithmetic_expr, $.all_diff_comparison, $.all_different_except_comparison, $.annotation_expr, $.atom)),
-      field("operator", choice("=", "!=")),
-      field("right", choice($.bool_expr, $.arithmetic_expr, $.all_diff_comparison, $.all_different_except_comparison, $.annotation_expr, $.atom))
-    )),
+    equality_comparison: $ => {
+      const operand = choice(
+        $.bool_expr, $.arithmetic_expr, $.all_different_comparison,
+        $.all_different_except_comparison, $.global_cardinality_comparison,
+        $.annotation_expr, $.atom
+      );
+      return prec.left(seq(
+        field("left", operand),
+        field("operator", choice("=", "!=")),
+        field("right", operand)
+      ));
+    },
 
     // Set comparisons: require set operands, return boolean
     set_comparison: $ => seq(
@@ -829,20 +828,15 @@ module.exports = grammar ({
       field("right", choice($.annotation_expr, $.atom))
     ),
 
-    all_diff_comparison: $ => prec(-10, seq(
-      field("operator", choice("allDifferent", "allDiff")),
+    all_different_comparison: $ => prec(-10, seq(
+      field("operator", "allDifferent"),
       "(",
       field("arg", choice($.bool_expr, $.arithmetic_expr, $.atom)),
       ")"
     )),
 
     all_different_except_comparison: $ => prec(-10, seq(
-      field("operator", choice(
-        "allDifferentExcept",
-        "alldifferent_except",
-        "alldiff_except",
-        "allDiffExcept"
-      )),
+      field("operator", "allDifferentExcept"),
       "(",
       field("matrix", choice($.matrix, $.identifier, $.index_or_slice, $.flatten, $.bool_expr, $.arithmetic_expr, $.atom)),
       ",",
@@ -851,20 +845,13 @@ module.exports = grammar ({
     )),
 
     global_cardinality_comparison: $ => prec(-10, seq(
-      field("operator", choice(
-        "globalCardinality",
-        "atLeast",
-        "atMost",
-        "atleast",
-        "atmost",
-        "gcc"
-      )),
+      field("operator", choice("globalCardinality", "atLeast", "atMost")),
       "(",
       field("variables", choice($.arithmetic_expr, $.atom)),
       ",",
       field("arg2", choice($.arithmetic_expr, $.atom)),
-      ",",
-      field("arg3", choice($.arithmetic_expr, $.atom)),
+      // Check arity in the parser so the old three-argument form gets a migration hint.
+      optional(seq(",", field("arg3", choice($.arithmetic_expr, $.atom)))),
       ")"
     )),
 
@@ -906,7 +893,7 @@ module.exports = grammar ({
       field("permutation_literal", $.permutation_literal),
       field("set_operation", $.set_operation),
       field("flatten", $.flatten),
-      field("catch_undef_expr", $.catch_undef_expr),
+      field("catch_undefined_expr", $.catch_undefined_expr),
       field("element_id", $.element_id),
       field("table", $.table),
       field("negative_table", $.negative_table),
@@ -974,18 +961,29 @@ module.exports = grammar ({
       field("value", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom))
     ),
 
-    comprehension: $ => prec(1, seq(
-      "[",
-      field("expression", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom)),
-      "|",
-      field("generator_or_condition", seq(
-        repeat(seq($._comprehension_qualifier, ",")),
-        choice(
-          seq($._comprehension_qualifier, optional(",")),
-          alias($._trailing_guards, $.condition)
-        )
-      )),
-      "]"
+    comprehension: $ => prec(1, choice(
+      seq(
+        "[",
+        field("expression", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom)),
+        "|",
+        $._comprehension_qualifiers,
+        "]"
+      ),
+      seq(
+        "function", "(",
+        field("expression", $.function_literal_pair),
+        "|",
+        $._comprehension_qualifiers,
+        ")"
+      )
+    )),
+
+    _comprehension_qualifiers: $ => field("generator_or_condition", seq(
+      repeat(seq($._comprehension_qualifier, ",")),
+      choice(
+        seq($._comprehension_qualifier, optional(",")),
+        alias($._trailing_guards, $.condition)
+      )
     )),
 
     _comprehension_qualifier: $ => choice($.generator, $.condition, $.comprehension_letting),
@@ -1255,7 +1253,7 @@ module.exports = grammar ({
     ),
 
     negative_table: $ => seq(
-      choice("negativeTable", "negative_table"),
+      "negativeTable",
       "(",
       field("variables", choice($.sequence_literal, $.matrix, $.identifier, $.index_or_slice, $.flatten)),
       ",",

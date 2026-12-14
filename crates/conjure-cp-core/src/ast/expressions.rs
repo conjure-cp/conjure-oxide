@@ -87,6 +87,28 @@ use super::{
 // upper bound. The largest known layout is 152 bytes.
 static_assertions::const_assert!(std::mem::size_of::<Expression>() <= 152);
 
+/// One term of a flat weighted sum, written as `(coefficient, atom)`.
+#[derive(Clone, Debug, Hash, PartialEq, Eq, Serialize, Deserialize, Uniplate, Quine)]
+#[biplate(to=Atom)]
+#[biplate(to=Literal)]
+#[biplate(to=AbstractLiteral<Literal>)]
+#[biplate(to=Field<Literal>)]
+#[biplate(to=DeclarationPtr)]
+#[biplate(to=Name)]
+#[biplate(to=Reference)]
+#[biplate(to=Expression)]
+#[path_prefix(conjure_cp::ast)]
+pub struct WeightedTerm {
+    pub coefficient: i32,
+    pub atom: Atom,
+}
+
+impl Display for WeightedTerm {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "({}, {})", self.coefficient, self.atom)
+    }
+}
+
 /// Represents different types of expressions used to define rules and constraints in the model.
 ///
 /// The `Expression` enum includes operations, constants, and variable references
@@ -313,12 +335,10 @@ pub enum Expression {
     #[compatible(JsonInput)]
     Substring(Metadata, Moo<Expression>, Moo<Expression>),
 
-    /// `catchUndef(e, d)`: `e` where `e` is defined, `d` where it is not.
-    ///
-    /// Definedness is only known once the bubble rules have run, so this survives until then and
-    /// is lowered against the bubble condition the inner expression produces.
+    /// `catchUndefined(e, d)` returns `e` when defined and `d` otherwise.
+    /// For Boolean `e` the result is always `e`, since a failed guard gives false.
     #[compatible(JsonInput)]
-    CatchUndef(Metadata, Moo<Expression>, Moo<Expression>),
+    CatchUndefined(Metadata, Moo<Expression>, Moo<Expression>),
 
     /// Division after preventing division by zero, usually with a bubble
     #[compatible(SMT)]
@@ -382,7 +402,7 @@ pub enum Expression {
 
     /// `allDifferent(<vec_expr>)`
     #[compatible(JsonInput)]
-    AllDiff(Metadata, Moo<Expression>),
+    AllDifferent(Metadata, Moo<Expression>),
 
     /// Z3's native `distinct` over the elements of `<vec_expr>`.
     ///
@@ -431,26 +451,19 @@ pub enum Expression {
     #[polyquine_skip]
     FlatShortTable(Metadata, Vec<Atom>, Vec<Vec<(usize, i32)>>),
 
-    /// `atleast(vars, counts, values)`
-    ///
-    /// For each `values[i]`, requires at least `counts[i]` occurrences in `vars`.
+    /// `atLeast(xs, function(v --> n, ...))` requires at least `n` occurrences of each `v` in `xs`.
     #[compatible(JsonInput)]
-    AtLeast(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
+    AtLeast(Metadata, Moo<Expression>, Moo<Expression>),
 
-    /// `atmost(vars, counts, values)`
-    ///
-    /// For each `values[i]`, requires at most `counts[i]` occurrences in `vars`.
+    /// `atMost(xs, function(v --> n, ...))` requires at most `n` occurrences of each `v` in `xs`.
     #[compatible(JsonInput)]
-    AtMost(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
+    AtMost(Metadata, Moo<Expression>, Moo<Expression>),
 
-    /// `gcc(vars, values, counts)`
-    ///
-    /// Global cardinality constraint. For each `values[i]`, requires exactly `counts[i]`
-    /// occurrences in `vars`.
+    /// `globalCardinality(xs, function(v --> n, ...))` requires exactly `n` occurrences of each `v` in `xs`.
     #[compatible(JsonInput)]
-    Gcc(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
+    GlobalCardinality(Metadata, Moo<Expression>, Moo<Expression>),
 
-    /// Minion's strong propagator for a lowered global cardinality constraint.
+    /// Minion `gcc(vars, values, counts)` for a lowered global cardinality constraint.
     #[compatible(Minion)]
     MinionGcc(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
 
@@ -460,7 +473,7 @@ pub enum Expression {
 
     /// Binary subtraction operator
     ///
-    /// This is a parser-level construct, and is immediately normalised to `Sum([a,-b])`.
+    /// Normalised to `Sum([a,-b])`.
     /// TODO: make this compatible with Set Difference calculations - need to change return type and domain for this expression and write a set comprehension rule.
     /// have already edited minus_to_sum to prevent this from applying to sets
     #[compatible(JsonInput)]
@@ -512,7 +525,7 @@ pub enum Expression {
     ///
     /// + [Minion documentation](https://minion-solver.readthedocs.io/en/stable/usage/constraints.html#alldiff)
     #[compatible(Minion)]
-    FlatAllDiff(Metadata, Vec<Atom>),
+    FlatAllDifferent(Metadata, Vec<Atom>),
 
     /// Ensures that `result = min(vars)`.
     ///
@@ -571,31 +584,11 @@ pub enum Expression {
     #[polyquine_skip]
     FlatWatchedLiteral(Metadata, Reference, Literal),
 
-    /// `weightedsumleq(cs,xs,total)` ensures that cs.xs <= total, where cs.xs is the scalar dot
-    /// product of cs and xs.
-    ///
-    /// Low-level Minion constraint.
-    ///
-    /// Represents a weighted sum of the form `ax + by + cz + ...`
-    ///
-    /// # See also
-    ///
-    /// + [Minion
-    /// documentation](https://minion-solver.readthedocs.io/en/stable/usage/constraints.html#weightedsumleq)
-    FlatWeightedSumLeq(Metadata, Vec<Literal>, Vec<Atom>, Moo<Atom>),
+    /// Minion's `weightedsumleq` enforces `sum(c*x | (c,x) in terms) <= total`.
+    FlatWeightedSumLeq(Metadata, Vec<WeightedTerm>, Moo<Atom>),
 
-    /// `weightedsumgeq(cs,xs,total)` ensures that cs.xs >= total, where cs.xs is the scalar dot
-    /// product of cs and xs.
-    ///
-    /// Low-level Minion constraint.
-    ///
-    /// Represents a weighted sum of the form `ax + by + cz + ...`
-    ///
-    /// # See also
-    ///
-    /// + [Minion
-    /// documentation](https://minion-solver.readthedocs.io/en/stable/usage/constraints.html#weightedsumleq)
-    FlatWeightedSumGeq(Metadata, Vec<Literal>, Vec<Atom>, Moo<Atom>),
+    /// Minion's `weightedsumgeq` enforces `sum(c*x | (c,x) in terms) >= total`.
+    FlatWeightedSumGeq(Metadata, Vec<WeightedTerm>, Moo<Atom>),
 
     /// Ensures that x =-y, where x and y are atoms.
     ///
@@ -760,25 +753,19 @@ pub enum Expression {
     #[compatible(JsonInput)]
     Restrict(Metadata, Moo<Expression>, Moo<Expression>),
 
-    /// Lexicographical < between two matrices.
-    ///
-    /// A <lex B iff: A[i] < B[i] for some i /\ (A[j] > B[j] for some j -> i < j)
-    /// I.e. A must be less than B at some index i, and if it is greater than B at another index j,
-    /// then j comes after i.
-    /// I.e. A must be greater than B at the first index where they differ.
-    ///
-    /// E.g. [1, 1] <lex [2, 1] and [1, 1] <lex [1, 2]
+    /// Compare matrices lexicographically. The first unequal entries decide the order.
+    /// A proper prefix comes first, e.g. `[1] < [1, 0] < [1, 1]`.
     LexLt(Metadata, Moo<Expression>, Moo<Expression>),
 
     /// Lexicographical <= between two matrices
     LexLeq(Metadata, Moo<Expression>, Moo<Expression>),
 
     /// Lexicographical > between two matrices
-    /// This is a parser-level construct, and is immediately normalised to LexLt(b, a)
+    /// Normalised to LexLt(b, a)
     LexGt(Metadata, Moo<Expression>, Moo<Expression>),
 
     /// Lexicographical >= between two matrices
-    /// This is a parser-level construct, and is immediately normalised to LexLeq(b, a)
+    /// Normalised to LexLeq(b, a)
     LexGeq(Metadata, Moo<Expression>, Moo<Expression>),
 
     /// Low-level minion constraint. See Expression::LexLt
@@ -1014,7 +1001,7 @@ impl Expression {
             }
             Expression::UnsafeDiv(_, a, b) => division_domain(a, b, false),
             // Either operand's value can survive, so the domain must cover both.
-            Expression::CatchUndef(_, a, b) => {
+            Expression::CatchUndefined(_, a, b) => {
                 let inner = a.domain_of()?;
                 let default = b.domain_of()?;
                 inner.union(&default).ok()
@@ -1070,7 +1057,7 @@ impl Expression {
                 }
                 None
             }
-            Expression::AllDiff(_, _) => Some(Domain::bool()),
+            Expression::AllDifferent(_, _) => Some(Domain::bool()),
             Expression::SmtDistinct(_, _) => Some(Domain::bool()),
             Expression::AllDifferentExcept(_, _, _) => Some(Domain::bool()),
             Expression::ElementId(_, matrix, index) => {
@@ -1141,9 +1128,9 @@ impl Expression {
             | Expression::FlatShortTable(..)
             | Expression::NegativeTable(_, _, _)
             | Expression::ShortTable(_, _, _) => Some(Domain::bool()),
-            Expression::AtLeast(_, _, _, _) => Some(Domain::bool()),
-            Expression::AtMost(_, _, _, _) => Some(Domain::bool()),
-            Expression::Gcc(_, _, _, _)
+            Expression::AtLeast(_, _, _) => Some(Domain::bool()),
+            Expression::AtMost(_, _, _) => Some(Domain::bool()),
+            Expression::GlobalCardinality(_, _, _)
             | Expression::MinionGcc(_, _, _, _)
             | Expression::MinionGccWeak(_, _, _, _) => Some(Domain::bool()),
             Expression::FlatWatchedLiteral(_, _, _) => Some(Domain::bool()),
@@ -1188,11 +1175,11 @@ impl Expression {
                     None
                 }
             }
-            Expression::FlatAllDiff(_, _) => Some(Domain::bool()),
+            Expression::FlatAllDifferent(_, _) => Some(Domain::bool()),
             Expression::FlatMinusEq(_, _, _) => Some(Domain::bool()),
             Expression::FlatProductEq(_, _, _, _) => Some(Domain::bool()),
-            Expression::FlatWeightedSumLeq(_, _, _, _) => Some(Domain::bool()),
-            Expression::FlatWeightedSumGeq(_, _, _, _) => Some(Domain::bool()),
+            Expression::FlatWeightedSumLeq(_, _, _) => Some(Domain::bool()),
+            Expression::FlatWeightedSumGeq(_, _, _) => Some(Domain::bool()),
             Expression::Abs(_, a) => absolute_integer_domain(a),
             Expression::MinionPow(_, _, _, _) => Some(Domain::bool()),
             Expression::ToInt(_, _) => Some(Domain::int(vec![Range::Bounded(0, 1)])),
@@ -1470,7 +1457,7 @@ impl Expression {
             Leq,
             Gt,
             Lt,
-            CatchUndef,
+            CatchUndefined,
             SafeDiv,
             UnsafeDiv,
             SafeMod,
@@ -1487,7 +1474,7 @@ impl Expression {
             SafePow,
             Flatten,
             AttributeAsConstraint,
-            AllDiff,
+            AllDifferent,
             SmtDistinct,
             AllDifferentExcept,
             ElementId,
@@ -1495,7 +1482,7 @@ impl Expression {
             Minus,
             Factorial,
             FlatAbsEq,
-            FlatAllDiff,
+            FlatAllDifferent,
             FlatTable,
             FlatShortTable,
             FlatMinEq,
@@ -1538,7 +1525,7 @@ impl Expression {
             Table,
             AtLeast,
             AtMost,
-            Gcc,
+            GlobalCardinality,
             MinionGcc,
             MinionGccWeak,
             Active,
@@ -1780,6 +1767,18 @@ impl Expression {
                     .map(|literal| Expression::Atomic(Metadata::new(), Atom::Literal(literal)))
                     .collect()
             }),
+            _ => None,
+        }
+    }
+
+    /// Gets the entries of a tuple expression, if it is one.
+    pub fn tuple_entries(&self) -> Option<Vec<Expression>> {
+        match self {
+            Expression::AbstractLiteral(_, AbstractLiteral::Tuple(elems)) => Some(elems.clone()),
+            Expression::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Tuple(elems))),
+            ) => Some(elems.iter().cloned().map(Expression::from).collect()),
             _ => None,
         }
     }
@@ -2256,7 +2255,7 @@ impl Expression {
                     write!(f, "{attr}({target})")
                 }
             }
-            Expression::AllDiff(_, e) => {
+            Expression::AllDifferent(_, e) => {
                 write!(f, "allDifferent({e})")
             }
             Expression::SmtDistinct(_, e) => {
@@ -2290,14 +2289,14 @@ impl Expression {
             Expression::NegativeTable(_, tuple_expr, rows_expr) => {
                 write!(f, "negativeTable({tuple_expr}, {rows_expr})")
             }
-            Expression::AtLeast(_, vars, counts, values) => {
-                write!(f, "atLeast({vars}, {counts}, {values})")
+            Expression::AtLeast(_, vars, counts) => {
+                write!(f, "atLeast({vars}, {counts})")
             }
-            Expression::AtMost(_, vars, counts, values) => {
-                write!(f, "atMost({vars}, {counts}, {values})")
+            Expression::AtMost(_, vars, counts) => {
+                write!(f, "atMost({vars}, {counts})")
             }
-            Expression::Gcc(_, vars, values, counts) => {
-                write!(f, "globalCardinality({vars}, {values}, {counts})")
+            Expression::GlobalCardinality(_, vars, counts) => {
+                write!(f, "globalCardinality({vars}, {counts})")
             }
             Expression::MinionGcc(_, vars, values, counts) => {
                 write!(f, "gcc({vars}, {values}, {counts})")
@@ -2308,8 +2307,8 @@ impl Expression {
             Expression::Bubble(_, box1, box2) => {
                 write!(f, "{{{} @ {}}}", box1.clone(), box2.clone())
             }
-            Expression::CatchUndef(_, box1, box2) => {
-                write!(f, "catchUndef({box1}, {box2})")
+            Expression::CatchUndefined(_, box1, box2) => {
+                write!(f, "catchUndefined({box1}, {box2})")
             }
             Expression::SafeDiv(_, box1, box2) => {
                 write!(f, "SafeDiv({}, {})", box1.clone(), box2.clone())
@@ -2378,7 +2377,7 @@ impl Expression {
             Expression::Minus(_, left, right) => {
                 Fixity::ADDITIVE.write(f, Parenthesised, left, "-", right)
             }
-            Expression::FlatAllDiff(_, es) => {
+            Expression::FlatAllDifferent(_, es) => {
                 write!(f, "__flat_alldiff({})", pretty_vec(es))
             }
             Expression::FlatAbsEq(_, a, b) => {
@@ -2396,23 +2395,11 @@ impl Expression {
                     c.clone()
                 )
             }
-            Expression::FlatWeightedSumLeq(_, cs, vs, total) => {
-                write!(
-                    f,
-                    "FlatWeightedSumLeq({},{},{})",
-                    pretty_vec(cs),
-                    pretty_vec(vs),
-                    total.clone()
-                )
+            Expression::FlatWeightedSumLeq(_, terms, total) => {
+                write!(f, "FlatWeightedSumLeq({},{total})", pretty_vec(terms))
             }
-            Expression::FlatWeightedSumGeq(_, cs, vs, total) => {
-                write!(
-                    f,
-                    "FlatWeightedSumGeq({},{},{})",
-                    pretty_vec(cs),
-                    pretty_vec(vs),
-                    total.clone()
-                )
+            Expression::FlatWeightedSumGeq(_, terms, total) => {
+                write!(f, "FlatWeightedSumGeq({},{total})", pretty_vec(terms))
             }
             Expression::MinionPow(_, atom, atom1, atom2) => {
                 write!(f, "MinionPow({atom},{atom1},{atom2})")
@@ -2458,16 +2445,16 @@ impl Expression {
             },
 
             Expression::LexLt(_, left, right) => {
-                Fixity::LEX.write(f, Parenthesised, left, "<lex", right)
+                Fixity::LEX.write(f, Parenthesised, left, "<", right)
             }
             Expression::LexLeq(_, left, right) => {
-                Fixity::LEX.write(f, Parenthesised, left, "<=lex", right)
+                Fixity::LEX.write(f, Parenthesised, left, "<=", right)
             }
             Expression::LexGt(_, left, right) => {
-                Fixity::LEX.write(f, Parenthesised, left, ">lex", right)
+                Fixity::LEX.write(f, Parenthesised, left, ">", right)
             }
             Expression::LexGeq(_, left, right) => {
-                Fixity::LEX.write(f, Parenthesised, left, ">=lex", right)
+                Fixity::LEX.write(f, Parenthesised, left, ">=", right)
             }
             Expression::FlatLexLt(_, a, b) => {
                 write!(f, "FlatLexLt({}, {})", pretty_vec(a), pretty_vec(b))
@@ -2634,10 +2621,10 @@ impl Typeable for Expression {
             Expression::Parts(_, subject) => {
                 ReturnType::Set(Box::new(ReturnType::Set(Box::new(subject.return_type()))))
             }
-            Expression::CatchUndef(_, value, _) => value.return_type(),
+            Expression::CatchUndefined(_, value, _) => value.return_type(),
             Expression::SafeDiv(_, _, _) => ReturnType::Int,
             Expression::UnsafeDiv(_, _, _) => ReturnType::Int,
-            Expression::FlatAllDiff(_, _) => ReturnType::Bool,
+            Expression::FlatAllDifferent(_, _) => ReturnType::Bool,
             Expression::FlatMinEq(_, _, _) => ReturnType::Bool,
             Expression::FlatSumGeq(_, _, _) => ReturnType::Bool,
             Expression::FlatSumLeq(_, _, _) => ReturnType::Bool,
@@ -2659,7 +2646,7 @@ impl Typeable for Expression {
                     ),
                 }
             }
-            Expression::AllDiff(_, _) => ReturnType::Bool,
+            Expression::AllDifferent(_, _) => ReturnType::Bool,
             Expression::SmtDistinct(_, _) => ReturnType::Bool,
             Expression::AllDifferentExcept(_, _, _) => ReturnType::Bool,
             Expression::ElementId(_, _, _) | Expression::IndexOf(_, _, _) => ReturnType::Int,
@@ -2672,9 +2659,9 @@ impl Typeable for Expression {
             Expression::NegativeTable(_, _, _) | Expression::ShortTable(_, _, _) => {
                 ReturnType::Bool
             }
-            Expression::AtLeast(_, _, _, _) => ReturnType::Bool,
-            Expression::AtMost(_, _, _, _) => ReturnType::Bool,
-            Expression::Gcc(_, _, _, _)
+            Expression::AtLeast(_, _, _) => ReturnType::Bool,
+            Expression::AtMost(_, _, _) => ReturnType::Bool,
+            Expression::GlobalCardinality(_, _, _)
             | Expression::MinionGcc(_, _, _, _)
             | Expression::MinionGccWeak(_, _, _, _) => ReturnType::Bool,
             Expression::Bubble(_, inner, _) => inner.return_type(),
@@ -2714,8 +2701,8 @@ impl Typeable for Expression {
             Expression::FlatAbsEq(_, _, _) => ReturnType::Bool,
             Expression::FlatMinusEq(_, _, _) => ReturnType::Bool,
             Expression::FlatProductEq(_, _, _, _) => ReturnType::Bool,
-            Expression::FlatWeightedSumLeq(_, _, _, _) => ReturnType::Bool,
-            Expression::FlatWeightedSumGeq(_, _, _, _) => ReturnType::Bool,
+            Expression::FlatWeightedSumLeq(_, _, _) => ReturnType::Bool,
+            Expression::FlatWeightedSumGeq(_, _, _) => ReturnType::Bool,
             Expression::MinionPow(_, _, _, _) => ReturnType::Bool,
             Expression::ToInt(_, _) => ReturnType::Int,
             Expression::SATInt(..) => ReturnType::Int,
@@ -2947,7 +2934,7 @@ impl Expression {
             | Expression::Neg(_, m1)
             | Expression::PermInverse(_, m1)
             | Expression::Defined(_, m1)
-            | Expression::AllDiff(_, m1)
+            | Expression::AllDifferent(_, m1)
             | Expression::SatAllDifferentComparisons(_, m1)
             | Expression::SmtDistinct(_, m1)
             | Expression::Factorial(_, m1)
@@ -2987,7 +2974,7 @@ impl Expression {
             | Expression::Leq(_, m1, m2)
             | Expression::Gt(_, m1, m2)
             | Expression::Lt(_, m1, m2)
-            | Expression::CatchUndef(_, m1, m2)
+            | Expression::CatchUndefined(_, m1, m2)
             | Expression::SafeDiv(_, m1, m2)
             | Expression::UnsafeDiv(_, m1, m2)
             | Expression::SafeMod(_, m1, m2)
@@ -3035,9 +3022,6 @@ impl Expression {
 
             // Moo<Expression> + Moo<Expression> + Moo<Expression>
             Expression::SatElement(_, m1, m2, m3)
-            | Expression::AtLeast(_, m1, m2, m3)
-            | Expression::AtMost(_, m1, m2, m3)
-            | Expression::Gcc(_, m1, m2, m3)
             | Expression::MinionGcc(_, m1, m2, m3)
             | Expression::MinionGccWeak(_, m1, m2, m3) => {
                 f(m1);
@@ -3047,6 +3031,9 @@ impl Expression {
 
             // Moo<Expression> + Moo<Expression> (two-arg globals)
             Expression::AllDifferentExcept(_, m1, m2)
+            | Expression::AtLeast(_, m1, m2)
+            | Expression::AtMost(_, m1, m2)
+            | Expression::GlobalCardinality(_, m1, m2)
             | Expression::ElementId(_, m1, m2)
             | Expression::IndexOf(_, m1, m2) => {
                 f(m1);
@@ -3100,7 +3087,7 @@ impl Expression {
             | Expression::MinionDivEqUndefZero(_, _, _, _)
             | Expression::MinionModuloEqUndefZero(_, _, _, _)
             | Expression::MinionPow(_, _, _, _)
-            | Expression::FlatAllDiff(_, _)
+            | Expression::FlatAllDifferent(_, _)
             | Expression::FlatTable(..)
             | Expression::FlatShortTable(..)
             | Expression::FlatMinEq(_, _, _)
@@ -3108,8 +3095,8 @@ impl Expression {
             | Expression::FlatSumLeq(_, _, _)
             | Expression::FlatIneq(_, _, _, _)
             | Expression::FlatWatchedLiteral(_, _, _)
-            | Expression::FlatWeightedSumLeq(_, _, _, _)
-            | Expression::FlatWeightedSumGeq(_, _, _, _)
+            | Expression::FlatWeightedSumLeq(_, _, _)
+            | Expression::FlatWeightedSumGeq(_, _, _)
             | Expression::MinionWInIntervalSet(_, _, _)
             | Expression::MinionWInSet(_, _, _)
             | Expression::MinionElementOne(_, _, _, _)
@@ -3272,7 +3259,7 @@ impl Expression {
             | Expression::Neg(_, m1)
             | Expression::PermInverse(_, m1)
             | Expression::Defined(_, m1)
-            | Expression::AllDiff(_, m1)
+            | Expression::AllDifferent(_, m1)
             | Expression::SatAllDifferentComparisons(_, m1)
             | Expression::SmtDistinct(_, m1)
             | Expression::Factorial(_, m1)
@@ -3321,7 +3308,7 @@ impl Expression {
             | Expression::Apart(_, m1, m2)
             | Expression::Together(_, m1, m2)
             | Expression::Party(_, m1, m2)
-            | Expression::CatchUndef(_, m1, m2)
+            | Expression::CatchUndefined(_, m1, m2)
             | Expression::SafeDiv(_, m1, m2)
             | Expression::UnsafeDiv(_, m1, m2)
             | Expression::SafeMod(_, m1, m2)
@@ -3369,9 +3356,6 @@ impl Expression {
 
             // Moo<Expression> + Moo<Expression> + Moo<Expression>
             Expression::SatElement(_, m1, m2, m3)
-            | Expression::AtLeast(_, m1, m2, m3)
-            | Expression::AtMost(_, m1, m2, m3)
-            | Expression::Gcc(_, m1, m2, m3)
             | Expression::MinionGcc(_, m1, m2, m3)
             | Expression::MinionGccWeak(_, m1, m2, m3) => {
                 child_hash(child_hashes).hash(&mut hasher);
@@ -3381,6 +3365,9 @@ impl Expression {
 
             // Moo<Expression> + Moo<Expression> (two-arg globals)
             Expression::AllDifferentExcept(_, m1, m2)
+            | Expression::AtLeast(_, m1, m2)
+            | Expression::AtMost(_, m1, m2)
+            | Expression::GlobalCardinality(_, m1, m2)
             | Expression::ElementId(_, m1, m2)
             | Expression::IndexOf(_, m1, m2) => {
                 child_hash(child_hashes).hash(&mut hasher);
@@ -3474,7 +3461,7 @@ impl Expression {
             }
 
             // Vec<Atom>
-            Expression::FlatAllDiff(_, vs) => {
+            Expression::FlatAllDifferent(_, vs) => {
                 for v in vs {
                     v.hash(&mut hasher);
                 }
@@ -3503,16 +3490,10 @@ impl Expression {
                 l.hash(&mut hasher);
             }
 
-            // Vec<Literal> + Vec<Atom> + Moo<Atom>
-            Expression::FlatWeightedSumLeq(_, lits, atoms, a)
-            | Expression::FlatWeightedSumGeq(_, lits, atoms, a) => {
-                for l in lits {
-                    l.hash(&mut hasher);
-                }
-                for at in atoms {
-                    at.hash(&mut hasher);
-                }
-                a.hash(&mut hasher);
+            Expression::FlatWeightedSumLeq(_, terms, total)
+            | Expression::FlatWeightedSumGeq(_, terms, total) => {
+                terms.hash(&mut hasher);
+                total.hash(&mut hasher);
             }
 
             // Atom + Vec<i32>

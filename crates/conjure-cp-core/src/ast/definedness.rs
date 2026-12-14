@@ -57,7 +57,7 @@ impl Expression {
     fn inspect_definedness(&self, aliases: &mut HashMap<ObjId, Definedness>) -> Definedness {
         match self {
             // The baseline rewriter can lower a guard inside a letting before
-            // the enclosing catchUndef sees it. Its operands still need checking.
+            // the enclosing catchUndefined sees it. Its operands still need checking.
             Self::FlatWatchedLiteral(_, reference, _) => {
                 guard_definedness(reference_definedness(reference, aliases))
             }
@@ -110,16 +110,18 @@ impl Expression {
                     Definedness::Unknown => Definedness::Unknown,
                 }
             }
-            Self::CatchUndef(_, primary, fallback) => match primary.inspect_definedness(aliases) {
-                Definedness::Total => Definedness::Total,
-                Definedness::Undefined => fallback.inspect_definedness(aliases),
-                Definedness::Guarded { .. }
-                    if matches!(fallback.inspect_definedness(aliases), Definedness::Total) =>
-                {
-                    Definedness::Total
+            Self::CatchUndefined(_, primary, fallback) => {
+                match primary.inspect_definedness(aliases) {
+                    Definedness::Total => Definedness::Total,
+                    Definedness::Undefined => fallback.inspect_definedness(aliases),
+                    Definedness::Guarded { .. }
+                        if matches!(fallback.inspect_definedness(aliases), Definedness::Total) =>
+                    {
+                        Definedness::Total
+                    }
+                    _ => Definedness::Unknown,
                 }
-                _ => Definedness::Unknown,
-            },
+            }
             Self::Min(_, elements) | Self::Max(_, elements)
                 if elements.list_len().is_none_or(|len| len == 0) =>
             {
@@ -184,7 +186,7 @@ impl Expression {
             | Self::LexLeq(..)
             | Self::LexGt(..)
             | Self::LexGeq(..)
-            | Self::AllDiff(..) => {
+            | Self::AllDifferent(..) => {
                 let mut total = true;
                 self.for_each_expr_child(&mut |child| {
                     total =
@@ -274,7 +276,8 @@ mod tests {
         let pending =
             Expression::UnsafeDiv(Metadata::new(), Moo::new(1.into()), Moo::new(0.into()));
         assert!(matches!(pending.definedness(), Definedness::Unknown));
-        let catch = Expression::CatchUndef(Metadata::new(), Moo::new(7.into()), Moo::new(pending));
+        let catch =
+            Expression::CatchUndefined(Metadata::new(), Moo::new(7.into()), Moo::new(pending));
         assert!(matches!(catch.definedness(), Definedness::Total));
     }
 }

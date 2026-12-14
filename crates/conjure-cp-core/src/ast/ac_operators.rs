@@ -179,7 +179,7 @@ impl ACOperatorKind {
         if matches!(tail.definedness(), Definedness::Total) {
             return tail;
         }
-        Expression::CatchUndef(
+        Expression::CatchUndefined(
             Metadata::new(),
             Moo::new(tail),
             Moo::new(Expression::Bubble(

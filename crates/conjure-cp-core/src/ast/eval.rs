@@ -1,4 +1,5 @@
 #![allow(dead_code)]
+use crate::ast::EssenceValueMap;
 use crate::ast::categories::{Category, CategoryOf};
 use crate::ast::enumerated::EnumVariant;
 use crate::ast::{
@@ -9,26 +10,120 @@ use crate::ast::{
 };
 use crate::ast::{EssenceValue, EssenceValueSet, ReturnType};
 use crate::bug_assert;
-use itertools::{Itertools as _, izip};
+use crate::rule_engine::RewriteError;
+use itertools::Itertools as _;
 use std::cmp::Ordering as CmpOrdering;
 
 use super::partial_eval::{run_partial_evaluator, run_partial_evaluator_local};
 
-/// Report factorial overflow separately from undefined negative factorials.
-pub(crate) fn check_factorial_range(expr: &Expr) -> Result<(), crate::rule_engine::RewriteError> {
+/// Read the mappings through aliases. The images need not be constant.
+pub fn function_mappings(function: &Expr) -> Option<Vec<(Expr, Expr)>> {
+    function.with_resolved(|body| match body {
+        Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) => {
+            function_mappings(inner)
+        }
+        Expr::AbstractLiteral(_, AbstractLiteral::Function(entries)) => Some(entries.clone()),
+        Expr::Atomic(
+            _,
+            Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Function(entries))),
+        ) => Some(
+            entries
+                .iter()
+                .map(|(k, v)| (k.clone().into(), v.clone().into()))
+                .collect(),
+        ),
+        _ => None,
+    })?
+}
+
+/// Check distinctness before using the listed values to bound the sum of counts.
+pub fn global_cardinality_values(
+    pairs: &[(Expr, Expr)],
+) -> Result<Option<EssenceValueSet<'static>>, RewriteError> {
+    let mut seen = EssenceValueSet::new();
+    let mut known = true;
+    for (key, _) in pairs {
+        let Some(value) = eval_constant(key) else {
+            known = false;
+            continue;
+        };
+        let value = EssenceValue::from(value);
+        if seen.contains(&value) {
+            return Err(RewriteError::RepeatedGlobalCardinalityValue(
+                value.as_ref().to_string(),
+            ));
+        }
+        seen.insert(value);
+    }
+    Ok(known.then_some(seen))
+}
+
+/// Counts must be non-negative even when a lower bound would otherwise be vacuous.
+pub fn negative_occurrence_bound(entries: &[(Expr, Expr)]) -> Option<i32> {
+    entries
+        .iter()
+        .find_map(|(_, image)| match eval_constant(image) {
+            Some(Lit::Int(n)) if n < 0 => Some(n),
+            _ => None,
+        })
+}
+
+/// Check operands that may become constant after parameter binding or comprehension expansion.
+pub(crate) fn check_constant_operands(expr: &Expr) -> Result<(), RewriteError> {
     let mut result = Ok(());
     expr.any_expression(|node| {
-        if let Expr::Factorial(_, arg) = node
-            && let Some(Lit::Int(n)) = eval_constant(arg)
-            && n >= 0
-            && factorial_i32(n).is_none()
-        {
-            result = Err(crate::rule_engine::RewriteError::FactorialOverflow(n));
-            return true;
-        }
-        false
+        result = match node {
+            Expr::Factorial(_, arg)
+                if let Some(Lit::Int(n)) = eval_constant(arg)
+                    && n >= 0
+                    && factorial_i32(n).is_none() =>
+            {
+                Err(RewriteError::FactorialOverflow(n))
+            }
+            Expr::GlobalCardinality(_, _, f) | Expr::AtLeast(_, _, f) | Expr::AtMost(_, _, f)
+                if let Some(entries) = function_mappings(f) =>
+            {
+                if let Some(n) = negative_occurrence_bound(&entries) {
+                    Err(RewriteError::NegativeOccurrenceBound(n))
+                } else if matches!(node, Expr::GlobalCardinality(..)) {
+                    global_cardinality_values(&entries).map(|_| ())
+                } else {
+                    Ok(())
+                }
+            }
+            _ => Ok(()),
+        };
+        result.is_err()
     });
     result
+}
+
+/// Compare the occurrence of each listed value with its bound, also in `where` clauses.
+fn compare_occurrences(
+    inputs: &Expr,
+    function: &Expr,
+    compare: fn(i32, i32) -> bool,
+) -> Option<Lit> {
+    let inputs = eval_list_items::<Lit>(inputs)?;
+    let Lit::AbstractLiteral(AbstractLiteral::Function(entries)) = eval_constant(function)? else {
+        return None;
+    };
+    let mut occurrences = EssenceValueMap::new();
+    for input in &inputs {
+        let count = occurrences.entry(input.into()).or_insert(0_i32);
+        *count = count.checked_add(1)?;
+    }
+    for (value, bound) in &entries {
+        let Lit::Int(bound) = bound else { return None };
+        let actual = occurrences
+            .get(&EssenceValue::from(value))
+            .copied()
+            .unwrap_or(0);
+        if *bound < 0 || !compare(actual, *bound) {
+            return Some(Lit::Bool(false));
+        }
+    }
+    Some(Lit::Bool(true))
 }
 
 /// Compute a factorial if defined and representable.
@@ -51,7 +146,7 @@ fn all_different<'a>(values: impl Iterator<Item = Option<&'a Lit>>) -> Option<bo
     Some(distinct)
 }
 
-/// Share constant allDiff semantics between full and partial evaluation.
+/// Share constant allDifferent semantics between full and partial evaluation.
 pub(super) fn all_different_literals(values: &[Expr]) -> Option<bool> {
     all_different(values.iter().map(|expr| match expr {
         Expr::Atomic(_, Atom::Literal(value)) => Some(value),
@@ -254,12 +349,12 @@ fn constraint_skips_deep_root_normalisation(expr: &Expr) -> bool {
         | Expr::FlatIneq(_, _, _, _)
         | Expr::FlatMinusEq(_, _, _)
         | Expr::FlatAbsEq(_, _, _)
-        | Expr::FlatAllDiff(_, _)
+        | Expr::FlatAllDifferent(_, _)
         | Expr::FlatTable(..)
         | Expr::FlatShortTable(..)
         | Expr::SmtDistinct(_, _)
-        | Expr::FlatWeightedSumLeq(_, _, _, _)
-        | Expr::FlatWeightedSumGeq(_, _, _, _)
+        | Expr::FlatWeightedSumLeq(_, _, _)
+        | Expr::FlatWeightedSumGeq(_, _, _)
         | Expr::FlatWatchedLiteral(_, _, _)
         | Expr::MinionDivEqUndefZero(_, _, _, _)
         | Expr::MinionModuloEqUndefZero(_, _, _, _)
@@ -465,32 +560,34 @@ fn constant_mapping((key, image): &(Expr, Expr)) -> Option<(Lit, Lit)> {
     Some((eval_constant(key)?, eval_constant(image)?))
 }
 
+/// Equal keys must have equal images whenever both mappings are present.
+pub fn mapping_agreement(
+    (key, image): &(Expr, Expr),
+    (other_key, other_image): &(Expr, Expr),
+) -> Option<Expr> {
+    if image == other_image
+        || eval_constant(key)
+            .zip(eval_constant(other_key))
+            .is_some_and(|(a, b)| !a.essence_eq(&b))
+    {
+        return None;
+    }
+    let equal =
+        |a: &Expr, b: &Expr| Expr::Eq(Metadata::new(), Moo::new(a.clone()), Moo::new(b.clone()));
+    Some(Expr::Imply(
+        Metadata::new(),
+        Moo::new(equal(key, other_key)),
+        Moo::new(equal(image, other_image)),
+    ))
+}
+
 /// Conditions under which mappings with possibly equal keys agree on their image.
 pub fn function_literal_guards(entries: &[(Expr, Expr)]) -> impl Iterator<Item = Expr> {
-    entries
-        .iter()
-        .enumerate()
-        .flat_map(move |(i, (key, image))| {
-            entries[..i]
-                .iter()
-                .filter_map(move |(other_key, other_image)| {
-                    if image == other_image
-                        || eval_constant(key)
-                            .zip(eval_constant(other_key))
-                            .is_some_and(|(a, b)| !a.essence_eq(&b))
-                    {
-                        return None;
-                    }
-                    let equal = |a: &Expr, b: &Expr| {
-                        Expr::Eq(Metadata::new(), Moo::new(a.clone()), Moo::new(b.clone()))
-                    };
-                    Some(Expr::Imply(
-                        Metadata::new(),
-                        Moo::new(equal(key, other_key)),
-                        Moo::new(equal(image, other_image)),
-                    ))
-                })
-        })
+    entries.iter().enumerate().flat_map(move |(i, mapping)| {
+        entries[..i]
+            .iter()
+            .filter_map(move |other| mapping_agreement(mapping, other))
+    })
 }
 
 /// Check that each known point occurs at most once across all permutation cycles.
@@ -574,7 +671,7 @@ fn constant_failure(expr: &Expr) -> bool {
             constant_undefined(inner)
         }
         Expr::Bubble(_, _, guard) => matches!(eval_constant(guard), Some(Lit::Bool(false))),
-        Expr::CatchUndef(_, value, default) => {
+        Expr::CatchUndefined(_, value, default) => {
             constant_undefined(value) && constant_undefined(default)
         }
         Expr::Neg(_, operand) | Expr::Abs(_, operand) => constant_undefined(operand),
@@ -833,21 +930,30 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             &eval_constant(a)?,
             &eval_constant(b)?,
         )?)),
-        Expr::Lt(_, a, b) => bin_op::<i32, bool>(|a, b| a < b, a, b).map(Lit::Bool),
-        Expr::Gt(_, a, b) => bin_op::<i32, bool>(|a, b| a > b, a, b).map(Lit::Bool),
-        Expr::Leq(_, a, b) => bin_op::<i32, bool>(|a, b| a <= b, a, b).map(Lit::Bool),
-        Expr::Geq(_, a, b) => bin_op::<i32, bool>(|a, b| a >= b, a, b).map(Lit::Bool),
+        Expr::Lt(_, a, b) | Expr::LexLt(_, a, b) => {
+            Some(Lit::Bool(compare_constants(a, b)?.is_lt()))
+        }
+        Expr::Gt(_, a, b) | Expr::LexGt(_, a, b) => {
+            Some(Lit::Bool(compare_constants(a, b)?.is_gt()))
+        }
+        Expr::Leq(_, a, b) | Expr::LexLeq(_, a, b) => {
+            Some(Lit::Bool(compare_constants(a, b)?.is_le()))
+        }
+        Expr::Geq(_, a, b) | Expr::LexGeq(_, a, b) => {
+            Some(Lit::Bool(compare_constants(a, b)?.is_ge()))
+        }
         Expr::Not(_, expr) => un_op::<bool, bool>(|e| !e, expr).map(Lit::Bool),
         Expr::And(_, e) => {
             vec_lit_op::<bool, bool>(|e| e.iter().all(|&e| e), e.as_ref()).map(Lit::Bool)
         }
         Expr::Table(_, _, _) | Expr::FlatTable(..) | Expr::FlatShortTable(..) => None,
         Expr::NegativeTable(_, _, _) | Expr::ShortTable(_, _, _) => None,
-        Expr::AtLeast(_, _, _, _) => None,
-        Expr::AtMost(_, _, _, _) => None,
-        Expr::Gcc(_, _, _, _) | Expr::MinionGcc(_, _, _, _) | Expr::MinionGccWeak(_, _, _, _) => {
-            None
+        Expr::AtLeast(_, xs, function) => compare_occurrences(xs, function, |a, b| a >= b),
+        Expr::AtMost(_, xs, function) => compare_occurrences(xs, function, |a, b| a <= b),
+        Expr::GlobalCardinality(_, xs, function) => {
+            compare_occurrences(xs, function, |a, b| a == b)
         }
+        Expr::MinionGcc(..) | Expr::MinionGccWeak(..) => None,
         Expr::Root(_, _) => None,
         Expr::Or(_, es) => {
             // possibly cheating; definitely should be in partial eval instead
@@ -859,7 +965,7 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
 
             vec_lit_op::<bool, bool>(|e| e.iter().any(|&e| e), es.as_ref()).map(Lit::Bool)
         }
-        Expr::CatchUndef(_, value, default) => {
+        Expr::CatchUndefined(_, value, default) => {
             if constant_undefined(value) {
                 eval_constant(default)
             } else {
@@ -1057,10 +1163,16 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             None
         }
         // Constant folding treats the SMT-native form exactly like the one it came from.
-        Expr::AllDiff(_, e) | Expr::SmtDistinct(_, e) => {
-            all_different_literals(&e.unwrap_list_cow()?).map(Lit::Bool)
+        Expr::AllDifferent(_, e) | Expr::SmtDistinct(_, e) => {
+            let values = eval_list_items::<Lit>(e)?;
+            all_different(values.iter().map(Some)).map(Lit::Bool)
         }
-        Expr::FlatAllDiff(_, es) => all_different(es.iter().map(|atom| match atom {
+        Expr::AllDifferentExcept(_, entries, except) => {
+            let values = eval_list_items::<Lit>(entries)?;
+            let except = eval_constant(except)?;
+            all_different(values.iter().filter(|v| !v.essence_eq(&except)).map(Some)).map(Lit::Bool)
+        }
+        Expr::FlatAllDifferent(_, es) => all_different(es.iter().map(|atom| match atom {
             Atom::Literal(value) => Some(value),
             _ => None,
         }))
@@ -1089,39 +1201,17 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             let c: i32 = c.try_into().ok()?;
             Some(Lit::Bool(i64::from(a) * i64::from(b) == i64::from(c)))
         }
-        Expr::FlatWeightedSumLeq(_, cs, vs, total) => {
-            let cs: Vec<i32> = cs
-                .iter()
-                .map(|x| TryInto::<i32>::try_into(x).ok())
-                .collect::<Option<Vec<i32>>>()?;
-            let vs: Vec<i32> = vs
-                .iter()
-                .map(|x| TryInto::<i32>::try_into(x).ok())
-                .collect::<Option<Vec<i32>>>()?;
+        Expr::FlatWeightedSumLeq(_, terms, total) | Expr::FlatWeightedSumGeq(_, terms, total) => {
             let total: i32 = total.try_into().ok()?;
-
-            let sum = izip!(cs, vs)
-                .map(|(c, v)| i128::from(c) * i128::from(v))
-                .sum::<i128>();
-
-            Some(Lit::Bool(sum <= i128::from(total)))
-        }
-        Expr::FlatWeightedSumGeq(_, cs, vs, total) => {
-            let cs: Vec<i32> = cs
-                .iter()
-                .map(|x| TryInto::<i32>::try_into(x).ok())
-                .collect::<Option<Vec<i32>>>()?;
-            let vs: Vec<i32> = vs
-                .iter()
-                .map(|x| TryInto::<i32>::try_into(x).ok())
-                .collect::<Option<Vec<i32>>>()?;
-            let total: i32 = total.try_into().ok()?;
-
-            let sum = izip!(cs, vs)
-                .map(|(c, v)| i128::from(c) * i128::from(v))
-                .sum::<i128>();
-
-            Some(Lit::Bool(sum >= i128::from(total)))
+            let sum = terms.iter().try_fold(0_i128, |sum, term| {
+                let value = i32::try_from(&term.atom).ok()?;
+                Some(sum + i128::from(term.coefficient) * i128::from(value))
+            })?;
+            Some(Lit::Bool(if matches!(expr, Expr::FlatWeightedSumLeq(..)) {
+                sum <= i128::from(total)
+            } else {
+                sum >= i128::from(total)
+            }))
         }
         Expr::FlatAbsEq(_, x, y) => {
             let x: i32 = x.try_into().ok()?;
@@ -1374,36 +1464,6 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             };
             i32::try_from(length).ok().map(Lit::Int)
         }
-        Expr::LexLt(_, a, b) => {
-            let lt = vec_expr_pairs_op::<i32, _>(a, b, |pairs, (a_len, b_len)| {
-                pairs
-                    .iter()
-                    .find_map(|(a, b)| match a.cmp(b) {
-                        CmpOrdering::Less => Some(true),     // First difference is <
-                        CmpOrdering::Greater => Some(false), // First difference is >
-                        CmpOrdering::Equal => None,          // No difference
-                    })
-                    .unwrap_or(a_len < b_len) // [1,1] <lex [1,1,x]
-            })?;
-            Some(lt.into())
-        }
-        Expr::LexLeq(_, a, b) => {
-            let lt = vec_expr_pairs_op::<i32, _>(a, b, |pairs, (a_len, b_len)| {
-                pairs
-                    .iter()
-                    .find_map(|(a, b)| match a.cmp(b) {
-                        CmpOrdering::Less => Some(true),
-                        CmpOrdering::Greater => Some(false),
-                        CmpOrdering::Equal => None,
-                    })
-                    .unwrap_or(a_len <= b_len) // [1,1] <=lex [1,1,x]
-            })?;
-            Some(lt.into())
-        }
-        Expr::LexGt(_, a, b) => eval_constant(&Expr::LexLt(Metadata::new(), b.clone(), a.clone())),
-        Expr::LexGeq(_, a, b) => {
-            eval_constant(&Expr::LexLeq(Metadata::new(), b.clone(), a.clone()))
-        }
         Expr::FlatLexLt(_, a, b) => {
             let lt = atoms_pairs_op::<i32, _>(a, b, |pairs, (a_len, b_len)| {
                 pairs
@@ -1438,9 +1498,7 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             let ev = unwrap_expr::<EnumVariant>(expr)?;
             ev.succ().map(Lit::EnumVariant)
         }
-        Expr::AllDifferentExcept(_, _, _) | Expr::ElementId(_, _, _) | Expr::IndexOf(_, _, _) => {
-            None
-        }
+        Expr::ElementId(_, _, _) | Expr::IndexOf(_, _, _) => None,
         // Needs the target's domain to expand, which this function has no access to; the
         // fallback rewrite rule (passes::attribute_as_constraint) handles expansion instead.
         Expr::AttributeAsConstraint(_, _, _, _)
@@ -1494,23 +1552,21 @@ where
 
 type PairsCallback<T, A> = fn(Vec<(T, T)>, (usize, usize)) -> A;
 
-/// Calls the given function on each consecutive pair of elements in the list expressions.
-/// Also passes the length of the two lists.
-fn vec_expr_pairs_op<T, A>(a: &Expr, b: &Expr, f: PairsCallback<T, A>) -> Option<A>
-where
-    T: TryFrom<Lit>,
-{
-    let a_exprs = a.clone().unwrap_matrix_unchecked()?.0;
-    let b_exprs = b.clone().unwrap_matrix_unchecked()?.0;
-    let lens = (a_exprs.len(), b_exprs.len());
-
-    let lit_pairs = std::iter::zip(a_exprs, b_exprs)
-        .map(|(a, b)| Some((unwrap_expr(&a)?, unwrap_expr(&b)?)))
-        .collect::<Option<Vec<(T, T)>>>()?;
-    Some(f(lit_pairs, lens))
+/// Compare matrix entries in index order, including in `where` clauses evaluated
+/// before the rewriter has introduced the lexicographic comparison operators.
+fn compare_constants(a: &Expr, b: &Expr) -> Option<CmpOrdering> {
+    match (eval_constant(a)?, eval_constant(b)?) {
+        (Lit::Int(a), Lit::Int(b)) => Some(a.cmp(&b)),
+        (Lit::Bool(a), Lit::Bool(b)) => Some(a.cmp(&b)),
+        (
+            Lit::AbstractLiteral(AbstractLiteral::Matrix(a, _)),
+            Lit::AbstractLiteral(AbstractLiteral::Matrix(b, _)),
+        ) => Some(super::literals::matrix_order(&a, &b)),
+        _ => None,
+    }
 }
 
-/// Same as [`vec_expr_pairs_op`], but over slices of atoms.
+/// Apply a comparison to pairs of atoms and the lengths of both lists.
 fn atoms_pairs_op<T, A>(a: &[Atom], b: &[Atom], f: PairsCallback<T, A>) -> Option<A>
 where
     T: TryFrom<Atom>,
@@ -1568,9 +1624,24 @@ where
         .ok()
 }
 
+/// Collect constant results in the same form as the selected expander.
 fn eval_constant_comprehension(comprehension: &Comprehension) -> Option<Lit> {
     let mut values = Vec::new();
     eval_comprehension_qualifiers(comprehension, 0, &mut values)?;
+    if comprehension.is_function {
+        let entries = values
+            .into_iter()
+            .map(|pair| {
+                let Lit::AbstractLiteral(AbstractLiteral::Tuple(fields)) = pair else {
+                    return None;
+                };
+                let [key, image] = fields.try_into().ok()?;
+                Some((key, image))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        super::distinct_mappings(entries.iter().collect()).ok()?;
+        return Some(Lit::AbstractLiteral(AbstractLiteral::Function(entries)));
+    }
     Some(Lit::AbstractLiteral(
         AbstractLiteral::matrix_implied_indices(values),
     ))
@@ -1773,6 +1844,34 @@ mod tests {
             atom(8).into(),
         );
         assert_eq!(eval_constant(&pow), Some(Lit::Bool(true)));
+    }
+
+    /// Traversal must see the atoms in order and evaluation must keep their weights.
+    #[test]
+    fn weighted_sums_keep_coefficients_with_their_atoms() {
+        use crate::ast::WeightedTerm;
+        use uniplate::Biplate;
+
+        let atom = |value| Atom::Literal(Lit::Int(value));
+        let terms = vec![
+            WeightedTerm {
+                coefficient: i32::MAX,
+                atom: atom(3),
+            },
+            WeightedTerm {
+                coefficient: -2,
+                atom: atom(-5),
+            },
+        ];
+        let total = Moo::new(atom(0));
+        let leq = Expr::FlatWeightedSumLeq(Metadata::new(), terms.clone(), total.clone());
+        let geq = Expr::FlatWeightedSumGeq(Metadata::new(), terms, total);
+        assert_eq!(
+            Biplate::<Atom>::children_bi(&leq),
+            [atom(3), atom(-5), atom(0)]
+        );
+        assert_eq!(eval_constant(&leq), Some(Lit::Bool(false)));
+        assert_eq!(eval_constant(&geq), Some(Lit::Bool(true)));
     }
 
     #[test]

@@ -44,6 +44,9 @@ pub enum ComprehensionQualifier {
 #[non_exhaustive]
 pub struct Comprehension {
     pub return_expression: Expression,
+    /// A function comprehension generates key-image tuples instead of matrix entries.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_function: bool,
     pub qualifiers: Vec<ComprehensionQualifier>,
     /// When this comprehension appears inside an AC operator, records which operator so
     /// expansion can apply the correct skip semantics for symbolic guards.
@@ -96,8 +99,18 @@ impl Comprehension {
         })
     }
 
+    /// Infer the domain of the collection built by the comprehension.
     pub fn domain_of(&self) -> Option<DomainPtr> {
         let return_expr_domain = self.return_expression.domain_of()?;
+
+        if self.is_function {
+            let [key, image] = return_expr_domain.as_tuple()?.try_into().ok()?;
+            return Some(Domain::function(
+                super::FuncAttr::<super::domains::Int>::default(),
+                key,
+                image,
+            ));
+        }
 
         // return a list (matrix with index domain int(1..)) of return_expr elements
         Some(Domain::matrix(
@@ -186,12 +199,16 @@ impl Comprehension {
 }
 
 impl Typeable for Comprehension {
-    /// A comprehension is a collection, so its type is a matrix of the return expression's type.
-    ///
-    /// This agrees with [`Comprehension::domain_of`], which reports a matrix domain. Reporting the
-    /// element type here instead made every "is this a collection?" test quietly miss
-    /// comprehensions.
+    /// A function comprehension has the type of its keys and images.
     fn return_type(&self) -> ReturnType {
+        if self.is_function {
+            if let ReturnType::Tuple(fields) = self.return_expression.return_type()
+                && let Ok([key, image]) = <[_; 2]>::try_from(fields)
+            {
+                return ReturnType::Function(Box::new(key), Box::new(image));
+            }
+            return ReturnType::Unknown;
+        }
         ReturnType::Matrix(Box::new(self.return_expression.return_type()))
     }
 }
@@ -217,6 +234,13 @@ impl Display for Comprehension {
                 ComprehensionQualifier::Condition(expr) => format!("{expr}"),
             })
             .join(", ");
+
+        if self.is_function
+            && let Some(pair) = self.return_expression.tuple_entries()
+            && let [key, image] = pair.as_slice()
+        {
+            return write!(f, "function({key} --> {image} | {generators_and_guards})");
+        }
 
         write!(
             f,
@@ -304,6 +328,7 @@ impl ComprehensionBuilder {
             return_expression: expression,
             qualifiers: self.qualifiers,
             skip_operator: None,
+            is_function: false,
             symbols: self.symbols,
         }
     }

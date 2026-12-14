@@ -133,7 +133,7 @@ fn flatten_matrix_slice(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     )))
 }
 
-/// Expressions like allDiff and sum support 1-dimensional matrices as inputs, e.g. sum(m) where m is indexed by 1..3.
+/// Expressions like allDifferent and sum support 1-dimensional matrices as inputs, e.g. sum(m) where m is indexed by 1..3.
 ///
 /// This rule is similar to `expand_matrix_components_reference`, but turns the matrix reference
 /// into a slice rather than its components.

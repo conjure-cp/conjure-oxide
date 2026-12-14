@@ -469,7 +469,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         Expr::Subset(_, _, _) => Err(RuleNotApplicable),
         Expr::SubsetEq(_, _, _) => Err(RuleNotApplicable),
         Expr::AbstractLiteral(_, _) => Err(RuleNotApplicable),
-        Expr::CatchUndef(_, _, _) => Err(RuleNotApplicable),
+        Expr::CatchUndefined(_, _, _) => Err(RuleNotApplicable),
         Expr::Comprehension(_, _) => Err(RuleNotApplicable),
         Expr::DominanceRelation(_, _) => Err(RuleNotApplicable),
         Expr::TypeAnnotation(_, _, _) => Err(RuleNotApplicable),
@@ -482,11 +482,11 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
             Err(RuleNotApplicable)
         }
         Expr::NegativeTable(_, _, _) | Expr::ShortTable(_, _, _) => Err(RuleNotApplicable),
-        Expr::AtLeast(_, _, _, _) => Err(RuleNotApplicable),
-        Expr::AtMost(_, _, _, _) => Err(RuleNotApplicable),
-        Expr::Gcc(_, _, _, _) | Expr::MinionGcc(_, _, _, _) | Expr::MinionGccWeak(_, _, _, _) => {
-            Err(RuleNotApplicable)
-        }
+        Expr::AtLeast(_, _, _) => Err(RuleNotApplicable),
+        Expr::AtMost(_, _, _) => Err(RuleNotApplicable),
+        Expr::GlobalCardinality(_, _, _)
+        | Expr::MinionGcc(_, _, _, _)
+        | Expr::MinionGccWeak(_, _, _, _) => Err(RuleNotApplicable),
         Expr::RecordField(_, _, _) => Err(RuleNotApplicable),
         Expr::AttributeAsConstraint(_, _, _, _) => Err(RuleNotApplicable),
         Expr::SafeIndex(_, subject, indices) => {
@@ -1115,7 +1115,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         Expr::SafeDiv(_, _, _) => Err(RuleNotApplicable),
         Expr::UnsafeDiv(_, _, _) => Err(RuleNotApplicable),
         Expr::Flatten(_, _, _) => Err(RuleNotApplicable), // TODO: check if anything can be done here
-        Expr::AllDiff(m, e) => {
+        Expr::AllDifferent(m, e) => {
             let Some((vec, _)) = Moo::unwrap_or_clone(e.clone()).unwrap_matrix_unchecked() else {
                 return Err(RuleNotApplicable);
             };
@@ -1146,7 +1146,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
 
         // As these are in a low level solver form, I'm assuming that these have already been
         // simplified and partially evaluated.
-        Expr::FlatAllDiff(_, _) => Err(RuleNotApplicable),
+        Expr::FlatAllDifferent(_, _) => Err(RuleNotApplicable),
         Expr::SmtDistinct(_, _) => Err(RuleNotApplicable),
         Expr::FlatAbsEq(_, _, _) => Err(RuleNotApplicable),
         Expr::FlatMinEq(_, _, _) => Err(RuleNotApplicable),
@@ -1156,8 +1156,8 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         Expr::FlatSumLeq(_, _, _) => Err(RuleNotApplicable),
         Expr::FlatSumGeq(_, _, _) => Err(RuleNotApplicable),
         Expr::FlatWatchedLiteral(_, _, _) => Err(RuleNotApplicable),
-        Expr::FlatWeightedSumLeq(_, _, _, _) => Err(RuleNotApplicable),
-        Expr::FlatWeightedSumGeq(_, _, _, _) => Err(RuleNotApplicable),
+        Expr::FlatWeightedSumLeq(_, _, _) => Err(RuleNotApplicable),
+        Expr::FlatWeightedSumGeq(_, _, _) => Err(RuleNotApplicable),
         Expr::MinionDivEqUndefZero(_, _, _, _) => Err(RuleNotApplicable),
         Expr::MinionModuloEqUndefZero(_, _, _, _) => Err(RuleNotApplicable),
         Expr::MinionPow(_, _, _, _) => Err(RuleNotApplicable),

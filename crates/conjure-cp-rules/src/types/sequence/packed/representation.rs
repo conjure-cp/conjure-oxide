@@ -160,10 +160,10 @@ register_representation!(
 
         if injective && max > 1 {
             if !state.has_length_digit {
-                // Fixed length: every position is always active, so a plain allDiff over the
+                // Fixed length: every position is always active, so a plain allDifferent over the
                 // decoded positions is exact.
                 let slots: Vec<Expression> = (1..=max).map(|i| state.slot_expr(i)).collect();
-                constraints.push(Expression::AllDiff(
+                constraints.push(Expression::AllDifferent(
                     Metadata::new(),
                     Moo::new(into_matrix_expr![slots]),
                 ));

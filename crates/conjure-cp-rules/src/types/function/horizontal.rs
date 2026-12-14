@@ -88,6 +88,33 @@ fn defined_total_function(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     ))))
 }
 
+/// Select a decision-valued image directly when all keys are known and distinct.
+/// `function(1 --> x + 1)(1) ~~> x + 1` when the literal is defined.
+fn known_image(function: &Expr, argument: &Expr) -> Option<Expr> {
+    use conjure_cp::ast::{EssenceValueSet, eval_constant};
+    let key = eval_constant(argument)?;
+    function.with_resolved(|body| {
+        let Expr::AbstractLiteral(_, AbstractLiteral::Function(entries)) = body else {
+            return None;
+        };
+        if !body.is_safe_resolving_lettings() {
+            return None;
+        }
+        let mut seen = EssenceValueSet::new();
+        let mut result = None;
+        for (source, image) in entries {
+            let value = eval_constant(source)?;
+            if value.essence_eq(&key) {
+                result = Some(image);
+            }
+            if !seen.insert(value.into()) {
+                return None;
+            }
+        }
+        result.cloned()
+    })?
+}
+
 /// Lower a constant function lookup, guarding arguments without a mapping.
 /// Keep structured keys intact for the equality rules of their chosen representation.
 /// `function(Red --> Circle)(x) ~~> Circle @ (x = Red)`.
@@ -96,6 +123,9 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     let Expr::Image(_, function, argument) = expr else {
         return Err(RuleNotApplicable);
     };
+    if let Some(image) = known_image(function, argument) {
+        return Ok(RuleEffect::pure(image));
+    }
     let Expr::Atomic(
         _,
         Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Function(entries))),

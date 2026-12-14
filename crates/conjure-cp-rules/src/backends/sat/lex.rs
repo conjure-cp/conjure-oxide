@@ -127,7 +127,7 @@ fn flat_scalar_lex_comparison(expr: &Expression, symbols: &SymbolTable) -> Appli
 }
 
 /// A lex comparison whose entries include compound values (a set, say) compares the first
-/// entries, then the rest: `a <lex b` iff `a[1] < b[1]`, or `a[1] = b[1]` and the tails compare
+/// entries, then the rest: `a < b` iff `a[1] < b[1]`, or `a[1] = b[1]` and the tails compare
 /// the same way. A strict comparison of single entries is the entries' own order, which their
 /// representation rules provide, so it is left to them.
 #[register_rule("SAT", 9200, [LexLt, LexLeq])]

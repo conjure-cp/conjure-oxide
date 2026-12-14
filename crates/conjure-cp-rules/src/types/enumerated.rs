@@ -66,6 +66,87 @@ fn enum_equality(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     nominal_equality(lhs, rhs, neq, Some(last))
 }
 
+/// Translate one enum or unnamed value to its integer representation.
+/// Only enums have a last rank for checking predecessor and successor.
+/// `succ(x) = y ~~> rank(x) + 1 = rank(y)` subject to rank(x) < last.
+pub(crate) fn nominal_rank(expr: &Expression, last: Option<i32>) -> Option<Expression> {
+    use crate::types::unnamed::UnnamedAsInt;
+    match eval_constant(expr) {
+        Some(Literal::EnumVariant(member)) => {
+            return Some(i32::try_from(member.variant).ok()?.into());
+        }
+        Some(Literal::Unnamed(member)) => {
+            return Some(i32::try_from(member.value).ok()?.into());
+        }
+        _ => {}
+    }
+    expr.with_resolved(|body| match body {
+        Expression::Atomic(_, Atom::Reference(reference)) => {
+            let rank = if last.is_some() {
+                reference.get_repr_as::<EnumAsInt>()?.value.clone()
+            } else {
+                reference.get_repr_as::<UnnamedAsInt>()?.value.clone()
+            };
+            Some(Reference::new(rank).into())
+        }
+        // `[x,y][i] = A ~~> [rank(x),rank(y)][i] = rank(A)`.
+        // Keep the index domain and the surrounding definedness condition.
+        Expression::SafeIndex(_, matrix, indices) if indices.len() == 1 => {
+            let (values, axis) = matrix.as_ref().clone().unwrap_matrix_unchecked()?;
+            let ranks = values
+                .iter()
+                .map(|item| nominal_rank(item, last))
+                .collect::<Option<Vec<_>>>()?;
+            let matrix = conjure_cp::ast::AbstractLiteral::Matrix(ranks, axis);
+            Some(Expression::SafeIndex(
+                Metadata::new(),
+                Moo::new(matrix.into()),
+                indices.clone(),
+            ))
+        }
+        Expression::CatchUndefined(_, x, fallback) => Some(Expression::CatchUndefined(
+            Metadata::new(),
+            Moo::new(nominal_rank(x, last)?),
+            Moo::new(nominal_rank(fallback, last)?),
+        )),
+        Expression::Pred(_, x) | Expression::Succ(_, x) => {
+            let (rank, guard) = match nominal_rank(x, last)? {
+                Expression::Bubble(_, value, guard) => (
+                    Moo::unwrap_or_clone(value),
+                    Some(Moo::unwrap_or_clone(guard)),
+                ),
+                value => (value, None),
+            };
+            let last = last?;
+            let (next, valid) = if matches!(body, Expression::Pred(..)) {
+                (
+                    conjure_cp::essence_expr!(&rank - 1),
+                    conjure_cp::essence_expr!(&rank > 0),
+                )
+            } else {
+                (
+                    conjure_cp::essence_expr!(&rank + 1),
+                    conjure_cp::essence_expr!(&rank < &last),
+                )
+            };
+            let valid = if let Some(g) = guard {
+                Expression::And(
+                    Metadata::new(),
+                    Moo::new(conjure_cp::matrix_expr![g, valid]),
+                )
+            } else {
+                valid
+            };
+            Some(Expression::Bubble(
+                Metadata::new(),
+                Moo::new(next),
+                Moo::new(valid),
+            ))
+        }
+        _ => None,
+    })?
+}
+
 /// Compare ranks only after checking both operands belong to the same nominal type.
 /// Enums have neighbours, whereas unnamed members only support equality.
 pub(crate) fn nominal_equality(
@@ -74,88 +155,8 @@ pub(crate) fn nominal_equality(
     neq: bool,
     last: Option<i32>,
 ) -> ApplicationResult {
-    use crate::types::unnamed::UnnamedAsInt;
-    // `succ(x) = y ~~> rank(x) + 1 = rank(y)` subject to rank(x) < last.
-    // Carry endpoint conditions through nested neighbours and fallbacks.
-    fn lower(expr: &Expression, last: Option<i32>) -> Option<Expression> {
-        match eval_constant(expr) {
-            Some(Literal::EnumVariant(member)) => {
-                return Some(i32::try_from(member.variant).ok()?.into());
-            }
-            Some(Literal::Unnamed(member)) => {
-                return Some(i32::try_from(member.value).ok()?.into());
-            }
-            _ => {}
-        }
-        expr.with_resolved(|body| match body {
-            Expression::Atomic(_, Atom::Reference(reference)) => {
-                let rank = if last.is_some() {
-                    reference.get_repr_as::<EnumAsInt>()?.value.clone()
-                } else {
-                    reference.get_repr_as::<UnnamedAsInt>()?.value.clone()
-                };
-                Some(Reference::new(rank).into())
-            }
-            // `[x,y][i] = A ~~> [rank(x),rank(y)][i] = rank(A)`.
-            // Keep the index domain and the surrounding definedness condition.
-            Expression::SafeIndex(_, matrix, indices) if indices.len() == 1 => {
-                let (values, axis) = matrix.as_ref().clone().unwrap_matrix_unchecked()?;
-                let ranks = values
-                    .iter()
-                    .map(|item| lower(item, last))
-                    .collect::<Option<Vec<_>>>()?;
-                let matrix = conjure_cp::ast::AbstractLiteral::Matrix(ranks, axis);
-                Some(Expression::SafeIndex(
-                    Metadata::new(),
-                    Moo::new(matrix.into()),
-                    indices.clone(),
-                ))
-            }
-            Expression::CatchUndef(_, x, fallback) => Some(Expression::CatchUndef(
-                Metadata::new(),
-                Moo::new(lower(x, last)?),
-                Moo::new(lower(fallback, last)?),
-            )),
-            Expression::Pred(_, x) | Expression::Succ(_, x) => {
-                let (rank, guard) = match lower(x, last)? {
-                    Expression::Bubble(_, value, guard) => (
-                        Moo::unwrap_or_clone(value),
-                        Some(Moo::unwrap_or_clone(guard)),
-                    ),
-                    value => (value, None),
-                };
-                let last = last?;
-                let (next, valid) = if matches!(body, Expression::Pred(..)) {
-                    (
-                        conjure_cp::essence_expr!(&rank - 1),
-                        conjure_cp::essence_expr!(&rank > 0),
-                    )
-                } else {
-                    (
-                        conjure_cp::essence_expr!(&rank + 1),
-                        conjure_cp::essence_expr!(&rank < &last),
-                    )
-                };
-                let valid = if let Some(g) = guard {
-                    Expression::And(
-                        Metadata::new(),
-                        Moo::new(conjure_cp::matrix_expr![g, valid]),
-                    )
-                } else {
-                    valid
-                };
-                Some(Expression::Bubble(
-                    Metadata::new(),
-                    Moo::new(next),
-                    Moo::new(valid),
-                ))
-            }
-            _ => None,
-        })?
-    }
-
-    let lhs = Moo::new(lower(lhs, last).ok_or(RuleNotApplicable)?);
-    let rhs = Moo::new(lower(rhs, last).ok_or(RuleNotApplicable)?);
+    let lhs = Moo::new(nominal_rank(lhs, last).ok_or(RuleNotApplicable)?);
+    let rhs = Moo::new(nominal_rank(rhs, last).ok_or(RuleNotApplicable)?);
     Ok(RuleEffect::pure(if neq {
         Expression::Neq(Metadata::new(), lhs, rhs)
     } else {

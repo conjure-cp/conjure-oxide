@@ -3,7 +3,7 @@ use crate::types::matrix::MatrixComponents;
 use crate::types::record::RecordComponents;
 use crate::types::tuple::{TupleComponents, TuplePacked};
 use conjure_cp::ast::{
-    Atom, Expression as Expr, GroundDomain, Metadata, Moo, Name, SymbolTable, matrix,
+    Atom, Expression as Expr, GroundDomain, Metadata, Name, SymbolTable, matrix,
 };
 use conjure_cp::representation::ReprRule;
 use conjure_cp::rule_engine::{
@@ -12,38 +12,47 @@ use conjure_cp::rule_engine::{
 };
 use itertools::Itertools as _;
 
-fn lex_operand_elements(expr: &Expr) -> Result<Vec<Expr>, ApplicationError> {
-    let expr = match expr {
-        Expr::Flatten(_, None, inner) => inner.as_ref(),
-        other => other,
-    };
-    if let Some(elements) = expr.unwrap_list() {
-        return Ok(elements);
+/// Read entries in index order, preserving row boundaries unless explicitly flattened.
+fn lex_operand_elements(
+    operand: &Expr,
+    symbols: &SymbolTable,
+) -> Result<Vec<Expr>, ApplicationError> {
+    if let Some(entries) = represented_matrix_entries(operand, symbols)? {
+        return Ok(entries);
     }
-
-    // Lex order depends only on the order of the elements, not on the index values, so any
-    // (one-dimensional) index domain is fine. Elements of a multi-dimensional matrix are
-    // themselves matrices, which `flatten_lex_element` rejects.
-    let Some((elements, _)) = expr.clone().unwrap_matrix_unchecked() else {
-        return Err(RuleNotApplicable);
-    };
-    Ok(elements)
+    crate::backends::counting::matrix_entries(operand).ok_or(RuleNotApplicable)
 }
 
-fn lex_operand_to_atoms(
-    operand: &Moo<Expr>,
+/// Collect the common prefix for Minion. An unequal row length breaks a tie
+/// before any later row can be considered, even when a row is empty.
+fn lex_prefix(
+    lhs: Vec<Expr>,
+    rhs: Vec<Expr>,
+    left: &mut Vec<Atom>,
+    right: &mut Vec<Atom>,
     symbols: &mut SymbolTable,
     tops: &mut Vec<Expr>,
-) -> Result<Vec<Atom>, ApplicationError> {
-    if let Some(atoms) = lex_represented_matrix_to_atoms(operand.as_ref(), symbols)? {
-        return Ok(atoms);
+) -> Result<std::cmp::Ordering, ApplicationError> {
+    let lengths = lhs.len().cmp(&rhs.len());
+    if lhs.iter().chain(&rhs).any(Expr::is_matrix_literal) {
+        for (a, b) in lhs.into_iter().zip(rhs) {
+            let (a, _) = a.unwrap_matrix_unchecked().ok_or(RuleNotApplicable)?;
+            let (b, _) = b.unwrap_matrix_unchecked().ok_or(RuleNotApplicable)?;
+            let order = lex_prefix(a, b, left, right, symbols, tops)?;
+            if !order.is_eq() {
+                return Ok(order);
+            }
+        }
+    } else {
+        // Preserve Minion's left-to-right auxiliary declaration and search order.
+        let limit = lhs.len().min(rhs.len());
+        for (entries, atoms) in [(lhs, left), (rhs, right)] {
+            for element in entries.iter().take(limit) {
+                atoms.extend(flatten_lex_element(element, symbols, tops)?);
+            }
+        }
     }
-
-    let mut atoms = vec![];
-    for element in lex_operand_elements(operand.as_ref())? {
-        atoms.extend(flatten_lex_element(&element, symbols, tops)?);
-    }
-    Ok(atoms)
+    Ok(lengths)
 }
 
 /// Expand one lex-operand element into the flat scalar atoms Minion's `FlatLexLt`/`FlatLexLeq`
@@ -96,10 +105,11 @@ fn flatten_lex_element(
     Err(RuleNotApplicable)
 }
 
-fn lex_represented_matrix_to_atoms(
+/// Read a represented vector before its reference has been expanded.
+fn represented_matrix_entries(
     operand: &Expr,
     symbols: &SymbolTable,
-) -> Result<Option<Vec<Atom>>, ApplicationError> {
+) -> Result<Option<Vec<Expr>>, ApplicationError> {
     let Expr::Atomic(_, Atom::Reference(declaration)) = operand else {
         return Ok(None);
     };
@@ -136,14 +146,13 @@ fn lex_represented_matrix_to_atoms(
                     index.iter().join("_").into(),
                 ))))
                 .cloned()
-                .ok_or(RuleNotApplicable)?
-                .try_into()
-                .map_err(|_| RuleNotApplicable)
+                .ok_or(RuleNotApplicable)
         })
         .collect::<Result<Vec<_>, _>>()
         .map(Some)
 }
 
+/// `[[a],[b]] < [[c,d],[e,f]] ~~> FlatLexLeq([a], [c])` since the first left row is shorter.
 #[register_rule("Minion", 2000, [LexLt, LexLeq])]
 fn flatten_lex_lt_leq(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let (lhs, rhs) = match expr {
@@ -153,24 +162,23 @@ fn flatten_lex_lt_leq(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
 
     let mut symbols = symbols.clone();
     let mut tops = vec![];
-    let mut lhs = lex_operand_to_atoms(lhs, &mut symbols, &mut tops)?;
-    let mut rhs = lex_operand_to_atoms(rhs, &mut symbols, &mut tops)?;
-    let new_expression = if lhs.len() == rhs.len() {
-        match expr {
-            Expr::LexLt(..) => Expr::FlatLexLt(Metadata::new(), lhs, rhs),
-            Expr::LexLeq(..) => Expr::FlatLexLeq(Metadata::new(), lhs, rhs),
-            _ => unreachable!(),
-        }
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    let lengths = lex_prefix(
+        lex_operand_elements(lhs, &symbols)?,
+        lex_operand_elements(rhs, &symbols)?,
+        &mut left,
+        &mut right,
+        &mut symbols,
+        &mut tops,
+    )?;
+    if left.len() != right.len() {
+        return Err(RuleNotApplicable);
+    }
+    let allow_tie = lengths.is_lt() || (lengths.is_eq() && matches!(expr, Expr::LexLeq(..)));
+    let new_expression = if allow_tie {
+        Expr::FlatLexLeq(Metadata::new(), left, right)
     } else {
-        let first_longer = lhs.len() > rhs.len();
-        let min_len = lhs.len().min(rhs.len());
-        lhs.truncate(min_len);
-        rhs.truncate(min_len);
-        if first_longer {
-            Expr::FlatLexLt(Metadata::new(), lhs, rhs)
-        } else {
-            Expr::FlatLexLeq(Metadata::new(), lhs, rhs)
-        }
+        Expr::FlatLexLt(Metadata::new(), left, right)
     };
 
     if tops.is_empty() {

@@ -1162,7 +1162,7 @@ fn explicit_function_total_bijective_builds_alldiff_and_surjective_constraints()
     let mut symbols = SymbolTable::new();
     let mut declaration = symbols.gen_find(&domain);
     let (_, constraints) = FunctionExplicit::init_for(&mut declaration).unwrap();
-    // one allDiff (injective, total) + one surjective "or" per codomain value.
+    // one allDifferent (injective, total) + one surjective "or" per codomain value.
     assert_eq!(constraints.len(), 1 + 3);
 }
 

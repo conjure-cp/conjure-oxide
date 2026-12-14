@@ -1,7 +1,4 @@
-//! Canonical names and legacy aliases for global constraint operators.
-//!
-//! The `is_*` predicates accept legacy spellings for backwards compatibility with
-//! older Essence models. We may remove those aliases once downstream models migrate.
+//! Essence names for global constraints and diagnostics for retired operators.
 
 /// Canonical Essence name for the all-different global constraint.
 pub const ALL_DIFFERENT: &str = "allDifferent";
@@ -21,25 +18,16 @@ pub const AT_MOST: &str = "atMost";
 /// Canonical Essence name for element-id lookup.
 pub const ELEMENT_ID: &str = "elementId";
 
-pub fn is_all_different_operator(operator: &str) -> bool {
-    matches!(operator, "allDifferent" | "allDiff")
-}
-
-pub fn is_all_different_except_operator(operator: &str) -> bool {
-    matches!(
-        operator,
-        "allDifferentExcept" | "alldifferent_except" | "alldiff_except" | "allDiffExcept"
-    )
-}
-
-pub fn is_at_least_operator(operator: &str) -> bool {
-    matches!(operator, "atLeast" | "atleast")
-}
-
-pub fn is_at_most_operator(operator: &str) -> bool {
-    matches!(operator, "atMost" | "atmost")
-}
-
-pub fn is_global_cardinality_operator(operator: &str) -> bool {
-    matches!(operator, "globalCardinality" | "gcc")
+/// Suggest the Essence spelling when a retired name parses as a function call.
+pub(super) fn replacement_for(operator: &str) -> Option<&'static str> {
+    match operator {
+        "allDiff" => Some(ALL_DIFFERENT),
+        "alldifferent_except" | "alldiff_except" | "allDiffExcept" => Some(ALL_DIFFERENT_EXCEPT),
+        "atleast" => Some(AT_LEAST),
+        "atmost" => Some(AT_MOST),
+        "catchUndef" => Some("catchUndefined"),
+        "gcc" | "gccweak" => Some(GLOBAL_CARDINALITY),
+        "negative_table" => Some("negativeTable"),
+        _ => None,
+    }
 }

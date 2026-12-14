@@ -96,15 +96,9 @@ pub fn is_tuple_lit(expr: &Expr) -> bool {
     )
 }
 
-/// Gets the entries of a tuple expression, if it is one.
+/// Read the fields of a tuple literal.
 pub fn tuple_expr_entries(expr: &Expr) -> Option<Vec<Expr>> {
-    match expr {
-        Expr::AbstractLiteral(_, AbstractLiteral::Tuple(elems)) => Some(elems.clone()),
-        Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Tuple(elems)))) => {
-            Some(elems.iter().cloned().map(Expr::from).collect())
-        }
-        _ => None,
-    }
+    expr.tuple_entries()
 }
 
 /// Resolve a value letting used as a table operand.
@@ -185,7 +179,7 @@ where
 }
 
 /// An atom is only genuinely ready for a flat solver-level comparison (`FlatLexLt`/`FlatLexLeq`,
-/// `AllDiff`, ...) when it is a literal, or a reference whose own domain is already scalar. A
+/// `AllDifferent`, ...) when it is a literal, or a reference whose own domain is already scalar. A
 /// reference to a still-abstract domain (e.g. a set or tuple field) is wrapped in `Expr::Atomic`
 /// like any other atom, but treating it as ready would leak the abstract declaration's name
 /// straight into the backend instead of chasing through to whatever concrete representation it

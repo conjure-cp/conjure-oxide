@@ -123,10 +123,10 @@ register_representation!(
 
         if injective && max > 1 {
             if state.length.is_none() {
-                // Fixed length: every position is always active, so a plain allDiff over the
+                // Fixed length: every position is always active, so a plain allDifferent over the
                 // whole matrix is exact (there is no padding to exclude).
                 let matrix_ref = Reference::new(state.values_matrix.clone()).into();
-                constraints.push(Expression::AllDiff(Metadata::new(), Moo::new(matrix_ref)));
+                constraints.push(Expression::AllDifferent(Metadata::new(), Moo::new(matrix_ref)));
             } else {
                 // Variable length: padding duplicates the inner domain's first value, so a
                 // value-based allDifferentExcept would wrongly exempt two genuinely active

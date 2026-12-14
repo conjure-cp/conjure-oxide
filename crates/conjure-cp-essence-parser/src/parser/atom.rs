@@ -9,7 +9,7 @@ use crate::parser::abstract_literal::parse_abstract;
 use crate::parser::comprehension::parse_comprehension;
 use crate::parser::domain::parse_domain;
 use crate::parser::dominance::parse_pareto_expression;
-use crate::parser::global_constraints::ELEMENT_ID;
+use crate::parser::global_constraints::{ELEMENT_ID, replacement_for};
 use crate::util::{TypecheckingContext, named_children};
 use crate::{field, named_child};
 
@@ -96,7 +96,7 @@ pub fn parse_atom(
             };
             Ok(Some(Expression::AbstractLiteral(Metadata::new(), abs)))
         }
-        "catch_undef_expr" => parse_catch_undef_expression(ctx, node),
+        "catch_undefined_expr" => parse_catch_undefined_expression(ctx, node),
         "flatten" => parse_flatten(ctx, node),
         "element_id" => parse_element_id(ctx, node),
         "table" | "negative_table" | "short_table" => parse_table(ctx, node),
@@ -230,6 +230,7 @@ fn mismatched_flatten_leaf(expr: &Expression, expected: &ReturnType) -> Option<R
     (actual != *expected && actual != ReturnType::Unknown).then_some(actual)
 }
 
+/// Parse table, negativeTable or shortTable.
 fn parse_table(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>, FatalParseError> {
     // add error and return early if we're in a set context, since tables aren't allowed there
     if ctx.typechecking_context == TypecheckingContext::Set {
@@ -282,7 +283,7 @@ fn parse_table(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>
         _ => {
             ctx.record_error(RecoverableParseError::new(
                 format!(
-                    "Expected 'table' or 'negative_table', got: '{}'",
+                    "Expected 'table', 'shortTable' or 'negativeTable', got: '{}'",
                     node.kind()
                 ),
                 Some(node.range()),
@@ -1153,6 +1154,7 @@ fn parse_index(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>
     }
 }
 
+/// Resolve an identifier before suggesting a replacement for a retired operator.
 fn parse_variable(ctx: &mut ParseContext, node: &Node) -> Result<Option<Atom>, FatalParseError> {
     let raw_name = &ctx.source_code[node.start_byte()..node.end_byte()];
 
@@ -1201,10 +1203,23 @@ fn parse_variable(ctx: &mut ParseContext, node: &Node) -> Result<Option<Atom>, F
                 decl,
             ))))
         } else {
-            ctx.record_error(RecoverableParseError::new(
-                format!("The identifier '{}' is not defined", raw_name),
-                Some(node.range()),
-            ));
+            let prefix = &ctx.source_code[..node.start_byte()];
+            let message = if let Some(replacement) = replacement_for(raw_name)
+                && let Some(parent) = node.parent()
+                && parent.kind() == "apply_expr"
+                && parent.child_by_field_name("function").as_ref() == Some(node)
+            {
+                format!("Use '{replacement}' instead of '{raw_name}' in Essence.")
+            } else if raw_name == "lex"
+                && let Some(op) = ["<=", ">=", "<", ">"]
+                    .into_iter()
+                    .find(|op| prefix.ends_with(op))
+            {
+                format!("Use '{op}' instead of '{op}lex' to compare matrices in Essence.")
+            } else {
+                format!("The identifier '{raw_name}' is not defined")
+            };
+            ctx.record_error(RecoverableParseError::new(message, Some(node.range())));
             Ok(None)
         }
     } else {
@@ -1385,8 +1400,8 @@ pub(crate) fn parse_int(ctx: &mut ParseContext, node: &Node) -> Option<i32> {
     }
 }
 
-/// Parses `catchUndef(expression, default)`.
-fn parse_catch_undef_expression(
+/// Parses `catchUndefined(expression, default)`.
+fn parse_catch_undefined_expression(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<Expression>, FatalParseError> {
@@ -1424,7 +1439,7 @@ fn parse_catch_undef_expression(
     Ok(typecheck_result(
         ctx,
         node,
-        Expression::CatchUndef(Metadata::new(), Moo::new(expression), Moo::new(default)),
+        Expression::CatchUndefined(Metadata::new(), Moo::new(expression), Moo::new(default)),
         ctx.typechecking_context,
         ctx.inner_typechecking_context,
     ))

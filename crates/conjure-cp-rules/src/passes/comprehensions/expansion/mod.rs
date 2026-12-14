@@ -233,6 +233,46 @@ fn expression_depends_only_on_quantified_decisions(
         && comprehension.is_quantified_guard(expression)
 }
 
+/// Expand a filtered comprehension to (guard, value) pairs. Keeping the pair
+/// together avoids relying on two solver runs visiting assignments in the same order.
+pub(crate) fn expand_guarded_entries(
+    comp: &Comprehension,
+    symbols: &mut SymbolTable,
+) -> Option<Vec<[Expr; 2]>> {
+    use conjure_cp::ast::AbstractLiteral;
+
+    if comp
+        .qualifiers
+        .iter()
+        .any(|q| matches!(q, ComprehensionQualifier::ExpressionGenerator { .. }))
+    {
+        return None;
+    }
+    let (mut paired, guards) = via_solver_common::split_symbolic_guards(comp);
+    if guards.is_empty() {
+        return None;
+    }
+    let guard = Expr::And(Metadata::new(), Moo::new(into_matrix_expr![guards]));
+    paired.return_expression = AbstractLiteral::Tuple(vec![guard, paired.return_expression]).into();
+    paired.skip_operator = None;
+    paired.is_function = false;
+    let entries = match selected_comprehension_expander(comp) {
+        QuantifiedExpander::ViaSolver | QuantifiedExpander::ViaSolverAc => {
+            expand_via_solver(paired.clone()).or_else(|_| expand_native(paired, symbols))
+        }
+        _ => expand_native(paired, symbols),
+    }
+    .ok()?;
+    entries
+        .iter()
+        .map(|entry| {
+            crate::shared::utils::tuple_expr_entries(entry)?
+                .try_into()
+                .ok()
+        })
+        .collect()
+}
+
 /// Simplifies an expanded comprehension under its AC operator before the rewrite is committed.
 ///
 /// This folds identities and dominates constant bounds (via [`simplify_expression`] / partial
@@ -368,6 +408,29 @@ fn expand_ac_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applica
     ))
 }
 
+/// Preserve the collection kind after substituting the quantified variables.
+fn expanded_collection(
+    comp: &Comprehension,
+    results: Vec<Expr>,
+) -> Result<Expr, conjure_cp::solver::SolverError> {
+    if !comp.is_function {
+        return Ok(into_matrix_expr!(results));
+    }
+    let mappings = results
+        .iter()
+        .map(|pair| {
+            let [key, image] = pair.tuple_entries()?.try_into().ok()?;
+            Some((key, image))
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| {
+            conjure_cp::solver::SolverError::ModelInvalid(
+                "Expected a key and an image in a function comprehension".to_owned(),
+            )
+        })?;
+    Ok(conjure_cp::ast::AbstractLiteral::Function(mappings).into())
+}
+
 /// Expand comprehensions using `--comprehension-expander native`.
 ///
 /// Does not unroll expression generators (`i <- expr`): quantification over decision variables
@@ -399,7 +462,7 @@ fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applicatio
         Some(op) => simplify_expanded_ac_results(results, op),
         None => results,
     };
-    let expanded = into_matrix_expr!(results);
+    let expanded = expanded_collection(comprehension, results).map_err(|_| RuleNotApplicable)?;
     let expanded = match comprehension_domain {
         Some(domain) if expanded.list_len() == Some(0) => {
             Expr::DomainAnnotation(Metadata::new(), Moo::new(expanded), domain)
@@ -465,13 +528,19 @@ fn expand_comprehension_via_solver(expr: &Expr, symbols: &SymbolTable) -> Applic
             let results =
                 expand_native(comprehension.clone(), &mut symbols).or(Err(RuleNotApplicable))?;
             return Ok(RuleEffect::with_symbols(
-                guard_extremum_presence(comprehension, into_matrix_expr!(results)),
+                guard_extremum_presence(
+                    comprehension,
+                    expanded_collection(comprehension, results).map_err(|_| RuleNotApplicable)?,
+                ),
                 symbols,
             ));
         }
     };
     Ok(RuleEffect::with_symbols(
-        guard_extremum_presence(comprehension, into_matrix_expr!(results)),
+        guard_extremum_presence(
+            comprehension,
+            expanded_collection(comprehension, results).map_err(|_| RuleNotApplicable)?,
+        ),
         symbols.clone(),
     ))
 }

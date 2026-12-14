@@ -324,6 +324,17 @@ fn abstract_literal_kind(literal: &AbstractLiteral<Literal>) -> u8 {
     }
 }
 
+/// Matrix ordering compares entries at every axis. Matrix equality also checks the labels.
+pub(super) fn matrix_order(lhs: &[Literal], rhs: &[Literal]) -> Ordering {
+    ordered_slice_cmp(lhs, rhs, |a, b| match (a, b) {
+        (
+            Literal::AbstractLiteral(AbstractLiteral::Matrix(a, _)),
+            Literal::AbstractLiteral(AbstractLiteral::Matrix(b, _)),
+        ) => matrix_order(a, b),
+        _ => a.essence_cmp(b),
+    })
+}
+
 pub(super) fn literal_slice_cmp(lhs: &[Literal], rhs: &[Literal]) -> Ordering {
     ordered_slice_cmp(lhs, rhs, Literal::essence_cmp)
 }
