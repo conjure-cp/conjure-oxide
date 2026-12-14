@@ -1,5 +1,8 @@
 use conjure_cp::{
-    ast::{Definedness, Domain, Expression as Expr, Metadata, Moo, Range, ReturnType, SymbolTable},
+    ast::{
+        Atom, Definedness, Domain, Expression as Expr, Literal, Metadata, Moo, Range, ReturnType,
+        SymbolTable,
+    },
     matrix_expr,
     rule_engine::{
         ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
@@ -7,6 +10,7 @@ use conjure_cp::{
 };
 
 /// `catchUndefined({v @ c}, d) ~~> [d, v; int(0..1)][toInt(c)]`.
+/// `catchUndefined({v @ false}, d) ~~> d` even when v has no representation.
 /// A partial default need only be defined when selected.
 /// For Boolean `b`, `catchUndefined(b, d) ~~> b` since a failed guard gives false.
 #[register_rule("Base", 8800, [CatchUndefined])]
@@ -24,6 +28,13 @@ fn catch_undefined_bubble(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         Definedness::Guarded { value, guard } => (value, guard),
         _ => return Err(RuleNotApplicable),
     };
+    if let Expr::Atomic(_, Atom::Literal(Literal::Bool(defined))) = condition.as_ref() {
+        return Ok(RuleEffect::pure(if *defined {
+            Moo::unwrap_or_clone(value)
+        } else {
+            default.as_ref().clone()
+        }));
+    }
     let (default, default_condition) = match default.definedness() {
         Definedness::Total => (default.as_ref().clone(), None),
         Definedness::Guarded { value, guard } => (

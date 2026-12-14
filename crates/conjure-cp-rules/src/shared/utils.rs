@@ -436,6 +436,7 @@ fn is_element_lowerable_subject(expr: &Expr) -> bool {
     Range::is_contiguous(ranges)
 }
 
+/// Only lift a value to a top-level auxiliary once its guards have been handled.
 fn to_aux_var_domain(expr: &Expr) -> Option<DomainPtr> {
     // No need to put an atom in an aux_var
     if is_atom(expr) {
@@ -449,15 +450,7 @@ fn to_aux_var_domain(expr: &Expr) -> Option<DomainPtr> {
     let mut safe = true;
     let mut categories = HashSet::new();
     expr.for_each_expression(&mut |subexpr| {
-        safe &= !matches!(
-            subexpr,
-            Expr::UnsafeDiv(_, _, _)
-                | Expr::UnsafeMod(_, _, _)
-                | Expr::UnsafePow(_, _, _)
-                | Expr::UnsafeIndex(_, _, _)
-                | Expr::Bubble(_, _, _)
-                | Expr::UnsafeSlice(_, _, _)
-        );
+        safe &= !subexpr.is_partial_operation();
         categories.insert(subexpr.category_of());
     });
     if !safe {

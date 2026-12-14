@@ -23,6 +23,21 @@ pub enum Definedness {
     Unknown,
 }
 
+/// A flattened guard is ready once all its operands are total.
+fn guard_atoms<'a>(
+    atoms: impl IntoIterator<Item = &'a Atom>,
+    aliases: &mut HashMap<ObjId, Definedness>,
+) -> Definedness {
+    if atoms
+        .into_iter()
+        .all(|atom| matches!(atom_definedness(atom, aliases), Definedness::Total))
+    {
+        Definedness::Total
+    } else {
+        Definedness::Unknown
+    }
+}
+
 impl Expression {
     /// An empty function or sequence has no image at any argument.
     pub(super) fn is_empty_function_image(&self) -> bool {
@@ -67,6 +82,7 @@ impl Expression {
             Self::MinionWInIntervalSet(_, atom, _) | Self::MinionWInSet(_, atom, _) => {
                 guard_definedness(atom_definedness(atom, aliases))
             }
+            // Guard comparisons may already have been lowered inside a letting.
             Self::MinionReify(_, constraint, truth)
             | Self::MinionReifyImply(_, constraint, truth) => {
                 if matches!(constraint.inspect_definedness(aliases), Definedness::Total) {
@@ -75,24 +91,32 @@ impl Expression {
                     Definedness::Unknown
                 }
             }
-            // A partial function's definedness flag can already be an element constraint.
-            Self::MinionElementOne(_, entries, index, result) => {
-                if entries
-                    .iter()
-                    .chain([index.as_ref(), result.as_ref()])
-                    .all(|atom| matches!(atom_definedness(atom, aliases), Definedness::Total))
-                {
-                    Definedness::Total
-                } else {
-                    Definedness::Unknown
-                }
+            Self::FlatTable(_, entries, ..)
+            | Self::FlatShortTable(_, entries, _)
+            | Self::FlatAllDifferent(_, entries) => guard_atoms(entries, aliases),
+            Self::FlatProductEq(_, a, b, c)
+            | Self::MinionDivEqUndefZero(_, a, b, c)
+            | Self::MinionModuloEqUndefZero(_, a, b, c)
+            | Self::MinionPow(_, a, b, c) => {
+                guard_atoms([a.as_ref(), b.as_ref(), c.as_ref()], aliases)
             }
-            Self::FlatIneq(_, left, right, _) => {
-                if matches!(atom_definedness(left, aliases), Definedness::Total) {
-                    guard_definedness(atom_definedness(right, aliases))
-                } else {
-                    Definedness::Unknown
-                }
+            Self::FlatMinEq(_, terms, rhs)
+            | Self::FlatSumLeq(_, terms, rhs)
+            | Self::FlatSumGeq(_, terms, rhs) => guard_atoms(terms.iter().chain([rhs]), aliases),
+            Self::FlatWeightedSumLeq(_, terms, rhs) | Self::FlatWeightedSumGeq(_, terms, rhs) => {
+                guard_atoms(
+                    terms.iter().map(|term| &term.atom).chain([rhs.as_ref()]),
+                    aliases,
+                )
+            }
+            Self::MinionElementOne(_, entries, index, result) => guard_atoms(
+                entries.iter().chain([index.as_ref(), result.as_ref()]),
+                aliases,
+            ),
+            Self::FlatAbsEq(_, left, right)
+            | Self::FlatMinusEq(_, left, right)
+            | Self::FlatIneq(_, left, right, _) => {
+                guard_atoms([left.as_ref(), right.as_ref()], aliases)
             }
             Self::Atomic(_, atom) => atom_definedness(atom, aliases),
             Self::Bubble(_, value, guard) => {
@@ -197,7 +221,16 @@ impl Expression {
             | Self::LexLeq(..)
             | Self::LexGt(..)
             | Self::LexGeq(..)
-            | Self::AllDifferent(..) => {
+            | Self::AllDifferent(..)
+            | Self::AllDifferentExcept(..)
+            | Self::Table(..)
+            | Self::NegativeTable(..)
+            | Self::ShortTable(..)
+            | Self::AtLeast(..)
+            | Self::AtMost(..)
+            | Self::GlobalCardinality(..)
+            | Self::MinionGcc(..)
+            | Self::MinionGccWeak(..) => {
                 let mut total = true;
                 self.for_each_expr_child(&mut |child| {
                     total =
