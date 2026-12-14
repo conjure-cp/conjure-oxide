@@ -148,7 +148,7 @@
     }
   },
   {
-    "type": "all_diff_comparison",
+    "type": "all_different_comparison",
     "named": true,
     "fields": {
       "arg": {
@@ -173,10 +173,6 @@
         "multiple": false,
         "required": true,
         "types": [
-          {
-            "type": "allDiff",
-            "named": false
-          },
           {
             "type": "allDifferent",
             "named": false
@@ -262,19 +258,7 @@
         "required": true,
         "types": [
           {
-            "type": "allDiffExcept",
-            "named": false
-          },
-          {
             "type": "allDifferentExcept",
-            "named": false
-          },
-          {
-            "type": "alldiff_except",
-            "named": false
-          },
-          {
-            "type": "alldifferent_except",
             "named": false
           }
         ]
@@ -1200,12 +1184,12 @@
           }
         ]
       },
-      "catch_undef_expr": {
+      "catch_undefined_expr": {
         "multiple": false,
         "required": false,
         "types": [
           {
-            "type": "catch_undef_expr",
+            "type": "catch_undefined_expr",
             "named": true
           }
         ]
@@ -1923,7 +1907,7 @@
     }
   },
   {
-    "type": "catch_undef_expr",
+    "type": "catch_undefined_expr",
     "named": true,
     "fields": {
       "default": {
@@ -1981,7 +1965,7 @@
       "required": true,
       "types": [
         {
-          "type": "all_diff_comparison",
+          "type": "all_different_comparison",
           "named": true
         },
         {
@@ -1998,10 +1982,6 @@
         },
         {
           "type": "global_cardinality_comparison",
-          "named": true
-        },
-        {
-          "type": "lex_comparison",
           "named": true
         },
         {
@@ -2071,6 +2051,10 @@
           },
           {
             "type": "comparison_expr",
+            "named": true
+          },
+          {
+            "type": "function_literal_pair",
             "named": true
           }
         ]
@@ -2612,7 +2596,7 @@
         "required": true,
         "types": [
           {
-            "type": "all_diff_comparison",
+            "type": "all_different_comparison",
             "named": true
           },
           {
@@ -2633,6 +2617,10 @@
           },
           {
             "type": "bool_expr",
+            "named": true
+          },
+          {
+            "type": "global_cardinality_comparison",
             "named": true
           }
         ]
@@ -2656,7 +2644,7 @@
         "required": true,
         "types": [
           {
-            "type": "all_diff_comparison",
+            "type": "all_different_comparison",
             "named": true
           },
           {
@@ -2677,6 +2665,10 @@
           },
           {
             "type": "bool_expr",
+            "named": true
+          },
+          {
+            "type": "global_cardinality_comparison",
             "named": true
           }
         ]
@@ -3174,7 +3166,7 @@
       },
       "arg3": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "arithmetic_expr",
@@ -3196,18 +3188,6 @@
           },
           {
             "type": "atMost",
-            "named": false
-          },
-          {
-            "type": "atleast",
-            "named": false
-          },
-          {
-            "type": "atmost",
-            "named": false
-          },
-          {
-            "type": "gcc",
             "named": false
           },
           {
@@ -3668,6 +3648,10 @@
             "named": true
           },
           {
+            "type": "comparison_expr",
+            "named": true
+          },
+          {
             "type": "domain",
             "named": true
           },
@@ -3687,54 +3671,6 @@
         "types": [
           {
             "type": "variable_list",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "lex_comparison",
-    "named": true,
-    "fields": {
-      "left": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "atom",
-            "named": true
-          }
-        ]
-      },
-      "operator": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "<=lex",
-            "named": false
-          },
-          {
-            "type": "<lex",
-            "named": false
-          },
-          {
-            "type": ">=lex",
-            "named": false
-          },
-          {
-            "type": ">lex",
-            "named": false
-          }
-        ]
-      },
-      "right": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "atom",
             "named": true
           }
         ]
@@ -6579,14 +6515,6 @@
     "named": false
   },
   {
-    "type": "<=lex",
-    "named": false
-  },
-  {
-    "type": "<lex",
-    "named": false
-  },
-  {
     "type": "=",
     "named": false
   },
@@ -6596,14 +6524,6 @@
   },
   {
     "type": ">=",
-    "named": false
-  },
-  {
-    "type": ">=lex",
-    "named": false
-  },
-  {
-    "type": ">lex",
     "named": false
   },
   {
@@ -6643,27 +6563,11 @@
     "named": false
   },
   {
-    "type": "allDiff",
-    "named": false
-  },
-  {
-    "type": "allDiffExcept",
-    "named": false
-  },
-  {
     "type": "allDifferent",
     "named": false
   },
   {
     "type": "allDifferentExcept",
-    "named": false
-  },
-  {
-    "type": "alldiff_except",
-    "named": false
-  },
-  {
-    "type": "alldifferent_except",
     "named": false
   },
   {
@@ -6687,14 +6591,6 @@
     "named": false
   },
   {
-    "type": "atleast",
-    "named": false
-  },
-  {
-    "type": "atmost",
-    "named": false
-  },
-  {
     "type": "be",
     "named": false
   },
@@ -6715,7 +6611,7 @@
     "named": false
   },
   {
-    "type": "catchUndef",
+    "type": "catchUndefined",
     "named": false
   },
   {
@@ -6792,10 +6688,6 @@
   },
   {
     "type": "function",
-    "named": false
-  },
-  {
-    "type": "gcc",
     "named": false
   },
   {
@@ -6933,10 +6825,6 @@
   },
   {
     "type": "negativeTable",
-    "named": false
-  },
-  {
-    "type": "negative_table",
     "named": false
   },
   {

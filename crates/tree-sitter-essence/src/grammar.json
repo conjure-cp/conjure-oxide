@@ -5478,6 +5478,10 @@
                   },
                   {
                     "type": "SYMBOL",
+                    "name": "comparison_expr"
+                  },
+                  {
+                    "type": "SYMBOL",
                     "name": "atom"
                   }
                 ]
@@ -6122,12 +6126,12 @@
         }
       ]
     },
-    "catch_undef_expr": {
+    "catch_undefined_expr": {
       "type": "SEQ",
       "members": [
         {
           "type": "STRING",
-          "value": "catchUndef"
+          "value": "catchUndefined"
         },
         {
           "type": "STRING",
@@ -6656,10 +6660,6 @@
           },
           {
             "type": "SYMBOL",
-            "name": "lex_comparison"
-          },
-          {
-            "type": "SYMBOL",
             "name": "equality_comparison"
           },
           {
@@ -6672,7 +6672,7 @@
           },
           {
             "type": "SYMBOL",
-            "name": "all_diff_comparison"
+            "name": "all_different_comparison"
           },
           {
             "type": "SYMBOL",
@@ -6761,56 +6761,6 @@
         ]
       }
     },
-    "lex_comparison": {
-      "type": "PREC_LEFT",
-      "value": 0,
-      "content": {
-        "type": "SEQ",
-        "members": [
-          {
-            "type": "FIELD",
-            "name": "left",
-            "content": {
-              "type": "SYMBOL",
-              "name": "atom"
-            }
-          },
-          {
-            "type": "FIELD",
-            "name": "operator",
-            "content": {
-              "type": "CHOICE",
-              "members": [
-                {
-                  "type": "STRING",
-                  "value": "<lex"
-                },
-                {
-                  "type": "STRING",
-                  "value": "<=lex"
-                },
-                {
-                  "type": "STRING",
-                  "value": ">lex"
-                },
-                {
-                  "type": "STRING",
-                  "value": ">=lex"
-                }
-              ]
-            }
-          },
-          {
-            "type": "FIELD",
-            "name": "right",
-            "content": {
-              "type": "SYMBOL",
-              "name": "atom"
-            }
-          }
-        ]
-      }
-    },
     "equality_comparison": {
       "type": "PREC_LEFT",
       "value": 0,
@@ -6833,11 +6783,15 @@
                 },
                 {
                   "type": "SYMBOL",
-                  "name": "all_diff_comparison"
+                  "name": "all_different_comparison"
                 },
                 {
                   "type": "SYMBOL",
                   "name": "all_different_except_comparison"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "global_cardinality_comparison"
                 },
                 {
                   "type": "SYMBOL",
@@ -6883,11 +6837,15 @@
                 },
                 {
                   "type": "SYMBOL",
-                  "name": "all_diff_comparison"
+                  "name": "all_different_comparison"
                 },
                 {
                   "type": "SYMBOL",
                   "name": "all_different_except_comparison"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "global_cardinality_comparison"
                 },
                 {
                   "type": "SYMBOL",
@@ -7035,7 +6993,7 @@
         }
       ]
     },
-    "all_diff_comparison": {
+    "all_different_comparison": {
       "type": "PREC",
       "value": -10,
       "content": {
@@ -7045,17 +7003,8 @@
             "type": "FIELD",
             "name": "operator",
             "content": {
-              "type": "CHOICE",
-              "members": [
-                {
-                  "type": "STRING",
-                  "value": "allDifferent"
-                },
-                {
-                  "type": "STRING",
-                  "value": "allDiff"
-                }
-              ]
+              "type": "STRING",
+              "value": "allDifferent"
             }
           },
           {
@@ -7100,25 +7049,8 @@
             "type": "FIELD",
             "name": "operator",
             "content": {
-              "type": "CHOICE",
-              "members": [
-                {
-                  "type": "STRING",
-                  "value": "allDifferentExcept"
-                },
-                {
-                  "type": "STRING",
-                  "value": "alldifferent_except"
-                },
-                {
-                  "type": "STRING",
-                  "value": "alldiff_except"
-                },
-                {
-                  "type": "STRING",
-                  "value": "allDiffExcept"
-                }
-              ]
+              "type": "STRING",
+              "value": "allDifferentExcept"
             }
           },
           {
@@ -7233,18 +7165,6 @@
                 {
                   "type": "STRING",
                   "value": "atMost"
-                },
-                {
-                  "type": "STRING",
-                  "value": "atleast"
-                },
-                {
-                  "type": "STRING",
-                  "value": "atmost"
-                },
-                {
-                  "type": "STRING",
-                  "value": "gcc"
                 }
               ]
             }
@@ -7292,25 +7212,38 @@
             }
           },
           {
-            "type": "STRING",
-            "value": ","
-          },
-          {
-            "type": "FIELD",
-            "name": "arg3",
-            "content": {
-              "type": "CHOICE",
-              "members": [
-                {
-                  "type": "SYMBOL",
-                  "name": "arithmetic_expr"
-                },
-                {
-                  "type": "SYMBOL",
-                  "name": "atom"
-                }
-              ]
-            }
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "STRING",
+                    "value": ","
+                  },
+                  {
+                    "type": "FIELD",
+                    "name": "arg3",
+                    "content": {
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "SYMBOL",
+                          "name": "arithmetic_expr"
+                        },
+                        {
+                          "type": "SYMBOL",
+                          "name": "atom"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "BLANK"
+              }
+            ]
           },
           {
             "type": "STRING",
@@ -7618,10 +7551,10 @@
           },
           {
             "type": "FIELD",
-            "name": "catch_undef_expr",
+            "name": "catch_undefined_expr",
             "content": {
               "type": "SYMBOL",
-              "name": "catch_undef_expr"
+              "name": "catch_undefined_expr"
             }
           },
           {
@@ -8250,104 +8183,146 @@
       "type": "PREC",
       "value": 1,
       "content": {
+        "type": "CHOICE",
+        "members": [
+          {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "STRING",
+                "value": "["
+              },
+              {
+                "type": "FIELD",
+                "name": "expression",
+                "content": {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "SYMBOL",
+                      "name": "arithmetic_expr"
+                    },
+                    {
+                      "type": "SYMBOL",
+                      "name": "bool_expr"
+                    },
+                    {
+                      "type": "SYMBOL",
+                      "name": "comparison_expr"
+                    },
+                    {
+                      "type": "SYMBOL",
+                      "name": "atom"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "STRING",
+                "value": "|"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "_comprehension_qualifiers"
+              },
+              {
+                "type": "STRING",
+                "value": "]"
+              }
+            ]
+          },
+          {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "STRING",
+                "value": "function"
+              },
+              {
+                "type": "STRING",
+                "value": "("
+              },
+              {
+                "type": "FIELD",
+                "name": "expression",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "function_literal_pair"
+                }
+              },
+              {
+                "type": "STRING",
+                "value": "|"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "_comprehension_qualifiers"
+              },
+              {
+                "type": "STRING",
+                "value": ")"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "_comprehension_qualifiers": {
+      "type": "FIELD",
+      "name": "generator_or_condition",
+      "content": {
         "type": "SEQ",
         "members": [
           {
-            "type": "STRING",
-            "value": "["
-          },
-          {
-            "type": "FIELD",
-            "name": "expression",
-            "content": {
-              "type": "CHOICE",
-              "members": [
-                {
-                  "type": "SYMBOL",
-                  "name": "arithmetic_expr"
-                },
-                {
-                  "type": "SYMBOL",
-                  "name": "bool_expr"
-                },
-                {
-                  "type": "SYMBOL",
-                  "name": "comparison_expr"
-                },
-                {
-                  "type": "SYMBOL",
-                  "name": "atom"
-                }
-              ]
-            }
-          },
-          {
-            "type": "STRING",
-            "value": "|"
-          },
-          {
-            "type": "FIELD",
-            "name": "generator_or_condition",
+            "type": "REPEAT",
             "content": {
               "type": "SEQ",
               "members": [
                 {
-                  "type": "REPEAT",
-                  "content": {
-                    "type": "SEQ",
-                    "members": [
-                      {
-                        "type": "SYMBOL",
-                        "name": "_comprehension_qualifier"
-                      },
-                      {
-                        "type": "STRING",
-                        "value": ","
-                      }
-                    ]
-                  }
+                  "type": "SYMBOL",
+                  "name": "_comprehension_qualifier"
                 },
                 {
-                  "type": "CHOICE",
-                  "members": [
-                    {
-                      "type": "SEQ",
-                      "members": [
-                        {
-                          "type": "SYMBOL",
-                          "name": "_comprehension_qualifier"
-                        },
-                        {
-                          "type": "CHOICE",
-                          "members": [
-                            {
-                              "type": "STRING",
-                              "value": ","
-                            },
-                            {
-                              "type": "BLANK"
-                            }
-                          ]
-                        }
-                      ]
-                    },
-                    {
-                      "type": "ALIAS",
-                      "content": {
-                        "type": "SYMBOL",
-                        "name": "_trailing_guards"
-                      },
-                      "named": true,
-                      "value": "condition"
-                    }
-                  ]
+                  "type": "STRING",
+                  "value": ","
                 }
               ]
             }
           },
           {
-            "type": "STRING",
-            "value": "]"
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_comprehension_qualifier"
+                  },
+                  {
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": ","
+                      },
+                      {
+                        "type": "BLANK"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "_trailing_guards"
+                },
+                "named": true,
+                "value": "condition"
+              }
+            ]
           }
         ]
       }
@@ -10366,17 +10341,8 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "CHOICE",
-          "members": [
-            {
-              "type": "STRING",
-              "value": "negativeTable"
-            },
-            {
-              "type": "STRING",
-              "value": "negative_table"
-            }
-          ]
+          "type": "STRING",
+          "value": "negativeTable"
         },
         {
           "type": "STRING",
