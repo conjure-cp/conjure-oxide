@@ -39,6 +39,17 @@ letting p be partition({i,i+1} | i : int(1,3))
 letting q be permutation((i,i+1) | i : int(1,3))
 ```
 
+We can use a local `letting` in any comprehension. Its name is in scope
+in the qualifiers that follow it and in the result. For example, we can
+use `square` both in the guard and in the mapping.
+
+```essence
+letting squares be function(i --> square |
+    i : int(1..5), letting square be i*i, square < 10)
+```
+
+This gives us `function(1 --> 1, 2 --> 4, 3 --> 9)`.
+
 Guards work as in matrix comprehensions. When we iterate over a sequence,
 we get pairs of positions and values. The positions start at 1 and count
 only the entries we kept.
