@@ -70,9 +70,11 @@ hljs.registerLanguage('essence', function() {
       built_in: 
         'in subset subsetEq supset supsetEq intersect union powerSet ' +
         'subsequence substring pred succ hist max min freq ' + 
-        'toInt toMSet toRelation toSet flatten' + 
+        'toInt toMSet toRelation toSet flatten ' +
         'defined image imageSet inverse preImage range restrict ' +
-        'allDiff alldifferent_except apart participants party parts together ' +
+        'allDifferent allDifferentExcept globalCardinality atLeast atMost ' +
+        'table negativeTable shortTable elementId catchUndefined ' +
+        'apart participants party parts together ' +
         'sum product and or xor forAll exists',
     },
     contains: [

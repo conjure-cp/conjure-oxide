@@ -11,7 +11,7 @@ such that
 
 and([ (client1 < client2) -> ((demand[client1, client2] = 1) -> (or([ sum([toInt(rings[ring, client1]),toInt(rings[ring, client2]);int(1..)]) >= 2 | ring : int(1..r) ]))) | client1 : int(1..n), client2 : int(1..n) ]),
 and([ sum([ toInt(rings[ring, client]) | client : int(1..n) ]) <= capacity_nodes[ring] | ring : int(1..r) ]),
-(rings[1,..] <=lex rings[2,..]),
+rings[1,..] <= rings[2,..],
 __0 =aux sum([ sum([ toInt(rings[ring, client]) | client : int(1..n) ]) | ring : int(1..r) ])
 
 minimising __0
@@ -37,6 +37,12 @@ rings
 
 --
 
+rings[1,..] <= rings[2,..]
+   ~~> promote_abstract_cmp_to_lex ([("Base", 9100)])
+(rings[1,..] <= rings[2,..])
+
+--
+
 sum([ sum([ toInt(rings[ring, client]) | client : int(1..n) ]) | ring : int(1..r) ])
    ~~> merge_nested_ac_comprehensions ([("Base", 8900)])
 sum([ toInt(rings[ring, client]) | ring : int(1..r), client : int(1..n) ])
@@ -45,12 +51,12 @@ sum([ toInt(rings[ring, client]) | ring : int(1..r), client : int(1..n) ])
 
 and([ (client1 < client2) -> ((demand[client1, client2] = 1) -> (or([ sum([toInt(rings[ring, client1]),toInt(rings[ring, client2]);int(1..)]) >= 2 | ring : int(1..r) ]))) | client1 : int(1..n), client2 : int(1..n) ]),
 and([ sum([ toInt(rings[ring, client]) | client : int(1..n) ]) <= capacity_nodes[ring] | ring : int(1..r) ]),
-(rings[1,..] <=lex rings[2,..]),
+(rings[1,..] <= rings[2,..]),
 __0 =aux sum([ toInt(rings[ring, client]) | ring : int(1..r), client : int(1..n) ])
    ~~> select_matrix_components ([("ReprMatrixComponents", 8500)])
 and([ (client1 < client2) -> ((demand[client1, client2] = 1) -> (or([ sum([toInt(rings[ring, client1]),toInt(rings[ring, client2]);int(1..)]) >= 2 | ring : int(1..r) ]))) | client1 : int(1..n), client2 : int(1..n) ]),
 and([ sum([ toInt(rings[ring, client]) | client : int(1..n) ]) <= capacity_nodes[ring] | ring : int(1..r) ]),
-(rings[1,..] <=lex rings[2,..]),
+(rings[1,..] <= rings[2,..]),
 __0 =aux sum([ toInt(rings[ring, client]) | ring : int(1..r), client : int(1..n) ])
 
 --
@@ -79,7 +85,7 @@ SafeSlice(rings,[1,..])
 
 --
 
-([rings#components_1,rings#components_2,rings#components_3;int(1..)] <=lex [rings#components_4,rings#components_5,rings#components_6;int(1..)])
+([rings#components_1,rings#components_2,rings#components_3;int(1..)] <= [rings#components_4,rings#components_5,rings#components_6;int(1..)])
    ~~> flatten_lex_lt_leq ([("Minion", 2000)])
 FlatLexLeq([rings#components_1, rings#components_2, rings#components_3], [rings#components_4, rings#components_5, rings#components_6])
 

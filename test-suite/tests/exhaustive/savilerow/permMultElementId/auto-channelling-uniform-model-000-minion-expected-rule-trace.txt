@@ -25,25 +25,25 @@ new variables:
 
 elementId(x, 1)
    ~~> element_id_to_identity_lookup ([("Base", 19000)])
-catchUndef(x[1], 1)
+catchUndefined(x[1], 1)
 
 --
 
 elementId(x, 2)
    ~~> element_id_to_identity_lookup ([("Base", 19000)])
-catchUndef(x[2], 2)
+catchUndefined(x[2], 2)
 
 --
 
 elementId(x, 3)
    ~~> element_id_to_identity_lookup ([("Base", 19000)])
-catchUndef(x[3], 3)
+catchUndefined(x[3], 3)
 
 --
 
 elementId(x, 4)
    ~~> element_id_to_identity_lookup ([("Base", 19000)])
-catchUndef(x[4], 4)
+catchUndefined(x[4], 4)
 
 --
 
@@ -83,21 +83,21 @@ x#components_2
 
 --
 
-catchUndef(x#components_1, 2)
-   ~~> catch_undef_total ([("Base", 8700)])
+catchUndefined(x#components_1, 2)
+   ~~> catch_undefined_total ([("Base", 8700)])
 x#components_1
 
 --
 
-catchUndef(x#components_2, 3)
-   ~~> catch_undef_total ([("Base", 8700)])
+catchUndefined(x#components_2, 3)
+   ~~> catch_undefined_total ([("Base", 8700)])
 x#components_2
 
 --
 
-[4,3,2,1;int(1..4)][catchUndef(x[1], 1)]
+[4,3,2,1;int(1..4)][catchUndefined(x[1], 1)]
    ~~> index_to_bubble ([("Bubble", 6000)])
-SafeIndex([4,3,2,1;int(1..4)],[catchUndef(x[1], 1)])
+SafeIndex([4,3,2,1;int(1..4)],[catchUndefined(x[1], 1)])
 
 --
 
@@ -113,9 +113,9 @@ SafeIndex([4,3,2,1;int(1..4)],[x#components_2])
 
 --
 
-[4,3,2,1;int(1..4)][catchUndef(x[4], 4)]
+[4,3,2,1;int(1..4)][catchUndefined(x[4], 4)]
    ~~> index_to_bubble ([("Bubble", 6000)])
-SafeIndex([4,3,2,1;int(1..4)],[catchUndef(x[4], 4)])
+SafeIndex([4,3,2,1;int(1..4)],[catchUndefined(x[4], 4)])
 
 --
 
@@ -131,14 +131,14 @@ x[4]
 
 --
 
-catchUndef({2 @ false}, 1)
-   ~~> catch_undef_bubble ([("Base", 8800)])
+catchUndefined({2 @ false}, 1)
+   ~~> catch_undefined_bubble ([("Base", 8800)])
 [1,2;int(0..1)][toInt(false)]
 
 --
 
-catchUndef({2 @ false}, 4)
-   ~~> catch_undef_bubble ([("Base", 8800)])
+catchUndefined({2 @ false}, 4)
+   ~~> catch_undefined_bubble ([("Base", 8800)])
 [4,2;int(0..1)][toInt(false)]
 
 --

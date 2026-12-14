@@ -1788,7 +1788,7 @@ fn model_needs_abstract_repr_rules(model: &Model) -> bool {
 }
 
 /// Give computed search keys a variable without restricting the visible solutions.
-/// `branching on [x[i]] ~~> branching on [k]` where `k = catchUndef(x[i], default)`.
+/// `branching on [x[i]] ~~> branching on [k]` where `k = catchUndefined(x[i], default)`.
 fn lower_branching(model: &mut Model) -> Result<(), RewriteError> {
     use crate::ast::{GroundDomain, Moo, Reference};
     let Some(items) = model.branching.take() else {
@@ -1833,7 +1833,7 @@ fn lower_branching(model: &mut Model) -> Result<(), RewriteError> {
         let rhs = if value.is_safe_resolving_lettings() {
             value
         } else {
-            Expr::CatchUndef(Metadata::new(), Moo::new(value), Moo::new(default.into()))
+            Expr::CatchUndefined(Metadata::new(), Moo::new(value), Moo::new(default.into()))
         };
         model.add_constraint(Expr::Eq(
             Metadata::new(),
@@ -1887,12 +1887,13 @@ pub fn rewrite_model<'a>(
         .map(|(priority, rules)| RuleGroup::new(*priority, rules.clone()))
         .collect_vec();
 
+    crate::ast::eval::check_constant_operands(model.root())?;
     if let Some(objective) = &model.objective {
-        crate::ast::eval::check_factorial_range(&objective.expression)?;
+        crate::ast::eval::check_constant_operands(&objective.expression)?;
     }
     for (_, decl) in model.symbols().iter_local() {
         if let Some(value) = decl.as_value_letting() {
-            crate::ast::eval::check_factorial_range(&value)?;
+            crate::ast::eval::check_constant_operands(&value)?;
         }
     }
     let mut model = introduce_objective_auxiliary(model.clone())?;
@@ -1973,7 +1974,7 @@ pub fn rewrite_model<'a>(
     }
 
     // A generator operand can become known only after comprehension expansion.
-    crate::ast::eval::check_factorial_range(model.root())?;
+    crate::ast::eval::check_constant_operands(model.root())?;
     let run_end = Instant::now();
     rewriter_stats.rewriter_run_time = Some(run_end - run_start);
     model

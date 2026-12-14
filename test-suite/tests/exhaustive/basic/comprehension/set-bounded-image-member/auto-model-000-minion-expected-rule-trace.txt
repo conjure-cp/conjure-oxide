@@ -41,7 +41,7 @@ product([15,toInt(y in {7,8});int(1..)])
 
 x = sum([product([7,toInt(y in {7});int(1..)]),product([8,toInt(y in {8});int(1..)]),product([15,toInt(y in {7,8});int(1..)]);int(1..)])
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([FlatWeightedSumLeq([7, 8, 15],[__0, __1, __2],x),FlatWeightedSumGeq([7, 8, 15],[__0, __1, __2],x);int(1..)])
+and([FlatWeightedSumLeq([(7, __0), (8, __1), (15, __2)],x),FlatWeightedSumGeq([(7, __0), (8, __1), (15, __2)],x);int(1..)])
 new variables:
   findAux __0: int(0..1)
   findAux __1: int(0..1)
@@ -132,7 +132,7 @@ findAux __5: bool
 
 such that
 
-and([FlatWeightedSumLeq([7, 8, 15],[__0, __1, __2],x),FlatWeightedSumGeq([7, 8, 15],[__0, __1, __2],x);int(1..)]),
+and([FlatWeightedSumLeq([(7, __0), (8, __1), (15, __2)],x),FlatWeightedSumGeq([(7, __0), (8, __1), (15, __2)],x);int(1..)]),
 __0 =aux toInt(__4),
 __1 =aux toInt(__3),
 __2 =aux toInt(__5),

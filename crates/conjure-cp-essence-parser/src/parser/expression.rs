@@ -6,8 +6,6 @@ use crate::parser::comprehension::parse_quantifier_or_aggregate_expr;
 use crate::parser::domain::parse_domain;
 use crate::parser::global_constraints::{
     ALL_DIFFERENT, ALL_DIFFERENT_EXCEPT, AT_LEAST, AT_MOST, GLOBAL_CARDINALITY,
-    is_all_different_except_operator, is_all_different_operator, is_at_least_operator,
-    is_at_most_operator, is_global_cardinality_operator,
 };
 use crate::util::TypecheckingContext;
 use crate::{child, field, named_child};
@@ -43,7 +41,7 @@ pub fn parse_expression(
         | "comprehension"
         | "index_or_slice"
         | "flatten"
-        | "catch_undef_expr"
+        | "catch_undefined_expr"
         | "element_id"
         | "table"
         | "negative_table"
@@ -111,7 +109,7 @@ pub fn parse_expression(
             }
             parse_comparison_expression(ctx, &node)
         }
-        "all_diff_comparison" => {
+        "all_different_comparison" => {
             if ctx.typechecking_context == TypecheckingContext::Arithmetic {
                 ctx.record_error(RecoverableParseError::new(
                     format!("Type error: {}\n\tExpected: arithmetic expression\n\tGot: comparison expression", &ctx.source_code[node.start_byte()..node.end_byte()]),
@@ -120,7 +118,7 @@ pub fn parse_expression(
                 return Ok(None);
             }
             ctx.typechecking_context = TypecheckingContext::Matrix;
-            parse_all_diff_comparison(ctx, &node)
+            parse_all_different_comparison(ctx, &node)
         }
         "all_different_except_comparison" => {
             if ctx.typechecking_context == TypecheckingContext::Arithmetic {
@@ -269,12 +267,6 @@ fn parse_comparison_expression(
             ctx.typechecking_context = TypecheckingContext::Unknown;
             parse_binary_expression(ctx, &inner)
         }
-        "lex_comparison" => {
-            // <lex, <=lex, >lex, >=lex are specialised to matrices; other types use the plain
-            // ordering operators above instead.
-            ctx.typechecking_context = TypecheckingContext::Matrix;
-            parse_binary_expression(ctx, &inner)
-        }
         "equality_comparison" => {
             // Equality works on any type, typechecking of operands will be handled within parse_binary_expression
             ctx.typechecking_context = TypecheckingContext::Unknown;
@@ -290,9 +282,9 @@ fn parse_comparison_expression(
             ctx.typechecking_context = TypecheckingContext::Sequence;
             parse_binary_expression(ctx, &inner)
         }
-        "all_diff_comparison" => {
+        "all_different_comparison" => {
             ctx.typechecking_context = TypecheckingContext::Matrix;
-            parse_all_diff_comparison(ctx, &inner)
+            parse_all_different_comparison(ctx, &inner)
         }
         "all_different_except_comparison" => {
             ctx.typechecking_context = TypecheckingContext::Matrix;
@@ -486,7 +478,8 @@ fn parse_list_combining_expression(
     expr
 }
 
-fn parse_all_diff_comparison(
+/// Parse the argument of `allDifferent`.
+fn parse_all_different_comparison(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<Expression>, FatalParseError> {
@@ -500,15 +493,6 @@ fn parse_all_diff_comparison(
     let operator_node = node
         .child_by_field_name("operator")
         .unwrap_or_else(|| node.child(0).unwrap());
-    let operator_str =
-        ctx.source_code[operator_node.start_byte()..operator_node.end_byte()].to_string();
-    if !is_all_different_operator(&operator_str) {
-        ctx.record_error(RecoverableParseError::new(
-            format!("Invalid operator: '{operator_str}'"),
-            Some(operator_node.range()),
-        ));
-        return Ok(None);
-    }
 
     ctx.add_span_and_doc_hover(
         &operator_node,
@@ -517,9 +501,13 @@ fn parse_all_diff_comparison(
         None,
         None,
     );
-    Ok(Some(Expression::AllDiff(Metadata::new(), Moo::new(inner))))
+    Ok(Some(Expression::AllDifferent(
+        Metadata::new(),
+        Moo::new(inner),
+    )))
 }
 
+/// Parse the matrix and the exempt value of `allDifferentExcept`.
 fn parse_all_different_except_comparison(
     ctx: &mut ParseContext,
     node: &Node,
@@ -527,15 +515,6 @@ fn parse_all_different_except_comparison(
     let operator_node = node
         .child_by_field_name("operator")
         .unwrap_or_else(|| node.child(0).unwrap());
-    let operator_str =
-        ctx.source_code[operator_node.start_byte()..operator_node.end_byte()].to_string();
-    if !is_all_different_except_operator(&operator_str) {
-        ctx.record_error(RecoverableParseError::new(
-            format!("Invalid operator: '{operator_str}'"),
-            Some(operator_node.range()),
-        ));
-        return Ok(None);
-    }
 
     let Some(matrix_node) = field!(recover, ctx, node, "matrix") else {
         return Ok(None);
@@ -570,6 +549,7 @@ fn parse_all_different_except_comparison(
     )))
 }
 
+/// Parse occurrence bounds indexed by the input element type.
 fn parse_global_cardinality_comparison(
     ctx: &mut ParseContext,
     node: &Node,
@@ -577,74 +557,94 @@ fn parse_global_cardinality_comparison(
     let Some(operator_node) = field!(recover, ctx, node, "operator") else {
         return Ok(None);
     };
-    let operator_str =
-        ctx.source_code[operator_node.start_byte()..operator_node.end_byte()].to_string();
-
+    let operator = &ctx.source_code[operator_node.byte_range()];
     let Some(variables_node) = field!(recover, ctx, node, "variables") else {
         return Ok(None);
     };
-    let Some(arg2_node) = field!(recover, ctx, node, "arg2") else {
+    let Some(counts_node) = field!(recover, ctx, node, "arg2") else {
         return Ok(None);
     };
-    let Some(arg3_node) = field!(recover, ctx, node, "arg3") else {
+    if node.child_by_field_name("arg3").is_some() {
+        ctx.record_error(RecoverableParseError::new(
+            format!(
+                "Use {operator}(xs, function(value --> count, ...)) instead of separate lists."
+            ),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
+    let mut operand = |node| {
+        let saved = (ctx.typechecking_context, ctx.inner_typechecking_context);
+        ctx.typechecking_context = TypecheckingContext::Unknown;
+        ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+        let before = ctx.errors.len();
+        let result = parse_expression(ctx, node);
+        (ctx.typechecking_context, ctx.inner_typechecking_context) = saved;
+        for error in &mut ctx.errors[before..] {
+            error.msg = format!("Invalid argument to {operator}. {}", error.msg);
+        }
+        result
+    };
+    let Some(variables) = operand(variables_node)? else {
         return Ok(None);
     };
-
-    let saved_context = ctx.typechecking_context;
-    ctx.typechecking_context = TypecheckingContext::Unknown;
-    let Some(variables) = parse_expression(ctx, variables_node)? else {
-        ctx.typechecking_context = saved_context;
+    let Some(counts) = operand(counts_node)? else {
         return Ok(None);
     };
-    let Some(arg2) = parse_expression(ctx, arg2_node)? else {
-        ctx.typechecking_context = saved_context;
-        return Ok(None);
-    };
-    let Some(arg3) = parse_expression(ctx, arg3_node)? else {
-        ctx.typechecking_context = saved_context;
-        return Ok(None);
-    };
-    ctx.typechecking_context = saved_context;
-
-    ctx.add_span_and_doc_hover(
-        &operator_node,
-        match operator_str.as_str() {
-            op if is_at_least_operator(op) => AT_LEAST,
-            op if is_at_most_operator(op) => AT_MOST,
-            _ => GLOBAL_CARDINALITY,
-        },
-        SymbolKind::Function,
-        None,
-        None,
-    );
-
-    match operator_str.as_str() {
-        op if is_at_least_operator(op) => Ok(Some(Expression::AtLeast(
-            Metadata::new(),
-            Moo::new(variables),
-            Moo::new(arg2),
-            Moo::new(arg3),
-        ))),
-        op if is_at_most_operator(op) => Ok(Some(Expression::AtMost(
-            Metadata::new(),
-            Moo::new(variables),
-            Moo::new(arg2),
-            Moo::new(arg3),
-        ))),
-        op if is_global_cardinality_operator(op) => Ok(Some(Expression::Gcc(
-            Metadata::new(),
-            Moo::new(variables),
-            Moo::new(arg2),
-            Moo::new(arg3),
-        ))),
+    let element = match variables.try_return_type() {
+        Some(ReturnType::Matrix(element)) => *element,
+        None | Some(ReturnType::Unknown) => ReturnType::Unknown,
         _ => {
             ctx.record_error(RecoverableParseError::new(
-                format!("Invalid operator: '{operator_str}'"),
-                Some(operator_node.range()),
+                format!("{operator} expects a matrix as its first argument"),
+                Some(variables_node.range()),
             ));
-            Ok(None)
+            return Ok(None);
         }
+    };
+    let expected = ReturnType::Function(Box::new(element.clone()), Box::new(ReturnType::Int));
+    let entries = conjure_cp_core::ast::eval::function_mappings(&counts);
+    let valid = counts
+        .try_return_type()
+        .is_none_or(|ty| type_accepts(&expected, &ty))
+        && entries.as_ref().is_none_or(|entries| {
+            entries.iter().all(|(key, image)| {
+                key.try_return_type()
+                    .is_none_or(|ty| type_accepts(&element, &ty))
+                    && image
+                        .try_return_type()
+                        .is_none_or(|ty| type_accepts(&ReturnType::Int, &ty))
+            })
+        });
+    if !valid {
+        ctx.record_error(RecoverableParseError::new(
+            format!("{operator} expects a function from the element type of its first argument to non-negative integers. Use {operator}(xs, function(value --> count, ...))."),
+            Some(counts_node.range()),
+        ));
+        return Ok(None);
     }
+    if let Some(n) = entries
+        .as_deref()
+        .and_then(conjure_cp_core::ast::eval::negative_occurrence_bound)
+    {
+        ctx.record_error(RecoverableParseError::new(
+            format!("{operator} expects non-negative counts, got {n}"),
+            Some(counts_node.range()),
+        ));
+        return Ok(None);
+    }
+    ctx.add_span_and_doc_hover(&operator_node, operator, SymbolKind::Function, None, None);
+    let make = match operator {
+        AT_LEAST => Expression::AtLeast,
+        AT_MOST => Expression::AtMost,
+        GLOBAL_CARDINALITY => Expression::GlobalCardinality,
+        _ => unreachable!("grammar restricts occurrence operators"),
+    };
+    Ok(Some(make(
+        Metadata::new(),
+        Moo::new(variables),
+        Moo::new(counts),
+    )))
 }
 
 /// Parse a unary operator, folding signed integer literals within the supported range.
@@ -756,6 +756,20 @@ fn parse_unary_expression(
     }
 }
 
+/// A declared matrix can carry several indices in one domain. A literal has one
+/// matrix constructor per axis. Compare both using one type layer per axis.
+fn matrix_order_type(expr: &Expression, inferred: ReturnType) -> ReturnType {
+    if !matches!(inferred, ReturnType::Matrix(_)) || expr.is_matrix_literal() {
+        return inferred;
+    }
+    let Some((element, indices)) = expr.domain_of().and_then(|domain| domain.as_matrix()) else {
+        return inferred;
+    };
+    indices.iter().fold(element.return_type(), |ty, _| {
+        ReturnType::Matrix(Box::new(ty))
+    })
+}
+
 /// Parse the operands in the type context of their operator.
 pub fn parse_binary_expression(
     ctx: &mut ParseContext,
@@ -814,7 +828,8 @@ pub fn parse_binary_expression(
         let right_type = right.try_return_type().unwrap_or(ReturnType::Unknown);
         let unnamed = matches!(left_type, ReturnType::UnnamedType(_))
             || matches!(right_type, ReturnType::UnnamedType(_));
-        if unnamed && matches!(op_str, "<" | "<=" | ">" | ">=") {
+        let ordering = matches!(op_str, "<" | "<=" | ">" | ">=");
+        if unnamed && ordering {
             ctx.record_error(RecoverableParseError::new(
                 "Unnamed types do not support ordering".to_string(),
                 Some(node.range()),
@@ -823,11 +838,18 @@ pub fn parse_binary_expression(
         }
         let enumerated = matches!(left_type, ReturnType::EnumeratedType(_))
             || matches!(right_type, ReturnType::EnumeratedType(_));
-        if (unnamed || enumerated)
-            && left_type != ReturnType::Unknown
-            && right_type != ReturnType::Unknown
-            && left_type != right_type
-        {
+        let matrix_order = ordering
+            && (matches!(left_type, ReturnType::Matrix(_))
+                || matches!(right_type, ReturnType::Matrix(_)));
+        let (left_type, right_type) = if matrix_order {
+            (
+                matrix_order_type(&left, left_type),
+                matrix_order_type(&right, right_type),
+            )
+        } else {
+            (left_type, right_type)
+        };
+        if (unnamed || enumerated || matrix_order) && !type_accepts(&left_type, &right_type) {
             ctx.record_error(RecoverableParseError::new(
                 format!("Cannot compare different types: {left_type} and {right_type}"),
                 Some(node.range()),
@@ -1002,38 +1024,6 @@ pub fn parse_binary_expression(
         "<->" => {
             doc_name = "L_Iff"; //no docs yet
             Ok(Some(Expression::Iff(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "<lex" => {
-            doc_name = "L_LexLt"; //no docs yet
-            Ok(Some(Expression::LexLt(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        ">lex" => {
-            doc_name = "L_LexGt"; //no docs yet
-            Ok(Some(Expression::LexGt(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "<=lex" => {
-            doc_name = "L_LexLeq"; //no docs yet
-            Ok(Some(Expression::LexLeq(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        ">=lex" => {
-            doc_name = "L_LexGeq"; //no docs yet
-            Ok(Some(Expression::LexGeq(
                 Metadata::new(),
                 Moo::new(left),
                 Moo::new(right),

@@ -6,16 +6,12 @@ use conjure_cp::{
     },
 };
 
-/// `catchUndef({v @ c}, d)` ~~> `[d, v][toInt(c)]`.
-///
-/// The bubble rules turn a partial expression into its total form guarded by a definedness
-/// condition, which is exactly what `catchUndef` needs: pick the value where the condition holds
-/// and the default where it does not. A partial default is required only when selected.
-/// For Boolean `b`, `catchUndef(b, d) ~~> b`. The first Boolean expression
-/// absorbs any failed guard as false, before the enclosing catch can use it.
-#[register_rule("Base", 8800, [CatchUndef])]
-fn catch_undef_bubble(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    let Expr::CatchUndef(_, inner, default) = expr else {
+/// `catchUndefined({v @ c}, d) ~~> [d, v; int(0..1)][toInt(c)]`.
+/// A partial default need only be defined when selected.
+/// For Boolean `b`, `catchUndefined(b, d) ~~> b` since a failed guard gives false.
+#[register_rule("Base", 8800, [CatchUndefined])]
+fn catch_undefined_bubble(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::CatchUndefined(_, inner, default) = expr else {
         return Err(RuleNotApplicable);
     };
 
@@ -65,10 +61,10 @@ fn catch_undef_bubble(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     Ok(RuleEffect::pure(result))
 }
 
-/// `catchUndef(e, d)` ~~> `e` when `e` is total.
-#[register_rule("Base", 8700, [CatchUndef])]
-fn catch_undef_total(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    let Expr::CatchUndef(_, inner, _) = expr else {
+/// `catchUndefined(e, d)` ~~> `e` when `e` is total.
+#[register_rule("Base", 8700, [CatchUndefined])]
+fn catch_undefined_total(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::CatchUndefined(_, inner, _) = expr else {
         return Err(RuleNotApplicable);
     };
 

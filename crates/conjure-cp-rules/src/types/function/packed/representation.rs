@@ -215,7 +215,7 @@ register_representation!(
 
         if injective {
             // Two positions may share a value only where at least one of them defines nothing,
-            // so guard pairwise by definedness rather than reaching for a plain allDiff: an
+            // so guard pairwise by definedness rather than reaching for a plain allDifferent: an
             // undefined digit is not a value that has to differ from anything.
             for i in 1..=n {
                 for j in (i + 1)..=n {

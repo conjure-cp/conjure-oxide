@@ -36,7 +36,7 @@ elementId([3,1,2;int(1..3)], j)
 
 elementId(m, i)
    ~~> element_id_to_identity_lookup ([("Base", 19000)])
-catchUndef(m[i], i)
+catchUndefined(m[i], i)
 
 --
 
@@ -67,8 +67,8 @@ m[i]
 
 --
 
-catchUndef({SafeIndex(m,[i]) @ __inDomain(i,int(-2, 3))}, i)
-   ~~> catch_undef_bubble ([("Base", 8800)])
+catchUndefined({SafeIndex(m,[i]) @ __inDomain(i,int(-2, 3))}, i)
+   ~~> catch_undefined_bubble ([("Base", 8800)])
 [i,SafeIndex(m,[i]);int(0..1)][toInt(__inDomain(i,int(-2, 3)))]
 
 --

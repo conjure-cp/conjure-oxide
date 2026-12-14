@@ -399,6 +399,12 @@ pub enum RewriteError {
     /// The operand is known but its factorial cannot be stored.
     #[error("{0}! exceeds the 32-bit integer range (largest supported factorial is 12!)")]
     FactorialOverflow(i32),
+    /// The second argument of globalCardinality must list each value at most once.
+    #[error("globalCardinality has repeated value {0} in its second argument")]
+    RepeatedGlobalCardinalityValue(String),
+    /// The image of an occurrence function must be a count.
+    #[error("Expected a non-negative occurrence count, got {0}")]
+    NegativeOccurrenceBound(i32),
     #[error(transparent)]
     AliasCycle(#[from] crate::ast::AliasCycle),
     #[error("Could not infer a domain for the optimisation objective: {0}")]

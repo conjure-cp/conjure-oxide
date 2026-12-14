@@ -5,7 +5,7 @@ use itertools::Itertools;
 ///
 /// `false < true`: this must match `Literal::essence_cmp`'s ordering, since packed
 /// representations treat a raw digit/rank comparison as equivalent to an essence-level
-/// comparison (e.g. `TuplePacked`'s `packed_cmp`) -- a mismatched order here would make `<`/`<lex`
+/// comparison (e.g. `TuplePacked`'s `packed_cmp`) -- a mismatched order here would make `<`
 /// give a different answer depending on which representation got chosen.
 pub(crate) fn symmetry_values(domain: &GroundDomain) -> Option<Vec<Literal>> {
     match domain {

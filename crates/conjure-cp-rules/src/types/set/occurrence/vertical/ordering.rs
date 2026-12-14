@@ -14,7 +14,7 @@ fn singleton_reference(expr: &Expr) -> Option<Reference> {
 /// Compare occurrence-set values through Conjure's symmetry-ordering vector.
 ///
 /// Outer explicit-set structural constraints compare adjacent inner values as singleton
-/// matrices. Once those values are occurrence-represented, expand `<lex` / `<=lex` to a
+/// matrices. Once those values are occurrence-represented, expand `<` / `<=` to a
 /// lexicographic comparison of `[-toInt(bit)]` over the inner domain, matching Conjure's
 /// `symmetryOrdering` for `Set_Occurrence`.
 #[register_rule("ReprGeneral", 9500, [LexLt, LexLeq])]

@@ -8,7 +8,7 @@ use conjure_cp::rule_engine::{
 };
 
 /// List the successors in each cycle. Unlisted points are fixed.
-/// `image(permutation((1,2)),i) ~~> catchUndef(image(function(1 --> 2, 2 --> 1),i),i)`.
+/// `image(permutation((1,2)),i) ~~> catchUndefined(image(function(1 --> 2, 2 --> 1),i),i)`.
 #[register_rule("Base", 8400, [Image])]
 fn image_permutation_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     use conjure_cp::ast::{AbstractLiteral, Atom, Literal};
@@ -36,7 +36,7 @@ fn image_permutation_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
     }
     let function = Expr::from(Literal::AbstractLiteral(AbstractLiteral::Function(entries)));
     let image = Expr::Image(Metadata::new(), Moo::new(function), argument.clone());
-    Ok(RuleEffect::pure(Expr::CatchUndef(
+    Ok(RuleEffect::pure(Expr::CatchUndefined(
         Metadata::new(),
         Moo::new(image),
         argument.clone(),

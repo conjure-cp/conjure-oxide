@@ -56,7 +56,16 @@ checks; it retains recording of counts for inspection.
 Solution comparisons remain enabled at every trace level. SAT fixtures with many expanded
 configurations use aggregate tracing to limit snapshot size and recording overhead.
 
-For an Essence `gcc` constraint, two equally applicable Minion rules produce `gcc`
+The second argument of `globalCardinality`, `atLeast` and `atMost` is a function
+from the element type of the input matrix to non-negative integers.
+For example, `atLeast(xs, function(3 --> 2))` requires at least two threes in
+`xs`. The same function in `atMost` allows at most two threes and in
+`globalCardinality` requires exactly two. Other values are unconstrained.
+
+Counts can be decision variables. In the magic sequence model we write
+`globalCardinality(x, function(i --> x[i] | i : int(0..n-1)))`.
+
+For an Essence `globalCardinality` constraint, two equally applicable Minion rules produce `gcc`
 or `gccweak`. Compact (`-h c`) selects `gcc`. Exhaustive fixtures with `heuristic = "x"`
 enumerate both for each occurrence.
 

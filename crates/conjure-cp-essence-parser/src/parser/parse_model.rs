@@ -452,7 +452,7 @@ mod test {
         find b: int(1..5)
         such that
         b < a[-2,2],
-        allDiff(a[-2,..])
+        allDifferent(a[-2,..])
         ";
 
         let (model, _source_map) = parse_essence(src).unwrap();

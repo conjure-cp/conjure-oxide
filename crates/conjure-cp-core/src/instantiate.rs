@@ -185,7 +185,7 @@ pub fn validate_instantiation_conditions(model: &mut Model) -> anyhow::Result<()
         }
     }
     for condition in model.take_instantiation_conditions() {
-        crate::ast::eval::check_factorial_range(&condition)?;
+        crate::ast::eval::check_constant_operands(&condition)?;
         match eval_constant(&condition) {
             Some(Literal::Bool(true)) => {}
             Some(Literal::Bool(false)) => {

@@ -174,6 +174,12 @@ fn load_symbol_table(
     Ok(())
 }
 
+/// Plain alldiff can propagate bounds without allocating a matching graph.
+fn use_gac_all_diff(atoms: &[Atom]) -> bool {
+    !super::matching_too_large(atoms.iter().map(HasDomain::domain_of))
+}
+
+/// Collect variables for which Minion needs to remove individual domain values.
 fn collect_discrete_required_variables(conjure_model: &ConjureModel) -> HashSet<conjure_ast::Name> {
     let mut vars = collect_table_variables(conjure_model);
 
@@ -183,14 +189,14 @@ fn collect_discrete_required_variables(conjure_model: &ConjureModel) -> HashSet<
         .flat_map(|constraint| constraint.universe())
     {
         match expr {
-            Expression::Gcc(_, vars_expr, _, _)
+            Expression::GlobalCardinality(_, vars_expr, _)
             | Expression::MinionGcc(_, vars_expr, _, _)
             | Expression::MinionGccWeak(_, vars_expr, _, _)
-            | Expression::AtMost(_, vars_expr, _, _)
-            | Expression::AtLeast(_, vars_expr, _, _) => {
+            | Expression::AtMost(_, vars_expr, _)
+            | Expression::AtLeast(_, vars_expr, _) => {
                 vars.extend(references_in_expression(Moo::unwrap_or_clone(vars_expr)));
             }
-            Expression::FlatAllDiff(_, atoms) => {
+            Expression::FlatAllDifferent(_, atoms) if use_gac_all_diff(&atoms) => {
                 for atom in atoms {
                     if let Atom::Reference(reference) = atom {
                         vars.insert(reference.name().clone());
@@ -592,8 +598,13 @@ fn parse_expr_following_lettings(
             parse_expr_following_lettings(Moo::unwrap_or_clone(inner_expr), lettings)
         }
 
-        conjure_ast::Expression::FlatAllDiff(_metadata, atoms) => {
-            Ok(minion_ast::Constraint::GacAllDiff(parse_atoms(atoms)?))
+        conjure_ast::Expression::FlatAllDifferent(_metadata, atoms) => {
+            let propagator = if use_gac_all_diff(&atoms) {
+                Constraint::GacAllDiff
+            } else {
+                Constraint::AllDiff
+            };
+            Ok(propagator(parse_atoms(atoms)?))
         }
         conjure_ast::Expression::FlatSumLeq(_metadata, lhs, rhs) => Ok(
             minion_ast::Constraint::SumLeq(parse_atoms(lhs)?, parse_atom(rhs)?),
@@ -689,24 +700,17 @@ fn parse_expr_following_lettings(
                     .collect(),
             ))
         }
-        conjure_ast::Expression::AtLeast(_metadata, vars_expr, counts_expr, values_expr) => {
-            parse_global_cardinality_constraint(
-                GlobalCardinalityConstraintKind::AtLeast,
-                Moo::unwrap_or_clone(vars_expr),
-                Moo::unwrap_or_clone(values_expr),
-                Moo::unwrap_or_clone(counts_expr),
-            )
-        }
-        conjure_ast::Expression::AtMost(_metadata, vars_expr, counts_expr, values_expr) => {
-            parse_global_cardinality_constraint(
-                GlobalCardinalityConstraintKind::AtMost,
-                Moo::unwrap_or_clone(vars_expr),
-                Moo::unwrap_or_clone(values_expr),
-                Moo::unwrap_or_clone(counts_expr),
-            )
-        }
-        conjure_ast::Expression::Gcc(_metadata, vars_expr, values_expr, counts_expr)
-        | conjure_ast::Expression::MinionGcc(_metadata, vars_expr, values_expr, counts_expr) => {
+        conjure_ast::Expression::AtLeast(_, vars, bounds) => parse_occurrence_constraint(
+            GlobalCardinalityConstraintKind::AtLeast,
+            Moo::unwrap_or_clone(vars),
+            &bounds,
+        ),
+        conjure_ast::Expression::AtMost(_, vars, bounds) => parse_occurrence_constraint(
+            GlobalCardinalityConstraintKind::AtMost,
+            Moo::unwrap_or_clone(vars),
+            &bounds,
+        ),
+        conjure_ast::Expression::MinionGcc(_metadata, vars_expr, values_expr, counts_expr) => {
             parse_gcc_constraint(
                 Moo::unwrap_or_clone(vars_expr),
                 Moo::unwrap_or_clone(values_expr),
@@ -879,17 +883,19 @@ fn parse_expr_following_lettings(
                 parse_atom(Moo::unwrap_or_clone(c))?,
             ))
         }
-        conjure_ast::Expression::FlatWeightedSumLeq(_metadata, coeffs, vars, total) => {
-            Ok(minion_ast::Constraint::WeightedSumLeq(
-                parse_literals(coeffs)?,
-                parse_atoms(vars)?,
+        conjure_ast::Expression::FlatWeightedSumLeq(_, terms, total) => {
+            let (coefficients, vars) = parse_weighted_terms(terms)?;
+            Ok(Constraint::WeightedSumLeq(
+                coefficients,
+                vars,
                 parse_atom(Moo::unwrap_or_clone(total))?,
             ))
         }
-        conjure_ast::Expression::FlatWeightedSumGeq(_metadata, coeffs, vars, total) => {
-            Ok(minion_ast::Constraint::WeightedSumGeq(
-                parse_literals(coeffs)?,
-                parse_atoms(vars)?,
+        conjure_ast::Expression::FlatWeightedSumGeq(_, terms, total) => {
+            let (coefficients, vars) = parse_weighted_terms(terms)?;
+            Ok(Constraint::WeightedSumGeq(
+                coefficients,
+                vars,
                 parse_atom(Moo::unwrap_or_clone(total))?,
             ))
         }
@@ -947,53 +953,53 @@ enum GlobalCardinalityConstraintKind {
 impl GlobalCardinalityConstraintKind {
     fn name(self) -> &'static str {
         match self {
-            Self::AtLeast => "atleast",
-            Self::AtMost => "atmost",
+            Self::AtLeast => "atLeast",
+            Self::AtMost => "atMost",
         }
     }
 
+    /// Post one native bound per pair.
     fn into_constraint(
         self,
         vars: Vec<minion_ast::Var>,
         value: minion_ast::Constant,
-        count: minion_ast::Var,
-    ) -> Result<minion_ast::Constraint, SolverError> {
+        count: minion_ast::Constant,
+    ) -> minion_ast::Constraint {
         match self {
-            Self::AtLeast => Ok(minion_ast::Constraint::OccurrenceGeq(
-                vars,
-                value,
-                var_as_constant(count, self.name())?,
-            )),
-            Self::AtMost => Ok(minion_ast::Constraint::OccurrenceLeq(
-                vars,
-                value,
-                var_as_constant(count, self.name())?,
-            )),
+            Self::AtLeast => minion_ast::Constraint::OccurrenceGeq(vars, value, count),
+            Self::AtMost => minion_ast::Constraint::OccurrenceLeq(vars, value, count),
         }
     }
 }
 
-fn parse_global_cardinality_constraint(
+/// Lower the constant bounds left after decision-valued bounds have been rewritten.
+fn parse_occurrence_constraint(
     kind: GlobalCardinalityConstraintKind,
     vars_expr: conjure_ast::Expression,
-    values_expr: conjure_ast::Expression,
-    counts_expr: conjure_ast::Expression,
+    bounds: &conjure_ast::Expression,
 ) -> Result<minion_ast::Constraint, SolverError> {
     let vars = parse_expr_matrix_vars(vars_expr, kind.name(), "vars")?;
-    let values = parse_expr_matrix_constants(values_expr, kind.name(), "values")?;
-    let counts = parse_expr_matrix_vars(counts_expr, kind.name(), "counts")?;
-
-    if values.len() != counts.len() {
-        return Err(ModelInvalid(format!(
-            "{} values length does not match counts length",
+    let pairs = conjure_ast::eval::function_mappings(bounds).ok_or_else(|| {
+        ModelInvalid(format!(
+            "{} expects a function of occurrence bounds",
             kind.name()
-        )));
-    }
-
-    let constraints = values
+        ))
+    })?;
+    let constant = |entry: &conjure_ast::Expression| {
+        conjure_ast::eval_constant(entry)
+            .ok_or_else(|| {
+                ModelInvalid(format!(
+                    "{} requires constant occurrence bounds in Minion",
+                    kind.name()
+                ))
+            })
+            .and_then(parse_literal)
+    };
+    let constraints = pairs
         .into_iter()
-        .zip(counts)
-        .map(|(value, count)| kind.into_constraint(vars.clone(), value, count))
+        .map(|(value, count)| {
+            Ok(kind.into_constraint(vars.clone(), constant(&value)?, constant(&count)?))
+        })
         .collect::<Result<Vec<_>, SolverError>>()?;
 
     match constraints.as_slice() {
@@ -1070,18 +1076,6 @@ fn materialise_matrix_unchecked(
     })
 }
 
-fn var_as_constant(
-    var: minion_ast::Var,
-    constraint_name: &str,
-) -> Result<minion_ast::Constant, SolverError> {
-    match var {
-        minion_ast::Var::ConstantAsVar(value) => Ok(minion_ast::Constant::Integer(value)),
-        _ => Err(ModelInvalid(format!(
-            "{constraint_name} counts argument must contain constants"
-        ))),
-    }
-}
-
 /// Convert a variable, literal or constant expression to a Minion argument.
 fn parse_atomic_expr(expr: conjure_ast::Expression) -> Result<minion_ast::Var, SolverError> {
     match expr {
@@ -1153,10 +1147,14 @@ fn parse_literal_as_int(k: conjure_ast::Literal) -> Result<i32, SolverError> {
     }
 }
 
-fn parse_literals(
-    literals: Vec<conjure_ast::Literal>,
-) -> Result<Vec<minion_ast::Constant>, SolverError> {
-    literals.into_iter().map(parse_literal).collect()
+/// Minion takes the coefficients and variables in separate lists.
+fn parse_weighted_terms(
+    terms: Vec<conjure_ast::WeightedTerm>,
+) -> Result<(Vec<Constant>, Vec<Var>), SolverError> {
+    terms
+        .into_iter()
+        .map(|term| Ok((Constant::Integer(term.coefficient), parse_atom(term.atom)?)))
+        .collect()
 }
 
 fn parse_literal(k: conjure_ast::Literal) -> Result<minion_ast::Constant, SolverError> {
@@ -1185,7 +1183,7 @@ mod tests {
             ))),
             Moo::new(Expression::from(crate::ast::Reference::new(x))),
         );
-        let expr = Expression::CatchUndef(
+        let expr = Expression::CatchUndefined(
             Metadata::new(),
             Moo::new(image),
             Moo::new(Expression::from(9)),
@@ -1194,13 +1192,13 @@ mod tests {
         assert!(matches!(
             error,
             SolverError::ModelInvalid(message)
-                if message == "expected atomic expression, got catchUndef(image(function(),x), 9)"
+                if message == "expected atomic expression, got catchUndefined(image(function(),x), 9)"
         ));
     }
 
     #[test]
     fn flat_alldiff_uses_gac_propagation() {
-        let constraint = parse_expr(Expression::FlatAllDiff(
+        let constraint = parse_expr(Expression::FlatAllDifferent(
             Metadata::new(),
             vec![
                 Atom::Literal(Literal::Int(1)),

@@ -7,10 +7,10 @@ use conjure_cp::rule_engine::{
 };
 
 /// Preserve ready numeric operands, including nested Boolean uses.
-#[register_rule("SAT", 18500, [AllDiff, AllDifferentExcept])]
+#[register_rule("SAT", 18500, [AllDifferent, AllDifferentExcept])]
 fn select_alldifferent(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let (matrix, except) = match expr {
-        Expr::AllDiff(_, matrix) => (matrix, None),
+        Expr::AllDifferent(_, matrix) => (matrix, None),
         Expr::AllDifferentExcept(_, matrix, except) => {
             let value = super::pseudo_boolean::integer_view(except).ok_or(RuleNotApplicable)?;
             (matrix, Some(value))
@@ -41,10 +41,10 @@ fn select_alldifferent(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult 
 }
 
 /// Construct whole-value comparisons before their representation-specific lowering.
-#[register_rule("SAT", 18400, [AllDiff, AllDifferentExcept])]
+#[register_rule("SAT", 18400, [AllDifferent, AllDifferentExcept])]
 fn introduce_compound_alldifferent(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let (matrix, except) = match expr {
-        Expr::AllDiff(_, matrix) => (matrix, None),
+        Expr::AllDifferent(_, matrix) => (matrix, None),
         Expr::AllDifferentExcept(_, matrix, except) => (matrix, Some(except)),
         _ => return Err(RuleNotApplicable),
     };

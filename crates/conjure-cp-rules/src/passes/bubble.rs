@@ -45,14 +45,14 @@ fn expand_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
 */
 #[register_rule("Bubble", 8800, [* / Bubble, * / Atomic / Reference])]
 fn bubble_up(expr: &Expression, syms: &SymbolTable) -> ApplicationResult {
-    // catchUndef consumes definedness itself; lifting its bubble would bypass the fallback.
+    // catchUndefined consumes definedness itself; lifting its bubble would bypass the fallback.
     // do not put root inside a bubble
     //
     // also do not bubble bubbles inside bubbles, as this does nothing productive it just shuffles
     // the conditions around, shuffles them back, then gets stuck in a loop doing this ad infinitum
     if matches!(
         expr,
-        Expression::Root(_, _) | Expression::Bubble(_, _, _) | Expression::CatchUndef(_, _, _)
+        Expression::Root(_, _) | Expression::Bubble(_, _, _) | Expression::CatchUndefined(_, _, _)
     ) {
         return Err(RuleNotApplicable);
     }
@@ -134,7 +134,7 @@ fn bubbled_value_letting(reference: &Reference) -> Option<(Expression, Expressio
     Some((inner, guard, reference.name().clone()))
 }
 
-/// An empty minimum or maximum is undefined, including under `catchUndef`.
+/// An empty minimum or maximum is undefined, including under `catchUndefined`.
 #[register_rule("Bubble", 6000, [Min, Max])]
 fn empty_extremum_is_undefined(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     let (Expression::Min(_, elements) | Expression::Max(_, elements)) = expr else {
@@ -279,7 +279,7 @@ fn pow_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
 }
 
 /// An enum endpoint has no predecessor/successor. Preserve that undefinedness until the
-/// surrounding boolean expression (or catchUndef) consumes it.
+/// surrounding boolean expression (or catchUndefined) consumes it.
 #[register_rule("Bubble", 6000, [Pred, Succ])]
 fn enum_neighbour_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     let (Expression::Pred(_, operand) | Expression::Succ(_, operand)) = expr else {

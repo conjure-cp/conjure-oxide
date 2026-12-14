@@ -38,7 +38,7 @@ Neither option overrides a different selection.
 
 ## Comparing Essence values
 
-`allDiff([{1,2},{2,1}])` is false. The two literals have different ASTs and
+`allDifferent([{1,2},{2,1}])` is false. The two literals have different ASTs and
 denote the same set. Rust equality on `Literal` compares syntax.
 
 Use `a.essence_eq(b)` and `a.essence_cmp(b)` for evaluated values.

@@ -37,7 +37,7 @@ and([ (SafeIndex(i,[1]) = SafeIndex(j,[1])) -> (SafeIndex(i,[2]) = SafeIndex(j,[
 new variables:
   find f#as_relation_1#as_set_1#explicit_1: matrix indexed by [int(1..2)] of tuple (int(1..2), int(1))
 new constraints:
-  or([2 < 2,([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
+  or([2 < 2,([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
   or([1 <= 2,SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]) = (1,1);int(1..)])
   or([2 <= 2,SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]) = (1,1);int(1..)])
 
@@ -60,13 +60,13 @@ f#as_relation_1#as_set_1#explicit_1
 
 true,
 and([ (SafeIndex(i,[1]) = SafeIndex(j,[1])) -> (SafeIndex(i,[2]) = SafeIndex(j,[2])) | i <- f#as_relation_1, j <- f#as_relation_1 ]),
-or([([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
 true,
 true
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 true,
 and([ (SafeIndex(i,[1]) = SafeIndex(j,[1])) -> (SafeIndex(i,[2]) = SafeIndex(j,[2])) | i <- f#as_relation_1, j <- f#as_relation_1 ]),
-or([([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
 true,
 true
 new variables:
@@ -75,9 +75,9 @@ new variables:
 
 --
 
-or([([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
+or([([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
-([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)])
+([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)])
 
 --
 
@@ -129,7 +129,7 @@ f#as_relation_1#as_set_1#explicit_1#components_2
 
 --
 
-([f#as_relation_1#as_set_1#explicit_1#components_1;int(1..)] <lex [f#as_relation_1#as_set_1#explicit_1#components_2;int(1..)])
+([f#as_relation_1#as_set_1#explicit_1#components_1;int(1..)] < [f#as_relation_1#as_set_1#explicit_1#components_2;int(1..)])
    ~~> tuple_packed_var_cmp_var ([("ReprTuplePacked", 9700)])
 f#as_relation_1#as_set_1#explicit_1#components_1#packed_1 < f#as_relation_1#as_set_1#explicit_1#components_2#packed_1
 

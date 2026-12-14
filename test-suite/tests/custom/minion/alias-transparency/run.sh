@@ -26,9 +26,9 @@ MODEL
 find y : int(0..2)
 find z : bool
 such that
-    y = catchUndef($quotient, 2),
+    y = catchUndefined($quotient, 2),
     ($member != 0) -> ($quotient = 1),
-    z = allDiff([({1,2},mset(1,2)), $value])
+    z = allDifferent([({1,2},mset(1,2)), $value])
 MODEL
         for rewriter in baseline optimised; do
             result=$(conjure-oxide -q --solver=minion --rewriter="$rewriter" solve -n all --output-format=json "$tmp/model.essence")

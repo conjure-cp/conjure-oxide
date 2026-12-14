@@ -16,7 +16,7 @@ new variables:
   find a#explicit_1: matrix indexed by [int(1..2)] of int(1..2)
   find a#explicit_2: int(0..2)
 new constraints:
-  or([a#explicit_2 < 2,([SafeIndex(a#explicit_1,[1]);int(1..)] <lex [SafeIndex(a#explicit_1,[2]);int(1..)]);int(1..)])
+  or([a#explicit_2 < 2,([SafeIndex(a#explicit_1,[1]);int(1..)] < [SafeIndex(a#explicit_1,[2]);int(1..)]);int(1..)])
   or([1 <= a#explicit_2,SafeIndex(a#explicit_1,[1]) = 1;int(1..)])
   or([2 <= a#explicit_2,SafeIndex(a#explicit_1,[2]) = 1;int(1..)])
 
@@ -29,7 +29,7 @@ new variables:
   find b#explicit_1: matrix indexed by [int(1..2)] of int(1..2)
   find b#explicit_2: int(0..2)
 new constraints:
-  or([b#explicit_2 < 2,([SafeIndex(b#explicit_1,[1]);int(1..)] <lex [SafeIndex(b#explicit_1,[2]);int(1..)]);int(1..)])
+  or([b#explicit_2 < 2,([SafeIndex(b#explicit_1,[1]);int(1..)] < [SafeIndex(b#explicit_1,[2]);int(1..)]);int(1..)])
   or([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)])
   or([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)])
 
@@ -371,13 +371,13 @@ Ineq(2, b#explicit_2, 0)
 
 --
 
-([b#explicit_1#components_1;int(1..)] <lex [b#explicit_1#components_2;int(1..)])
+([b#explicit_1#components_1;int(1..)] < [b#explicit_1#components_2;int(1..)])
    ~~> flatten_lex_lt_leq ([("Minion", 2000)])
 FlatLexLt([b#explicit_1#components_1], [b#explicit_1#components_2])
 
 --
 
-([a#explicit_1#components_1;int(1..)] <lex [a#explicit_1#components_2;int(1..)])
+([a#explicit_1#components_1;int(1..)] < [a#explicit_1#components_2;int(1..)])
    ~~> flatten_lex_lt_leq ([("Minion", 2000)])
 FlatLexLt([a#explicit_1#components_1], [a#explicit_1#components_2])
 

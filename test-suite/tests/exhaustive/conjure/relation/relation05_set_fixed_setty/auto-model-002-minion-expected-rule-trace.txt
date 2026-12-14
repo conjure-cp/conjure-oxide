@@ -10,9 +10,9 @@ true
 new variables:
   find x#explicit_1: matrix indexed by [int(1..4)] of tuple (int(1..2), set (size 2) of int(1..3))
 new constraints:
-  or([4 < 2,([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)])
-  or([4 < 3,([SafeIndex(x#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1,[3]);int(1..)]);int(1..)])
-  or([4 < 4,([SafeIndex(x#explicit_1,[3]);int(1..)] <lex [SafeIndex(x#explicit_1,[4]);int(1..)]);int(1..)])
+  or([4 < 2,([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)])
+  or([4 < 3,([SafeIndex(x#explicit_1,[2]);int(1..)] < [SafeIndex(x#explicit_1,[3]);int(1..)]);int(1..)])
+  or([4 < 4,([SafeIndex(x#explicit_1,[3]);int(1..)] < [SafeIndex(x#explicit_1,[4]);int(1..)]);int(1..)])
   or([1 <= 4,SafeIndex(x#explicit_1,[1]) = (1,{1,2});int(1..)])
   or([2 <= 4,SafeIndex(x#explicit_1,[2]) = (1,{1,2});int(1..)])
   or([3 <= 4,SafeIndex(x#explicit_1,[3]) = (1,{1,2});int(1..)])
@@ -62,18 +62,18 @@ x#explicit_1
 --
 
 true,
-or([([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
-or([([SafeIndex(x#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1,[3]);int(1..)]);int(1..)]),
-or([([SafeIndex(x#explicit_1,[3]);int(1..)] <lex [SafeIndex(x#explicit_1,[4]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[2]);int(1..)] < [SafeIndex(x#explicit_1,[3]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[3]);int(1..)] < [SafeIndex(x#explicit_1,[4]);int(1..)]);int(1..)]),
 true,
 true,
 true,
 true
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 true,
-or([([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
-or([([SafeIndex(x#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1,[3]);int(1..)]);int(1..)]),
-or([([SafeIndex(x#explicit_1,[3]);int(1..)] <lex [SafeIndex(x#explicit_1,[4]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[2]);int(1..)] < [SafeIndex(x#explicit_1,[3]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[3]);int(1..)] < [SafeIndex(x#explicit_1,[4]);int(1..)]);int(1..)]),
 true,
 true,
 true,
@@ -91,18 +91,18 @@ new variables:
 --
 
 true,
-or([([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
-or([([SafeIndex(x#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1,[3]);int(1..)]);int(1..)]),
-or([([SafeIndex(x#explicit_1,[3]);int(1..)] <lex [SafeIndex(x#explicit_1,[4]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[2]);int(1..)] < [SafeIndex(x#explicit_1,[3]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[3]);int(1..)] < [SafeIndex(x#explicit_1,[4]);int(1..)]);int(1..)]),
 true,
 true,
 true,
 true
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 true,
-or([([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
-or([([SafeIndex(x#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1,[3]);int(1..)]);int(1..)]),
-or([([SafeIndex(x#explicit_1,[3]);int(1..)] <lex [SafeIndex(x#explicit_1,[4]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[2]);int(1..)] < [SafeIndex(x#explicit_1,[3]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[3]);int(1..)] < [SafeIndex(x#explicit_1,[4]);int(1..)]);int(1..)]),
 true,
 true,
 true,
@@ -120,21 +120,21 @@ new constraints:
 
 --
 
-or([([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)])
+or([([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
-([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)])
+([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)])
 
 --
 
-or([([SafeIndex(x#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1,[3]);int(1..)]);int(1..)])
+or([([SafeIndex(x#explicit_1,[2]);int(1..)] < [SafeIndex(x#explicit_1,[3]);int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
-([SafeIndex(x#explicit_1,[2]);int(1..)] <lex [SafeIndex(x#explicit_1,[3]);int(1..)])
+([SafeIndex(x#explicit_1,[2]);int(1..)] < [SafeIndex(x#explicit_1,[3]);int(1..)])
 
 --
 
-or([([SafeIndex(x#explicit_1,[3]);int(1..)] <lex [SafeIndex(x#explicit_1,[4]);int(1..)]);int(1..)])
+or([([SafeIndex(x#explicit_1,[3]);int(1..)] < [SafeIndex(x#explicit_1,[4]);int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
-([SafeIndex(x#explicit_1,[3]);int(1..)] <lex [SafeIndex(x#explicit_1,[4]);int(1..)])
+([SafeIndex(x#explicit_1,[3]);int(1..)] < [SafeIndex(x#explicit_1,[4]);int(1..)])
 
 --
 
@@ -330,9 +330,9 @@ x#explicit_1#components_4
 
 --
 
-([x#explicit_1#components_3;int(1..)] <lex [x#explicit_1#components_4;int(1..)])
+([x#explicit_1#components_3;int(1..)] < [x#explicit_1#components_4;int(1..)])
    ~~> tuple_var_cmp_var ([("ReprGeneral", 9400)])
-or([and([x#explicit_1#components_3#components_1 < x#explicit_1#components_4#components_1;int(1..)]),and([x#explicit_1#components_3#components_1 = x#explicit_1#components_4#components_1,([x#explicit_1#components_3#components_2;int(1..)] <lex [x#explicit_1#components_4#components_2;int(1..)]);int(1..)]);int(1..)])
+or([and([x#explicit_1#components_3#components_1 < x#explicit_1#components_4#components_1;int(1..)]),and([x#explicit_1#components_3#components_1 = x#explicit_1#components_4#components_1,([x#explicit_1#components_3#components_2;int(1..)] < [x#explicit_1#components_4#components_2;int(1..)]);int(1..)]);int(1..)])
 
 --
 
@@ -348,7 +348,7 @@ x#explicit_1#components_4#components_2
 
 --
 
-([x#explicit_1#components_3#components_2;int(1..)] <lex [x#explicit_1#components_4#components_2;int(1..)])
+([x#explicit_1#components_3#components_2;int(1..)] < [x#explicit_1#components_4#components_2;int(1..)])
    ~~> lex_packed_sets ([("ReprGeneral", 9500)])
 x#explicit_1#components_3#components_2#packed_1 < x#explicit_1#components_4#components_2#packed_1
 
@@ -396,9 +396,9 @@ x#explicit_1#components_3
 
 --
 
-([x#explicit_1#components_2;int(1..)] <lex [x#explicit_1#components_3;int(1..)])
+([x#explicit_1#components_2;int(1..)] < [x#explicit_1#components_3;int(1..)])
    ~~> tuple_var_cmp_var ([("ReprGeneral", 9400)])
-or([and([x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1;int(1..)]),and([x#explicit_1#components_2#components_1 = x#explicit_1#components_3#components_1,([x#explicit_1#components_2#components_2;int(1..)] <lex [x#explicit_1#components_3#components_2;int(1..)]);int(1..)]);int(1..)])
+or([and([x#explicit_1#components_2#components_1 < x#explicit_1#components_3#components_1;int(1..)]),and([x#explicit_1#components_2#components_1 = x#explicit_1#components_3#components_1,([x#explicit_1#components_2#components_2;int(1..)] < [x#explicit_1#components_3#components_2;int(1..)]);int(1..)]);int(1..)])
 
 --
 
@@ -414,7 +414,7 @@ x#explicit_1#components_3#components_2
 
 --
 
-([x#explicit_1#components_2#components_2;int(1..)] <lex [x#explicit_1#components_3#components_2;int(1..)])
+([x#explicit_1#components_2#components_2;int(1..)] < [x#explicit_1#components_3#components_2;int(1..)])
    ~~> lex_packed_sets ([("ReprGeneral", 9500)])
 x#explicit_1#components_2#components_2#packed_1 < x#explicit_1#components_3#components_2#packed_1
 
@@ -462,9 +462,9 @@ x#explicit_1#components_2
 
 --
 
-([x#explicit_1#components_1;int(1..)] <lex [x#explicit_1#components_2;int(1..)])
+([x#explicit_1#components_1;int(1..)] < [x#explicit_1#components_2;int(1..)])
    ~~> tuple_var_cmp_var ([("ReprGeneral", 9400)])
-or([and([x#explicit_1#components_1#components_1 < x#explicit_1#components_2#components_1;int(1..)]),and([x#explicit_1#components_1#components_1 = x#explicit_1#components_2#components_1,([x#explicit_1#components_1#components_2;int(1..)] <lex [x#explicit_1#components_2#components_2;int(1..)]);int(1..)]);int(1..)])
+or([and([x#explicit_1#components_1#components_1 < x#explicit_1#components_2#components_1;int(1..)]),and([x#explicit_1#components_1#components_1 = x#explicit_1#components_2#components_1,([x#explicit_1#components_1#components_2;int(1..)] < [x#explicit_1#components_2#components_2;int(1..)]);int(1..)]);int(1..)])
 
 --
 
@@ -480,7 +480,7 @@ x#explicit_1#components_2#components_2
 
 --
 
-([x#explicit_1#components_1#components_2;int(1..)] <lex [x#explicit_1#components_2#components_2;int(1..)])
+([x#explicit_1#components_1#components_2;int(1..)] < [x#explicit_1#components_2#components_2;int(1..)])
    ~~> lex_packed_sets ([("ReprGeneral", 9500)])
 x#explicit_1#components_1#components_2#packed_1 < x#explicit_1#components_2#components_2#packed_1
 

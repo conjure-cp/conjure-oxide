@@ -426,7 +426,7 @@ and([SumLeq([1, __6], 1),SumGeq([1, __6], 1),({SafeMod(p#packed_1,2) >= 1 @ 2 !=
 
 sum([SafeDiv(p#packed_1, 2),-(SafeMod(p#packed_1,2));int(1..)]) = -1
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([FlatWeightedSumLeq([1, -1],[__7, __8],-1),FlatWeightedSumGeq([1, -1],[__7, __8],-1);int(1..)])
+and([FlatWeightedSumLeq([(1, __7), (-1, __8)],-1),FlatWeightedSumGeq([(1, __7), (-1, __8)],-1);int(1..)])
 new variables:
   findAux __7: int(0..1)
   findAux __8: int(0..1)
@@ -466,9 +466,9 @@ Reify(and([SumLeq([1, __3], 2),SumGeq([1, __3], 2);int(1..)]), false)
 
 --
 
-(SafeMod(p#packed_1,2) >= 1) -> (and([FlatWeightedSumLeq([1, -1],[__7, __8],-1),FlatWeightedSumGeq([1, -1],[__7, __8],-1);int(1..)]))
+(SafeMod(p#packed_1,2) >= 1) -> (and([FlatWeightedSumLeq([(1, __7), (-1, __8)],-1),FlatWeightedSumGeq([(1, __7), (-1, __8)],-1);int(1..)]))
    ~~> flatten_imply ([("Minion", 4200)])
-(__9) -> (and([FlatWeightedSumLeq([1, -1],[__7, __8],-1),FlatWeightedSumGeq([1, -1],[__7, __8],-1);int(1..)]))
+(__9) -> (and([FlatWeightedSumLeq([(1, __7), (-1, __8)],-1),FlatWeightedSumGeq([(1, __7), (-1, __8)],-1);int(1..)]))
 new variables:
   findAux __9: bool
 new constraints:
@@ -476,9 +476,9 @@ new constraints:
 
 --
 
-(__9) -> (and([FlatWeightedSumLeq([1, -1],[__7, __8],-1),FlatWeightedSumGeq([1, -1],[__7, __8],-1);int(1..)]))
+(__9) -> (and([FlatWeightedSumLeq([(1, __7), (-1, __8)],-1),FlatWeightedSumGeq([(1, __7), (-1, __8)],-1);int(1..)]))
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(and([FlatWeightedSumLeq([1, -1],[__7, __8],-1),FlatWeightedSumGeq([1, -1],[__7, __8],-1);int(1..)]), __9)
+ReifyImply(and([FlatWeightedSumLeq([(1, __7), (-1, __8)],-1),FlatWeightedSumGeq([(1, __7), (-1, __8)],-1);int(1..)]), __9)
 
 --
 
@@ -1378,7 +1378,7 @@ and([SumLeq([1, __4], p#packed_2),SumLeq([1, __5], p#packed_2);int(1..)]),
 and([ReifyImply(and([or([SumLeq([1, __11], 1),SumLeq([1, __12], 1);int(1..)]),or([SumLeq([1, __11], 1),SumGeq([1, __12], 1);int(1..)]),or([SumGeq([1, __11], 1),SumLeq([1, __13], 1);int(1..)]),or([SumGeq([1, __11], 1),SumGeq([1, __13], 1);int(1..)]);int(1..)]), __17),ReifyImply(and([or([SumLeq([1, __14], 2),SumLeq([1, __15], 2);int(1..)]),or([SumLeq([1, __14], 2),SumGeq([1, __15], 2);int(1..)]),or([SumGeq([1, __14], 2),SumLeq([1, __16], 2);int(1..)]),or([SumGeq([1, __14], 2),SumGeq([1, __16], 2);int(1..)]);int(1..)]), __18);int(1..)]),
 and([SumLeq([__21, __22], p#packed_3#components_1),SumGeq([__21, __22], p#packed_3#components_1),SumLeq([__23, __24], p#packed_3#components_2),SumGeq([__23, __24], p#packed_3#components_2);int(1..)]),
 and([ReifyImply(and([Ineq(0, p#packed_3#components_1, 0),Ineq(p#packed_3#components_1, 2, 0);int(1..)]), __31),ReifyImply(and([Ineq(0, p#packed_3#components_2, 0),Ineq(p#packed_3#components_2, 2, 0);int(1..)]), __32);int(1..)]),
-and([SumLeq([1, __6], 1),SumGeq([1, __6], 1),ReifyImply(and([FlatWeightedSumLeq([1, -1],[__7, __8],-1),FlatWeightedSumGeq([1, -1],[__7, __8],-1);int(1..)]), __9);int(1..)]),
+and([SumLeq([1, __6], 1),SumGeq([1, __6], 1),ReifyImply(and([FlatWeightedSumLeq([(1, __7), (-1, __8)],-1),FlatWeightedSumGeq([(1, __7), (-1, __8)],-1);int(1..)]), __9);int(1..)]),
 DivEq(p#packed_1, 2, __0),
 ModEq(p#packed_1, 2, __1),
 DivEq(p#packed_1, 2, __2),

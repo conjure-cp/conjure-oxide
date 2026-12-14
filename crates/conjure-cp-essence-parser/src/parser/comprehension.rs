@@ -312,6 +312,7 @@ pub(super) fn substitute_lettings(
     })
 }
 
+/// Parse a matrix or function comprehension in its generator scope.
 pub fn parse_comprehension(
     ctx: &mut ParseContext,
     node: &Node,
@@ -369,7 +370,11 @@ pub fn parse_comprehension(
         }
 
         match child.kind() {
-            "arithmetic_expr" | "bool_expr" | "comparison_expr" | "atom" => {
+            "arithmetic_expr"
+            | "bool_expr"
+            | "comparison_expr"
+            | "atom"
+            | "function_literal_pair" => {
                 // Store the return expression node to parse later
                 return_expr_node = Some(child);
             }
@@ -427,13 +432,30 @@ pub fn parse_comprehension(
     let mut return_ctx = bindings.context(ctx);
     return_ctx.typechecking_context = saved_inner_ctx;
     return_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-    let Some(return_expr) = parse_expression(&mut return_ctx, return_expr_node)? else {
-        return Ok(None);
+    let is_function = return_expr_node.kind() == "function_literal_pair";
+    let return_expr = if is_function {
+        let Some(key) = field!(recover, return_ctx, return_expr_node, "key") else {
+            return Ok(None);
+        };
+        let Some(image) = field!(recover, return_ctx, return_expr_node, "value") else {
+            return Ok(None);
+        };
+        let Some(key) = parse_expression(&mut return_ctx, key)? else {
+            return Ok(None);
+        };
+        let Some(image) = parse_expression(&mut return_ctx, image)? else {
+            return Ok(None);
+        };
+        conjure_cp_core::ast::AbstractLiteral::Tuple(vec![key, image]).into()
+    } else {
+        let Some(value) = parse_expression(&mut return_ctx, return_expr_node)? else {
+            return Ok(None);
+        };
+        value
     };
-
-    // Build the comprehension with the return expression
-    let comprehension =
+    let mut comprehension =
         builder.with_return_value(substitute_lettings(return_expr, &bindings.lettings));
+    comprehension.is_function = is_function;
 
     Ok(Some(Expression::Comprehension(
         Metadata::new(),

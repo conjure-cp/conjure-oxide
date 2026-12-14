@@ -16,7 +16,6 @@ use conjure_cp::{
     bug,
     collections::{HashMap, HashMapExt},
     context::Context,
-    into_matrix_expr,
     representation::{ReprStore, util::try_up},
     rule_engine::{
         RuleSet,
@@ -268,7 +267,8 @@ fn expand_nested_comprehensions(expr: Expression) -> Result<Expression, SolverEr
         return Ok(expr);
     }
 
-    let expanded = into_matrix_expr!(expand_via_solver(comprehension.clone())?);
+    let expanded =
+        super::expanded_collection(&comprehension, expand_via_solver(comprehension.clone())?)?;
     let expanded = super::guard_extremum_presence(&comprehension, expanded);
     if matches!(expanded, Expression::Bubble(..)) {
         expand_nested_comprehensions(expanded)
