@@ -69,6 +69,43 @@ Want to see exactly what rules were applied? Check out the [Logging guide](comma
 
 If you are curious about more complex models, you can check out the models that we use to test Conjure Oxide, available in the `test-suite/tests/exhaustive` directory of the repository.
 
+## Counting occurrences
+
+Suppose we want exactly two threes and one five in a matrix of four integers.
+
+```essence
+find xs : matrix indexed by [int(1..4)] of int(1..6)
+such that globalCardinality(xs, function(3 --> 2, 5 --> 1))
+```
+
+The remaining entry can be 1, 2, 4 or 6. The function gives a non-negative count
+for each value we want to constrain. Use `atLeast` or `atMost` with the same
+arguments for lower or upper bounds. List each key once.
+
+The counts themselves can be decision variables. In a magic sequence, the entry
+at position `i` tells us how often `i` occurs in the sequence.
+
+```essence
+letting n be 7
+find x : matrix indexed by [int(0..n-1)] of int(0..n-1)
+such that globalCardinality(x, function(i --> x[i] | i : int(0..n-1)))
+```
+
+### Updating older models
+
+| Old spelling | Write instead |
+| --- | --- |
+| `gcc(xs, [3,5], [2,1])` or `gccweak(xs, [3,5], [2,1])` | `globalCardinality(xs, function(3 --> 2, 5 --> 1))` |
+| `atleast(xs, [2,1], [3,5])` | `atLeast(xs, function(3 --> 2, 5 --> 1))` |
+| `atmost(xs, [2,1], [3,5])` | `atMost(xs, function(3 --> 2, 5 --> 1))` |
+| `allDiff(xs)` | `allDifferent(xs)` |
+| `allDiffExcept(xs, 0)` | `allDifferentExcept(xs, 0)` |
+| `negative_table(xs, rows)` | `negativeTable(xs, rows)` |
+| `catchUndef(e, d)` | `catchUndefined(e, d)` |
+| `xs <lex ys` or `xs <=lex ys` | `xs < ys` or `xs <= ys` |
+
+Matrix comparisons use lexicographic order. The same change applies to `>` and `>=`.
+
 ## Enums and matrices in simplified JSON
 
 Suppose we have the following model in `costs.essence`.
