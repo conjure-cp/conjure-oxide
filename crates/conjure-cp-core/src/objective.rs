@@ -1,6 +1,9 @@
 //! Normalisation of optimisation objectives before rewriting.
 
+use crate::ast::comprehension::{ComprehensionQualifier, scope::detach_comprehension_scopes};
+use crate::ast::serde::HasId;
 use crate::ast::{Atom, Expression, Metadata, Model, Moo, Reference, ResolvedReference};
+use crate::collections::HashSet;
 use crate::rule_engine::RewriteError;
 use uniplate::Uniplate;
 
@@ -54,40 +57,67 @@ pub fn introduce_objective_auxiliary(mut model: Model) -> Result<Model, RewriteE
     Ok(model)
 }
 
-/// Expand aliases so each Pareto component only refers to the underlying decisions.
+/// Expand outer aliases while retaining each comprehension's local bindings.
 pub fn expand_value_lettings(expr: &Expression) -> Expression {
-    rewrite_references(expr, false)
-}
-
-/// Evaluate the same component at a previous solution, including in comprehensions.
-pub fn lift_to_previous_solution(expr: &Expression) -> Expression {
-    rewrite_references(expr, true)
-}
-
-/// Expand aliases before lifting decision references to the previous solution.
-fn rewrite_references(expr: &Expression, to_previous_solution: bool) -> Expression {
-    let mut lifted = expr.clone();
-
-    loop {
-        let next = lifted.rewrite(&|subexpr| match subexpr {
-            Expression::Atomic(_, Atom::Reference(ref reference)) => match reference.resolve() {
-                Ok(ResolvedReference::Decision(target)) if to_previous_solution => {
-                    Some(Expression::FromSolution(
-                        Metadata::new(),
-                        Moo::new(Atom::Reference(target.into_owned())),
-                    ))
+    let component = detach_comprehension_scopes(expr.clone());
+    let mut locals = HashSet::default();
+    for node in component.universe() {
+        if let Expression::Comprehension(_, comp) = node {
+            for qualifier in &comp.qualifiers {
+                if let ComprehensionQualifier::Letting { ptr } = qualifier {
+                    locals.insert(ptr.id());
                 }
-                Ok(resolved) => Some(resolved.into_expression()),
-                Err(_) => None,
-            },
-            _ => Some(subexpr),
-        });
-
-        if next == lifted {
-            return lifted;
+            }
         }
+    }
 
-        lifted = next;
+    component.transform(&|node| {
+        if let Expression::Atomic(_, Atom::Reference(ref r)) = node
+            && !locals.contains(&r.ptr().id())
+            && let Ok(target) = r.resolve()
+        {
+            return match target {
+                ResolvedReference::Value(_) => expand_value_lettings(&target.into_expression()),
+                _ => target.into_expression(),
+            };
+        }
+        node
+    })
+}
+
+/// Lift the decisions of an expanded component in a separate comprehension scope.
+pub fn lift_to_previous_solution(expr: &Expression) -> Expression {
+    detach_comprehension_scopes(expr.clone()).transform(&|node| match node {
+        Expression::Atomic(_, Atom::Reference(r)) if r.ptr().as_find().is_some() => {
+            Expression::FromSolution(Metadata::new(), Moo::new(Atom::Reference(r)))
+        }
+        node => node,
+    })
+}
+
+/// Return the current form of a component and whether it refers to a previous solution.
+/// Leave constants and mixed expressions such as `fromSolution(x)+y` alone.
+fn dominance_component(operand: &Expression) -> Option<(Expression, bool)> {
+    use Expression as E;
+    let mut current = false;
+    let mut previous = false;
+    for node in operand.universe() {
+        match node {
+            E::Atomic(_, Atom::Reference(r)) if r.ptr().as_find().is_some() => current = true,
+            E::FromSolution(..) => previous = true,
+            _ => {}
+        }
+    }
+    match (current, previous) {
+        (true, false) => Some((operand.clone(), false)),
+        (false, true) => {
+            let expr = detach_comprehension_scopes(operand.clone()).transform(&|node| match node {
+                E::FromSolution(_, atom) => E::Atomic(Metadata::new(), Moo::unwrap_or_clone(atom)),
+                node => node,
+            });
+            Some((expr, true))
+        }
+        _ => None,
     }
 }
 
@@ -100,7 +130,8 @@ pub(crate) fn lower_dominance_components(model: &mut Model) {
     let Some(dominance) = model.dominance.take() else {
         return;
     };
-    let mut components: Vec<(E, E, Reference)> = Vec::new();
+    let mut components: Vec<(E, Reference)> = Vec::new();
+    let mut replacements: Vec<(E, E)> = Vec::new();
     let mut pending = vec![&dominance];
     while let Some(comparison) = pending.pop() {
         let (E::Leq(_, a, b) | E::Geq(_, a, b) | E::Lt(_, a, b) | E::Gt(_, a, b)) = comparison
@@ -116,48 +147,51 @@ pub(crate) fn lower_dominance_components(model: &mut Model) {
             if matches!(operand, E::Atomic(..) | E::FromSolution(..)) {
                 continue;
             }
-            let current = operand.transform(&|node| match node {
-                E::FromSolution(_, atom) => E::Atomic(Metadata::new(), Moo::unwrap_or_clone(atom)),
-                node => node,
-            });
-            if components.iter().any(|(value, _, _)| *value == current) {
+            if replacements.iter().any(|(source, _)| source == operand) {
                 continue;
             }
-            let previous = lift_to_previous_solution(&current);
-            // Keep mixed expressions such as fromSolution(x)+y intact.
-            if current == previous || (*operand != current && *operand != previous) {
-                continue;
-            }
-            // Never assert a partial component as an unconditional equality.
-            // For a default, a total fallback suffices.
-            let required = current.transform(&|node| match node {
-                E::CatchUndefined(_, _, fallback) => Moo::unwrap_or_clone(fallback),
-                node => node,
-            });
-            if !required.is_safe_resolving_lettings() {
-                continue;
-            }
-            let Some(domain) = current.domain_of().filter(|d| d.is_int()) else {
+            let Some((current, previous)) = dominance_component(operand) else {
                 continue;
             };
-            let aux = Reference::new(model.symbols_mut().gen_find_auxiliary(&domain));
-            model.add_constraint(E::AuxDeclaration(
-                Metadata::new(),
-                aux.clone(),
-                Moo::new(current.clone()),
-            ));
-            components.push((current, previous, aux));
+            let aux = if let Some((_, aux)) = components.iter().find(|(value, _)| *value == current)
+            {
+                aux.clone()
+            } else {
+                // Never assert a partial component as an unconditional equality.
+                // For a default, a total fallback suffices.
+                let required =
+                    detach_comprehension_scopes(current.clone()).transform(&|node| match node {
+                        E::CatchUndefined(_, _, fallback) => Moo::unwrap_or_clone(fallback),
+                        node => node,
+                    });
+                if !required.is_safe_resolving_lettings() {
+                    continue;
+                }
+                let Some(domain) = current.domain_of().filter(|d| d.is_int()) else {
+                    continue;
+                };
+                let aux = Reference::new(model.symbols_mut().gen_find_auxiliary(&domain));
+                model.add_constraint(E::AuxDeclaration(
+                    Metadata::new(),
+                    aux.clone(),
+                    Moo::new(current.clone()),
+                ));
+                components.push((current, aux.clone()));
+                aux
+            };
+            let replacement = if previous {
+                E::FromSolution(Metadata::new(), Moo::new(Atom::Reference(aux)))
+            } else {
+                E::from(aux)
+            };
+            replacements.push((operand.clone(), replacement));
         }
     }
     model.dominance = Some(dominance.transform(&|node| {
-        for (current, previous, aux) in &components {
-            if *current == node {
-                return E::from(aux.clone());
-            }
-            if *previous == node {
-                return E::FromSolution(Metadata::new(), Moo::new(Atom::Reference(aux.clone())));
-            }
-        }
-        node
+        replacements
+            .iter()
+            .find(|(source, _)| *source == node)
+            .map(|(_, replacement)| replacement.clone())
+            .unwrap_or(node)
     }));
 }
