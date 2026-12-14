@@ -784,11 +784,30 @@ pub(super) fn distinct_literal_count<'a>(items: impl IntoIterator<Item = &'a Lit
         .len()
 }
 
-impl HasDomain for AbstractLiteral<Literal> {
-    fn domain_of(&self) -> DomainPtr {
-        let domain = Domain::from_literal_vec(&[Literal::AbstractLiteral(self.clone())])
-            .expect("abstract literals should be correctly typed");
+impl Literal {
+    /// A constant may be well typed without having a single representable
+    /// domain, e.g. a set of matrices with different index labels.
+    pub fn try_domain_of(&self) -> Option<DomainPtr> {
         match self {
+            Self::AbstractLiteral(value) => value.try_domain_of(),
+            _ => Some(self.domain_of()),
+        }
+    }
+}
+
+impl HasDomain for AbstractLiteral<Literal> {
+    /// Use when the literal has a known common domain.
+    fn domain_of(&self) -> DomainPtr {
+        self.try_domain_of()
+            .expect("literal should have a common domain")
+    }
+}
+
+impl AbstractLiteral<Literal> {
+    /// Infer a common domain where possible, retaining exact cardinalities.
+    fn try_domain_of(&self) -> Option<DomainPtr> {
+        let domain = Domain::from_literal_vec(&[Literal::AbstractLiteral(self.clone())]).ok()?;
+        Some(match self {
             AbstractLiteral::Set(items) => {
                 let (_, inner) = domain.as_set().expect("set literal domain");
                 let n =
@@ -806,38 +825,16 @@ impl HasDomain for AbstractLiteral<Literal> {
                 Domain::mset(MSetAttr::new(Range::Single(n), occurrence), inner)
             }
             _ => domain,
-        }
+        })
     }
 }
 
 /// Infer the alternatives seen across a literal. Each variant expression
 /// describes just its active alternative, e.g. {a = 1} or {b = true}.
 fn common_literal_type<'a>(items: impl Iterator<Item = &'a Expression>) -> ReturnType {
-    let mut types = items.map(Typeable::return_type);
-    let first = types.next().unwrap_or(ReturnType::Unknown);
-    types
-        .try_fold(first, |a, b| {
-            if a == b || b == ReturnType::Unknown {
-                return Some(a);
-            }
-            if a == ReturnType::Unknown {
-                return Some(b);
-            }
-            if let (ReturnType::Variant(mut left), ReturnType::Variant(right)) = (a, b) {
-                for field in right {
-                    if let Some(other) = left.iter().find(|f| f.name == field.name) {
-                        if other.value != field.value {
-                            return None;
-                        }
-                    } else {
-                        left.push(field);
-                    }
-                }
-                Some(ReturnType::Variant(left))
-            } else {
-                None
-            }
-        })
+    items
+        .map(Typeable::return_type)
+        .try_fold(ReturnType::Unknown, ReturnType::merge_literal_type)
         .unwrap_or(ReturnType::Unknown)
 }
 

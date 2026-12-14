@@ -149,7 +149,7 @@ pub fn instantiate_model_with(
     Ok(problem_model)
 }
 
-/// Check literal and generated mappings and cycles once any givens are known.
+/// Check collection literals and comprehensions once any givens are known.
 fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
     use crate::ast::{
         AbstractLiteral, Expression,
@@ -169,6 +169,9 @@ fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
                     ) =>
                 {
                     checked_comprehension(comp).map(|_| ())
+                }
+                Expression::AbstractLiteral(_, AbstractLiteral::Matrix(entries, axis)) => {
+                    crate::ast::matrix::validate_literal_length(axis, entries.len())
                 }
                 Expression::AbstractLiteral(_, AbstractLiteral::Function(entries)) => {
                     validate_function_literal(entries)

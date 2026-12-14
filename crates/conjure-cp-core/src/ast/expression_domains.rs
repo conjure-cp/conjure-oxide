@@ -83,6 +83,49 @@ pub(super) fn bounded_i32_domain_for_matrix_literal_monotonic(
     }
 }
 
+/// Bound a sum or product over a decision matrix before its representation
+/// has been chosen. Combine intervals in pairs to avoid visiting each cell.
+pub(super) fn decision_matrix_aggregate_domain(
+    e: &Expression,
+    identity: i32,
+    op: fn(i32, i32) -> Option<i32>,
+) -> Option<DomainPtr> {
+    let Expression::Atomic(_, Atom::Reference(reference)) = e else {
+        return None;
+    };
+    let super::ResolvedReference::Decision(matrix) = reference.resolve().ok()? else {
+        return None;
+    };
+    let (element, axes) = matrix.domain_of().as_matrix()?;
+    let [axis] = axes.as_slice() else {
+        return None;
+    };
+    let mut count = axis.resolve().ok()?.length().ok()?;
+    if count == 0 {
+        return Some(Domain::int(vec![Range::Single(identity)]));
+    }
+    let domain = element.resolve().ok()?;
+    let GroundDomain::Int(ranges, _) = domain.as_ref() else {
+        return None;
+    };
+    let combine = |(a, b), (c, d)| {
+        let corners = [op(a, c)?, op(a, d)?, op(b, c)?, op(b, d)?];
+        Some((*corners.iter().min()?, *corners.iter().max()?))
+    };
+    let mut bounds = (identity, identity);
+    let mut block = range_vec_bounds_i32(ranges)?;
+    while count > 0 {
+        if count % 2 == 1 {
+            bounds = combine(bounds, block)?;
+        }
+        count /= 2;
+        if count > 0 {
+            block = combine(block, block)?;
+        }
+    }
+    Some(Domain::int(vec![Range::Bounded(bounds.0, bounds.1)]))
+}
+
 pub(super) fn matrix_element_domain(e: &Expression) -> Option<DomainPtr> {
     let (elem_domain, _) = e.domain_of()?.as_matrix()?;
     elem_domain.as_ref().as_int()?;

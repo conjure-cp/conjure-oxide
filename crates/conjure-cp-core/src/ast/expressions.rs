@@ -40,8 +40,8 @@ use super::domains::HasDomain as _;
 use super::eval::eval_constant;
 use super::expression_domains::{
     absolute_integer_domain, binary_integer_domain,
-    bounded_i32_domain_for_matrix_literal_monotonic, division_domain,
-    empty_matrix_integer_element_domain, factorial_domain, get_function_codomain,
+    bounded_i32_domain_for_matrix_literal_monotonic, decision_matrix_aggregate_domain,
+    division_domain, empty_matrix_integer_element_domain, factorial_domain, get_function_codomain,
     matrix_element_domain, modulo_domain, mset_union_result_domain, power_integer_domain,
     sum_domain_of_child,
 };
@@ -941,17 +941,20 @@ impl Expression {
             }
             Expression::InDomain(_, _, _) => Some(Domain::bool()),
             Expression::Atomic(_, Atom::Reference(reference)) => reference.try_domain_of(),
-            Expression::Atomic(_, Atom::Literal(literal)) => Some(literal.domain_of()),
+            Expression::Atomic(_, Atom::Literal(literal)) => literal.try_domain_of(),
             Expression::TypeAnnotation(_, expr, _) => expr.domain_of(),
             Expression::DomainAnnotation(_, _, domain) => Some(domain.clone()),
-            Expression::Sum(_, e) => sum_domain_of_child(e).or_else(|| {
-                // Fall back when corner products of bounds overflow i32.
-                bounded_i32_domain_for_matrix_literal_monotonic(e, i32::checked_add)
-            }),
+            Expression::Sum(_, e) => sum_domain_of_child(e)
+                .or_else(|| {
+                    // Fall back when corner products of bounds overflow i32.
+                    bounded_i32_domain_for_matrix_literal_monotonic(e, i32::checked_add)
+                })
+                .or_else(|| decision_matrix_aggregate_domain(e, 0, i32::checked_add)),
             Expression::Product(_, e) => {
                 // Grocery-style products (e.g. four int(0..711) factors) overflow i32;
                 // return None so callers can omit a precise product domain rather than panic.
                 bounded_i32_domain_for_matrix_literal_monotonic(e, i32::checked_mul)
+                    .or_else(|| decision_matrix_aggregate_domain(e, 1, i32::checked_mul))
             }
             Expression::Min(_, e) => {
                 if empty_matrix_integer_element_domain(e).is_some() {
@@ -1558,26 +1561,30 @@ impl Expression {
     /// Unsafe expressions are (typically) prefixed with Unsafe in our AST, and can be made
     /// safe through the use of bubble rules.
     pub fn is_safe(&self) -> bool {
-        // TODO: memoise in Metadata
-        !self.any_expression(|expr| {
-            matches!(
-                expr,
-                Expression::UnsafeDiv(_, _, _)
-                    | Expression::UnsafeMod(_, _, _)
-                    | Expression::UnsafePow(_, _, _)
-                    | Expression::UnsafeIndex(_, _, _)
-                    | Expression::Bubble(_, _, _)
-                    | Expression::UnsafeSlice(_, _, _)
-                    | Expression::Pred(_, _)
-                    | Expression::Succ(_, _)
-            ) || matches!(expr, Expression::RecordField(_, subject, _)
+        !self.any_expression(Self::is_partial_operation)
+    }
+
+    /// Whether this operation can be undefined even with defined operands.
+    /// Callers walking the tree can check each node once.
+    pub fn is_partial_operation(&self) -> bool {
+        let expr = self;
+        matches!(
+            expr,
+            Expression::UnsafeDiv(_, _, _)
+                | Expression::UnsafeMod(_, _, _)
+                | Expression::UnsafePow(_, _, _)
+                | Expression::UnsafeIndex(_, _, _)
+                | Expression::Bubble(_, _, _)
+                | Expression::UnsafeSlice(_, _, _)
+                | Expression::Pred(_, _)
+                | Expression::Succ(_, _)
+        ) || matches!(expr, Expression::RecordField(_, subject, _)
                 if matches!(subject.try_return_type(), Some(ReturnType::Variant(_))))
-                || matches!(expr, Expression::Min(_, elements) | Expression::Max(_, elements)
+            || matches!(expr, Expression::Min(_, elements) | Expression::Max(_, elements)
                 if elements.list_len().is_none_or(|length| length == 0))
-                || matches!(expr, Expression::Image(_, subject, argument)
+            || matches!(expr, Expression::Image(_, subject, argument)
                     if image_can_be_undefined(subject, argument))
-                || expr.has_collection_literal_guard()
-        })
+            || self.has_collection_literal_guard()
     }
 
     /// Check syntactic safety through value lettings, including chains of aliases.
@@ -1888,7 +1895,8 @@ impl Expression {
     /// [`Typeable::return_type`], where the type can be worked out.
     ///
     /// A reference can have a known type before its domain has been inferred.
-    /// For compound expressions, defer inference if any reference has no domain yet.
+    /// A compound expression can use that type too. For example, an empty
+    /// permutation has no inferred base, but its composition is a permutation.
     pub fn try_return_type(&self) -> Option<ReturnType> {
         if matches!(self, Expression::Atomic(_, Atom::Reference(_))) {
             let ty = self.return_type();
@@ -1897,7 +1905,7 @@ impl Expression {
 
         let has_untyped_reference = self.any_expression(|expr| {
             matches!(expr, Expression::Atomic(_, Atom::Reference(reference))
-                if reference.domain().is_none())
+                if reference.domain().is_none() && expr.return_type() == ReturnType::Unknown)
         });
 
         (!has_untyped_reference).then(|| self.return_type())
