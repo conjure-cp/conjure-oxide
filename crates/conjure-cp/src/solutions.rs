@@ -383,16 +383,6 @@ pub fn get_solutions_with_timings(
                 }
             }
         }
-
-        // Remove auxiliary variables since we've found the value of the
-        // variable they represent
-        *sol = sol
-            .clone()
-            .into_iter()
-            .filter(|(name, _)| {
-                !matches!(name, Name::Represented(_)) && !matches!(name, Name::Machine(_))
-            })
-            .collect();
     }
 
     if let Some(dominance_expression) = dominance_expression.as_ref() {
@@ -410,6 +400,11 @@ pub fn get_solutions_with_timings(
         *sols = pruned;
     }
 
+    // Dominance can compare auxiliary objective values. Discard them only
+    // after pruning, once all comparisons have used the solver's values.
+    for sol in sols.iter_mut() {
+        sol.retain(|name, _| !matches!(name, Name::Represented(_) | Name::Machine(_)));
+    }
     let solutions = sols.clone();
     Ok((
         solutions,

@@ -992,6 +992,28 @@ impl DeferredAncestorRuleWork {
             current = rewrite_surface.arena.parent(current_id);
         }
 
+        // A pure rewrite in a sibling may still be waiting for the batch.
+        // Rebuilding the common parent from that stale sibling and taking
+        // the parent out of the batch would lose the earlier rewrite.
+        if self.nodes.len() > path.len() + 1
+            && let Some(&top) = path.last()
+        {
+            let arena = &rewrite_surface.arena;
+            let mut pending = vec![top];
+            path.clear();
+            while let Some(id) = pending.pop() {
+                path.push(id);
+                pending.extend(
+                    arena
+                        .children(id)
+                        .iter()
+                        .copied()
+                        .filter(|child| self.nodes.contains(&(surface, *child))),
+                );
+            }
+            path.reverse();
+        }
+
         for ancestor in path {
             self.nodes.remove(&(surface, ancestor));
             let Some(rewrite_surface) = surfaces.get_mut(surface) else {
@@ -1919,6 +1941,7 @@ pub fn rewrite_model<'a>(
     tighten_domains_from_constraints(&mut model);
     if rule_sets.iter().any(|rules| rules.name == "Minion") {
         lower_branching(&mut model)?;
+        crate::objective::lower_dominance_components(&mut model);
     }
     let mut rewriter_stats = RewriterStats::new();
     rewriter_stats.is_optimisation_enabled = Some(!config.is_baseline());
@@ -2060,21 +2083,43 @@ fn rewrite_to_fixpoint<'rules, O: RuleAttemptObserver>(
     }
 }
 
-// Tries to rewrite the model until a full scan finds no applicable rules.
-//
-// Returns None if no change was made.
+/// Give value lettings the same bottom-up evaluation as constraints before the
+/// baseline rule scan. The worklist does this when it builds its rewrite surfaces.
+fn normalise_baseline_lettings(model: &mut Model, dirty_trace: &mut DirtyTrace) {
+    let mut changes = Vec::new();
+    for (name, decl) in model.symbols().iter_local() {
+        let Some(value) = decl.as_value_letting() else {
+            continue;
+        };
+        let mut arena = ExpressionArena::from_root(value.clone());
+        let root = arena.root();
+        if normalise_evaluators_subtree_bottom_up(&mut arena, root, dirty_trace) {
+            changes.push((name.clone(), arena.into_synced_root_expression()));
+        }
+    }
+    if !changes.is_empty() {
+        for (name, value) in changes {
+            write_value_letting_expression_to_model_without_refresh(model, &name, value);
+        }
+        model.symbols_mut().refresh_local_binding_hashes();
+    }
+}
+
+/// Run one rewrite pass, returning `None` if no rule applied.
 fn try_rewrite_model<'ctx, 'rules, O: RuleAttemptObserver>(
     submodel: &mut Model,
     ctx: &mut RewritePassContext<'ctx, 'rules, O>,
 ) -> Option<()> {
     ctx.dirty_trace.passes += 1;
-    if !ctx.config.worklist
-        && try_rewrite_value_letting_once(submodel, ctx.rules_grouped, ctx.attempt_observer)
+    if !ctx.config.worklist {
+        normalise_baseline_lettings(submodel, ctx.dirty_trace);
+        if try_rewrite_value_letting_once(submodel, ctx.rules_grouped, ctx.attempt_observer)
             .is_some()
-    {
-        ctx.dirty_trace.value_letting_rewrites += 1;
-        increment_counter(&mut ctx.stats.rewriter_value_letting_rewrites);
-        return Some(());
+        {
+            ctx.dirty_trace.value_letting_rewrites += 1;
+            increment_counter(&mut ctx.stats.rewriter_value_letting_rewrites);
+            return Some(());
+        }
     }
 
     let mut did_rewrite = false;
