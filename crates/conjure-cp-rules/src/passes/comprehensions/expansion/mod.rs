@@ -103,7 +103,7 @@ fn has_dependent_generators_and_nested_return(comprehension: &Comprehension) -> 
             }
             ComprehensionQualifier::Generator { .. }
             | ComprehensionQualifier::ExpressionGenerator { .. } => return false,
-            ComprehensionQualifier::Condition(_) => {}
+            ComprehensionQualifier::Letting { .. } | ComprehensionQualifier::Condition(_) => {}
         }
     }
 

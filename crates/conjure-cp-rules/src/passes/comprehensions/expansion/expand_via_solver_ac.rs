@@ -22,7 +22,7 @@ use tracing::debug;
 use uniplate::{Biplate, zipper::Zipper};
 
 use super::via_solver_common::{
-    comprehension_has_empty_generator, detach_symbols, instantiate_return_expressions_from_values,
+    comprehension_has_empty_generator, generator_model, instantiate_return_expressions_from_values,
     retain_quantified_solution_values, rewrite_model_with_configured_rewriter, simplify_expression,
     split_symbolic_guards, temporarily_materialise_quantified_vars_as_finds, with_temporary_model,
 };
@@ -133,8 +133,7 @@ fn prepare_ac_generator_model(
     comprehension: &Comprehension,
     ac_operator: ACOperatorKind,
 ) -> (Model, bool) {
-    let mut generator_model = comprehension.to_generator_model();
-    detach_symbols(&mut generator_model);
+    let mut generator_model = generator_model(comprehension);
 
     // A single undefined summand or factor makes the whole aggregate undefined.
     if matches!(ac_operator, ACOperatorKind::Sum | ACOperatorKind::Product)

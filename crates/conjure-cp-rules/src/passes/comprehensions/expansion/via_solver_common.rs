@@ -7,7 +7,7 @@ use crate::types::matrix::try_lower_const_unsafe_index_matrix_components;
 use conjure_cp::{
     ast::{
         Atom, DecisionVariable, DeclarationKind, DeclarationPtr, Expression, GroundDomain, Literal,
-        Metadata, Model, Name, Range, Reference, SymbolTable, SymbolTablePtr,
+        Metadata, Model, Moo, Name, Range, Reference, SymbolTable, SymbolTablePtr,
         ac_operators::ACOperatorKind,
         comprehension::{Comprehension, ComprehensionQualifier},
         eval_constant, run_partial_evaluator,
@@ -52,17 +52,21 @@ pub(super) fn with_temporary_model(model: Model, search_order: Option<Vec<Name>>
     model
 }
 
-/// Gives `model` a symbol table of its own, so the declarations a temporary model's rewrite
-/// introduces stay inside that model.
-///
-/// A generator model shares the comprehension's own symbol table, and both building and rewriting
-/// it add declarations -- auxiliaries from flattening, dummy variables standing in for non-local
-/// fragments. Left in the comprehension's scope they reappear in the *next* model built from that
-/// scope, as finds with nothing constraining them (and sometimes with domains that only made sense
-/// in the model they came from).
-pub(super) fn detach_symbols(model: &mut Model) {
+/// Keep solver auxiliaries out of the caller's scope. If local values are present,
+/// copy their declarations too. Otherwise rewriting a bound or guard in the
+/// temporary model can change the value used to construct subsequent elements.
+pub(super) fn generator_model(comprehension: &Comprehension) -> Model {
+    if comprehension.has_local_lettings() {
+        let expr = Expression::Comprehension(Metadata::new(), Moo::new(comprehension.clone()));
+        let Expression::Comprehension(_, detached) = detach_comprehension_scopes(expr) else {
+            unreachable!()
+        };
+        return detached.to_generator_model();
+    }
+    let mut model = comprehension.to_generator_model();
     let detached = model.symbols_ptr_unchecked_mut().detach();
     *model.symbols_ptr_unchecked_mut() = detached;
+    model
 }
 
 /// Rewrites a temporary model using the currently configured rewriter and Minion-oriented rule
@@ -195,12 +199,12 @@ pub(super) fn instantiate_return_expressions_from_values(
         let _temp_value_bindings =
             temporarily_bind_quantified_vars_to_values(&child_symtab, &binding_targets, &value);
 
-        let Some(guards) = instantiate_symbolic_guards(symbolic_guards)? else {
+        let Some(guards) = instantiate_symbolic_guards(&child_symtab, symbolic_guards)? else {
             // A guard is false under this assignment: the element is skipped entirely.
             continue;
         };
 
-        return_expression = concretise_resolved_reference_atoms(return_expression);
+        return_expression = instantiate_expression(return_expression, &child_symtab);
         return_expression = expand_nested_comprehensions(return_expression)?;
         let Some(mut return_expression) = strip_guarded_safe_index_conditions(return_expression)
         else {
@@ -282,12 +286,13 @@ fn expand_nested_comprehensions(expr: Expression) -> Result<Expression, SolverEr
 /// Returns `Ok(None)` when a guard is false (the element is skipped), otherwise the guards that
 /// are still symbolic and so have to be attached to the element.
 fn instantiate_symbolic_guards(
+    symbols: &SymbolTable,
     symbolic_guards: &[Expression],
 ) -> Result<Option<Vec<Expression>>, SolverError> {
     let mut remaining = vec![];
 
     for guard in symbolic_guards {
-        let guard = simplify_expression(concretise_resolved_reference_atoms(guard.clone()));
+        let guard = simplify_expression(instantiate_expression(guard.clone(), symbols));
         match eval_constant(&guard) {
             Some(Literal::Bool(true)) => {}
             Some(Literal::Bool(false)) => return Ok(None),
@@ -473,7 +478,9 @@ pub(super) fn detach_comprehension_scopes(expr: Expression) -> Expression {
         for (_, original) in comprehension.symbols().iter_local() {
             if let Entry::Vacant(entry) = declarations.entry(original.id()) {
                 entry.insert(original.clone().detach());
-                if let DeclarationKind::QuantifiedExpr(source) = &*original.kind() {
+                if let DeclarationKind::QuantifiedExpr(source)
+                | DeclarationKind::ValueLetting(source, _) = &*original.kind()
+                {
                     pending.extend(Biplate::<Comprehension>::children_bi(source));
                 }
                 original_declarations.push(original.clone());
@@ -503,6 +510,10 @@ pub(super) fn detach_comprehension_scopes(expr: Expression) -> Expression {
                     q.generator().cloned().map(rebind),
                 ))
             }
+            DeclarationKind::ValueLetting(value, domain) => DeclarationKind::ValueLetting(
+                rebind_comprehension_references(value, &tables, &declarations),
+                domain,
+            ),
             DeclarationKind::QuantifiedExpr(source) => DeclarationKind::QuantifiedExpr(
                 rebind_comprehension_references(source, &tables, &declarations),
             ),
@@ -553,6 +564,9 @@ fn rebind_comprehension_references(
                 ComprehensionQualifier::ExpressionGenerator { ptr } => {
                     ComprehensionQualifier::ExpressionGenerator { ptr: rebind(ptr) }
                 }
+                ComprehensionQualifier::Letting { ptr } => {
+                    ComprehensionQualifier::Letting { ptr: rebind(ptr) }
+                }
                 ComprehensionQualifier::Condition(condition) => ComprehensionQualifier::Condition(
                     rebind_comprehension_references(condition, tables, declarations),
                 ),
@@ -563,12 +577,35 @@ fn rebind_comprehension_references(
     expr.descend_bi(&rebind)
 }
 
-pub(super) fn concretise_resolved_reference_atoms(expr: Expression) -> Expression {
-    detach_comprehension_scopes(expr).transform_bi(&|atom: Atom| match atom {
-        Atom::Reference(reference) => reference
-            .resolve_constant()
-            .map_or_else(|| Atom::Reference(reference), Atom::Literal),
-        other => other,
+/// Capture only the bindings used by this element while its generators are bound.
+/// A symbolic local value can still depend on decisions in the enclosing model.
+pub(super) fn instantiate_expression(expr: Expression, symbols: &SymbolTable) -> Expression {
+    let expr = detach_comprehension_scopes(expr);
+    if !symbols
+        .iter_local()
+        .any(|(_, decl)| matches!(&*decl.kind(), DeclarationKind::ValueLetting(..)))
+    {
+        return expr.transform_bi(&|atom: Atom| match atom {
+            Atom::Reference(reference) => reference
+                .resolve_constant()
+                .map_or_else(|| Atom::Reference(reference), Atom::Literal),
+            other => other,
+        });
+    }
+    expr.transform(&|expr| {
+        let Expression::Atomic(_, Atom::Reference(reference)) = &expr else {
+            return expr;
+        };
+        if let Some(value) = reference.resolve_constant() {
+            return Expression::from(value);
+        }
+        if let Some(local) = symbols.lookup_local(&reference.name())
+            && local.id() == reference.id()
+            && let Some(value) = local.as_value_letting()
+        {
+            return instantiate_expression(value.clone(), symbols);
+        }
+        expr
     })
 }
 
@@ -584,7 +621,9 @@ pub(super) fn lift_machine_references_into_parent_scope(
     for (name, decl) in child_symtab.iter_local() {
         if matches!(
             &decl.kind() as &DeclarationKind,
-            DeclarationKind::Quantified(_) | DeclarationKind::TemporaryValueLetting(_)
+            DeclarationKind::Quantified(_)
+                | DeclarationKind::TemporaryValueLetting(_)
+                | DeclarationKind::ValueLetting(..)
         ) {
             continue;
         }

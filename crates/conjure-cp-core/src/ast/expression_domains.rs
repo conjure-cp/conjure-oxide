@@ -431,6 +431,7 @@ fn sum_domain_for_comprehension(expr: &Expression) -> Option<DomainPtr> {
                     u64::try_from(bounds.high?).ok()?,
                 )
             }
+            ComprehensionQualifier::Letting { .. } => (1, 1),
             ComprehensionQualifier::Condition(_) => (0, 1),
         };
         min_count = min_count.saturating_mul(low);

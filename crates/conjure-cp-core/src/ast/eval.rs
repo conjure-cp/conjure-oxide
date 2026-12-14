@@ -1657,6 +1657,7 @@ pub(crate) fn checked_comprehension(comprehension: &Comprehension) -> anyhow::Re
     Ok(Some(Lit::AbstractLiteral(collection)))
 }
 
+/// Visit qualifiers in order with the current generator values in scope.
 fn eval_comprehension_qualifiers(
     comprehension: &Comprehension,
     qualifier_index: usize,
@@ -1692,6 +1693,10 @@ fn eval_comprehension_qualifiers(
                     eval_comprehension_qualifiers(comprehension, qualifier_index + 1, values)
                 })?;
             }
+        }
+        // References evaluate the local declaration lazily under the current bindings.
+        ComprehensionQualifier::Letting { .. } => {
+            eval_comprehension_qualifiers(comprehension, qualifier_index + 1, values)?
         }
         ComprehensionQualifier::Condition(condition) => match eval_constant(condition)? {
             Lit::Bool(true) => {

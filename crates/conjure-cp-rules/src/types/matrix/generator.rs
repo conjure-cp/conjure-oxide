@@ -30,7 +30,7 @@ fn lower_matrix_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicatio
     // A dependent domain still needs substitution inside the declaration itself.
     for qualifier in &comprehension.qualifiers[index + 1..] {
         match qualifier {
-            ComprehensionQualifier::Condition(_) => {}
+            ComprehensionQualifier::Letting { .. } | ComprehensionQualifier::Condition(_) => {}
             ComprehensionQualifier::Generator { ptr }
                 if ptr.domain().is_some_and(|d| d.as_ground().is_some()) => {}
             _ => return Err(RuleNotApplicable),

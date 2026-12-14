@@ -8,7 +8,7 @@ use conjure_cp::{
 };
 
 use super::via_solver_common::{
-    comprehension_has_empty_generator, detach_symbols, instantiate_return_expressions_from_values,
+    comprehension_has_empty_generator, generator_model, instantiate_return_expressions_from_values,
     retain_quantified_solution_values, rewrite_model_with_configured_rewriter,
     split_symbolic_guards, temporarily_materialise_quantified_vars_as_finds, with_temporary_model,
 };
@@ -32,15 +32,7 @@ pub fn expand_via_solver(comprehension: Comprehension) -> Result<Vec<Expression>
     let (comprehension, symbolic_guards) = split_symbolic_guards(&comprehension);
     let quantified_vars = comprehension.quantified_vars();
 
-    // The generator model shares the comprehension's symbol table, and rewriting it introduces
-    // auxiliary declarations. Detach that table first: the auxiliaries belong to this throwaway
-    // model, and leaving them in the comprehension's own scope would put them in the *next*
-    // generator model built from the same scope -- as unconstrained finds Minion then branches on,
-    // multiplying the assignments and so duplicating the expanded elements. Sibling comprehensions
-    // produced by instantiating one return expression share a scope, so this really happens.
-    let mut generator_model = comprehension.to_generator_model();
-    detach_symbols(&mut generator_model);
-
+    let generator_model = generator_model(&comprehension);
     // Quantified variables are shared declarations, so materialise them as finds only for as long
     // as this model needs them.
     let _temp_finds =

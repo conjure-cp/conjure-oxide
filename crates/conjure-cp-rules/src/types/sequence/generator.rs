@@ -6,7 +6,7 @@ use conjure_cp::ast::{
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
-use uniplate::Uniplate as _;
+use uniplate::{Biplate, Uniplate as _};
 
 /// Lower iteration over a sequence to iteration over its positions.
 ///
@@ -89,12 +89,7 @@ fn lower_sequence_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicat
     comprehension.qualifiers = comprehension
         .qualifiers
         .into_iter()
-        .map(|qualifier| match qualifier {
-            ComprehensionQualifier::Condition(condition) => {
-                ComprehensionQualifier::Condition(substitute(condition))
-            }
-            qualifier => qualifier,
-        })
+        .map(|qualifier| qualifier.transform_bi(&substitute))
         .collect();
 
     let within_length = Expr::Leq(

@@ -58,25 +58,30 @@ fn merge_nested_ac_comprehensions_impl(expr: &Expr) -> Option<Expr> {
 
     let mut merged_levels = vec![outer_comprehension.clone()];
     let mut merged_names: HashSet<Name> = outer_comprehension
-        .quantified_vars()
-        .iter()
-        .cloned()
+        .symbols()
+        .iter_local()
+        .map(|(name, _)| name.clone())
         .collect();
 
     let mut current_return_expression = outer_comprehension.return_expression();
     while let Some(inner_comprehension) =
         extract_inner_comprehension(ac_operator_kind, &current_return_expression)
     {
-        // Avoid changing semantics when inner quantifiers shadow outer ones.
+        // Merging scopes must not hide an earlier generator or local letting.
         if inner_comprehension
-            .quantified_vars()
-            .iter()
-            .any(|name| merged_names.contains(name))
+            .symbols()
+            .iter_local()
+            .any(|(name, _)| merged_names.contains(name))
         {
             break;
         }
 
-        merged_names.extend(inner_comprehension.quantified_vars().iter().cloned());
+        merged_names.extend(
+            inner_comprehension
+                .symbols()
+                .iter_local()
+                .map(|(name, _)| name.clone()),
+        );
         current_return_expression = inner_comprehension.clone().return_expression();
         merged_levels.push(inner_comprehension);
     }

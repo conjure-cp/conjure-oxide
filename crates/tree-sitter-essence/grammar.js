@@ -951,8 +951,7 @@ module.exports = grammar ({
     ),
 
     // A name bound for the rest of the comprehension, e.g.
-    // `[ x[i] | i : int(1..3), letting j be i + 1, x[j] > 0 ]`. Pure sugar: the parser
-    // substitutes the bound expression wherever the name is used.
+    // `[ x[i] | i : int(1..3), letting j be i + 1, x[j] > 0 ]`.
     comprehension_letting: $ => seq(
       repeat($._qualifier_prefix),
       "letting",

@@ -34,6 +34,11 @@ pub enum ComprehensionQualifier {
         #[serde_as(as = "AsId")]
         ptr: DeclarationPtr,
     },
+    /// A value in scope for subsequent qualifiers and the result, never a search variable.
+    Letting {
+        #[serde_as(as = "AsId")]
+        ptr: DeclarationPtr,
+    },
     Condition(Expression),
 }
 
@@ -125,7 +130,7 @@ impl Comprehension {
                     assignments = assignments.saturating_mul(length);
                 }
                 ComprehensionQualifier::ExpressionGenerator { .. } => return None,
-                ComprehensionQualifier::Condition(_) => {}
+                ComprehensionQualifier::Condition(_) | ComprehensionQualifier::Letting { .. } => {}
             }
         }
 
@@ -149,26 +154,36 @@ impl Comprehension {
         self.symbols.read()
     }
 
+    /// Names to enumerate, excluding local value bindings.
     pub fn quantified_vars(&self) -> Vec<Name> {
         self.qualifiers
             .iter()
             .filter_map(|q| match q {
                 ComprehensionQualifier::ExpressionGenerator { ptr } => Some(ptr.name().clone()),
                 ComprehensionQualifier::Generator { ptr } => Some(ptr.name().clone()),
-                ComprehensionQualifier::Condition(_) => None,
+                ComprehensionQualifier::Condition(_) | ComprehensionQualifier::Letting { .. } => {
+                    None
+                }
             })
             .collect()
     }
 
+    /// Guards in source order.
     pub fn generator_conditions(&self) -> Vec<Expression> {
         self.qualifiers
             .iter()
             .filter_map(|q| match q {
                 ComprehensionQualifier::Condition(c) => Some(c.clone()),
-                ComprehensionQualifier::Generator { .. } => None,
-                ComprehensionQualifier::ExpressionGenerator { .. } => None,
+                _ => None,
             })
             .collect()
+    }
+
+    /// Whether this scope binds any named intermediate values.
+    pub fn has_local_lettings(&self) -> bool {
+        self.qualifiers
+            .iter()
+            .any(|q| matches!(q, ComprehensionQualifier::Letting { .. }))
     }
 
     /// Builds a temporary model containing generator qualifiers and guards.
@@ -185,13 +200,15 @@ impl Comprehension {
         model
     }
 
+    /// Share the bindings while instantiating the result.
     fn empty_model_with_symbols(&self) -> Model {
-        let parent = self.symbols.read().parent().clone();
-        let mut model = if let Some(parent) = parent {
-            Model::new_in_parent_scope(parent)
-        } else {
-            Model::default()
-        };
+        let mut model = self
+            .symbols
+            .read()
+            .parent()
+            .clone()
+            .map(Model::new_in_parent_scope)
+            .unwrap_or_default();
         *model.symbols_ptr_unchecked_mut() = self.symbols.clone();
         model
     }
@@ -241,6 +258,10 @@ impl Display for Comprehension {
                     } else {
                         panic!("Oh nein! Dat is nicht gut!")
                     }
+                }
+                ComprehensionQualifier::Letting { ptr } => {
+                    let value = ptr.as_value_letting().expect("local letting has a value");
+                    format!("letting {} be {value}", ptr.name())
                 }
                 ComprehensionQualifier::Condition(expr) => format!("{expr}"),
             })
@@ -300,6 +321,16 @@ impl ComprehensionBuilder {
         self.symbols.clone()
     }
 
+    /// Bind a name in qualifier order without introducing another generator.
+    pub fn letting(mut self, name: Name, value: Expression) -> Self {
+        let ptr = DeclarationPtr::new_value_letting(name, value);
+        self.symbols.write().insert(ptr.clone());
+        self.qualifiers
+            .push(ComprehensionQualifier::Letting { ptr });
+        self
+    }
+
+    /// Restrict the assignments that reach later qualifiers.
     pub fn guard(mut self, guard: Expression) -> Self {
         self.qualifiers
             .push(ComprehensionQualifier::Condition(guard));

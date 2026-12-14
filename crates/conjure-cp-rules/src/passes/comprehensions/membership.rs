@@ -82,6 +82,12 @@ pub(crate) fn lower_guarded_membership_generator(
                 let decl = DeclarationPtr::new_quantified_expr(ptr.name().clone(), updated);
                 (ptr, decl)
             }
+            ComprehensionQualifier::Letting { ptr } => {
+                let value = ptr.as_value_letting().ok_or(RuleNotApplicable)?.clone();
+                let updated = replace_declaration_ptrs_in_expr(value, &replacements, &by_name);
+                let decl = DeclarationPtr::new_value_letting(ptr.name().clone(), updated);
+                (ptr, decl)
+            }
             ComprehensionQualifier::Condition(guard) => {
                 *guard = replace_declaration_ptrs_in_expr(guard.clone(), &replacements, &by_name);
                 continue;

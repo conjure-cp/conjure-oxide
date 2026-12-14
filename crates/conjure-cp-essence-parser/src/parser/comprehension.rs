@@ -70,15 +70,16 @@ fn collect_pattern_bindings(
 struct GeneratorBindings {
     generators: SymbolTablePtr,
     shadowing_scope: Option<SymbolTablePtr>,
-    lettings: Vec<(DeclarationPtr, Expression)>,
+    projections: Vec<(DeclarationPtr, Expression)>,
 }
 
 impl GeneratorBindings {
+    /// Inherit pattern names from the surrounding comprehension.
     fn new(generators: SymbolTablePtr, outer: &ParseContext) -> Self {
         Self {
             generators,
             shadowing_scope: None,
-            lettings: outer.comprehension_lettings.to_vec(),
+            projections: outer.pattern_bindings.to_vec(),
         }
     }
 
@@ -89,9 +90,10 @@ impl GeneratorBindings {
             .clone()
     }
 
+    /// Look up names in the scope established by earlier qualifiers.
     fn context<'a>(&'a self, outer: &'a mut ParseContext) -> ParseContext<'a> {
         let mut ctx = outer.with_new_symbols(Some(self.scope()));
-        ctx.comprehension_lettings = &self.lettings;
+        ctx.pattern_bindings = &self.projections;
         ctx
     }
 
@@ -117,6 +119,7 @@ impl GeneratorBindings {
         name
     }
 
+    /// Record a projection or the fresh name used for a shadowed binding.
     fn bind(&mut self, name: Name, value: Expression) {
         // Keep every generator in the AST's symbol table. Rebinding a source name
         // only changes lookup for the qualifiers and return expression still to parse.
@@ -125,7 +128,7 @@ impl GeneratorBindings {
         }
         let decl = DeclarationPtr::new_value_letting(name, value.clone());
         self.scope().write().update_insert(decl.clone());
-        self.lettings.push((decl, value));
+        self.projections.push((decl, value));
     }
 
     fn add_generators(
@@ -147,9 +150,7 @@ impl GeneratorBindings {
 
     /// Binds the source pattern to the generator stored under `var_name`.
     ///
-    /// Patterns are handled exactly like comprehension lettings: each name is bound to a projection
-    /// out of the generator variable and substituted into everything that follows, so nothing
-    /// downstream has to know that a pattern was written.
+    /// Project tuple fields and redirect shadowed names to their fresh declarations.
     fn bind_pattern(&mut self, ctx: &mut ParseContext, var_node: &Node, var_name: &Name) -> bool {
         if var_node.kind() == "identifier"
             && *var_name == Name::user(&ctx.source_code[var_node.byte_range()])
@@ -267,6 +268,7 @@ fn generator_variables<'a>(
     Some(variables)
 }
 
+/// Parse the source before introducing the names it binds.
 fn add_generators_from_collection(
     ctx: &mut ParseContext,
     builder: ComprehensionBuilder,
@@ -281,7 +283,7 @@ fn add_generators_from_collection(
         return Ok(None);
     };
 
-    let collection_expr = substitute_lettings(collection_expr, &bindings.lettings);
+    let collection_expr = substitute_patterns(collection_expr, &bindings.projections);
     Ok(
         bindings.add_generators(ctx, builder, variables, |builder, name| {
             builder.expression_generator(name, collection_expr.clone())
@@ -289,21 +291,17 @@ fn add_generators_from_collection(
     )
 }
 
-/// Replaces references to comprehension lettings with the expressions they are bound to.
-///
-/// Comprehension lettings are pure sugar. They cannot be left as declarations for the rewriter:
-/// their value usually mentions the generator variables, which comprehension expansion substitutes
-/// in the comprehension body but not in declarations stored in the symbol table.
-pub(super) fn substitute_lettings(
+/// Replace pattern names with projections. Explicit lettings keep their own declarations.
+pub(super) fn substitute_patterns(
     expr: Expression,
-    lettings: &[(DeclarationPtr, Expression)],
+    projections: &[(DeclarationPtr, Expression)],
 ) -> Expression {
-    if lettings.is_empty() {
+    if projections.is_empty() {
         return expr;
     }
 
     expr.transform(&|expr| match &expr {
-        Expression::Atomic(_, Atom::Reference(reference)) => lettings
+        Expression::Atomic(_, Atom::Reference(reference)) => projections
             .iter()
             .find(|(decl, _)| decl.id() == reference.id())
             .map(|(_, value)| value.clone())
@@ -356,7 +354,7 @@ pub fn parse_comprehension(
     // but we need to parse generators first (to get variables in scope)
     let mut return_expr_node: Option<Node> = None;
 
-    // Names bound by `letting` qualifiers, substituted back into everything that follows.
+    // Resolve each qualifier before extending the scope for the next one.
     let mut bindings = GeneratorBindings::new(builder.generator_symboltable(), ctx);
 
     // set return expression node and parse generators/conditions
@@ -375,7 +373,7 @@ pub fn parse_comprehension(
                 let Some(guard) = parse_expression(&mut guard_ctx, node)? else {
                     return Ok(None);
                 };
-                builder = builder.guard(substitute_lettings(guard, &bindings.lettings));
+                builder = builder.guard(substitute_patterns(guard, &bindings.projections));
             }
         }
 
@@ -411,14 +409,13 @@ pub fn parse_comprehension(
                 let Some(value) = parse_expression(&mut letting_ctx, value_node)? else {
                     return Ok(None);
                 };
-                let value = substitute_lettings(value, &bindings.lettings);
+                let value = substitute_patterns(value, &bindings.projections);
 
-                let name =
-                    Name::user(&ctx.source_code[name_node.start_byte()..name_node.end_byte()]);
-                // The declaration only exists so that the name resolves while parsing what
-                // follows; every reference to it is substituted away before the comprehension is
-                // built.
-                bindings.bind(name, value);
+                let name = bindings.generator_name(ctx, &name_node);
+                builder = builder.letting(name.clone(), value);
+                if !bindings.bind_pattern(ctx, &name_node, &name) {
+                    return Ok(None);
+                }
             }
             _ => {
                 // Skip other nodes (like punctuation)
@@ -477,7 +474,7 @@ pub fn parse_comprehension(
         value
     };
     let mut comprehension =
-        builder.with_return_value(substitute_lettings(return_expr, &bindings.lettings));
+        builder.with_return_value(substitute_patterns(return_expr, &bindings.projections));
     comprehension.kind = kind;
     if matches!(
         kind,
@@ -619,7 +616,7 @@ pub fn parse_quantifier_or_aggregate_expr(
         let Some(guard) = parse_expression(&mut guard_ctx, guard_node)? else {
             return Ok(None);
         };
-        builder = builder.guard(substitute_lettings(guard, &bindings.lettings));
+        builder = builder.guard(substitute_patterns(guard, &bindings.projections));
     }
 
     // Parse the expression (after variables are in the symbol table)
@@ -639,7 +636,7 @@ pub fn parse_quantifier_or_aggregate_expr(
 
     // Build the comprehension
     let mut comprehension =
-        builder.with_return_value(substitute_lettings(expression, &bindings.lettings));
+        builder.with_return_value(substitute_patterns(expression, &bindings.projections));
     comprehension.skip_operator = Some(ac_operator_kind);
     let wrapped_comprehension = Expression::Comprehension(Metadata::new(), Moo::new(comprehension));
 
