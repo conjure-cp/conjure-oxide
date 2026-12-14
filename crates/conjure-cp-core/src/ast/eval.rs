@@ -16,6 +16,19 @@ use std::cmp::Ordering as CmpOrdering;
 
 use super::partial_eval::{run_partial_evaluator, run_partial_evaluator_local};
 
+/// List a constant graph, numbering sequence positions from one.
+fn constant_graph(expr: &Expr) -> Option<Vec<(Lit, Lit)>> {
+    match eval_constant(expr)? {
+        Lit::AbstractLiteral(AbstractLiteral::Function(entries)) => Some(entries),
+        Lit::AbstractLiteral(AbstractLiteral::Sequence(values)) => values
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| Some((Lit::Int(i32::try_from(i + 1).ok()?), v)))
+            .collect(),
+        _ => None,
+    }
+}
+
 /// Read the mappings through aliases. The images need not be constant.
 pub fn function_mappings(function: &Expr) -> Option<Vec<(Expr, Expr)>> {
     function.with_resolved(|body| match body {
@@ -606,6 +619,36 @@ fn validate_points(mut points: Vec<Lit>) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Parts are sets. A repeated part is harmless, but distinct parts must be disjoint.
+pub fn validate_partition_literal(parts: &[Vec<Expr>]) -> anyhow::Result<()> {
+    validate_parts(
+        parts
+            .iter()
+            .filter_map(|part| part.iter().map(eval_constant).collect())
+            .collect(),
+    )
+}
+
+/// Normalise before looking for a participant shared by two different parts.
+fn validate_parts(parts: Vec<Vec<Lit>>) -> anyhow::Result<()> {
+    let Lit::AbstractLiteral(AbstractLiteral::Partition(parts)) =
+        Lit::AbstractLiteral(AbstractLiteral::Partition(parts)).normalise_collection()
+    else {
+        unreachable!()
+    };
+    if parts.iter().any(Vec::is_empty) {
+        anyhow::bail!("partition literal contains an empty part");
+    }
+    let mut participants: Vec<_> = parts.into_iter().flatten().collect();
+    participants.sort_unstable_by(Lit::essence_cmp);
+    for pair in participants.windows(2) {
+        if pair[0].essence_eq(&pair[1]) {
+            anyhow::bail!("partition literal contains `{}` in distinct parts", pair[0]);
+        }
+    }
+    Ok(())
+}
+
 /// Check that constant mappings with equal keys have equal images.
 pub fn validate_function_literal(entries: &[(Expr, Expr)]) -> anyhow::Result<()> {
     if entries.len() < 2 {
@@ -805,6 +848,19 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
                         });
                     }
                     Some(AbstractLiteral::MSet(values).into())
+                }
+                (AbstractLiteral::Relation(mut rows), AbstractLiteral::Relation(extra)) => {
+                    if union {
+                        rows.extend(extra);
+                    } else {
+                        rows.retain(|row| {
+                            extra
+                                .iter()
+                                .any(|other| super::literals::literal_slice_cmp(row, other).is_eq())
+                                == intersect
+                        });
+                    }
+                    Some(Lit::from(AbstractLiteral::Relation(rows)).normalise_collection())
                 }
                 (AbstractLiteral::Set(mut values), AbstractLiteral::Set(extra)) => {
                     if union {
@@ -1271,17 +1327,13 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             }
         }
         Expr::Defined(_, f) => {
-            let Lit::AbstractLiteral(AbstractLiteral::Function(pairs)) = eval_constant(f)? else {
-                return None;
-            };
+            let pairs = constant_graph(f)?;
             Some(Lit::AbstractLiteral(AbstractLiteral::Set(
                 pairs.into_iter().map(|(key, _)| key).collect(),
             )))
         }
         Expr::Range(_, f) => {
-            let Lit::AbstractLiteral(AbstractLiteral::Function(pairs)) = eval_constant(f)? else {
-                return None;
-            };
+            let pairs = constant_graph(f)?;
             Some(AbstractLiteral::Set(pairs.into_iter().map(|(_, image)| image).collect()).into())
         }
         Expr::Image(_, f, arg) => {
@@ -1317,9 +1369,7 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             }
         }
         Expr::PreImage(_, f, img) => {
-            let Lit::AbstractLiteral(AbstractLiteral::Function(pairs)) = eval_constant(f)? else {
-                return None;
-            };
+            let pairs = constant_graph(f)?;
             let img = eval_constant(img)?;
             let keys = pairs
                 .into_iter()
@@ -1328,9 +1378,7 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             Some(AbstractLiteral::Set(keys).into())
         }
         Expr::ImageSet(_, f, argument) => {
-            let Lit::AbstractLiteral(AbstractLiteral::Function(pairs)) = eval_constant(f)? else {
-                return None;
-            };
+            let pairs = constant_graph(f)?;
             let argument = eval_constant(argument)?;
             let image = pairs.into_iter().find(|(key, _)| key.essence_eq(&argument));
             Some(AbstractLiteral::Set(image.into_iter().map(|(_, value)| value).collect()).into())
@@ -1509,7 +1557,7 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         Expr::ElementId(_, _, _) | Expr::IndexOf(_, _, _) => None,
         // Needs the target's domain to expand, which this function has no access to; the
         // fallback rewrite rule (passes::attribute_as_constraint) handles expansion instead.
-        Expr::AttributeAsConstraint(_, _, _, _)
+        Expr::AttributeAsConstraint(..)
         | Expr::SatElement(_, _, _, _)
         | Expr::SatAllDifferentComparisons(_, _) => None,
     }
@@ -1637,7 +1685,7 @@ fn eval_constant_comprehension(comprehension: &Comprehension) -> Option<Lit> {
     checked_comprehension(comprehension).ok().flatten()
 }
 
-/// Check constant mappings and cycles before normalisation can hide a conflict.
+/// Check constant mappings, parts and cycles before normalisation can hide a conflict.
 /// A decision-valued result has to wait for rewriting.
 pub(crate) fn checked_comprehension(comprehension: &Comprehension) -> anyhow::Result<Option<Lit>> {
     let mut values = Vec::new();
@@ -1649,6 +1697,7 @@ pub(crate) fn checked_comprehension(comprehension: &Comprehension) -> anyhow::Re
     };
     match &collection {
         AbstractLiteral::Function(entries) => validate_mappings(entries.clone())?,
+        AbstractLiteral::Partition(parts) => validate_parts(parts.clone())?,
         AbstractLiteral::Permutation(cycles) => {
             validate_points(cycles.iter().flatten().cloned().collect())?
         }

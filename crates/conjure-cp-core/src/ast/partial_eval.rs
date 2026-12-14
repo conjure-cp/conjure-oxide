@@ -449,7 +449,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         | Expr::MinionGcc(_, _, _, _)
         | Expr::MinionGccWeak(_, _, _, _) => Err(RuleNotApplicable),
         Expr::RecordField(_, _, _) => Err(RuleNotApplicable),
-        Expr::AttributeAsConstraint(_, _, _, _) => Err(RuleNotApplicable),
+        Expr::AttributeAsConstraint(..) => Err(RuleNotApplicable),
         Expr::SafeIndex(_, subject, indices) => {
             // partially evaluate matrix literals indexed by a constant.
             if indices.is_empty() {

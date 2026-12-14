@@ -22,6 +22,20 @@ pub fn parse_expression(
     ctx: &mut ParseContext,
     node: Node,
 ) -> Result<Option<Expression>, FatalParseError> {
+    let outer = ctx.typechecking_context;
+    let inner = ctx.inner_typechecking_context;
+    let result = parse_expression_in_context(ctx, node);
+    ctx.typechecking_context = outer;
+    ctx.inner_typechecking_context = inner;
+    result
+}
+
+/// Operand expectations belong to this expression. For instance, a sum in a
+/// function key expects a collection, but its image need not be a collection.
+fn parse_expression_in_context(
+    ctx: &mut ParseContext,
+    node: Node,
+) -> Result<Option<Expression>, FatalParseError> {
     match node.kind() {
         "atom"
         | "primary_atom"
@@ -38,6 +52,7 @@ pub fn parse_expression(
         | "function_literal"
         | "relation_literal"
         | "partition_literal"
+        | "permutation_literal"
         | "comprehension"
         | "index_or_slice"
         | "flatten"
@@ -648,6 +663,27 @@ fn parse_global_cardinality_comparison(
     )))
 }
 
+/// Check a membership test against the type of a collection entry.
+/// A function contains pairs and a partition contains sets.
+fn accepts_member(source: &ReturnType, member: &ReturnType) -> bool {
+    use ReturnType::{Function, MSet, Partition, Relation, Set, Tuple, Unknown};
+    let item = match source {
+        Set(t) | MSet(t) => *t.clone(),
+        Function(k, v) => Tuple(vec![*k.clone(), *v.clone()]),
+        Relation(fields) if fields.is_empty() || fields == &[Unknown] => {
+            return matches!(member, Tuple(_) | Unknown);
+        }
+        Relation(fields) => Tuple(fields.clone()),
+        Partition(t) => Set(t.clone()),
+        ReturnType::Int
+        | ReturnType::Bool
+        | ReturnType::EnumeratedType(_)
+        | ReturnType::UnnamedType(_) => return false,
+        _ => return true,
+    };
+    item.merge_literal_type(member.clone()).is_some()
+}
+
 /// Parse a unary operator, folding signed integer literals within the supported range.
 fn parse_unary_expression(
     ctx: &mut ParseContext,
@@ -691,7 +727,7 @@ fn parse_unary_expression(
             }
         }
         "abs_value" => {
-            let constructor = match inner.return_type() {
+            let constructor = match inner.try_return_type().unwrap_or(ReturnType::Unknown) {
                 ReturnType::Matrix(_)
                 | ReturnType::Set(_)
                 | ReturnType::MSet(_)
@@ -700,12 +736,28 @@ fn parse_unary_expression(
                 | ReturnType::Relation(_)
                 | ReturnType::Partition(_)
                 | ReturnType::Permutation(_) => Expression::Card,
-                _ => Expression::Abs,
+                ReturnType::Int | ReturnType::Unknown => Expression::Abs,
+                other => {
+                    ctx.record_error(RecoverableParseError::new(
+                        format!("Expected an integer or collection between bars, got {other}"),
+                        Some(expr_node.range()),
+                    ));
+                    return Ok(None);
+                }
             };
             Ok(Some(constructor(Metadata::new(), Moo::new(inner))))
         }
         "not_expr" => Ok(Some(Expression::Not(Metadata::new(), Moo::new(inner)))),
         "toInt_expr" => {
+            if let Some(ty) = inner.try_return_type()
+                && !type_accepts(&ReturnType::Bool, &ty)
+            {
+                ctx.record_error(RecoverableParseError::new(
+                    format!("toInt expects a Boolean, got {ty}"),
+                    Some(expr_node.range()),
+                ));
+                return Ok(None);
+            }
             let to_int_keyword_node = child!(node, 0, "toInt");
             ctx.add_span_and_doc_hover(
                 &to_int_keyword_node,
@@ -759,7 +811,7 @@ fn parse_unary_expression(
 
 /// A declared matrix can carry several indices in one domain. A literal has one
 /// matrix constructor per axis. Compare both using one type layer per axis.
-fn matrix_order_type(expr: &Expression, inferred: ReturnType) -> ReturnType {
+fn matrix_comparison_type(expr: &Expression, inferred: ReturnType) -> ReturnType {
     if !matches!(inferred, ReturnType::Matrix(_)) || expr.is_matrix_literal() {
         return inferred;
     }
@@ -839,18 +891,24 @@ pub fn parse_binary_expression(
         }
         let enumerated = matches!(left_type, ReturnType::EnumeratedType(_))
             || matches!(right_type, ReturnType::EnumeratedType(_));
-        let matrix_order = ordering
-            && (matches!(left_type, ReturnType::Matrix(_))
-                || matches!(right_type, ReturnType::Matrix(_)));
-        let (left_type, right_type) = if matrix_order {
+        let matrix = matches!(left_type, ReturnType::Matrix(_))
+            || matches!(right_type, ReturnType::Matrix(_));
+        let (left_type, right_type) = if matrix {
             (
-                matrix_order_type(&left, left_type),
-                matrix_order_type(&right, right_type),
+                matrix_comparison_type(&left, left_type),
+                matrix_comparison_type(&right, right_type),
             )
         } else {
             (left_type, right_type)
         };
-        if (unnamed || enumerated || matrix_order) && !type_accepts(&left_type, &right_type) {
+        if ((unnamed || enumerated || (ordering && matrix))
+            && !type_accepts(&left_type, &right_type))
+            || (!ordering
+                && left_type
+                    .clone()
+                    .merge_literal_type(right_type.clone())
+                    .is_none())
+        {
             ctx.record_error(RecoverableParseError::new(
                 format!("Cannot compare different types: {left_type} and {right_type}"),
                 Some(node.range()),
@@ -892,14 +950,18 @@ pub fn parse_binary_expression(
         }
         "-" => {
             doc_name = "L_Minus";
-            if matches!(left.try_return_type(), Some(ReturnType::MSet(_)))
-                || matches!(right.try_return_type(), Some(ReturnType::MSet(_)))
-            {
+            let collection = |e: &Expression| {
+                matches!(
+                    e.try_return_type(),
+                    Some(ReturnType::MSet(_) | ReturnType::Relation(_))
+                )
+            };
+            if collection(&left) || collection(&right) {
                 let lhs = left.try_return_type().unwrap_or(ReturnType::Unknown);
                 let rhs = right.try_return_type().unwrap_or(ReturnType::Unknown);
                 if !(type_accepts(&lhs, &rhs) || type_accepts(&rhs, &lhs)) {
                     ctx.record_error(RecoverableParseError::new(
-                        format!("Expected compatible multisets, got {lhs} and {rhs}"),
+                        format!("Expected compatible multisets or relations, got {lhs} and {rhs}"),
                         Some(node.range()),
                     ));
                     return Ok(None);
@@ -1031,6 +1093,15 @@ pub fn parse_binary_expression(
             )))
         }
         "in" => {
+            let member = left.try_return_type().unwrap_or(ReturnType::Unknown);
+            let source = right.try_return_type().unwrap_or(ReturnType::Unknown);
+            if !accepts_member(&source, &member) {
+                ctx.record_error(RecoverableParseError::new(
+                    format!("Cannot test membership of {member} in {source}"),
+                    Some(node.range()),
+                ));
+                return Ok(None);
+            }
             doc_name = "L_in";
             Ok(Some(Expression::In(
                 Metadata::new(),

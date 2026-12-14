@@ -415,6 +415,15 @@ impl GroundDomain {
                 Err(DomainOpError::WrongType)
             }
             (GroundDomain::Relation(_, in1s), GroundDomain::Relation(_, in2s)) => {
+                // The empty literal relation() has no columns to infer. Use the
+                // other operand's arity instead of silently truncating both.
+                if in1s.is_empty() || in2s.is_empty() {
+                    let columns = if in1s.is_empty() { in2s } else { in1s };
+                    return Ok(Self::Relation(RelAttr::default(), columns.clone()));
+                }
+                if in1s.len() != in2s.len() {
+                    return Err(DomainOpError::WrongType);
+                }
                 let mut inners = Vec::new();
                 for (in1, in2) in zip(in1s, in2s) {
                     inners.push(Moo::new(in1.union(in2)?));
@@ -1894,11 +1903,16 @@ impl GroundDomain {
         }
     }
 
+    /// Return the domain of a value bound by a collection generator.
     pub fn element_domain(&self) -> Option<Moo<GroundDomain>> {
         match self {
             GroundDomain::Matrix(inner, _, _) => Some(inner.clone()),
             GroundDomain::Set(_, inner) => Some(inner.clone()),
             GroundDomain::MSet(_, inner) => Some(inner.clone()),
+            GroundDomain::Partition(attr, inner) => Some(Moo::new(GroundDomain::Set(
+                SetAttr::new(attr.part_len.clone()),
+                inner.clone(),
+            ))),
             GroundDomain::Relation(_, inner_doms) => {
                 Some(Moo::new(GroundDomain::Tuple(inner_doms.clone(), None)))
             }
@@ -1910,7 +1924,10 @@ impl GroundDomain {
             // pairs, so iterating a sequence yields (position, value).
             GroundDomain::Sequence(attr, inner) => Some(Moo::new(GroundDomain::Tuple(
                 vec![
-                    Moo::new(GroundDomain::Int(vec![attr.position_range()], None)),
+                    Moo::new(GroundDomain::Int(
+                        vec![attr.position_range(inner.length().ok())],
+                        None,
+                    )),
                     inner.clone(),
                 ],
                 None,

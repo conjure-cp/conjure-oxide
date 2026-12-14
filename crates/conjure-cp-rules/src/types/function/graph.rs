@@ -23,7 +23,7 @@ pub(super) fn defined(f: &Expr, k: &Moo<Expr>) -> Expr {
 fn keys(f: &Expr) -> Result<Vec<Literal>, ApplicationError> {
     let (_, domain, _) = f
         .domain_of()
-        .and_then(|d| d.as_function())
+        .and_then(|d| d.as_mapping())
         .ok_or(RuleNotApplicable)?;
     Ok(domain.values().map_err(|_| RuleNotApplicable)?.collect())
 }
@@ -57,12 +57,7 @@ fn maps(f: &Moo<Expr>, key: &Moo<Expr>, value: &Moo<Expr>) -> Expr {
 fn function_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     crate::passes::comprehensions::membership::lower_guarded_membership_generator(
         expr,
-        // The constant expander visits known mappings in key order without enumerating
-        // the Cartesian product of the key and image domains.
-        |source| {
-            matches!(source.try_return_type(), Some(ReturnType::Function(..)))
-                && eval_constant(source).is_none()
-        },
+        |source| matches!(source.try_return_type(), Some(ReturnType::Function(..))),
         graph_guard,
     )
 }
@@ -71,6 +66,9 @@ fn function_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 fn graph_guard(source: &Expr) -> Option<Expr> {
     use conjure_cp::ast::eval::{function_literal_guards, function_mappings};
 
+    if eval_constant(source).is_some() {
+        return None;
+    }
     let pairs = function_mappings(source)?;
     let mut checks = function_literal_guards(&pairs).collect::<Vec<_>>();
     for (key, value) in &pairs {
@@ -81,6 +79,24 @@ fn graph_guard(source: &Expr) -> Option<Expr> {
         }
     }
     (!checks.is_empty()).then(|| Expr::And(Metadata::new(), Moo::new(into_matrix_expr![checks])))
+}
+
+/// `image(restrict(f,D),x) ~~> {image(f,x) @ x in D}`.
+#[register_rule("Minion", 8900, [Image / Restrict])]
+fn restricted_image(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Image(_, restricted, key) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let Expr::Restrict(_, f, domain) = restricted.as_ref() else {
+        return Err(RuleNotApplicable);
+    };
+    let image = Expr::Image(Metadata::new(), f.clone(), key.clone());
+    let inside = Expr::InDomain(Metadata::new(), key.clone(), domain.clone());
+    Ok(RuleEffect::pure(Expr::Bubble(
+        Metadata::new(),
+        Moo::new(image),
+        Moo::new(inside),
+    )))
 }
 
 /// Project a candidate mapping onto its key and image.
@@ -107,26 +123,39 @@ fn graph_membership(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let result = match source.as_ref() {
         Expr::ImageSet(_, f, k) => maps(f, k, member),
         Expr::PreImage(_, f, v) => maps(f, member, v),
+        // `i in defined(s) ~~> i >= 1 /\ i <= |s|`.
+        Expr::Defined(_, s) if matches!(s.try_return_type(), Some(ReturnType::Sequence(_))) => {
+            let length = Expr::Card(Metadata::new(), s.clone());
+            let lo = Expr::Leq(Metadata::new(), Moo::new(1.into()), member.clone());
+            let hi = Expr::Leq(Metadata::new(), member.clone(), Moo::new(length));
+            Expr::And(Metadata::new(), Moo::new(matrix_expr![lo, hi]))
+        }
+        // `v in range(s) ~~> or([s(i) = v | i : positions(s)])`.
+        Expr::Range(_, s)
+            if matches!(s.as_ref(), Expr::Restrict(..))
+                || matches!(s.try_return_type(), Some(ReturnType::Sequence(_))) =>
+        {
+            let cases = keys(s)?
+                .into_iter()
+                .map(|i| maps(s, &Moo::new(i.into()), member))
+                .collect::<Vec<_>>();
+            Expr::Or(Metadata::new(), Moo::new(into_matrix_expr![cases]))
+        }
         Expr::Defined(_, restricted) => {
             let Expr::Restrict(_, f, d) = restricted.as_ref() else {
                 return Err(RuleNotApplicable);
             };
-            let domain = d.domain_of().ok_or(RuleNotApplicable)?;
-            let inside = Expr::InDomain(Metadata::new(), member.clone(), domain);
+            let inside = Expr::InDomain(Metadata::new(), member.clone(), d.clone());
             Expr::And(
                 Metadata::new(),
                 Moo::new(matrix_expr![inside, defined(f, member)]),
             )
         }
-        Expr::ToSet(_, f) | Expr::ToMSet(_, f) | Expr::ToRelation(_, f) => {
-            match f.try_return_type() {
-                Some(ReturnType::Relation(_)) => {
-                    Expr::In(Metadata::new(), member.clone(), f.clone())
-                }
-                Some(ReturnType::Function(..)) => contains_mapping(f, member),
-                _ => return Err(RuleNotApplicable),
-            }
-        }
+        Expr::ToSet(_, f) | Expr::ToRelation(_, f) => match f.try_return_type() {
+            Some(ReturnType::Relation(_)) => Expr::In(Metadata::new(), member.clone(), f.clone()),
+            Some(ReturnType::Function(..)) => contains_mapping(f, member),
+            _ => return Err(RuleNotApplicable),
+        },
         _ if matches!(source.try_return_type(), Some(ReturnType::Function(..))) => {
             contains_mapping(source, member)
         }
@@ -144,7 +173,7 @@ fn graph_cardinality(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     };
     let value = match source.as_ref() {
-        Expr::ToSet(_, f) | Expr::ToMSet(_, f) | Expr::ToRelation(_, f)
+        Expr::ToSet(_, f) | Expr::ToRelation(_, f)
             if matches!(
                 f.try_return_type(),
                 Some(ReturnType::Relation(_) | ReturnType::Function(..))
@@ -152,7 +181,7 @@ fn graph_cardinality(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         {
             Expr::Card(Metadata::new(), f.clone())
         }
-        Expr::Atomic(_, Atom::Reference(_))
+        Expr::Atomic(_, Atom::Reference(_)) | Expr::Restrict(..)
             if matches!(source.try_return_type(), Some(ReturnType::Function(..))) =>
         {
             let terms = keys(source)?
@@ -165,6 +194,11 @@ fn graph_cardinality(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
                 })
                 .collect::<Vec<_>>();
             Expr::Sum(Metadata::new(), Moo::new(into_matrix_expr![terms]))
+        }
+        Expr::ImageSet(_, _, arg) | Expr::PreImage(_, _, arg)
+            if !arg.is_safe_resolving_lettings() =>
+        {
+            return Err(RuleNotApplicable);
         }
         Expr::ImageSet(_, f, k) => Expr::ToInt(Metadata::new(), Moo::new(defined(f, k))),
         Expr::PreImage(_, f, v) => {
