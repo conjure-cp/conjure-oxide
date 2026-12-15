@@ -71,13 +71,8 @@ fn slice_matrix_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 
     conjure_cp::ast::matrix::slice_literal(subject.as_ref(), dimensions)
         .or_else(|| {
-            if dimensions
-                .iter()
-                .flatten()
-                .all(|index| eval_constant(index).is_some())
-            {
-                return None;
-            }
+            // A constant selector can still cross a folded row inside a
+            // decision-valued literal. Full cell lookups handle both forms.
             let axes = conjure_cp::ast::matrix::bound_index_domains_of_expr(subject)?;
             expand_slice(subject, dimensions, &axes)
         })

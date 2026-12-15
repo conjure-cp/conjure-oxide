@@ -115,6 +115,7 @@ pub fn shape_of<T: MatrixValue>(matrix: &AbstractLiteral<T>) -> Option<MatrixSha
     Some(res)
 }
 
+/// Collect dimensions from the innermost row outwards.
 fn shape_of_inner<T: MatrixValue>(matrix: &AbstractLiteral<T>) -> Option<MatrixShape<T::Dom>> {
     let AbstractLiteral::Matrix(elems, dom) = matrix else {
         return None;
@@ -131,11 +132,11 @@ fn shape_of_inner<T: MatrixValue>(matrix: &AbstractLiteral<T>) -> Option<MatrixS
     };
 
     // get child shapes and check that they are all the same
-    let fst = elems[0].as_nested_matrix().and_then(shape_of_inner);
+    let fst = elems[0].nested_shape();
     for elem in elems.iter().skip(1) {
         debug_assert_eq!(
             fst,
-            elem.as_nested_matrix().and_then(shape_of_inner),
+            elem.nested_shape(),
             "Expected matrix elements to be consistent"
         );
     }
@@ -708,6 +709,11 @@ pub(crate) fn bound_index_domain_from_length(
 pub trait MatrixValue:
     AbstractLiteralValue + Sized + From<AbstractLiteral<Self>> + Biplate<AbstractLiteral<Self>>
 {
+    /// Shape in inner-to-outer order, including rows folded into constants.
+    fn nested_shape(&self) -> Option<MatrixShape<Self::Dom>> {
+        self.as_nested_matrix().and_then(shape_of_inner)
+    }
+
     /// If this element is a nested matrix, return a reference to it
     fn as_nested_matrix(&self) -> Option<&AbstractLiteral<Self>>;
     /// If this element is a nested matrix, consume it and return the matrix
@@ -733,6 +739,15 @@ impl MatrixValue for Literal {
 }
 
 impl MatrixValue for Expr {
+    fn nested_shape(&self) -> Option<MatrixShape<DomainPtr>> {
+        match self {
+            Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(row))) => {
+                shape_of_inner(row).map(Into::into)
+            }
+            _ => self.as_nested_matrix().and_then(shape_of_inner),
+        }
+    }
+
     #[inline]
     fn as_nested_matrix(&self) -> Option<&AbstractLiteral<Expr>> {
         match self {
