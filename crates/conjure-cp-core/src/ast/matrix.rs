@@ -16,9 +16,10 @@ use uniplate::Biplate;
 // = "Shape" operations for matrices and matrix domains =
 // ======================================================
 
-/// A finite index domain gives one label per entry. Open list domains
-/// take their length from the literal and parameters may still be unbound.
-pub fn validate_literal_length(axis: &DomainPtr, count: usize) -> anyhow::Result<()> {
+/// Check the number of entries and the common index domains of any rows.
+/// Repeat after parameter binding for axes that are not yet known.
+pub fn validate_literal(axis: &DomainPtr, entries: &[Expr]) -> anyhow::Result<()> {
+    let count = entries.len();
     if let Ok(domain) = axis.resolve()
         && let Ok(length) = domain.length()
         && length != count as u64
@@ -27,7 +28,52 @@ pub fn validate_literal_length(axis: &DomainPtr, count: usize) -> anyhow::Result
             "matrix literal has {count} entries but index domain {axis} has {length} values"
         );
     }
+    if count > 1 {
+        let mut rows = entries.iter().filter_map(known_row_axes);
+        if let Some(first) = rows.next()
+            && rows.any(|other| !same_index_domains(&first, &other))
+        {
+            anyhow::bail!("matrix rows have different index domains");
+        }
+    }
     Ok(())
+}
+
+/// Read labels without assuming the enclosing matrix is already rectangular.
+fn known_row_axes(entry: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
+    entry.with_resolved(|row| match row {
+        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(entries, axis)) => {
+            let mut axes = vec![bound_index_domain_from_length(
+                axis.resolve().ok()?,
+                entries.len(),
+            )];
+            if let Some(first) = entries.first()
+                && matches!(first.try_return_type()?, crate::ast::ReturnType::Matrix(_))
+            {
+                axes.extend(known_row_axes(first)?);
+            }
+            Some(axes)
+        }
+        Expr::Atomic(
+            _,
+            Atom::Literal(Literal::AbstractLiteral(row @ AbstractLiteral::Matrix(..))),
+        ) => literal_index_domains(row),
+        Expr::Atomic(_, Atom::Reference(_))
+        | Expr::UnsafeSlice(..)
+        | Expr::SafeSlice(..)
+        | Expr::Flatten(..)
+        | Expr::DomainAnnotation(..) => {
+            let (_, axes) = row.domain_of()?.as_matrix()?;
+            axes.iter()
+                .map(|axis| {
+                    let ground = axis.resolve().ok()?;
+                    ground.length().ok()?;
+                    Some(ground)
+                })
+                .collect()
+        }
+        _ => None,
+    })?
 }
 
 /// Check dense table widths before a redundant constraint can be simplified away.
@@ -131,13 +177,14 @@ fn shape_of_inner<T: MatrixValue>(matrix: &AbstractLiteral<T>) -> Option<MatrixS
         });
     };
 
-    // get child shapes and check that they are all the same
+    // The same labels can be written with open or finite ranges. The
+    // literal check compares their labels. Only the dimensions matter here.
     let fst = elems[0].nested_shape();
     for elem in elems.iter().skip(1) {
         debug_assert_eq!(
-            fst,
-            elem.nested_shape(),
-            "Expected matrix elements to be consistent"
+            fst.as_ref().map(|shape| &shape.dims),
+            elem.nested_shape().as_ref().map(|shape| &shape.dims),
+            "Expected matrix rows to have the same dimensions"
         );
     }
 

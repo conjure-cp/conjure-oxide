@@ -179,7 +179,7 @@ fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
                     crate::ast::matrix::validate_table_width(inputs, rows)
                 }
                 Expression::AbstractLiteral(_, AbstractLiteral::Matrix(entries, axis)) => {
-                    crate::ast::matrix::validate_literal_length(axis, entries.len())
+                    crate::ast::matrix::validate_literal(axis, entries)
                 }
                 Expression::AbstractLiteral(_, AbstractLiteral::Function(entries)) => {
                     validate_function_literal(entries)
