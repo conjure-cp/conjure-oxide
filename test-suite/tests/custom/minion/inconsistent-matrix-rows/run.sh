@@ -9,6 +9,7 @@ reject() {
     echo "$error" | grep -q 'matrix rows have different index domains'
 }
 reject short.essence
+reject slice.essence
 reject shift.essence
 reject alias.essence
 reject param.essence n.param
