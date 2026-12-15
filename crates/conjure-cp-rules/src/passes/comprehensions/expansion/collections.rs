@@ -1,4 +1,6 @@
 //! Consumers of collections whose size depends on a decision variable.
+mod matrix_comparison;
+
 use super::expand_guarded_entries;
 use conjure_cp::{
     ast::{
@@ -323,14 +325,10 @@ fn filtered_matrix(source: &Expr, views: &mut Vec<View>) -> Option<Moo<Comprehen
     })?
 }
 
-/// Map the requested label back to a position before slicing. The actual
-/// number of retained entries is checked by the prefix counts in `image`.
-fn original_position(entries: &mut Entries, key: &Expr, views: Vec<View>) -> Option<Expr> {
-    if views.is_empty() {
-        return Some(key.clone());
-    }
+/// Return the possible labels and the offset into the original filtered list.
+fn view_labels(length: usize, views: Vec<View>) -> Option<(Moo<GroundDomain>, i32)> {
     let axis = |n| Moo::new(GroundDomain::Int(vec![Range::Bounded(1, n)], None));
-    let mut labels = axis(i32::try_from(entries.items.len()).ok()?);
+    let mut labels = axis(i32::try_from(length).ok()?);
     let mut offset = 0;
     for view in views {
         match view {
@@ -346,6 +344,16 @@ fn original_position(entries: &mut Entries, key: &Expr, views: Vec<View>) -> Opt
             }
         }
     }
+    Some((labels, offset))
+}
+
+/// Map the requested label back to a position before slicing. The actual
+/// number of retained entries is checked by the prefix counts in `image`.
+fn original_position(entries: &mut Entries, key: &Expr, views: Vec<View>) -> Option<Expr> {
+    if views.is_empty() {
+        return Some(key.clone());
+    }
+    let (labels, offset) = view_labels(entries.items.len(), views)?;
     entries.checks.push(Expr::InDomain(
         Metadata::new(),
         Moo::new(key.clone()),
