@@ -21,26 +21,8 @@ fn flatten_matrix_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     };
 
     let matrix = without_annotations(matrix);
-    // An empty outer axis has no row from which to recover the remaining rank.
-    let nested_or_empty = match matrix {
-        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(rows, _)) => {
-            rows.is_empty()
-                || rows
-                    .iter()
-                    .any(|row| without_annotations(row).is_matrix_literal())
-        }
-        Expr::Atomic(
-            _,
-            Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Matrix(rows, _))),
-        ) => {
-            rows.is_empty()
-                || rows
-                    .iter()
-                    .any(|row| matches!(row, Literal::AbstractLiteral(AbstractLiteral::Matrix(..))))
-        }
-        _ => false,
-    };
-    if !nested_or_empty {
+    // A single axis also needs one-based positions, even for a sparse input.
+    if !matrix.is_matrix_literal() {
         return Err(RuleNotApplicable);
     }
 
@@ -49,6 +31,7 @@ fn flatten_matrix_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     Ok(RuleEffect::pure(into_matrix_expr![flat_values]))
 }
 
+/// Expose the literal inside a type or representation annotation.
 fn without_annotations(mut expr: &Expr) -> &Expr {
     while let Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) = expr {
         expr = inner;
