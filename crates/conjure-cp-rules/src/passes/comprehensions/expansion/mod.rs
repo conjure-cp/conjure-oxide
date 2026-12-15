@@ -6,6 +6,7 @@ mod expand_via_solver;
 mod expand_via_solver_ac;
 mod via_solver_common;
 
+pub(crate) use collections::filtered_matrix_items;
 pub use expand_native::expand_native;
 pub use expand_via_solver::expand_via_solver;
 pub use expand_via_solver_ac::expand_via_solver_ac;

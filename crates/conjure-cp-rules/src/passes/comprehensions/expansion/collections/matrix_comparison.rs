@@ -1,8 +1,8 @@
 //! Compare lists with a decision-dependent number of retained entries.
-use super::{Entries, View, count, expand_guarded_entries, filtered_matrix, fold, view_labels};
+use super::{Entries, List, count, filtered_matrix, fold};
 use conjure_cp::{
     ast::{
-        DomainPtr, Expression as Expr, GroundDomain, Metadata, Moo, Range, ReturnType, SymbolTable,
+        Expression as Expr, GroundDomain, Metadata, Moo, Range, SymbolTable,
         ac_operators::ACOperatorKind as Op,
         comprehension::{Comprehension, ComprehensionKind as Kind},
         matrix,
@@ -13,54 +13,7 @@ use conjure_cp::{
     },
 };
 
-/// The labels of a filtered list are consecutive. A fixed operand can
-/// also have a sparse or non-integer axis, which cannot match a nonempty list.
-struct List {
-    entries: Entries,
-    first: Option<i32>,
-    positions: Vec<Expr>,
-}
-
 impl List {
-    /// A slice keeps a consecutive interval of the original prefix counts.
-    /// Test its bounds before renumbering the surviving entries for comparison.
-    fn filtered(comp: &Comprehension, views: Vec<View>, symbols: &mut SymbolTable) -> Option<Self> {
-        if matches!(
-            comp.return_expression.try_return_type()?,
-            ReturnType::Matrix(_)
-        ) {
-            return None;
-        }
-        let items = expand_guarded_entries(comp, symbols)?;
-        let mut entries = Entries::new(Kind::Sequence, items);
-        let mut positions: Vec<_> = (0..entries.items.len())
-            .map(|i| entries.position(i))
-            .collect();
-        let mut first = Some(1);
-        if !views.is_empty() {
-            let (axis, offset) = view_labels(entries.items.len(), views)?;
-            let GroundDomain::Int(ranges, _) = axis.as_ref() else {
-                return None;
-            };
-            first = Range::low_of(ranges).copied();
-            let domain = DomainPtr::from(axis);
-            let shift = Expr::from(offset);
-            // The labels may start at 2, say, but comparison always starts at position 1.
-            let skip = Expr::from(first.unwrap_or(1) - 1);
-            for ([guard, _], position) in entries.items.iter_mut().zip(&mut positions) {
-                let label = essence_expr!(&position - &shift);
-                let keep = Expr::InDomain(Metadata::new(), Moo::new(label.clone()), domain.clone());
-                *guard = essence_expr!(r"&guard /\ &keep");
-                *position = essence_expr!(&label - &skip);
-            }
-        }
-        Some(Self {
-            entries,
-            first,
-            positions,
-        })
-    }
-
     /// Read fixed entries in their own label order.
     fn fixed(source: &Expr) -> Option<Self> {
         source.with_resolved(|body| {

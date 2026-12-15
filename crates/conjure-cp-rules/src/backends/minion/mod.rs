@@ -1698,7 +1698,7 @@ fn introduce_poweq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 /// With `allDifferentExcept`, an equal pair may also share the exempt value.
 #[register_rule("Minion", 1997, [AllDifferent, AllDifferentExcept])]
 fn filtered_all_different(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
-    use crate::passes::comprehensions::expansion::expand_guarded_entries;
+    use crate::passes::comprehensions::expansion::filtered_matrix_items;
 
     let (matrix, except) = match expr {
         Expr::AllDifferent(_, matrix) => (matrix, None),
@@ -1707,20 +1707,10 @@ fn filtered_all_different(expr: &Expr, symbols: &SymbolTable) -> ApplicationResu
         }
         _ => return Err(RuleNotApplicable),
     };
-    let comp = super::counting::as_comprehension(matrix).ok_or(RuleNotApplicable)?;
-    let mut symbols = symbols.clone();
-    let entries = expand_guarded_entries(&comp, &mut symbols).ok_or(RuleNotApplicable)?;
-    let mut checks = Vec::new();
-    for [guard, value] in &entries {
-        // A selected singleton still has to be defined.
-        if let Some(defined) = super::counting::entry_defined(value) {
-            checks.push(Expr::Imply(
-                Metadata::new(),
-                Moo::new(guard.clone()),
-                Moo::new(defined),
-            ));
-        }
-    }
+    let filtered = filtered_matrix_items(matrix, symbols).ok_or(RuleNotApplicable)?;
+    let mut checks = filtered.checks;
+    let symbols = filtered.symbols;
+    let entries = filtered.items;
     for [[g, x], [h, y]] in entries.iter().array_combinations() {
         let both = Expr::And(
             Metadata::new(),
