@@ -279,6 +279,14 @@ fn simplify_comparison_with_literal(
         return Some((Some(false), Some(false)));
     }
 
+    // An open axis in an inferred domain is provisional. Only the
+    // realised labels can rule out equality with a particular matrix.
+    if let GroundDomain::Matrix(_, axes, _) = expr_domain.as_ref()
+        && axes.iter().any(|axis| axis.length().is_err())
+    {
+        return None;
+    }
+
     if !expr_domain.contains(lit).ok()? {
         // A representation rewrite can temporarily leave one side in its source shape and the
         // other in its represented shape (for example, `record = tuple`). The source domain does
