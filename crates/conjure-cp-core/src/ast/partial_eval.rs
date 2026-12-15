@@ -121,15 +121,18 @@ fn cheap_singleton_int_value(expr: &Expr) -> Option<i32> {
     }
 }
 
-fn matrix_index_offset(index_domain: &DomainPtr, index: i32) -> Option<usize> {
-    integer_index_offset(index_domain.as_int_ground()?, index)
-}
-
-fn ground_matrix_index_offset(index_domain: &GroundDomain, index: i32) -> Option<usize> {
-    let GroundDomain::Int(ranges, _) = index_domain else {
-        return None;
-    };
-    integer_index_offset(ranges, index)
+/// Locate a constant label without enumerating integer ranges.
+fn ground_matrix_index_offset(index_domain: &GroundDomain, index: &Lit) -> Option<usize> {
+    match (index_domain, index) {
+        (GroundDomain::Int(ranges, _), Lit::Int(value)) => integer_index_offset(ranges, *value),
+        (GroundDomain::EnumeratedType(ty, _), Lit::EnumVariant(value)) if ty == &value.ty => {
+            index_domain
+                .values()
+                .ok()?
+                .position(|label| label.essence_eq(index))
+        }
+        _ => None,
+    }
 }
 
 /// Locate a label by its domain position, including gaps, without enumerating ranges.
@@ -152,13 +155,16 @@ fn integer_index_offset(ranges: &[Range<i32>], index: i32) -> Option<usize> {
 ///
 /// This deliberately clones only the selected element. Resolving the complete matrix into an
 /// owned `Vec` for every index makes N selections from an N-element matrix quadratic.
-fn resolve_matrix_element(subject: &Expr, index: i32) -> Option<Expr> {
+fn resolve_matrix_element(subject: &Expr, index: &Lit) -> Option<Expr> {
     match subject {
         Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) => {
             resolve_matrix_element(inner, index)
         }
         Expr::AbstractLiteral(_, AbstractLiteral::Matrix(elems, index_domain)) => elems
-            .get(matrix_index_offset(index_domain, index)?)
+            .get(ground_matrix_index_offset(
+                index_domain.resolve().ok()?.as_ref(),
+                index,
+            )?)
             .cloned(),
         Expr::Atomic(
             _,
@@ -457,7 +463,10 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
             }
 
             // the leading index must be fixed to a single value
-            let index = singleton_int_value(&indices[0]).ok_or(RuleNotApplicable)?;
+            let index = match &indices[0] {
+                Expr::Atomic(_, Atom::Literal(label @ Lit::EnumVariant(_))) => label,
+                other => &Lit::Int(singleton_int_value(other).ok_or(RuleNotApplicable)?),
+            };
 
             let selected = resolve_matrix_element(subject, index).ok_or(RuleNotApplicable)?;
             if indices.len() == 1 {
