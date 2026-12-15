@@ -1,4 +1,4 @@
-"""Format the bot's PR comment from the published report and its main baseline."""
+"""Format one bot comment from the reports published for the current PR revision."""
 
 import json
 import os
@@ -138,9 +138,17 @@ def docs_section(folder, url):
     ]
 
 
-def coverage_comment(root, pr_folder, head_sha):
-    lines = ["<!-- coverage-report -->"]
-    for report, section in [("coverage-code", code_section), ("coverage-docs", docs_section)]:
+def book_section(_folder, url):
+    return ["## Book Preview", "", f"Preview: {url}/"]
+
+
+def report_comment(root, pr_folder, head_sha):
+    lines = ["<!-- pr-reports -->"]
+    for report, section in [
+        ("coverage-code", code_section),
+        ("coverage-docs", docs_section),
+        ("book", book_section),
+    ]:
         path = pr_folder / report
         folder = Path("reports") / path
         revision = folder / "source-revision.txt"
@@ -151,12 +159,5 @@ def coverage_comment(root, pr_folder, head_sha):
 
 if __name__ == "__main__":
     root = f"https://{os.environ['GITHUB_REPOSITORY_OWNER']}.github.io/conjure-oxide-reports"
-    report = os.environ["REPORT"]
-    url = f"{root}/{os.environ['REPORT_FOLDER']}"
-    if report == "book":
-        lines = ["<!-- docs-book-report -->", "## Book Preview", "", f"Preview: {url}/"]
-    elif report in ("coverage-code", "coverage-docs"):
-        lines = coverage_comment(root, Path(os.environ["REPORT_FOLDER"]).parent, os.environ["HEAD_SHA"])
-    else:
-        raise ValueError(f"Unknown report: {report}")
+    lines = report_comment(root, Path(os.environ["REPORT_FOLDER"]).parent, os.environ["HEAD_SHA"])
     print("\n".join(lines))
