@@ -1783,30 +1783,61 @@ fn domain_needs_abstract_repr_at(domain: &crate::ast::DomainPtr, is_value: bool)
     }
 }
 
-/// Whether `ReprGeneral` / `ReprTuplePacked` can do useful work on this model.
-///
-/// Models that only use bools, ints, and matrices of those (e.g. solitaire_battleship)
-/// still paid hundreds of thousands of failed attempts on record/tuple/set rules.
-fn model_needs_abstract_repr_rules(model: &Model) -> bool {
-    use crate::ast::{AbstractLiteral, Atom, Expression as Expr, Literal};
+/// Check for structured literals even when a projection has a scalar result.
+/// Comprehensions have their own scope and are leaves of `any_expression`.
+fn contains_abstract_literal(expression: &Expr) -> bool {
+    use crate::ast::{AbstractLiteral, Literal, comprehension::ComprehensionQualifier as Q};
 
-    for (_, decl) in model.symbols().iter_local() {
-        if let Some(domain) = decl.domain()
-            && domain_needs_abstract_repr(&domain)
-        {
-            return true;
-        }
-    }
-
-    // Record/tuple/set *literals* also need ReprGeneral even without abstract finds.
-    // Matrix literals are handled by `ReprMatrixComponents`, not these rule sets.
-    model.root().any_expression(|expr| match expr {
+    expression.any_expression(|expr| match expr {
         Expr::AbstractLiteral(_, abs) => !matches!(abs, AbstractLiteral::Matrix(..)),
         Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(abs))) => {
             !matches!(abs, AbstractLiteral::Matrix(..))
         }
+        Expr::Comprehension(_, comp) => {
+            contains_abstract_literal(&comp.return_expression)
+                || comp.qualifiers.iter().any(|q| match q {
+                    Q::Condition(e) => contains_abstract_literal(e),
+                    Q::Letting { ptr } => ptr
+                        .as_value_letting()
+                        .is_some_and(|e| contains_abstract_literal(&e)),
+                    Q::ExpressionGenerator { ptr } => ptr
+                        .as_quantified_expr()
+                        .is_some_and(|e| contains_abstract_literal(&e)),
+                    Q::Generator { .. } => false,
+                })
+        }
         _ => false,
     })
+}
+
+/// Keep representation rules for every expression that can introduce a
+/// structured auxiliary, including a scalar objective such as `[(x,y)][i][1]`.
+fn model_needs_abstract_repr_rules(model: &Model) -> bool {
+    for (_, decl) in model.symbols().iter_local() {
+        if decl
+            .domain()
+            .is_some_and(|d| domain_needs_abstract_repr(&d))
+            || decl
+                .as_value_letting()
+                .is_some_and(|e| contains_abstract_literal(&e))
+        {
+            return true;
+        }
+    }
+    contains_abstract_literal(model.root())
+        || model
+            .objective
+            .as_ref()
+            .is_some_and(|o| contains_abstract_literal(&o.expression))
+        || model
+            .dominance
+            .as_ref()
+            .is_some_and(contains_abstract_literal)
+        || model
+            .branching
+            .iter()
+            .flatten()
+            .any(contains_abstract_literal)
 }
 
 /// Give computed search keys a variable without restricting the visible solutions.
