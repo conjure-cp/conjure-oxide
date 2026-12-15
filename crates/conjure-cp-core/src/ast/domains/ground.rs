@@ -9,6 +9,7 @@ use crate::ast::{
     matrix,
     records::Field,
 };
+use crate::bug_assert;
 use crate::range;
 #[cfg(test)]
 use crate::utils::stirling_second_kind;
@@ -1655,21 +1656,55 @@ impl GroundDomain {
                     Moo::new(inner),
                 ))
             }
-            Literal::AbstractLiteral(first @ AbstractLiteral::Matrix(..)) => {
-                let first_index_domain =
-                    matrix::literal_index_domains(first).ok_or(DomainOpError::NotGround)?;
-                let mut all_elems = Vec::new();
+            l @ Literal::AbstractLiteral(AbstractLiteral::Matrix(_, _)) => {
+                let mut first_index_domain = vec![];
+                // flatten index domains of n-d matrix into list
+                let mut l = l.clone();
+                while let Literal::AbstractLiteral(AbstractLiteral::Matrix(elems, idx)) = l {
+                    bug_assert!(
+                        !matches!(idx.as_ref(), GroundDomain::Matrix(_, _, _)),
+                        "n-dimensional matrix literals should be represented as a matrix inside a matrix"
+                    );
+                    first_index_domain.push(idx);
+                    let Some(first_elem) = elems.first() else {
+                        break;
+                    };
+                    l = first_elem.clone();
+                }
+
+                let mut all_elems: Vec<Literal> = vec![];
+
+                // check types and index domains
                 for lit in literals {
-                    let Literal::AbstractLiteral(row @ AbstractLiteral::Matrix(elems, _)) = lit
-                    else {
+                    let Literal::AbstractLiteral(AbstractLiteral::Matrix(elems, idx)) = lit else {
                         return Err(DomainOpError::NotGround);
                     };
-                    let axes =
-                        matrix::literal_index_domains(row).ok_or(DomainOpError::NotGround)?;
-                    if !matrix::same_index_domains(&axes, &first_index_domain) {
+
+                    all_elems.extend(elems.clone());
+
+                    let mut index_domain = vec![idx.clone()];
+                    let Some(first_elem) = elems.first() else {
+                        if index_domain != first_index_domain {
+                            return Err(DomainOpError::WrongType);
+                        }
+                        continue;
+                    };
+                    let mut l = first_elem.clone();
+                    while let Literal::AbstractLiteral(AbstractLiteral::Matrix(elems, idx)) = l {
+                        bug_assert!(
+                            !matches!(idx.as_ref(), GroundDomain::Matrix(_, _, _)),
+                            "n-dimensional matrix literals should be represented as a matrix inside a matrix"
+                        );
+                        index_domain.push(idx);
+                        let Some(first_elem) = elems.first() else {
+                            break;
+                        };
+                        l = first_elem.clone();
+                    }
+
+                    if index_domain != first_index_domain {
                         return Err(DomainOpError::WrongType);
                     }
-                    all_elems.extend(elems.iter().cloned());
                 }
 
                 // extract all the terminal elements (those that are not nested matrix literals) from the matrix literal.
