@@ -481,36 +481,36 @@ fn slice_matrix_components(expr: &Expression, _: &SymbolTable) -> ApplicationRes
     );
     let idx_doms = &components.index_domains;
 
-    // All indices that evaluate to a literal are resolved immediately;
-    // The rest of the matrix is put into a flat slice which we index by the remaining indices
     let mut slices = Vec::new();
     let mut new_index_domains: Vec<DomainPtr> = Vec::new();
-    let mut new_indices = Vec::new();
-    for (i, dim_slice) in dim_slices.iter().enumerate() {
-        if let Some(idx_expr) = dim_slice
-            && let Some(idx_lit) = eval_constant(idx_expr)
-        {
-            slices.push(Range::Single(idx_lit));
-        } else {
-            slices.push(Range::Unbounded);
-            new_indices.push(dim_slice.clone());
-            new_index_domains.push((&idx_doms[i]).into());
+    for (axis, selector) in idx_doms.iter().zip(dim_slices) {
+        match selector {
+            Some(index) => {
+                let Some(label) = eval_constant(index) else {
+                    return super::super::slice::expand_slice(subject, dim_slices, idx_doms)
+                        .map(Reduction::pure)
+                        .ok_or(RuleNotApplicable);
+                };
+                slices.push(Range::Single(label));
+            }
+            None => {
+                slices.push(Range::Unbounded);
+                new_index_domains.push(axis.into());
+            }
         }
-        // TODO: The above handles indices or `..` slices but not `a..b`
-        //       Add handling of `a..b` when range expressions are supported by AST / parser
     }
 
     let view = components
         .slice_lit(&slices)
         .map_err(|_| RuleNotApplicable)?;
-    if new_indices.is_empty() {
+    if new_index_domains.is_empty() {
         let mut elements = components.view_as_exprs(&view);
         assert_eq!(elements.len(), 1);
         return Ok(Reduction::pure(elements.swap_remove(0)));
     }
 
     // A one-dimensional slice indexed from one is already an ordinary list.
-    if new_indices.as_slice() == [None]
+    if new_index_domains.len() == 1
         && let Some(GroundDomain::Int(ranges, _)) = new_index_domains[0].as_ground()
         && matches!(
             ranges.as_slice(),
@@ -522,50 +522,11 @@ fn slice_matrix_components(expr: &Expression, _: &SymbolTable) -> ApplicationRes
         )));
     }
 
-    // Separate remaining dimensions into indexed (Some(expr)) and sliced (None / `..`).
-    // Build a permutation that puts indexed dims first so they become the outer
-    // dimensions of a matrix literal, addressable by SafeIndex.
-    let (idx_positions, slice_positions): (Vec<_>, Vec<_>) = new_indices
-        .iter()
-        .enumerate()
-        .partition::<Vec<_>, _>(|(_, idx)| idx.is_some());
-    let perm: Vec<usize> = idx_positions
-        .iter()
-        .chain(slice_positions.iter())
-        .map(|(i, _)| *i)
-        .collect();
-
-    // Permute the view so elements come out in the reorganised order,
-    // then unflatten into a matrix literal with indexed dims as outer structure.
-    let permuted_view = view.permute(&perm);
-    let permuted_elems: Vec<Expression> = components.view_as_exprs(&permuted_view);
-    let permuted_index_domains: Vec<_> =
-        perm.iter().map(|&i| new_index_domains[i].clone()).collect();
-    let unflatten_strides = View::row_major_strides(&permuted_view.dims);
-    // If a retained axis is empty every choice of row gives the same
-    // empty slice. The original index guard stays on the enclosing bubble.
-    let first_axis = idx_positions.len();
-    if first_axis > 0 && permuted_view.dims[first_axis..].contains(&0) {
-        return Ok(Reduction::pure(unflatten_matrix(
-            &[],
-            &permuted_index_domains[first_axis..],
-            &unflatten_strides[first_axis..],
-        )));
-    }
-    let new_lhs = unflatten_matrix(&permuted_elems, &permuted_index_domains, &unflatten_strides);
-
-    if idx_positions.is_empty() {
-        return Ok(Reduction::pure(new_lhs));
-    }
-
-    // Now index into it using the remaining expressions
-    let index_exprs: Vec<Expression> = idx_positions
-        .iter()
-        .map(|(i, _)| new_indices[*i].clone().unwrap())
-        .collect();
-
-    let new_expr = Expression::SafeIndex(Metadata::new(), Moo::new(new_lhs), index_exprs);
-    Ok(Reduction::pure(new_expr))
+    Ok(Reduction::pure(unflatten_matrix(
+        &components.view_as_exprs(&view),
+        &new_index_domains,
+        &View::row_major_strides(&view.dims),
+    )))
 }
 
 /// Flatten a represented matrix
