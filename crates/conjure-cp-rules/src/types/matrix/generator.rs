@@ -1,18 +1,27 @@
 use conjure_cp::ast::{
-    AbstractLiteral, Atom, DeclarationPtr, DomainPtr, Expression as Expr, Metadata, Moo, Reference,
-    SymbolTable,
+    AbstractLiteral, Atom, DeclarationPtr, Domain, DomainPtr, Expression as Expr, Metadata, Moo,
+    Range, Reference, SymbolTable,
     ac_operators::ACOperatorKind,
     comprehension::{ComprehensionKind, ComprehensionQualifier},
 };
+use conjure_cp::into_matrix_expr;
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 use uniplate::{Biplate, Uniplate};
 
+/// A filtered source supplies a guard for each potential index.
+struct Filter {
+    guards: Expr,
+    defined: Option<Expr>,
+    symbols: SymbolTable,
+}
+
 /// Iterate a one-dimensional matrix by its indices, preserving its actual elements.
 /// `[f(x,y) | x : D, y <- m] ~~> [f(x,m[i]) | x : D, i : indexDomain(m)]`.
+/// `[f(y) | y <- [v[i] | i : D, g[i]]] ~~> [f(v[i]) | i : D, g[i]]`.
 #[register_rule("Base", 8600, [Comprehension])]
-fn lower_matrix_expression_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+fn lower_matrix_expression_generator(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::Comprehension(metadata, comprehension) = expr else {
         return Err(RuleNotApplicable);
     };
@@ -23,8 +32,8 @@ fn lower_matrix_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicatio
     {
         return Err(RuleNotApplicable);
     }
-    let (index, old_ptr, (source, index_domain)) = comprehension
-        .matching_generators(indexed_source)
+    let (index, old_ptr, (source, index_domain, mut filter)) = comprehension
+        .matching_generators(|source| indexed_source(source, symbols))
         .next_back()
         .ok_or(RuleNotApplicable)?;
 
@@ -41,7 +50,11 @@ fn lower_matrix_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicatio
 
     // Check the source once for each binding that reaches this generator.
     // A later filter can skip its entries, but cannot make the source defined.
-    let guard = super::bubble::generator_guard(&source)?.map(|condition| {
+    let defined = match &mut filter {
+        Some(filter) => filter.defined.take(),
+        None => super::bubble::generator_guard(&source)?,
+    };
+    let guard = defined.map(|condition| {
         if index == 0 {
             return condition;
         }
@@ -80,22 +93,58 @@ fn lower_matrix_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicatio
     comprehension.qualifiers[index] = ComprehensionQualifier::Generator {
         ptr: index_ptr.clone(),
     };
+    let updated = filter.map(|filter| {
+        let condition = Expr::SafeIndex(
+            Metadata::new(),
+            Moo::new(filter.guards),
+            vec![Expr::from(Reference::new(index_ptr.clone()))],
+        );
+        comprehension
+            .qualifiers
+            .insert(index + 1, ComprehensionQualifier::Condition(condition));
+        filter.symbols
+    });
     comprehension.symbols.write().update_insert(index_ptr);
     let result = Expr::Comprehension(metadata.clone(), Moo::new(comprehension));
-    Ok(RuleEffect::pure(match guard {
+    let result = match guard {
         Some(condition) => Expr::Bubble(Metadata::new(), Moo::new(result), Moo::new(condition)),
         None => result,
-    }))
+    };
+    Ok(match updated {
+        Some(symbols) => RuleEffect::with_symbols(result, symbols),
+        None => RuleEffect::pure(result),
+    })
 }
 
 /// Recover the finite index domain of a one-dimensional generator.
-fn indexed_source(source: &Expr) -> Option<(Expr, DomainPtr)> {
+fn indexed_source(
+    source: &Expr,
+    symbols: &SymbolTable,
+) -> Option<(Expr, DomainPtr, Option<Filter>)> {
+    use crate::passes::comprehensions::expansion::filtered_matrix_items;
+    if let Some(matrix) = filtered_matrix_items(source, symbols) {
+        let len = i32::try_from(matrix.items.len()).ok()?;
+        let defined = (!matrix.checks.is_empty())
+            .then(|| Expr::And(Metadata::new(), Moo::new(into_matrix_expr!(matrix.checks))));
+        let (guards, values): (Vec<_>, Vec<_>) =
+            matrix.items.into_iter().map(|[g, v]| (g, v)).unzip();
+        let filter = Filter {
+            guards: into_matrix_expr!(guards),
+            defined,
+            symbols: matrix.symbols,
+        };
+        return Some((
+            into_matrix_expr!(values),
+            Domain::int(vec![Range::Bounded(1, len)]),
+            Some(filter),
+        ));
+    }
     let indices = conjure_cp::ast::matrix::bound_index_domains_of_expr(source)?;
     let [index] = indices.as_slice() else {
         return None;
     };
     index.length().ok()?;
-    Some((source.clone(), index.clone().into()))
+    Some((source.clone(), index.clone().into(), None))
 }
 
 /// Domain bounds need substitution beyond the expression traversal used here.
