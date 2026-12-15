@@ -134,9 +134,11 @@ pub(super) fn min_max_skip_value(
              for the return expression {return_expression} to build a safe skip value"
         ))
     };
-    let domain = return_expression
-        .domain_of()
-        .and_then(|domain| domain.resolve().ok())
+    // An integer letting may have a symbolic singleton domain, e.g. int(2/i).
+    // We need a bound across all decisions, before i has a value.
+    let resolved_domain = |expr: &Expression| expr.domain_of()?.resolve().ok();
+    let domain = resolved_domain(return_expression)
+        .or_else(|| return_expression.with_resolved(resolved_domain).flatten())
         .ok_or_else(not_supported)?;
     let GroundDomain::Int(ranges, _) = domain.as_ref() else {
         return Err(not_supported());
