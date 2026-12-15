@@ -8,7 +8,7 @@ reject() {
     echo "$output" | grep -q 'matrix rows'
     echo "$output" | grep -q 'nested sequences'
 }
-for model in dependent guard decision cells literal alias; do
+for model in dependent guard decision cells literal alias sliced filtered-slice; do
     reject "$model.essence"
 done
 reject param.essence two.param
