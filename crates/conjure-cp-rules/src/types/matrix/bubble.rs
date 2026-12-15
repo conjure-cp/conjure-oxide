@@ -89,15 +89,18 @@ fn index_bubble_condition(
         }
     }
 
-    match bubble_constraints.len() {
-        0 => Ok(None),
-        1 => Ok(Some(
-            bubble_constraints.pop().expect("length checked above"),
-        )),
-        _ => Ok(Some(Expression::And(
+    Ok(conjoin_guards(bubble_constraints))
+}
+
+/// Omit the bubble entirely when all selectors are known to be valid.
+fn conjoin_guards(mut checks: Vec<Expression>) -> Option<Expression> {
+    match checks.len() {
+        0 => None,
+        1 => checks.pop(),
+        _ => Some(Expression::And(
             Metadata::new(),
-            Moo::new(into_matrix_expr![bubble_constraints]),
-        ))),
+            Moo::new(into_matrix_expr![checks]),
+        )),
     }
 }
 
@@ -135,6 +138,55 @@ fn access_domain(subject: &Expression) -> Result<Moo<GroundDomain>, ApplicationE
         ))),
         None => Ok(domain),
     }
+}
+
+/// A matrix generator can discard its source even when the row is missing.
+/// Keep the guards on the way to that row, including through aliases.
+pub(super) fn generator_guard(source: &Expression) -> Result<Option<Expression>, ApplicationError> {
+    fn collect(source: &Expression, checks: &mut Vec<Expression>) -> Result<(), ApplicationError> {
+        source
+            .with_resolved(|body| {
+                let inner = match body {
+                    Expression::UnsafeSlice(_, inner, selectors) => {
+                        let domain = access_domain(inner)?;
+                        let GroundDomain::Matrix(_, axes, _) = domain.as_ref() else {
+                            return Err(RuleNotApplicable);
+                        };
+                        for (selector, axis) in selectors.iter().zip(axes) {
+                            let Some(index) = selector.index() else {
+                                continue;
+                            };
+                            if index.is_safe_resolving_lettings()
+                                && expression_membership_proof(axis, index)?
+                                    == MembershipProof::AlwaysIn
+                            {
+                                continue;
+                            }
+                            checks.push(Expression::InDomain(
+                                Metadata::new(),
+                                Moo::new(index.clone()),
+                                axis.into(),
+                            ));
+                        }
+                        inner
+                    }
+                    Expression::Bubble(_, inner, condition) => {
+                        checks.push((**condition).clone());
+                        inner
+                    }
+                    Expression::Flatten(_, _, inner)
+                    | Expression::TypeAnnotation(_, inner, _)
+                    | Expression::DomainAnnotation(_, inner, _)
+                    | Expression::SafeSlice(_, inner, _) => inner,
+                    _ => return Ok(()),
+                };
+                collect(inner, checks)
+            })
+            .ok_or(RuleNotApplicable)?
+    }
+    let mut checks = vec![];
+    collect(source, &mut checks)?;
+    Ok(conjoin_guards(checks))
 }
 
 /// Guard matrix access and use a value from the element domain for a known miss.

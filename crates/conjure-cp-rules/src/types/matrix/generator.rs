@@ -1,6 +1,8 @@
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationPtr, DomainPtr, Expression as Expr, Metadata, Moo, Reference,
-    SymbolTable, comprehension::ComprehensionQualifier,
+    SymbolTable,
+    ac_operators::ACOperatorKind,
+    comprehension::{ComprehensionKind, ComprehensionQualifier},
 };
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
@@ -37,6 +39,22 @@ fn lower_matrix_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicatio
         }
     }
 
+    // Check the source once for each binding that reaches this generator.
+    // A later filter can skip its entries, but cannot make the source defined.
+    let guard = super::bubble::generator_guard(&source)?.map(|condition| {
+        if index == 0 {
+            return condition;
+        }
+        let mut prefix = comprehension.as_ref().clone();
+        prefix.qualifiers.truncate(index);
+        prefix.return_expression = condition;
+        prefix.kind = ComprehensionKind::Matrix;
+        prefix.skip_operator = Some(ACOperatorKind::And);
+        Expr::And(
+            Metadata::new(),
+            Moo::new(Expr::Comprehension(Metadata::new(), Moo::new(prefix))),
+        )
+    });
     let index_ptr = DeclarationPtr::new_quantified(old_ptr.name().clone(), index_domain);
     let value = Expr::SafeIndex(
         Metadata::new(),
@@ -63,10 +81,11 @@ fn lower_matrix_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicatio
         ptr: index_ptr.clone(),
     };
     comprehension.symbols.write().update_insert(index_ptr);
-    Ok(RuleEffect::pure(Expr::Comprehension(
-        metadata.clone(),
-        Moo::new(comprehension),
-    )))
+    let result = Expr::Comprehension(metadata.clone(), Moo::new(comprehension));
+    Ok(RuleEffect::pure(match guard {
+        Some(condition) => Expr::Bubble(Metadata::new(), Moo::new(result), Moo::new(condition)),
+        None => result,
+    }))
 }
 
 /// Recover the finite index domain of a one-dimensional generator.
