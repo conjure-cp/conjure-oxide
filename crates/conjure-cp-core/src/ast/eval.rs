@@ -429,6 +429,16 @@ fn fold_constant_expression_local(expr: &Expr) -> Option<Expr> {
     fold_constant_expression(expr, constant).filter(|folded| folded != expr)
 }
 
+/// All rows have the same shape. Follow the first row until an empty axis
+/// hides the remaining labels, as in a 1 by 0 by 2 matrix.
+fn has_empty_axis(entries: &[Lit]) -> bool {
+    match entries.first() {
+        None => true,
+        Some(Lit::AbstractLiteral(AbstractLiteral::Matrix(row, _))) => has_empty_axis(row),
+        _ => false,
+    }
+}
+
 /// Keep the domain when a folded matrix has no entries to witness its shape.
 fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
     if let Expr::Atomic(_, Atom::Literal(existing)) = expr
@@ -450,7 +460,7 @@ fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
     let folded = Expr::Atomic(Metadata::new(), Atom::Literal(constant));
     if let Expr::Atomic(_, Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(entries, _)))) =
         &folded
-        && entries.is_empty()
+        && has_empty_axis(entries)
     {
         let domain = match expr {
             Expr::TypeAnnotation(_, _, domain) => {
