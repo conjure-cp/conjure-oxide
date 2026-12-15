@@ -1,5 +1,6 @@
 use conjure_cp::ast::{
-    AbstractLiteral, Atom, Expression as Expr, Literal, ReturnType, SymbolTable, Typeable, matrix,
+    AbstractLiteral, Atom, Expression as Expr, Literal, ReturnType, SymbolTable, Typeable,
+    eval_constant, matrix,
 };
 use conjure_cp::into_matrix_expr;
 use conjure_cp::rule_engine::{
@@ -8,6 +9,8 @@ use conjure_cp::rule_engine::{
 
 /// `flatten([[a, b], [c, d]])` ~~> `[a, b, c, d]`.
 ///
+/// `flatten(1, [[[a], [b]]]) ~~> [[a], [b]]`.
+///
 /// Handles a flatten whose argument is written out as a matrix literal. Constant-folded
 /// literal rows are included: their literal elements are materialised as expressions.
 /// [`flatten_matrix_components`](super::components) covers a reference carrying the
@@ -15,11 +18,16 @@ use conjure_cp::rule_engine::{
 /// survives to the solver adaptor, which has no atomic expression to load.
 #[register_rule("Base", 8000, [Flatten])]
 fn flatten_matrix_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    let Expr::Flatten(_, None, matrix) = expr else {
-        // TODO handle flatten with n dimension option
+    let Expr::Flatten(_, depth, matrix) = expr else {
         return Err(RuleNotApplicable);
     };
 
+    if depth
+        .as_ref()
+        .is_some_and(|n| eval_constant(n) == Some(Literal::Int(0)))
+    {
+        return Ok(RuleEffect::pure((**matrix).clone()));
+    }
     let matrix = without_annotations(matrix);
     // A single axis also needs one-based positions, even for a sparse input.
     if !matrix.is_matrix_literal() {
@@ -28,7 +36,26 @@ fn flatten_matrix_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 
     let mut flat_values = Vec::new();
     collect_matrix_literal_leaves(matrix, &mut flat_values).ok_or(RuleNotApplicable)?;
-    Ok(RuleEffect::pure(into_matrix_expr![flat_values]))
+    rebuild_flattened(expr, flat_values)
+}
+
+/// Give literal cells and represented cells the same row-major shape.
+pub(super) fn rebuild_flattened(expr: &Expr, leaves: Vec<Expr>) -> ApplicationResult {
+    if matches!(expr, Expr::Flatten(_, None, _)) {
+        return Ok(RuleEffect::pure(into_matrix_expr![leaves]));
+    }
+    let domain = expr.domain_of().ok_or(RuleNotApplicable)?;
+    let (_, axes) = domain.as_matrix().ok_or(RuleNotApplicable)?;
+    let ground = domain.resolve().map_err(|_| RuleNotApplicable)?;
+    let shape = matrix::shape_of_dom(&ground).map_err(|_| RuleNotApplicable)?;
+    if shape.size != leaves.len() {
+        return Err(RuleNotApplicable);
+    }
+    Ok(RuleEffect::pure(matrix::unflatten_matrix(
+        &leaves,
+        &axes,
+        &shape.strides,
+    )))
 }
 
 /// Expose the literal inside a type or representation annotation.

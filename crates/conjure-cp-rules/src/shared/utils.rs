@@ -1,6 +1,5 @@
 use std::collections::VecDeque;
 
-use conjure_cp::ast::eval_constant;
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationPtr, DomainPtr, Expression as Expr, GroundDomain, Literal,
     Metadata, Moo, Range, Reference, SymbolTable,
@@ -74,14 +73,6 @@ pub fn single_vec_child(expr: &Expr) -> Option<Vec<Expr>> {
 /// Rebuilds `expr` with a replacement for its only direct `Vec<Expr>` child.
 pub fn with_single_vec_child(expr: &Expr, child: Vec<Expr>) -> Expr {
     expr.with_children_bi(VecDeque::from([child]))
-}
-
-pub fn eval_to_usize(expr: &Expr) -> usize {
-    match eval_constant(expr) {
-        Some(Literal::Int(n)) if n >= 0 => n as usize,
-        Some(lit) => bug!("expected a non-negative integer, got `{lit}`"),
-        None => bug!("expected a constant expression, got `{expr}`"),
-    }
 }
 
 /// Does the expression name or contain a tuple literal at its head?

@@ -1,7 +1,7 @@
 use super::MatrixComponents;
 use crate::guard;
 use crate::shared::representation_prelude::matrix::{flatten, unflatten_matrix};
-use crate::shared::utils::{as_eq_or_neq, collect_eq_or_neq, eval_to_usize, to_aux_var_in};
+use crate::shared::utils::{as_eq_or_neq, collect_eq_or_neq, to_aux_var_in};
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationKind, DomainPtr, Expression, GroundDomain, Literal, Metadata,
     Moo, Range, Reference, SymbolTable, eval_constant, matrix,
@@ -538,7 +538,7 @@ fn slice_matrix_components(expr: &Expression, _: &SymbolTable) -> ApplicationRes
 #[register_rule("ReprMatrixComponents", 5000, [Flatten])]
 fn flatten_matrix_components(expr: &Expression, _symbols: &SymbolTable) -> ApplicationResult {
     guard!(
-        let Expression::Flatten(_, dims, subj) = expr            &&
+        let Expression::Flatten(_, _, subj) = expr            &&
         let Expression::Atomic(_, Atom::Reference(re)) = &**subj &&
         let Some(repr) = re.get_repr_as::<MatrixComponents>()
         else {
@@ -546,11 +546,8 @@ fn flatten_matrix_components(expr: &Expression, _symbols: &SymbolTable) -> Appli
         }
     );
 
-    let n = dims.as_ref().map(|x| eval_to_usize(x)).unwrap_or(0);
-
-    let view = repr.flatten(n);
-    let elems: Vec<Expression> = repr.view_as_exprs(&view);
-    Ok(Reduction::pure(into_matrix_expr!(elems)))
+    let leaves = repr.flat_elem_refs().map(Expression::from).collect();
+    super::super::flatten::rebuild_flattened(expr, leaves)
 }
 
 /// Converts a reference to a 1d-matrix not contained within an indexing or slicing expression to its atoms.

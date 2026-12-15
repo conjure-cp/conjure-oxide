@@ -1165,28 +1165,27 @@ impl Expression {
             Expression::MinionDivEqUndefZero(_, _, _, _) => Some(Domain::bool()),
             Expression::MinionModuloEqUndefZero(_, _, _, _) => Some(Domain::bool()),
             Expression::FlatIneq(_, _, _, _) => Some(Domain::bool()),
-            Expression::Flatten(_, n, m) => {
-                if let Some(expr) = n {
-                    if expr.return_type() == ReturnType::Int {
-                        // TODO: handle flatten with depth argument
-                        return None;
-                    }
-                } else {
-                    // TODO: currently only works for matrices
-                    let dom = m.domain_of()?.resolve().ok()?;
-                    let (val_dom, idx_doms) = match dom.as_ref() {
-                        GroundDomain::Matrix(val, idx, _) => (val, idx),
+            Expression::Flatten(_, depth, m) => {
+                let domain = m.domain_of()?;
+                let (element, axes) = domain.as_matrix()?;
+                let merged = match depth {
+                    None => axes.len(),
+                    Some(n) => match eval_constant(n)? {
+                        Literal::Int(0) => return Some(domain),
+                        Literal::Int(n) => usize::try_from(n).ok()?.checked_add(1)?,
                         _ => return None,
-                    };
-                    let num_elems = matrix::num_elements(idx_doms).ok()? as i32;
-
-                    let new_index_domain = Domain::int(vec![Range::Bounded(1, num_elems)]);
-                    return Some(Domain::matrix(
-                        val_dom.clone().into(),
-                        vec![new_index_domain],
-                    ));
-                }
-                None
+                    },
+                };
+                // Only the merged prefix gets new labels. The tail can still contain
+                // a parameterised index domain.
+                let count = axes
+                    .get(..merged)?
+                    .iter()
+                    .try_fold(1_u64, |size, axis| size.checked_mul(axis.length().ok()?))?;
+                let end = i32::try_from(count).ok()?;
+                let mut indices = vec![Domain::int(vec![Range::Bounded(1, end)])];
+                indices.extend_from_slice(&axes[merged..]);
+                Some(Domain::matrix(element, indices))
             }
             Expression::AllDifferent(_, _) => Some(Domain::bool()),
             Expression::SmtDistinct(_, _) => Some(Domain::bool()),

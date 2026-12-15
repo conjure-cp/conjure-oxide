@@ -176,10 +176,9 @@ fn parse_flatten(
     let Some(expr_node) = field!(recover, ctx, node, "expression") else {
         return Ok(None);
     };
-    // For a full flatten, the enclosing operator constrains the leaves, not the rows.
+    // For flatten, the enclosing operator constrains the leaves, not the rows.
     let inner_context = ctx.inner_typechecking_context;
-    let expected_leaf =
-        expected_scalar_type(inner_context).filter(|_| node.child_by_field_name("depth").is_none());
+    let expected_leaf = expected_scalar_type(inner_context);
     if expected_leaf.is_some() {
         ctx.inner_typechecking_context = TypecheckingContext::Unknown;
     }
@@ -211,6 +210,19 @@ fn parse_flatten(
         let Some(depth) = parse_int(ctx, &depth_node) else {
             return Ok(None);
         };
+        if let Some((_, axes)) = expr.domain_of().and_then(|domain| domain.as_matrix())
+            && !matches!(usize::try_from(depth), Ok(n) if n < axes.len())
+        {
+            ctx.record_error(RecoverableParseError::new(
+                format!(
+                    "flatten depth {depth} requires at least {} axes, got {}",
+                    i64::from(depth) + 1,
+                    axes.len()
+                ),
+                Some(depth_node.range()),
+            ));
+            return Ok(None);
+        }
         let depth_expression =
             Expression::Atomic(Metadata::new(), Atom::Literal(Literal::Int(depth)));
         Ok(Some(Expression::Flatten(
