@@ -65,10 +65,7 @@ fn slice_matrix_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     };
     // References are sliced by their representation's own rules, which know where the entries
     // actually live.
-    if !matches!(
-        subject.as_ref(),
-        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(..))
-    ) {
+    if !subject.is_matrix_literal() {
         return Err(RuleNotApplicable);
     }
 
