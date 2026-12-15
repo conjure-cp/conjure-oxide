@@ -454,6 +454,14 @@ fn to_aux_var_domain(expr: &Expr) -> Option<DomainPtr> {
         return None;
     }
 
+    // Wait for the rows to expand. Minion cannot assign a list of
+    // generated cells to a single auxiliary before indexing it.
+    if matches!(expr, Expr::Comprehension(_, c) if c.kind.is_matrix())
+        || matches!(expr, Expr::Flatten(..))
+    {
+        return None;
+    }
+
     // Do not put abstract literals containing expressions into aux vars.
     //
     // e.g. for `[1,2,3,f/2,e][e]`, the lhs should not be put in an aux var.
