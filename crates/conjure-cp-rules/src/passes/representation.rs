@@ -150,8 +150,9 @@ fn outside_collection_domain(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
 fn select_representation(expr: &Expr, symtab: &SymbolTable) -> ApplicationResult {
     guard!(
         let Expr::Atomic(_, Atom::Reference(re)) = expr &&
-        domain_needs_representation(&re.domain_of()) &&
-        re.repr.is_none()
+        re.repr.is_none() &&
+        let Some(domain) = re.try_domain_of() &&
+        domain_needs_representation(&domain)
         else {
             return Err(RuleNotApplicable)
         }
