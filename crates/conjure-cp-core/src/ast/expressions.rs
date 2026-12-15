@@ -1775,16 +1775,16 @@ impl Expression {
         }
     }
 
-    /// Gets the entries of a tuple expression, if it is one.
+    /// Read tuple fields through value lettings without expanding the fields themselves.
     pub fn tuple_entries(&self) -> Option<Vec<Expression>> {
-        match self {
+        self.with_resolved(|value| match value {
             Expression::AbstractLiteral(_, AbstractLiteral::Tuple(elems)) => Some(elems.clone()),
             Expression::Atomic(
                 _,
                 Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Tuple(elems))),
             ) => Some(elems.iter().cloned().map(Expression::from).collect()),
             _ => None,
-        }
+        })?
     }
 
     /// If the expression is an expression-valued matrix, borrows its elements and index domain.
