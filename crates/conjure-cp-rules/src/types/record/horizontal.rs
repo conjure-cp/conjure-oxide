@@ -74,16 +74,13 @@ fn record_literal_eq_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
     Ok(Reduction::pure(new_expr))
 }
 
-/// Index directly into an inline record literal by field name, e.g. one just built by another rule
-/// on the fly rather than read from the input model.
-/// ```plain
-/// {a: 1, b: 2}.b ~> 2
-/// ```
+/// Select a field from a record literal, including through value lettings.
+/// `record { r = [x] }[r] ~~> [x]`.
 #[register_rule("Base", 8700, [RecordField])]
 fn record_literal_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
         let Expr::RecordField(_, subject, field_name) = expr &&
-        let Some(fields) = record_expr_entries(subject)
+        let Some(Some(fields)) = subject.with_resolved(record_expr_entries)
         else {
             return Err(RuleNotApplicable);
         }
