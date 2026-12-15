@@ -1028,7 +1028,7 @@ module.exports = grammar ({
     ),
 
     index_or_slice: $ => prec.left(seq(
-      field("collection", choice($.identifier, $.from_solution, $.sub_atom_expr, $.catch_undefined_expr, $.tuple, $.matrix, $.record, $.flatten, $.index_or_slice, $.apply_expr, $.image_expr)),
+      field("collection", choice($.identifier, $.from_solution, $.sub_atom_expr, $.catch_undefined_expr, $.tuple, $.matrix, $.comprehension, $.record, $.flatten, $.index_or_slice, $.apply_expr, $.image_expr)),
       "[",
       field("indices", $.indices),
       "]"

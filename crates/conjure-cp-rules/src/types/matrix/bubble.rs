@@ -101,6 +101,38 @@ fn index_bubble_condition(
     }
 }
 
+/// Wait for expansion before checking the bounds of a comprehension. Its
+/// provisional index domain starts at one but has no upper bound yet.
+fn access_domain(subject: &Expression) -> Result<Moo<GroundDomain>, ApplicationError> {
+    let domain = subject
+        .domain_of()
+        .ok_or(ApplicationError::DomainError)?
+        .resolve()
+        .map_err(|_| RuleNotApplicable)?;
+    let GroundDomain::Matrix(inner, axes, repr) = domain.as_ref() else {
+        return Ok(domain);
+    };
+    if axes.iter().all(|axis| axis.length().is_ok()) {
+        return Ok(domain);
+    }
+    let bounded = subject
+        .with_resolved(|body| {
+            if matches!(body, Expression::Comprehension(..)) {
+                return Err(RuleNotApplicable);
+            }
+            Ok(conjure_cp::ast::matrix::bound_index_domains_of_expr(body))
+        })
+        .ok_or(RuleNotApplicable)??;
+    match bounded {
+        Some(axes) => Ok(Moo::new(GroundDomain::Matrix(
+            inner.clone(),
+            axes,
+            repr.clone(),
+        ))),
+        None => Ok(domain),
+    }
+}
+
 /// Guard matrix access and use a value from the element domain for a known miss.
 /// For example, `[1,2][0] ~~> {1 @ false}`. An enclosing lookup can then constrain
 /// the key without emitting a solver constraint on an invalid index.
@@ -110,11 +142,7 @@ fn index_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     };
 
-    let domain = subject
-        .domain_of()
-        .ok_or(ApplicationError::DomainError)?
-        .resolve()
-        .map_err(|_| RuleNotApplicable)?;
+    let domain = access_domain(subject)?;
 
     // TODO: tuple, this is a hack right now just to avoid the rule being applied to tuples, but could we safely modify the rule to
     // handle tuples as well?
@@ -173,11 +201,7 @@ fn slice_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     };
 
-    let domain = subject
-        .domain_of()
-        .ok_or(ApplicationError::DomainError)?
-        .resolve()
-        .map_err(|_| RuleNotApplicable)?;
+    let domain = access_domain(subject)?;
 
     let GroundDomain::Matrix(_, index_domains, _) = domain.as_ref() else {
         bug!(
