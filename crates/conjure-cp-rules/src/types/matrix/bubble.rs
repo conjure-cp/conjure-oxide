@@ -237,6 +237,16 @@ fn slice_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
         .iter()
         .zip(&axes)
         .any(|(selector, axis)| selector.is_none() && axis.length() == Ok(0));
+    // With no surviving cells there will be no lookup to carry the source's
+    // guard. Let bubble_up lift it before discarding the source.
+    if empty_axis
+        && (!subject.is_safe_resolving_lettings()
+            || filtered_indices
+                .iter()
+                .any(|index| !index.is_safe_resolving_lettings()))
+    {
+        return Err(RuleNotApplicable);
+    }
     let new_expr = if empty_axis || indices.iter().any(SliceIndex::is_limited) {
         let expanded = Moo::new(
             super::slice::expand_slice(subject, &selectors, &axes).ok_or(RuleNotApplicable)?,
