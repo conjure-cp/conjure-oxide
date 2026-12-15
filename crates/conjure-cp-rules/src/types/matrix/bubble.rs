@@ -216,28 +216,31 @@ fn index_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
         );
     };
 
-    assert_eq!(
-        index_domains.len(),
-        indices.len(),
-        "in an index expression, there should be the same number of indices as the subject has index domains"
-    );
+    // Selecting a whole row from a matrix of matrices may expose a
+    // literal with both axes. Only the supplied coordinates need guards.
+    let selected = index_domains
+        .get(..indices.len())
+        .ok_or(RuleNotApplicable)?;
 
     let index = || Expression::SafeIndex(Metadata::new(), subject.clone(), indices.clone());
-    let Some(condition) = index_bubble_condition(index_domains, indices)? else {
+    let Some(condition) = index_bubble_condition(selected, indices)? else {
         return Ok(RuleEffect::pure(index()));
     };
 
     // Some compound domains enumerate eagerly. Only take padding from scalar domains.
-    let value = if matches!(
-        condition,
-        Expression::Atomic(_, Atom::Literal(Literal::Bool(false)))
-    ) && matches!(
-        element.as_ref(),
-        GroundDomain::Bool
-            | GroundDomain::Int(..)
-            | GroundDomain::EnumeratedType(..)
-            | GroundDomain::UnnamedType(..)
-    ) && let Some(value) = element.values().ok().and_then(|mut values| values.next())
+    let value = if indices.len() == index_domains.len()
+        && matches!(
+            condition,
+            Expression::Atomic(_, Atom::Literal(Literal::Bool(false)))
+        )
+        && matches!(
+            element.as_ref(),
+            GroundDomain::Bool
+                | GroundDomain::Int(..)
+                | GroundDomain::EnumeratedType(..)
+                | GroundDomain::UnnamedType(..)
+        )
+        && let Some(value) = element.values().ok().and_then(|mut values| values.next())
     {
         Expression::from(value)
     } else {
