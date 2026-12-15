@@ -705,18 +705,20 @@ impl AbstractLiteral<Expression> {
                     .iter()
                     .map(Expression::domain_of)
                     .collect::<Option<Vec<_>>>()?;
-                let item_domain = union_item_domains(item_domains)?;
-
-                // Combine the dimensions of literal rows, including constant-folded rows.
-                // A lookup over matrix-valued expressions selects a whole matrix element.
+                // Rows may be slices, projections or aliases. Their cells have a
+                // common domain even when one axis is still written as int(1..).
+                // Instantiation checks that the realised labels agree.
                 let mut indices = vec![index.clone()];
-                if items.iter().all(Expression::is_matrix_literal) {
-                    let (element, row_indices) = item_domain.as_matrix()?;
-                    indices.extend(row_indices);
-                    Some(Domain::matrix(element, indices))
+                let element = if let Some((cell, axes)) = item_domains.first()?.as_matrix() {
+                    indices.extend(axes);
+                    item_domains[1..].iter().try_fold(cell, |domain, row| {
+                        let (other, _) = row.as_matrix()?;
+                        domain.union(&other).ok()
+                    })?
                 } else {
-                    Some(Domain::matrix(item_domain, indices))
-                }
+                    union_item_domains(item_domains)?
+                };
+                Some(Domain::matrix(element, indices))
             }
             AbstractLiteral::Tuple(items) => Some(Domain::tuple(
                 items

@@ -59,6 +59,10 @@ fn known_row_axes(entry: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
             Atom::Literal(Literal::AbstractLiteral(row @ AbstractLiteral::Matrix(..))),
         ) => literal_index_domains(row),
         Expr::Atomic(_, Atom::Reference(_))
+        | Expr::UnsafeIndex(..)
+        | Expr::SafeIndex(..)
+        | Expr::Image(..)
+        | Expr::RecordField(..)
         | Expr::UnsafeSlice(..)
         | Expr::SafeSlice(..)
         | Expr::Flatten(..)
@@ -121,6 +125,22 @@ fn generated_shape(matrix: &Expr, outer: bool) -> Option<Vec<Moo<GroundDomain>>>
         };
         let first = match body {
             Expr::Comprehension(_, comp) if comp.kind.is_matrix() => {
+                // Iterating a list once preserves its length, even when
+                // we cannot evaluate the cells before solving.
+                if comp.qualifiers.len() == 1
+                    && !matches!(
+                        comp.return_expression.try_return_type()?,
+                        ReturnType::Matrix(_)
+                    )
+                    && let Some((_, _, axes)) = comp.matching_generators(known_row_axes).next()
+                    && let [axis] = axes.as_slice()
+                {
+                    let n = i32::try_from(axis.length().ok()?).ok()?;
+                    return Some(vec![Moo::new(GroundDomain::Int(
+                        vec![Range::Bounded(1, n)],
+                        None,
+                    ))]);
+                }
                 let mut count = 0i32;
                 // A decision can remove whole rows of a rectangle. Within
                 // each row we need the exact number of retained columns.
@@ -634,24 +654,20 @@ pub fn bound_index_domains_of_expr(expr: &Expr) -> Option<Vec<Moo<GroundDomain>>
         return None;
     };
 
-    let Some(dimension_lengths) = expr_matrix_dimension_lengths(expr) else {
-        return Some(index_domains.clone());
-    };
-
-    assert_eq!(
-        index_domains.len(),
-        dimension_lengths.len(),
-        "matrix literal domain rank should match its realised rank"
-    );
-
-    Some(
-        index_domains
-            .iter()
-            .cloned()
-            .zip(dimension_lengths)
-            .map(|(domain, len)| bound_index_domain_from_length(domain, len))
-            .collect(),
-    )
+    // A literal may contain a row expression with no literal children.
+    // Use its declared labels instead of stopping at the first such row.
+    if expr.is_matrix_literal()
+        && let Some(axes) = known_row_axes(expr)
+        && axes.len() == index_domains.len()
+    {
+        return Some(axes);
+    }
+    // An unexpanded comprehension still has a provisional int(1..) axis.
+    // It cannot be compared with the labels of another matrix yet.
+    index_domains
+        .iter()
+        .all(|axis| axis.length().is_ok())
+        .then(|| index_domains.clone())
 }
 
 /// Compare the labels of every realised axis, as for nested matrix literals.
@@ -790,12 +806,6 @@ pub fn safe_index_optimised(m: Expr, idx: Literal) -> Option<Expr> {
 // ====================
 // = Internal helpers =
 // ====================
-
-/// If this is a matrix expression, get sizes along its dimensions
-#[inline]
-fn expr_matrix_dimension_lengths(expr: &Expr) -> Option<Vec<usize>> {
-    Some(shape_of_matrix_expr(expr)?.dims)
-}
 
 /// Bound an open integer axis to the labels used by a matrix literal.
 pub(crate) fn bound_index_domain_from_length(
