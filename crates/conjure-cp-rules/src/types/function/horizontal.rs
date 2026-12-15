@@ -126,6 +126,9 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     if let Some(image) = known_image(function, argument) {
         return Ok(RuleEffect::pure(image));
     }
+    if argument.with_resolved(plain_total_argument) != Some(true) {
+        return Err(RuleNotApplicable);
+    }
     let Expr::Atomic(
         _,
         Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Function(entries))),
@@ -134,7 +137,6 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
         let entries =
             conjure_cp::ast::eval::function_mappings(function).ok_or(RuleNotApplicable)?;
         if entries.is_empty()
-            || !plain_total_argument(argument)
             || entries.iter().any(|(key, value)| {
                 !key.is_safe_resolving_lettings() || !value.is_safe_resolving_lettings()
             })
@@ -145,7 +147,7 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
         let agreement = conjure_cp::ast::eval::function_literal_guards(&entries).collect();
         return select_literal_image(entries, argument, domain, false, agreement, symbols);
     };
-    if entries.is_empty() || !plain_total_argument(argument) {
+    if entries.is_empty() {
         return Err(RuleNotApplicable);
     }
     let by_key = conjure_cp::ast::distinct_mappings(entries.iter().collect())

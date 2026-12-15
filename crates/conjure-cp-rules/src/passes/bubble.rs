@@ -43,13 +43,17 @@ fn expand_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
 #[register_rule("Bubble", 8800, [* / Bubble, * / Atomic / Reference])]
 fn bubble_up(expr: &Expression, syms: &SymbolTable) -> ApplicationResult {
     // catchUndefined consumes definedness itself; lifting its bubble would bypass the fallback.
-    // do not put root inside a bubble
+    // A comprehension may discard this element. Keep its definedness condition
+    // inside the guard until the expander has decided which values contribute.
     //
     // also do not bubble bubbles inside bubbles, as this does nothing productive it just shuffles
     // the conditions around, shuffles them back, then gets stuck in a loop doing this ad infinitum
     if matches!(
         expr,
-        Expression::Root(_, _) | Expression::Bubble(_, _, _) | Expression::CatchUndefined(_, _, _)
+        Expression::Root(_, _)
+            | Expression::Comprehension(..)
+            | Expression::Bubble(_, _, _)
+            | Expression::CatchUndefined(_, _, _)
     ) {
         return Err(RuleNotApplicable);
     }

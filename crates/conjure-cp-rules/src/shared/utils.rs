@@ -84,16 +84,19 @@ pub fn eval_to_usize(expr: &Expr) -> usize {
     }
 }
 
-/// True iff the expression is a tuple literal.
+/// Does the expression name or contain a tuple literal at its head?
 pub fn is_tuple_lit(expr: &Expr) -> bool {
-    matches!(
-        expr,
-        Expr::AbstractLiteral(_, AbstractLiteral::Tuple(..))
-            | Expr::Atomic(
-                _,
-                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Tuple(..)))
-            )
-    )
+    expr.with_resolved(|expr| {
+        matches!(
+            expr,
+            Expr::AbstractLiteral(_, AbstractLiteral::Tuple(..))
+                | Expr::Atomic(
+                    _,
+                    Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Tuple(..)))
+                )
+        )
+    })
+    .unwrap_or(false)
 }
 
 /// Read the fields of a tuple literal.

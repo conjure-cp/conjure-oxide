@@ -276,6 +276,36 @@ impl Entries {
     }
 }
 
+/// A filtered list and a sequence number the retained entries from one.
+/// For a decision-dependent guard, select by the count of retained entries so far.
+/// `[v | i : D, g][k] ~~> image(sequence(v | i : D, g), k)`.
+#[register_rule("Minion", 8901, [UnsafeIndex])]
+fn index_filtered_matrix(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
+    let Expr::UnsafeIndex(_, source, indices) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let [key] = indices.as_slice() else {
+        return Err(RuleNotApplicable);
+    };
+    let comp = source
+        .with_resolved(|value| match value {
+            Expr::Comprehension(_, c)
+                if c.kind.is_matrix() && super::comprehension_has_non_quantified_guards(c) =>
+            {
+                Some(c.clone())
+            }
+            _ => None,
+        })
+        .flatten()
+        .ok_or(RuleNotApplicable)?;
+    let mut symbols = symbols.clone();
+    let items = expand_guarded_entries(&comp, &mut symbols).ok_or(RuleNotApplicable)?;
+    let value = Entries::new(Kind::Sequence, items)
+        .image(key)
+        .ok_or(RuleNotApplicable)?;
+    Ok(RuleEffect::with_symbols(value, symbols))
+}
+
 /// Keep the guard with each generated value, even under reification.
 /// `preImage(function(k --> v),y) ~~> {k | v = y}` when the mapping is defined.
 /// `x in {f(i) | i : D, g(i)} ~~> or([g(i) /\ x = f(i) | i : D])`.

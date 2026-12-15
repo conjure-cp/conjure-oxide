@@ -57,7 +57,12 @@ fn distinct_structured_members(expr: &Expr, _: &SymbolTable) -> ApplicationResul
     };
     if !matches!(
         items.first().and_then(Expr::try_return_type),
-        Some(ReturnType::Partition(_) | ReturnType::Permutation(_) | ReturnType::Variant(_))
+        Some(
+            ReturnType::MSet(_)
+                | ReturnType::Partition(_)
+                | ReturnType::Permutation(_)
+                | ReturnType::Variant(_)
+        )
     ) || !source.is_safe_resolving_lettings()
     {
         return Err(RuleNotApplicable);

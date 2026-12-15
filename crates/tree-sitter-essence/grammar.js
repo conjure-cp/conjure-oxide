@@ -514,7 +514,8 @@ module.exports = grammar ({
     // The target type distinguishes function and sequence lookup from relation membership or projection.
     apply_expr: $ => prec.left(seq(
       field("function", choice(
-        $.identifier, $.from_solution, $.index_or_slice, $.apply_expr, $.relation_literal,
+        $.identifier, $.from_solution, $.index_or_slice, $.apply_expr, $.sub_atom_expr, $.comprehension,
+        $.function_literal, $.sequence_literal, $.relation_literal, $.permutation_literal,
         $.perm_inverse_expr, $.compose_expr,
       )),
       "(",
@@ -1027,7 +1028,7 @@ module.exports = grammar ({
     ),
 
     index_or_slice: $ => prec.left(seq(
-      field("collection", choice($.identifier, $.from_solution, $.tuple, $.matrix, $.record, $.flatten, $.index_or_slice, $.apply_expr, $.image_expr)),
+      field("collection", choice($.identifier, $.from_solution, $.sub_atom_expr, $.catch_undefined_expr, $.tuple, $.matrix, $.comprehension, $.record, $.flatten, $.index_or_slice, $.apply_expr, $.image_expr)),
       "[",
       field("indices", $.indices),
       "]"

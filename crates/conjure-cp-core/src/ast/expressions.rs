@@ -1775,16 +1775,16 @@ impl Expression {
         }
     }
 
-    /// Gets the entries of a tuple expression, if it is one.
+    /// Read tuple fields through value lettings without expanding the fields themselves.
     pub fn tuple_entries(&self) -> Option<Vec<Expression>> {
-        match self {
+        self.with_resolved(|value| match value {
             Expression::AbstractLiteral(_, AbstractLiteral::Tuple(elems)) => Some(elems.clone()),
             Expression::Atomic(
                 _,
                 Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Tuple(elems))),
             ) => Some(elems.iter().cloned().map(Expression::from).collect()),
             _ => None,
-        }
+        })?
     }
 
     /// If the expression is an expression-valued matrix, borrows its elements and index domain.
@@ -2124,9 +2124,16 @@ impl Expression {
             }
             Expression::AbstractLiteral(_, l) => l.fmt(f),
             Expression::Comprehension(_, c) => c.fmt(f),
-            Expression::UnsafeIndex(_, e1, e2) => write!(f, "{e1}{}", pretty_vec(e2)),
+            Expression::UnsafeIndex(_, e1, e2) => {
+                write!(
+                    f,
+                    "{}{}",
+                    Operand::AtLeast(Postfix).display(e1),
+                    pretty_vec(e2)
+                )
+            }
             Expression::RecordField(_, r, fld) => {
-                write!(f, "{r}[{fld}]")
+                write!(f, "{}[{fld}]", Operand::AtLeast(Postfix).display(r))
             }
             Expression::SafeIndex(_, e1, e2) => write!(f, "SafeIndex({e1},{})", pretty_vec(e2)),
             Expression::UnsafeSlice(_, e1, es) => {
@@ -2138,7 +2145,7 @@ impl Expression {
                     })
                     .join(",");
 
-                write!(f, "{e1}[{args}]")
+                write!(f, "{}[{args}]", Operand::AtLeast(Postfix).display(e1))
             }
             Expression::SafeSlice(_, e1, es) => {
                 let args = es

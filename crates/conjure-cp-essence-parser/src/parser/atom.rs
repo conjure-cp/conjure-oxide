@@ -240,6 +240,68 @@ fn mismatched_flatten_leaf(expr: &Expression, expected: &ReturnType) -> Option<R
     (actual != *expected && actual != ReturnType::Unknown).then_some(actual)
 }
 
+/// A matrix domain stores every axis together. Recover the nested type used
+/// by matrix literals so a two-dimensional parameter has rows as well as cells.
+fn table_operand_type(expr: &Expression) -> Option<ReturnType> {
+    expr.with_resolved(|body| {
+        let mut ty = body.try_return_type()?;
+        if matches!(body, Expression::Atomic(_, Atom::Reference(_)))
+            && matches!(ty, ReturnType::Matrix(_))
+            && let Some((_, axes)) = body.domain_of().and_then(|domain| domain.as_matrix())
+        {
+            for _ in axes.iter().skip(1) {
+                ty = ReturnType::Matrix(Box::new(ty));
+            }
+        }
+        Some(ty)
+    })?
+}
+
+/// A dense table compares an ordered row with the inputs, one cell at a time.
+/// The sparse rows of shortTable have a different shape.
+fn dense_table_error(inputs: &Expression, rows: &Expression) -> Option<String> {
+    let input_type = match table_operand_type(inputs)? {
+        ReturnType::Matrix(t) | ReturnType::Sequence(t) => *t,
+        ReturnType::Unknown => return None,
+        other => {
+            return Some(format!(
+                "Expected a matrix or sequence of table inputs, got {other}"
+            ));
+        }
+    };
+    let row_type = match table_operand_type(rows)? {
+        ReturnType::Matrix(t) | ReturnType::Set(t) => *t,
+        ReturnType::Unknown => return None,
+        other => {
+            return Some(format!(
+                "Expected a matrix or set of table rows, got {other}"
+            ));
+        }
+    };
+    match row_type {
+        ReturnType::Matrix(t) | ReturnType::Sequence(t) => {
+            if input_type
+                .clone()
+                .merge_literal_type((*t).clone())
+                .is_none()
+            {
+                return Some(format!(
+                    "Expected table entries of type {input_type}, got {t}"
+                ));
+            }
+        }
+        ReturnType::Unknown => (),
+        other => {
+            return Some(format!(
+                "Expected a matrix or sequence for each table row, got {other}"
+            ));
+        }
+    }
+    conjure_cp_core::ast::matrix::validate_table_width(inputs, rows)
+        .err()
+        .map(|error| error.to_string())
+}
+
 /// Parse table, negativeTable or shortTable.
 fn parse_table(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>, FatalParseError> {
     // add error and return early if we're in a set context, since tables aren't allowed there
@@ -273,6 +335,13 @@ fn parse_table(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>
     };
 
     ctx.typechecking_context = saved_context;
+
+    if node.kind() != "short_table"
+        && let Some(error) = dense_table_error(&variables, &rows)
+    {
+        ctx.record_error(RecoverableParseError::new(error, Some(rows_node.range())));
+        return Ok(None);
+    }
 
     match node.kind() {
         "table" => Ok(Some(Expression::Table(

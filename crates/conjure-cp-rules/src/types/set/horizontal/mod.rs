@@ -21,6 +21,14 @@ fn defer_set_lowering(expr: &Expression) -> bool {
         Expression::SafeIndex(..) | Expression::UnsafeIndex(..) => {
             matches!(source.return_type(), ReturnType::Set(_))
         }
+        Expression::Parts(_, p) | Expression::Participants(_, p) => p
+            .with_resolved(|body| {
+                matches!(
+                    body,
+                    Expression::UnsafeIndex(..) | Expression::SafeIndex(..)
+                )
+            })
+            .unwrap_or(false),
         Expression::ImageSet(_, _, arg) | Expression::PreImage(_, _, arg) => {
             !arg.is_safe_resolving_lettings()
         }
