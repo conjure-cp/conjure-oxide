@@ -339,6 +339,41 @@ fn exists_quantified_to_finds(expr: &Expr, symbols: &SymbolTable) -> Application
     }
 }
 
+/// Give a named matrix comprehension the skip operator of this particular use.
+/// `letting a be [i | i : int(1..2), i <= x]` gives
+/// `sum(a) ~~> sum([i | i : int(1..2), i <= x])`.
+/// Another use of the same letting, e.g. `product(a)`, can have a different identity.
+#[register_rule("Base", 9011, [And / Atomic, Or / Atomic, Sum / Atomic, Product / Atomic, Min / Atomic, Max / Atomic])]
+fn aggregate_named_comprehension(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let (kind, input) = match expr {
+        Expr::And(_, input) => (ACOperatorKind::And, input),
+        Expr::Or(_, input) => (ACOperatorKind::Or, input),
+        Expr::Sum(_, input) => (ACOperatorKind::Sum, input),
+        Expr::Product(_, input) => (ACOperatorKind::Product, input),
+        Expr::Min(_, input) => (ACOperatorKind::Min, input),
+        Expr::Max(_, input) => (ACOperatorKind::Max, input),
+        _ => return Err(RuleNotApplicable),
+    };
+    let Expr::Atomic(_, conjure_cp::ast::Atom::Reference(reference)) = input.as_ref() else {
+        return Err(RuleNotApplicable);
+    };
+    let comprehension = reference
+        .with_alias_body(|body| {
+            let Expr::Comprehension(meta, comp) = body else {
+                return None;
+            };
+            if !comp.kind.is_matrix() {
+                return None;
+            }
+            let mut copy = comp.as_ref().clone();
+            copy.skip_operator = Some(kind);
+            Some(Expr::Comprehension(meta.clone(), Moo::new(copy)))
+        })
+        .flatten()
+        .ok_or(RuleNotApplicable)?;
+    Ok(RuleEffect::pure(kind.as_expression(comprehension)))
+}
+
 /// Expand comprehensions inside AC operators using `--comprehension-expander native`.
 ///
 /// Guarded comprehensions with symbolic guards are expanded here (not by
