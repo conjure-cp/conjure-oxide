@@ -457,7 +457,7 @@ fn to_aux_var_domain(expr: &Expr) -> Option<DomainPtr> {
     // Wait for the rows to expand. Minion cannot assign a list of
     // generated cells to a single auxiliary before indexing it.
     if matches!(expr, Expr::Comprehension(_, c) if c.kind.is_matrix())
-        || matches!(expr, Expr::Flatten(..))
+        || matches!(expr, Expr::Flatten(..) | Expr::SafeSlice(..))
     {
         return None;
     }
