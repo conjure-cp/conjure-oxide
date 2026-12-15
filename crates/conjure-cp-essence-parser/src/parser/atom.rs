@@ -297,31 +297,9 @@ fn dense_table_error(inputs: &Expression, rows: &Expression) -> Option<String> {
             ));
         }
     }
-    let width = table_row_width(inputs)?;
-    rows.with_resolved(|rows| {
-        let Expression::AbstractLiteral(
-            _,
-            AbstractLiteral::Matrix(entries, _) | AbstractLiteral::Set(entries),
-        ) = rows
-        else {
-            return None;
-        };
-        entries.iter().find_map(|row| {
-            let n = table_row_width(row)?;
-            (n != width).then(|| format!("Expected {width} entries per table row, got {n}"))
-        })
-    })?
-}
-
-/// Return the width of a literal row, following names without evaluating cells.
-fn table_row_width(row: &Expression) -> Option<usize> {
-    row.with_resolved(|row| match row {
-        Expression::AbstractLiteral(
-            _,
-            AbstractLiteral::Sequence(entries) | AbstractLiteral::Matrix(entries, _),
-        ) => Some(entries.len()),
-        _ => None,
-    })?
+    conjure_cp_core::ast::matrix::validate_table_width(inputs, rows)
+        .err()
+        .map(|error| error.to_string())
 }
 
 /// Parse table, negativeTable or shortTable.

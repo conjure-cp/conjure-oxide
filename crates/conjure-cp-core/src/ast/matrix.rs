@@ -30,6 +30,81 @@ pub fn validate_literal_length(axis: &DomainPtr, count: usize) -> anyhow::Result
     Ok(())
 }
 
+/// Check dense table widths before a redundant constraint can be simplified away.
+/// A parameter may supply either the rows themselves or an axis bound.
+pub fn validate_table_width(inputs: &Expr, rows: &Expr) -> anyhow::Result<()> {
+    let Some(width) = table_row_width(inputs) else {
+        return Ok(());
+    };
+    let check = |n: u64| {
+        if n != width {
+            anyhow::bail!("Expected {width} entries per table row, got {n}");
+        }
+        Ok(())
+    };
+    rows.with_resolved(|body| {
+        match body {
+            Expr::AbstractLiteral(
+                _,
+                AbstractLiteral::Matrix(entries, _) | AbstractLiteral::Set(entries),
+            ) => {
+                for row in entries {
+                    if let Some(n) = table_row_width(row) {
+                        check(n)?;
+                    }
+                }
+            }
+            Expr::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(
+                    AbstractLiteral::Matrix(entries, _) | AbstractLiteral::Set(entries),
+                )),
+            ) => {
+                for row in entries {
+                    if let Literal::AbstractLiteral(
+                        AbstractLiteral::Matrix(cells, _) | AbstractLiteral::Sequence(cells),
+                    ) = row
+                    {
+                        check(cells.len() as u64)?;
+                    }
+                }
+            }
+            Expr::Atomic(_, Atom::Reference(_)) => {
+                if let Some(n) = matrix_axis_length(body, 1) {
+                    check(n)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    })
+    .unwrap_or(Ok(()))
+}
+
+/// Count the labels on an axis only when its bounds are known.
+fn matrix_axis_length(expr: &Expr, axis: usize) -> Option<u64> {
+    let (_, axes) = expr.domain_of()?.as_matrix()?;
+    axes.get(axis)?.resolve().ok()?.length().ok()
+}
+
+/// Read the width through aliases without evaluating decision-valued cells.
+fn table_row_width(row: &Expr) -> Option<u64> {
+    row.with_resolved(|body| match body {
+        Expr::AbstractLiteral(
+            _,
+            AbstractLiteral::Sequence(entries) | AbstractLiteral::Matrix(entries, _),
+        ) => Some(entries.len() as u64),
+        Expr::Atomic(
+            _,
+            Atom::Literal(Literal::AbstractLiteral(
+                AbstractLiteral::Sequence(entries) | AbstractLiteral::Matrix(entries, _),
+            )),
+        ) => Some(entries.len() as u64),
+        Expr::Atomic(_, Atom::Reference(_)) => matrix_axis_length(body, 0),
+        _ => None,
+    })?
+}
+
 /// Given an [AbstractLiteral::Matrix], get its [MatrixShape]
 pub fn shape_of<T: MatrixValue>(matrix: &AbstractLiteral<T>) -> Option<MatrixShape<T::Dom>> {
     // put the dimensions in correct order

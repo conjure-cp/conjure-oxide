@@ -175,6 +175,9 @@ fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
                 {
                     checked_comprehension(comp).map(|_| ())
                 }
+                Expression::Table(_, inputs, rows) | Expression::NegativeTable(_, inputs, rows) => {
+                    crate::ast::matrix::validate_table_width(inputs, rows)
+                }
                 Expression::AbstractLiteral(_, AbstractLiteral::Matrix(entries, axis)) => {
                     crate::ast::matrix::validate_literal_length(axis, entries.len())
                 }
