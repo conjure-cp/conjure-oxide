@@ -1178,10 +1178,9 @@ impl Expression {
                 };
                 // Only the merged prefix gets new labels. The tail can still contain
                 // a parameterised index domain.
-                let count = axes
-                    .get(..merged)?
-                    .iter()
-                    .try_fold(1_u64, |size, axis| size.checked_mul(axis.length().ok()?))?;
+                let count = axes.get(..merged)?.iter().try_fold(1_u64, |size, axis| {
+                    size.checked_mul(axis.resolve().ok()?.length().ok()?)
+                })?;
                 let end = i32::try_from(count).ok()?;
                 let mut indices = vec![Domain::int(vec![Range::Bounded(1, end)])];
                 indices.extend_from_slice(&axes[merged..]);
