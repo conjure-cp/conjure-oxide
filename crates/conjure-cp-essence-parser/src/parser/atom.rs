@@ -240,6 +240,73 @@ fn mismatched_flatten_leaf(expr: &Expression, expected: &ReturnType) -> Option<R
     (actual != *expected && actual != ReturnType::Unknown).then_some(actual)
 }
 
+/// A dense table compares an ordered row with the inputs, one cell at a time.
+/// The sparse rows of shortTable have a different shape.
+fn dense_table_error(inputs: &Expression, rows: &Expression) -> Option<String> {
+    let input_type = match inputs.try_return_type()? {
+        ReturnType::Matrix(t) | ReturnType::Sequence(t) => *t,
+        ReturnType::Unknown => return None,
+        other => {
+            return Some(format!(
+                "Expected a matrix or sequence of table inputs, got {other}"
+            ));
+        }
+    };
+    let row_type = match rows.try_return_type()? {
+        ReturnType::Matrix(t) | ReturnType::Set(t) => *t,
+        ReturnType::Unknown => return None,
+        other => {
+            return Some(format!(
+                "Expected a matrix or set of table rows, got {other}"
+            ));
+        }
+    };
+    match row_type {
+        ReturnType::Matrix(t) | ReturnType::Sequence(t) => {
+            if input_type
+                .clone()
+                .merge_literal_type((*t).clone())
+                .is_none()
+            {
+                return Some(format!(
+                    "Expected table entries of type {input_type}, got {t}"
+                ));
+            }
+        }
+        ReturnType::Unknown => (),
+        other => {
+            return Some(format!(
+                "Expected a matrix or sequence for each table row, got {other}"
+            ));
+        }
+    }
+    let width = table_row_width(inputs)?;
+    rows.with_resolved(|rows| {
+        let Expression::AbstractLiteral(
+            _,
+            AbstractLiteral::Matrix(entries, _) | AbstractLiteral::Set(entries),
+        ) = rows
+        else {
+            return None;
+        };
+        entries.iter().find_map(|row| {
+            let n = table_row_width(row)?;
+            (n != width).then(|| format!("Expected {width} entries per table row, got {n}"))
+        })
+    })?
+}
+
+/// Return the width of a literal row, following names without evaluating cells.
+fn table_row_width(row: &Expression) -> Option<usize> {
+    row.with_resolved(|row| match row {
+        Expression::AbstractLiteral(
+            _,
+            AbstractLiteral::Sequence(entries) | AbstractLiteral::Matrix(entries, _),
+        ) => Some(entries.len()),
+        _ => None,
+    })?
+}
+
 /// Parse table, negativeTable or shortTable.
 fn parse_table(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>, FatalParseError> {
     // add error and return early if we're in a set context, since tables aren't allowed there
@@ -273,6 +340,13 @@ fn parse_table(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>
     };
 
     ctx.typechecking_context = saved_context;
+
+    if node.kind() != "short_table"
+        && let Some(error) = dense_table_error(&variables, &rows)
+    {
+        ctx.record_error(RecoverableParseError::new(error, Some(rows_node.range())));
+        return Ok(None);
+    }
 
     match node.kind() {
         "table" => Ok(Some(Expression::Table(
