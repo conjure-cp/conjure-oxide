@@ -62,6 +62,39 @@ fn project_parts(parts: &[Vec<Expr>], value: Expr) -> Expr {
     }
 }
 
+/// Project each partition before selecting a set, preserving the matrix labels
+/// and any bounds guard. For a one-dimensional matrix literal,
+/// `parts([p,q][i]) ~~> [parts(p),parts(q)][i]` and likewise for participants.
+#[register_rule("Minion", 8900, [Parts, Participants])]
+fn project_indexed_partition(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let (partition, project) = match expr {
+        Expr::Parts(_, p) => (p, Expr::Parts as fn(_, _) -> _),
+        Expr::Participants(_, p) => (p, Expr::Participants as fn(_, _) -> _),
+        _ => return Err(RuleNotApplicable),
+    };
+    let selected = partition
+        .with_resolved(|body| {
+            let (matrix, indices, select) = match body {
+                Expr::UnsafeIndex(_, m, i) => (m, i, Expr::UnsafeIndex as fn(_, _, _) -> _),
+                Expr::SafeIndex(_, m, i) => (m, i, Expr::SafeIndex as fn(_, _, _) -> _),
+                _ => return None,
+            };
+            if indices.len() != 1 {
+                return None;
+            }
+            let (entries, axis) = matrix.as_ref().clone().unwrap_matrix_unchecked()?;
+            let sets = entries
+                .into_iter()
+                .map(|p| project(Metadata::new(), Moo::new(p)))
+                .collect();
+            let matrix = Expr::from(AbstractLiteral::Matrix(sets, axis));
+            Some(select(Metadata::new(), Moo::new(matrix), indices.clone()))
+        })
+        .flatten()
+        .ok_or(RuleNotApplicable)?;
+    Ok(RuleEffect::pure(selected))
+}
+
 /// The parts of a partition literal are the sets written inside it.
 /// `parts(partition(a,b)) ~~> {{a,b} @ a = b \/ disjoint(a,b)}`.
 #[register_rule("Base", 8800, [Parts])]
