@@ -151,7 +151,7 @@ fn multiset_literal_equality(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
 /// `a = b ~~> forAll x : D . freq(a,x) = freq(b,x)` over both alphabets.
 #[register_rule("Minion", 8550, [Eq])]
 fn compare_multisets(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    use conjure_cp::ast::{EssenceValue, EssenceValueSet, HasDomain};
+    use conjure_cp::ast::{EssenceValue, EssenceValueSet};
 
     let Expr::Eq(_, a, b) = expr else {
         return Err(RuleNotApplicable);
@@ -161,7 +161,10 @@ fn compare_multisets(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         let Expr::Atomic(_, Atom::Reference(reference)) = side.as_ref() else {
             return Err(RuleNotApplicable);
         };
-        let (_, alphabet) = reference.domain_of().as_mset().ok_or(RuleNotApplicable)?;
+        let (_, alphabet) = reference
+            .try_domain_of()
+            .and_then(|d| d.as_mset())
+            .ok_or(RuleNotApplicable)?;
         values.extend(
             alphabet
                 .values()
