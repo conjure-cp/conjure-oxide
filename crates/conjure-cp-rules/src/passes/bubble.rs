@@ -38,21 +38,22 @@ fn expand_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     }
 }
 
-/*
-    Bring bubbles with a non-boolean expression higher up the tree.
-
-    E.g. ((a / b) @ (b != 0)) = c => (a / b = c) @ (b != 0)
-*/
+/// Lift non-Boolean guards to their consumer.
+/// `((a / b) @ (b != 0)) = c ~~> (a / b = c) @ (b != 0)`.
 #[register_rule("Bubble", 8800, [* / Bubble, * / Atomic / Reference])]
 fn bubble_up(expr: &Expression, syms: &SymbolTable) -> ApplicationResult {
     // catchUndefined consumes definedness itself; lifting its bubble would bypass the fallback.
-    // do not put root inside a bubble
+    // A comprehension may discard this element. Keep its definedness condition
+    // inside the guard until the expander has decided which values contribute.
     //
     // also do not bubble bubbles inside bubbles, as this does nothing productive it just shuffles
     // the conditions around, shuffles them back, then gets stuck in a loop doing this ad infinitum
     if matches!(
         expr,
-        Expression::Root(_, _) | Expression::Bubble(_, _, _) | Expression::CatchUndefined(_, _, _)
+        Expression::Root(_, _)
+            | Expression::Comprehension(..)
+            | Expression::Bubble(_, _, _)
+            | Expression::CatchUndefined(_, _, _)
     ) {
         return Err(RuleNotApplicable);
     }
@@ -86,13 +87,13 @@ fn bubble_up(expr: &Expression, syms: &SymbolTable) -> ApplicationResult {
     // The value-letting guard walks every referenced name in the subtree, so keep it behind the
     // cheap direct-child check above. Most `bubble_up` attempts fail before this point. Lettings
     // this call has just followed are exempt: their bubble is the one being lifted. Defined
-    // constant lettings cannot hide another bubble and must not prevent index guards escaping.
+    // lettings, including total decision expressions, cannot hide another bubble.
     if expr.universe_bi().iter().any(|x: &Name| {
         !followed_lettings.contains(x)
             && syms.lookup(x).is_some_and(|x| {
                 matches!(
                     &x.kind() as &DeclarationKind,
-                    DeclarationKind::ValueLetting(value, _) if eval_constant(value).is_none()
+                    DeclarationKind::ValueLetting(value, _) if eval_constant(value).is_none() && !matches!(value.definedness(), conjure_cp::ast::Definedness::Total)
                 )
             })
     }) {

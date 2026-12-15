@@ -46,7 +46,7 @@ fn lift_attribute_as_constraints(expr: &Expr, symbols: &SymbolTable) -> Applicat
     let mut updated: HashMap<Name, (DeclarationPtr, DomainPtr)> = HashMap::new();
 
     for child in children {
-        let Expr::AttributeAsConstraint(_, target, attr, value) = child else {
+        let Expr::AttributeAsConstraint(_, target, attr, value, _) = child else {
             kept_children.push(child.clone());
             continue;
         };
@@ -274,6 +274,7 @@ mod tests {
             Moo::new(target),
             Ustr::from(attr),
             value.map(Moo::new),
+            None,
         )
     }
 

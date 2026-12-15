@@ -405,6 +405,13 @@ impl UnresolvedDomain {
                 Err(DomainOpError::WrongType)
             }
             (UnresolvedDomain::Relation(_, in1s), UnresolvedDomain::Relation(_, in2s)) => {
+                if in1s.is_empty() || in2s.is_empty() {
+                    let columns = if in1s.is_empty() { in2s } else { in1s };
+                    return Ok(Self::Relation(RelAttr::default(), columns.clone()));
+                }
+                if in1s.len() != in2s.len() {
+                    return Err(DomainOpError::WrongType);
+                }
                 let mut inners = Vec::new();
                 for (in1, in2) in in1s.iter().zip(in2s.iter()) {
                     inners.push(in1.union(in2)?)
@@ -462,6 +469,7 @@ impl UnresolvedDomain {
         }
     }
 
+    /// Return the domain of a generator element before parameters are resolved.
     pub fn element_domain(&self) -> Option<DomainPtr> {
         match self {
             UnresolvedDomain::Matrix(inner, _, _) => Some(inner.clone()),
@@ -472,7 +480,8 @@ impl UnresolvedDomain {
             // pairs, so iterating a sequence yields (position, value). Mirrors
             // `GroundDomain::element_domain`.
             UnresolvedDomain::Sequence(attr, inner_dom) => {
-                let positions = crate::ast::Domain::int(vec![attr.position_range()]);
+                let positions =
+                    crate::ast::Domain::int(vec![attr.position_range(inner_dom.length().ok())]);
                 Some(crate::ast::Domain::tuple(vec![
                     positions,
                     inner_dom.clone(),
@@ -481,6 +490,10 @@ impl UnresolvedDomain {
             UnresolvedDomain::Set(_, inner) | UnresolvedDomain::MSet(_, inner) => {
                 Some(inner.clone())
             }
+            UnresolvedDomain::Partition(attr, inner) => Some(crate::ast::Domain::set(
+                SetAttr::new(attr.part_len.clone()),
+                inner.clone(),
+            )),
             UnresolvedDomain::Relation(_, fields) => {
                 Some(crate::ast::Domain::tuple(fields.clone()))
             }

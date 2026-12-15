@@ -542,6 +542,16 @@ fn slice_matrix_components(expr: &Expression, _: &SymbolTable) -> ApplicationRes
     let permuted_index_domains: Vec<_> =
         perm.iter().map(|&i| new_index_domains[i].clone()).collect();
     let unflatten_strides = View::row_major_strides(&permuted_view.dims);
+    // If a retained axis is empty every choice of row gives the same
+    // empty slice. The original index guard stays on the enclosing bubble.
+    let first_axis = idx_positions.len();
+    if first_axis > 0 && permuted_view.dims[first_axis..].contains(&0) {
+        return Ok(Reduction::pure(unflatten_matrix(
+            &[],
+            &permuted_index_domains[first_axis..],
+            &unflatten_strides[first_axis..],
+        )));
+    }
     let new_lhs = unflatten_matrix(&permuted_elems, &permuted_index_domains, &unflatten_strides);
 
     if idx_positions.is_empty() {

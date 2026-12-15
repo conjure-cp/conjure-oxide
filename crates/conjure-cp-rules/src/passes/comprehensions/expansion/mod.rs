@@ -12,8 +12,7 @@ pub use expand_via_solver_ac::expand_via_solver_ac;
 
 use conjure_cp::{
     ast::{
-        DeclarationPtr, Domain, DomainPtr, Expression as Expr, IntVal, Metadata, Moo, Name, Range,
-        Reference, SymbolTable, UnresolvedDomain,
+        DeclarationPtr, Expression as Expr, Metadata, Moo, Name, SymbolTable,
         ac_operators::ACOperatorKind,
         comprehension::{Comprehension, ComprehensionQualifier},
         eval_constant,
@@ -30,6 +29,9 @@ use std::collections::BTreeSet;
 use tracing::debug;
 use uniplate::{Biplate, Uniplate};
 
+pub(crate) use conjure_cp::ast::comprehension::scope::{
+    replace_declaration_ptrs_in_domain, replace_declaration_ptrs_in_expr,
+};
 use via_solver_common::simplify_expression;
 
 /// Candidate assignments below this limit are cheaper to enumerate natively. The Pythagorean
@@ -335,6 +337,41 @@ fn exists_quantified_to_finds(expr: &Expr, symbols: &SymbolTable) -> Application
     } else {
         Err(RuleNotApplicable)
     }
+}
+
+/// Give a named matrix comprehension the skip operator of this particular use.
+/// `letting a be [i | i : int(1..2), i <= x]` gives
+/// `sum(a) ~~> sum([i | i : int(1..2), i <= x])`.
+/// Another use of the same letting, e.g. `product(a)`, can have a different identity.
+#[register_rule("Base", 9011, [And / Atomic, Or / Atomic, Sum / Atomic, Product / Atomic, Min / Atomic, Max / Atomic])]
+fn aggregate_named_comprehension(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let (kind, input) = match expr {
+        Expr::And(_, input) => (ACOperatorKind::And, input),
+        Expr::Or(_, input) => (ACOperatorKind::Or, input),
+        Expr::Sum(_, input) => (ACOperatorKind::Sum, input),
+        Expr::Product(_, input) => (ACOperatorKind::Product, input),
+        Expr::Min(_, input) => (ACOperatorKind::Min, input),
+        Expr::Max(_, input) => (ACOperatorKind::Max, input),
+        _ => return Err(RuleNotApplicable),
+    };
+    let Expr::Atomic(_, conjure_cp::ast::Atom::Reference(reference)) = input.as_ref() else {
+        return Err(RuleNotApplicable);
+    };
+    let comprehension = reference
+        .with_alias_body(|body| {
+            let Expr::Comprehension(meta, comp) = body else {
+                return None;
+            };
+            if !comp.kind.is_matrix() {
+                return None;
+            }
+            let mut copy = comp.as_ref().clone();
+            copy.skip_operator = Some(kind);
+            Some(Expr::Comprehension(meta.clone(), Moo::new(copy)))
+        })
+        .flatten()
+        .ok_or(RuleNotApplicable)?;
+    Ok(RuleEffect::pure(kind.as_expression(comprehension)))
 }
 
 /// Expand comprehensions inside AC operators using `--comprehension-expander native`.
@@ -692,258 +729,11 @@ fn quantified_declarations(comprehension: &Comprehension) -> Option<Vec<Declarat
         .collect()
 }
 
-/// Rebind references in an expression, including the bodies and guards of nested comprehensions.
-pub(crate) fn replace_declaration_ptrs_in_expr(
-    expr: Expr,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) -> Expr {
-    let rewritten = expr
-        .transform_bi(&|decl: DeclarationPtr| {
-            if let Some(replacement) = replacements_by_id.get(&decl.id()) {
-                return replacement.clone();
-            }
-
-            let name = decl.name().clone();
-            replacements_by_name.get(&name).cloned().unwrap_or(decl)
-        })
-        .transform_bi(&|reference: Reference| {
-            replace_reference(reference, replacements_by_id, replacements_by_name)
-        });
-
-    rewritten.transform_bi(&|mut comprehension: Comprehension| {
-        let shadowed_names = comprehension.quantified_vars();
-        let visible_replacements_by_name = replacements_by_name
-            .iter()
-            .filter(|(name, _)| !shadowed_names.contains(name))
-            .map(|(name, declaration)| (name.clone(), declaration.clone()))
-            .collect();
-
-        comprehension.return_expression = replace_declaration_ptrs_in_expr(
-            comprehension.return_expression,
-            replacements_by_id,
-            &visible_replacements_by_name,
-        );
-        for qualifier in &mut comprehension.qualifiers {
-            if let ComprehensionQualifier::Condition(condition) = qualifier {
-                *condition = replace_declaration_ptrs_in_expr(
-                    condition.clone(),
-                    replacements_by_id,
-                    &visible_replacements_by_name,
-                );
-            }
-        }
-
-        comprehension
-    })
-}
-
-pub(crate) fn replace_declaration_ptrs_in_domain(
-    domain: DomainPtr,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) -> DomainPtr {
-    let mut rewritten = domain
-        .transform_bi(&|expr: Expr| {
-            replace_declaration_ptrs_in_expr(expr, replacements_by_id, replacements_by_name)
-        })
-        .transform_bi(&|reference: Reference| {
-            replace_reference(reference, replacements_by_id, replacements_by_name)
-        });
-
-    // `Range<T>` does not participate in the generic biplate traversal, so recurse through
-    // unresolved domain structure once to rewrite symbolic integer bounds.
-    rewrite_int_ranges_in_domain_ptr(&mut rewritten, replacements_by_id, replacements_by_name);
-
-    rewritten
-}
-
-fn replace_reference(
-    reference: Reference,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) -> Reference {
-    let replacement = replacements_by_id
-        .get(&reference.ptr().id())
-        .cloned()
-        .or_else(|| {
-            let name = reference.name().clone();
-            replacements_by_name.get(&name).cloned()
-        });
-
-    replacement.map(Reference::new).unwrap_or(reference)
-}
-
-fn rewrite_int_ranges_in_domain_ptr(
-    domain: &mut DomainPtr,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) {
-    let mut rewritten = domain.as_ref().clone();
-    rewrite_int_ranges_in_domain(&mut rewritten, replacements_by_id, replacements_by_name);
-    *domain = Moo::new(rewritten);
-}
-
-fn rewrite_int_ranges_in_domain(
-    domain: &mut Domain,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) {
-    let Domain::Unresolved(unresolved) = domain else {
-        return;
-    };
-
-    rewrite_int_ranges_in_unresolved_domain(
-        Moo::make_mut(unresolved),
-        replacements_by_id,
-        replacements_by_name,
-    );
-}
-
-fn rewrite_int_ranges_in_unresolved_domain(
-    unresolved: &mut UnresolvedDomain,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) {
-    match unresolved {
-        UnresolvedDomain::Int(ranges, _) => {
-            for range in ranges {
-                rewrite_int_range(range, replacements_by_id, replacements_by_name);
-            }
-        }
-        // The collection is an ordinary expression, so quantified references inside it are
-        // rewritten by the same walk that handles the rest of the comprehension body.
-        UnresolvedDomain::IntFromValues(_) => {}
-        UnresolvedDomain::Tuple(inner_domains, _) => {
-            for inner_domain in inner_domains {
-                rewrite_int_ranges_in_domain_ptr(
-                    inner_domain,
-                    replacements_by_id,
-                    replacements_by_name,
-                );
-            }
-        }
-        UnresolvedDomain::Record(entries, _) => {
-            for entry in entries {
-                rewrite_int_ranges_in_domain_ptr(
-                    &mut entry.value,
-                    replacements_by_id,
-                    replacements_by_name,
-                );
-            }
-        }
-        UnresolvedDomain::Variant(entries, _) => {
-            for entry in entries {
-                rewrite_int_ranges_in_domain_ptr(
-                    &mut entry.value,
-                    replacements_by_id,
-                    replacements_by_name,
-                );
-            }
-        }
-        UnresolvedDomain::Matrix(inner, index_domains, _) => {
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-            for index_domain in index_domains {
-                rewrite_int_ranges_in_domain_ptr(
-                    index_domain,
-                    replacements_by_id,
-                    replacements_by_name,
-                );
-            }
-        }
-        UnresolvedDomain::Sequence(attr, inner) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::Set(attr, inner) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::MSet(attr, inner) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            rewrite_int_range(
-                &mut attr.occurrence,
-                replacements_by_id,
-                replacements_by_name,
-            );
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::Function(attr, domain, codomain) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(domain, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(codomain, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::Relation(attr, domains) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            for domain in domains {
-                rewrite_int_ranges_in_domain_ptr(domain, replacements_by_id, replacements_by_name);
-            }
-        }
-        UnresolvedDomain::Partition(attr, inner) => {
-            rewrite_int_range(
-                &mut attr.num_parts,
-                replacements_by_id,
-                replacements_by_name,
-            );
-            rewrite_int_range(&mut attr.part_len, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::Permutation(attr, inner) => {
-            rewrite_int_range(
-                &mut attr.num_moved,
-                replacements_by_id,
-                replacements_by_name,
-            );
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::EnumeratedType(_, _) | UnresolvedDomain::UnnamedType(_) => {}
-        UnresolvedDomain::Reference(_) => {}
-    }
-}
-
-fn rewrite_int_range(
-    range: &mut Range<IntVal>,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) {
-    match range {
-        Range::Single(value) | Range::UnboundedL(value) | Range::UnboundedR(value) => {
-            rewrite_int_value(value, replacements_by_id, replacements_by_name);
-        }
-        Range::Bounded(lower, upper) => {
-            rewrite_int_value(lower, replacements_by_id, replacements_by_name);
-            rewrite_int_value(upper, replacements_by_id, replacements_by_name);
-        }
-        Range::Unbounded => {}
-    }
-}
-
-fn rewrite_int_value(
-    int_val: &mut IntVal,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) {
-    match int_val {
-        IntVal::Reference(reference) => {
-            *reference =
-                replace_reference(reference.clone(), replacements_by_id, replacements_by_name);
-        }
-        IntVal::Expr(expr) => {
-            let rewritten = replace_declaration_ptrs_in_expr(
-                (**expr).clone(),
-                replacements_by_id,
-                replacements_by_name,
-            );
-            *expr = Moo::new(rewritten);
-        }
-        IntVal::Const(_) => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use conjure_cp::ast::{
-        Atom, Domain, Literal, SymbolTablePtr, comprehension::ComprehensionBuilder,
+        Atom, Domain, IntVal, Literal, Range, Reference, SymbolTablePtr,
+        comprehension::ComprehensionBuilder,
     };
 
     use super::*;

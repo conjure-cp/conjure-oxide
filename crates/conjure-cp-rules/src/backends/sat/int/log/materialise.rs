@@ -50,13 +50,11 @@ fn integer_decision_representation_log(expr: &Expr, _: &SymbolTable) -> Applicat
     Ok(RuleEffect::pure(state.sat_int_expr()))
 }
 
-/// Number of bits required to encode an `i32` in two's complement.
-pub(in crate::backends::sat) fn bit_magnitude(value: i32) -> usize {
-    if value >= 0 {
-        (1 + (32 - value.leading_zeros())).try_into().unwrap()
-    } else {
-        (33 - (!value).leading_zeros()).try_into().unwrap()
-    }
+/// Number of bits needed for a signed value, including wide product bounds.
+pub(in crate::backends::sat) fn bit_magnitude(value: impl Into<i64>) -> usize {
+    let value = value.into();
+    let magnitude = if value < 0 { !value } else { value };
+    (1 + i64::BITS - magnitude.leading_zeros()) as usize
 }
 
 /// Sign-extend the shorter of two bit vectors to the length of the longer one.

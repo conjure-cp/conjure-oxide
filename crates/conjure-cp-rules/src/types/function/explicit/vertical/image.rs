@@ -28,7 +28,7 @@ fn image_function_explicit(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     let Expr::Atomic(_, Atom::Reference(reference)) = function.as_ref() else {
         return Err(RuleNotApplicable);
     };
-    let Some(representation) = reference.ptr().get_repr::<FunctionExplicit>() else {
+    let Some(representation) = reference.get_repr_as::<FunctionExplicit>() else {
         return Err(RuleNotApplicable);
     };
     // Share arithmetic expressions only. An encoded integer already represents a
@@ -122,7 +122,6 @@ mod tests {
         Atom, Domain, Expression as Expr, FuncAttr, JectivityAttr, Metadata, Moo, PartialityAttr,
         Range, Reference, SymbolTable,
     };
-    use conjure_cp::representation::ReprRule;
     use conjure_cp::rule_engine::get_rule_by_name;
     use conjure_cp::{domain_int, range};
 
@@ -139,10 +138,9 @@ mod tests {
             domain_int!(10..12),
         );
         let mut symbols = SymbolTable::new();
-        let mut f = symbols.gen_find(&domain);
-        <super::FunctionExplicit as ReprRule>::init_for(&mut f).unwrap();
-
-        let f_ref = Expr::Atomic(Metadata::new(), Atom::Reference(Reference::new(f.clone())));
+        let mut f = Reference::new(symbols.gen_find(&domain));
+        drop(f.select_or_init_repr::<super::FunctionExplicit>().unwrap());
+        let f_ref = Expr::from(f);
         let arg = Expr::Atomic(Metadata::new(), Atom::Literal(1.into()));
         let expr = Expr::Image(Metadata::new(), Moo::new(f_ref), Moo::new(arg));
 

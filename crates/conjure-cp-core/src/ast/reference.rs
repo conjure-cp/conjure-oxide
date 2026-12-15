@@ -110,8 +110,10 @@ impl Reference {
 
     /// Infer the domain from the declaration or its constant value, if available.
     pub fn try_domain_of(&self) -> Option<DomainPtr> {
-        self.domain()
-            .or_else(|| self.resolve_constant().map(|literal| literal.domain_of()))
+        self.domain().or_else(|| {
+            self.resolve_constant()
+                .and_then(|literal| literal.try_domain_of())
+        })
     }
 
     pub fn resolved_domain(&self) -> Option<Moo<GroundDomain>> {

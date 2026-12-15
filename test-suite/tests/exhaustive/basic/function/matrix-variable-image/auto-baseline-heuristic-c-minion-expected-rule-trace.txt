@@ -84,31 +84,9 @@ sum([__0,-(1);int(1..)])
 
 --
 
-sum([sum([__0,-(1);int(1..)]),1;int(1..)])
+sum([sum([__0,-1;int(1..)]),1;int(1..)])
    ~~> normalise_associative_commutative ([("Base", 8900)])
-sum([__0,-(1),1;int(1..)])
-
---
-
-SafeIndex([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1;int(1..)],[sum([__0,-(1),1;int(1..)])])
-   ~~> flatten_generic ([("Minion", 4200)])
-SafeIndex([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1;int(1..)],[__1])
-new variables:
-  findAux __1: int(1..2)
-new constraints:
-  __1 =aux sum([__0,-(1),1;int(1..)])
-
---
-
-SafeIndex([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1;int(1..)],[__1])
-   ~~> introduce_element_from_index ([("Minion", 4400)])
-__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__1,true)
-
---
-
-m
-   ~~> inline_matrix_expression ([("Minion", 10050)])
-[__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__1,true);int(3)]
+sum([__0,-1,1;int(1..)])
 
 --
 
@@ -118,15 +96,27 @@ __0
 
 --
 
-[__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__1,true);int(3)][3]
-   ~~> index_to_bubble ([("Bubble", 6000)])
-SafeIndex([__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__1,true);int(3)],[3])
+SafeIndex([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1;int(1..)],[__0])
+   ~~> introduce_element_from_index ([("Minion", 4400)])
+__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__0,true)
 
 --
 
-b = SafeIndex([__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__1,true);int(3)],[3])
+m
+   ~~> inline_matrix_expression ([("Minion", 10050)])
+[__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__0,true);int(3)]
+
+--
+
+[__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__0,true);int(3)][3]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__0,true);int(3)],[3])
+
+--
+
+b = SafeIndex([__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__0,true);int(3)],[3])
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(SafeIndex([__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__1,true);int(3)],[3]), b)
+Reify(SafeIndex([__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__0,true);int(3)],[3]), b)
 
 --
 
@@ -140,7 +130,7 @@ Final model:
 
 find f: function (total) int(1..2) --> matrix indexed by [int(3)] of bool 
 find i: int(1..2)
-letting m be [__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__1,true);int(3)]
+letting m be [__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__0,true);int(3)]
 find b: bool
 find f#explicit_1: matrix indexed by [int(1..2)] of matrix indexed by [int(3)] of bool
 find f#explicit_1#components_1: matrix indexed by [int(3)] of bool
@@ -148,11 +138,9 @@ find f#explicit_1#components_2: matrix indexed by [int(3)] of bool
 findAux __0: int(1..2)
 find f#explicit_1#components_1#components_1: bool
 find f#explicit_1#components_2#components_1: bool
-findAux __1: int(1..2)
 
 such that
 
-Reify(__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__1,true), b),
-__minion_element_one([1,2],__0,i),
-__1 =aux __0
+Reify(__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__0,true), b),
+__minion_element_one([1,2],__0,i)
 

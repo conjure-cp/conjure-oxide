@@ -49,57 +49,9 @@ fn normalise_int_domain(domain: &GroundDomain) -> GroundDomain {
     }
 }
 
-/// Returns whether `expr` is safe after resolving any referenced expressions.
+/// Reflexive comparisons and domain simplifications also require defined operands.
 fn is_semantically_safe(expr: &Expr) -> bool {
-    fn helper(expr: &Expr, resolving: &mut HashSet<crate::ast::serde::ObjId>) -> bool {
-        if matches!(
-            expr,
-            Expr::UnsafeDiv(_, _, _)
-                | Expr::UnsafeMod(_, _, _)
-                | Expr::UnsafePow(_, _, _)
-                | Expr::UnsafeIndex(_, _, _)
-                | Expr::Bubble(_, _, _)
-                | Expr::UnsafeSlice(_, _, _)
-                | Expr::Pred(_, _)
-                | Expr::Succ(_, _)
-        ) {
-            return false;
-        }
-
-        if expr.has_collection_literal_guard() {
-            return false;
-        }
-
-        // Applying a partial function is undefined outside the positions it defines, so it has to
-        // keep its undefinedness until a bubble discharges it.
-        if let Expr::Image(_, subject, argument) = expr
-            && crate::ast::expressions::image_can_be_undefined(subject, argument)
-        {
-            return false;
-        }
-
-        if let Expr::Atomic(_, Atom::Reference(reference)) = expr {
-            let id = reference.id();
-            if !resolving.insert(id.clone()) {
-                return false;
-            }
-            let is_safe = reference
-                .with_one_binding(|resolved| helper(resolved, resolving))
-                .unwrap_or(true);
-            resolving.remove(&id);
-            return is_safe;
-        }
-
-        let mut is_safe = true;
-        expr.for_each_expr_child(&mut |child| {
-            if is_safe {
-                is_safe = helper(child, resolving);
-            }
-        });
-        is_safe
-    }
-
-    helper(expr, &mut HashSet::new())
+    expr.is_safe_resolving_lettings()
 }
 
 /// Tries to decide `expr in domain` from resolved domains alone.
@@ -497,7 +449,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         | Expr::MinionGcc(_, _, _, _)
         | Expr::MinionGccWeak(_, _, _, _) => Err(RuleNotApplicable),
         Expr::RecordField(_, _, _) => Err(RuleNotApplicable),
-        Expr::AttributeAsConstraint(_, _, _, _) => Err(RuleNotApplicable),
+        Expr::AttributeAsConstraint(..) => Err(RuleNotApplicable),
         Expr::SafeIndex(_, subject, indices) => {
             // partially evaluate matrix literals indexed by a constant.
             if indices.is_empty() {

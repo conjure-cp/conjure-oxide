@@ -3,10 +3,9 @@ use crate::expression::parse_expression;
 use crate::field;
 use crate::parser::ParseContext;
 use crate::util::{TypecheckingContext, named_children};
-use conjure_cp_core::ast::{
-    Atom, Expression, Metadata, Moo, ResolvedReference, ReturnType, Typeable,
-};
+use conjure_cp_core::ast::{Expression, Metadata, Moo, ReturnType, Typeable};
 use conjure_cp_core::into_matrix_expr;
+use conjure_cp_core::objective::{expand_value_lettings, lift_to_previous_solution};
 use tree_sitter::Node;
 use uniplate::Uniplate;
 
@@ -210,41 +209,6 @@ fn build_pareto_constraints(
             ));
             None
         }
-    }
-}
-
-fn expand_value_lettings(expr: &Expression) -> Expression {
-    rewrite_references(expr, false)
-}
-
-fn lift_to_previous_solution(expr: &Expression) -> Expression {
-    rewrite_references(expr, true)
-}
-
-/// Expand aliases before lifting decision references to the previous solution.
-fn rewrite_references(expr: &Expression, to_previous_solution: bool) -> Expression {
-    let mut lifted = expr.clone();
-
-    loop {
-        let next = lifted.rewrite(&|subexpr| match subexpr {
-            Expression::Atomic(_, Atom::Reference(ref reference)) => match reference.resolve() {
-                Ok(ResolvedReference::Decision(target)) if to_previous_solution => {
-                    Some(Expression::FromSolution(
-                        Metadata::new(),
-                        Moo::new(Atom::Reference(target.into_owned())),
-                    ))
-                }
-                Ok(resolved) => Some(resolved.into_expression()),
-                Err(_) => None,
-            },
-            _ => Some(subexpr),
-        });
-
-        if next == lifted {
-            return lifted;
-        }
-
-        lifted = next;
     }
 }
 

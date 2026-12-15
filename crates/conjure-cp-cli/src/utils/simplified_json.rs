@@ -20,13 +20,20 @@ use crate::utils::json::sort_json_object;
 pub fn solutions_to_simplified_json(
     solutions: &[BTreeMap<Name, Literal>],
 ) -> anyhow::Result<JsonValue> {
-    let mut sorted = solutions.to_vec();
-    sorted.sort_by(super::conjure::solution_essence_cmp);
-    let mut items = Vec::with_capacity(sorted.len());
-    for solution in &sorted {
-        items.push(solution_to_simplified_json(solution)?);
-    }
-    Ok(JsonValue::Array(items))
+    let mut sorted = solutions.iter().collect::<Vec<_>>();
+    sorted.sort_by(|a, b| super::conjure::solution_essence_cmp(a, b));
+    solutions_to_simplified_json_in_order(sorted)
+}
+
+/// Keep improving solutions in the order reported by the solver.
+pub fn solutions_to_simplified_json_in_order<'a>(
+    solutions: impl IntoIterator<Item = &'a BTreeMap<Name, Literal>>,
+) -> anyhow::Result<JsonValue> {
+    solutions
+        .into_iter()
+        .map(solution_to_simplified_json)
+        .collect::<anyhow::Result<Vec<_>>>()
+        .map(JsonValue::Array)
 }
 
 /// Pretty-print solutions in Conjure's simplified JSON layout.

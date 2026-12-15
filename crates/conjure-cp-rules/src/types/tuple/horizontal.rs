@@ -151,7 +151,8 @@ fn tuple_comparison_reorder(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
         let Some((lit, var)) = as_cmp_or_lex_op(expr)          &&
         let Expr::Atomic(_, Atom::Reference(_)) = var.as_ref() &&
-        is_tuple_lit(lit.as_ref())
+        is_tuple_lit(lit.as_ref()) &&
+        !is_tuple_lit(var.as_ref())
         else {
             return Err(RuleNotApplicable);
         }

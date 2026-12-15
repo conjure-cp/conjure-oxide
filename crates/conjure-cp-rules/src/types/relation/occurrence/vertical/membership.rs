@@ -20,9 +20,21 @@ fn membership_relation_occurrence(expr: &Expr, _: &SymbolTable) -> ApplicationRe
     let Expr::Atomic(_, Atom::Reference(reference)) = collection.as_ref() else {
         return Err(RuleNotApplicable);
     };
-    let Some(representation) = reference.ptr().get_repr::<RelationOccurrence>() else {
+    let Some(representation) = reference.get_repr_as::<RelationOccurrence>() else {
         return Err(RuleNotApplicable);
     };
+
+    // A literal row outside the relation is absent. It has no matrix cell.
+    use conjure_cp::ast::{AbstractLiteral, Literal, eval_constant};
+    if let Some(Literal::AbstractLiteral(AbstractLiteral::Tuple(items))) = eval_constant(member)
+        && representation
+            .inner_domains
+            .iter()
+            .zip(items)
+            .any(|(d, v)| d.contains(&v) == Ok(false))
+    {
+        return Ok(RuleEffect::pure(false.into()));
+    }
 
     let arity = representation.inner_domains.len() as i32;
     let fields: Vec<Expr> = (1..=arity)
@@ -47,7 +59,6 @@ fn membership_relation_occurrence(expr: &Expr, _: &SymbolTable) -> ApplicationRe
 mod tests {
     use super::*;
     use conjure_cp::ast::{AbstractLiteral, Domain, Reference, RelAttr};
-    use conjure_cp::representation::ReprRule;
     use conjure_cp::rule_engine::get_rule_by_name;
     use conjure_cp::{domain_int, range};
 
@@ -68,10 +79,13 @@ mod tests {
             vec![domain_int!(1..3), domain_int!(10..12)],
         );
         let mut symbols = SymbolTable::new();
-        let mut declaration = symbols.gen_find(&domain);
-        RelationOccurrence::init_for(&mut declaration).unwrap();
-
-        let rel_ref = Expr::from(Reference::new(declaration));
+        let mut reference = Reference::new(symbols.gen_find(&domain));
+        drop(
+            reference
+                .select_or_init_repr::<RelationOccurrence>()
+                .unwrap(),
+        );
+        let rel_ref = Expr::from(reference);
         let member = Expr::AbstractLiteral(
             Metadata::new(),
             AbstractLiteral::Tuple(vec![2.into(), 11.into()]),

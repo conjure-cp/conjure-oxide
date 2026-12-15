@@ -115,7 +115,7 @@ fn known_image(function: &Expr, argument: &Expr) -> Option<Expr> {
     })?
 }
 
-/// Lower a constant function lookup, guarding arguments without a mapping.
+/// Lower a function literal lookup, guarding arguments without a mapping.
 /// Keep structured keys intact for the equality rules of their chosen representation.
 /// `function(Red --> Circle)(x) ~~> Circle @ (x = Red)`.
 #[register_rule("Base", 8400, [Image])]
@@ -126,14 +126,28 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     if let Some(image) = known_image(function, argument) {
         return Ok(RuleEffect::pure(image));
     }
+    if argument.with_resolved(plain_total_argument) != Some(true) {
+        return Err(RuleNotApplicable);
+    }
     let Expr::Atomic(
         _,
         Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Function(entries))),
     ) = function.as_ref()
     else {
-        return Err(RuleNotApplicable);
+        let entries =
+            conjure_cp::ast::eval::function_mappings(function).ok_or(RuleNotApplicable)?;
+        if entries.is_empty()
+            || entries.iter().any(|(key, value)| {
+                !key.is_safe_resolving_lettings() || !value.is_safe_resolving_lettings()
+            })
+        {
+            return Err(RuleNotApplicable);
+        }
+        let domain = expr.domain_of().ok_or(RuleNotApplicable)?;
+        let agreement = conjure_cp::ast::eval::function_literal_guards(&entries).collect();
+        return select_literal_image(entries, argument, domain, false, agreement, symbols);
     };
-    if entries.is_empty() || !plain_total_argument(argument) {
+    if entries.is_empty() {
         return Err(RuleNotApplicable);
     }
     let by_key = conjure_cp::ast::distinct_mappings(entries.iter().collect())
@@ -176,6 +190,24 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
         // Infer the shape from all images, including fields absent from the first one.
         Literal::AbstractLiteral(_) => expr.domain_of().ok_or(RuleNotApplicable)?,
     };
+    let entries = rows_in_domain
+        .into_iter()
+        .map(|(k, v)| (k.clone().into(), v.clone().into()))
+        .collect();
+    select_literal_image(entries, argument, image_domain, total, Vec::new(), symbols)
+}
+
+/// Select an image from a nonempty list of mappings. Use the first image
+/// as padding if the key is absent or the mappings disagree.
+/// `image(function(1 --> x), i) ~~> {v @ i = 1}` with `v = x`.
+fn select_literal_image(
+    entries: Vec<(Expr, Expr)>,
+    argument: &Moo<Expr>,
+    image_domain: conjure_cp::ast::DomainPtr,
+    total: bool,
+    agreement: Vec<Expr>,
+    symbols: &SymbolTable,
+) -> ApplicationResult {
     let mut symbols = symbols.clone();
     // Share a computed key across the rows, in particular the result of another lookup.
     let mut constraints = Vec::new();
@@ -190,15 +222,25 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
         argument
     };
     let value = Expr::from(Reference::new(symbols.gen_find_auxiliary(&image_domain)));
-    let mut rows = Vec::with_capacity(rows_in_domain.len());
+    let mut rows = Vec::with_capacity(entries.len());
     let mut matches_for_guard = Vec::new();
-    let padding = (*padding).clone();
-    for (key, image) in rows_in_domain {
-        let matches = Expr::Eq(
+    let padding = entries[0].1.clone();
+    let valid = (!agreement.is_empty()).then(|| {
+        Expr::And(
             Metadata::new(),
-            argument.clone(),
-            Moo::new(Expr::from(key.clone())),
-        );
+            Moo::new(conjure_cp::into_matrix_expr![agreement]),
+        )
+    });
+    for (key, image) in entries {
+        let matches = Expr::Eq(Metadata::new(), argument.clone(), Moo::new(key));
+        let matches = if let Some(valid) = &valid {
+            Expr::And(
+                Metadata::new(),
+                Moo::new(conjure_cp::matrix_expr![valid.clone(), matches]),
+            )
+        } else {
+            matches
+        };
         if !total {
             matches_for_guard.push(matches.clone());
         }
@@ -206,11 +248,7 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
             Metadata::new(),
             Moo::new(conjure_cp::matrix_expr![
                 matches,
-                Expr::Eq(
-                    Metadata::new(),
-                    Moo::new(value.clone()),
-                    Moo::new(Expr::from(image.clone()))
-                ),
+                Expr::Eq(Metadata::new(), Moo::new(value.clone()), Moo::new(image)),
             ]),
         ));
     }
@@ -226,11 +264,7 @@ fn image_constant_function(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
             Metadata::new(),
             Moo::new(conjure_cp::matrix_expr![
                 Expr::Not(Metadata::new(), Moo::new(defined.clone())),
-                Expr::Eq(
-                    Metadata::new(),
-                    Moo::new(value.clone()),
-                    Moo::new(Expr::from(padding))
-                ),
+                Expr::Eq(Metadata::new(), Moo::new(value.clone()), Moo::new(padding)),
             ]),
         ));
         Expr::Bubble(Metadata::new(), Moo::new(value), Moo::new(defined))
@@ -250,13 +284,18 @@ fn plain_total_argument(argument: &Expr) -> bool {
             &*reference.ptr().kind(),
             DeclarationKind::Find(_) | DeclarationKind::FindAuxiliary(_)
         ),
-        Expr::AbstractLiteral(_, AbstractLiteral::Tuple(fields)) => {
-            fields.iter().all(plain_total_argument)
-        }
-        // A preceding lookup can leave a guarded choice of keys after bubbling.
-        Expr::SafeIndex(..) | Expr::Sum(..) | Expr::Minus(..) | Expr::Product(..) => {
-            argument.is_safe_resolving_lettings()
-        }
+        Expr::AbstractLiteral(..) => argument.is_safe_resolving_lettings(),
+        // Wait for any guards before sharing a computed key across the mappings.
+        Expr::SafeIndex(..)
+        | Expr::Sum(..)
+        | Expr::Minus(..)
+        | Expr::Product(..)
+        | Expr::SafeDiv(..)
+        | Expr::SafeMod(..)
+        | Expr::SafePow(..)
+        | Expr::Neg(..)
+        | Expr::Abs(..)
+        | Expr::ToInt(..) => argument.is_safe_resolving_lettings(),
         Expr::SATInt(_, _, bits, _) => {
             bits.unwrap_matrix_unchecked_ref().is_some_and(|(bits, _)| {
                 bits.iter().all(|bit| match bit {
@@ -311,8 +350,8 @@ fn compare_functions(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     use conjure_cp::ast::{EssenceValue, EssenceValueSet};
     use conjure_cp::{essence_expr, into_matrix_expr};
     let (a, b, negate) = as_eq_or_neq(expr)?;
-    if !matches!(a, Expr::Atomic(_, Atom::Reference(_)))
-        || !matches!(b, Expr::Atomic(_, Atom::Reference(_)))
+    if !matches!(a, Expr::Atomic(_, Atom::Reference(_)) | Expr::Restrict(..))
+        || !matches!(b, Expr::Atomic(_, Atom::Reference(_)) | Expr::Restrict(..))
         || !matches!(
             a.try_return_type(),
             Some(conjure_cp::ast::ReturnType::Function(..))

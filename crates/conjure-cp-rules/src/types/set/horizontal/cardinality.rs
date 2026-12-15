@@ -6,16 +6,19 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 
-use super::is_set_valued_index;
+use super::defer_set_lowering;
 
-/// Count elements of a compound set; represented references keep their direct cardinality rules.
+/// Count elements of a compound set. Let partial members bubble out before
+/// turning a literal into a generator, where its guard would filter individual entries.
 #[register_rule("Base", 8500, [Card])]
 fn cardinality_set_expression(expr: &Expr, scope: &SymbolTable) -> ApplicationResult {
     let Expr::Card(_, source) = expr else {
         return Err(RuleNotApplicable);
     };
     if matches!(source.as_ref(), Expr::Atomic(..))
-        || is_set_valued_index(source)
+        || (matches!(source.as_ref(), Expr::AbstractLiteral(..))
+            && !source.is_safe_resolving_lettings())
+        || defer_set_lowering(source)
         || !matches!(source.return_type(), ReturnType::Set(_))
     {
         return Err(RuleNotApplicable);
@@ -54,7 +57,12 @@ fn distinct_structured_members(expr: &Expr, _: &SymbolTable) -> ApplicationResul
     };
     if !matches!(
         items.first().and_then(Expr::try_return_type),
-        Some(ReturnType::Partition(_) | ReturnType::Permutation(_) | ReturnType::Variant(_))
+        Some(
+            ReturnType::MSet(_)
+                | ReturnType::Partition(_)
+                | ReturnType::Permutation(_)
+                | ReturnType::Variant(_)
+        )
     ) || !source.is_safe_resolving_lettings()
     {
         return Err(RuleNotApplicable);
