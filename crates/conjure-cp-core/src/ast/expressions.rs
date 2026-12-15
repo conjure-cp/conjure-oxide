@@ -1718,6 +1718,22 @@ impl Expression {
         TryInto::<ACOperatorKind>::try_into(self).is_ok()
     }
 
+    /// Recognise an empty matrix before its index domain is normalised to a list.
+    /// An empty slice can carry `int()`, even under a domain annotation.
+    pub fn is_empty_matrix_literal(&self) -> bool {
+        match self {
+            Expression::TypeAnnotation(_, inner, _) | Expression::DomainAnnotation(_, inner, _) => {
+                inner.is_empty_matrix_literal()
+            }
+            Expression::AbstractLiteral(_, AbstractLiteral::Matrix(elems, _)) => elems.is_empty(),
+            Expression::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Matrix(elems, _))),
+            ) => elems.is_empty(),
+            _ => false,
+        }
+    }
+
     /// True if the expression is a matrix literal.
     ///
     /// This is true for both forms of matrix literals: those with elements of type [`Literal`] and

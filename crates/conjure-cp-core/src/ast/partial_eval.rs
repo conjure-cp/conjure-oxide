@@ -231,7 +231,7 @@ fn resolved_ground_domain_of_for_partial_eval(expr: &Expr) -> Option<Moo<GroundD
 /// `min`/`max` of an empty collection carries an empty domain despite being unsafe.
 /// Enum neighbours also carry useful partial domains and are handled separately below.
 fn is_empty_min_max(expr: &Expr) -> bool {
-    matches!(expr, Expr::Min(_, values) | Expr::Max(_, values) if is_empty_matrix_operand(values))
+    matches!(expr, Expr::Min(_, values) | Expr::Max(_, values) if values.is_empty_matrix_literal())
 }
 
 /// Whether an unsafe expression's domain still describes all values it can take.
@@ -758,7 +758,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         }
         Expr::Or(m, e) => {
             // Empty disjunction is the Or-identity, whatever index domain the matrix carries.
-            if is_empty_matrix_operand(e) {
+            if e.is_empty_matrix_literal() {
                 return Ok(RuleEffect::pure(Expr::from(false)));
             }
 
@@ -817,7 +817,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
             // produces -- is then walked per visit rather than copied, keeping repeated visits
             // linear rather than quadratic in the number of conjuncts.
             // Empty conjunction is the And-identity, whatever index domain the matrix carries.
-            if is_empty_matrix_operand(e) {
+            if e.is_empty_matrix_literal() {
                 return Ok(RuleEffect::pure(Expr::from(true)));
             }
 
@@ -1191,25 +1191,6 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         | Expr::IndexOf(_, _, _)
         | Expr::SatElement(_, _, _, _)
         | Expr::SatAllDifferentComparisons(_, _) => Err(RuleNotApplicable),
-    }
-}
-
-/// Whether an `and`/`or` operand is a matrix literal holding no elements.
-///
-/// This deliberately ignores the index domain: `unwrap_list*` only recognise the normalised
-/// `int(1..)`, and an empty `[]` parses to `[;int(1..0)]`. Matching the elements directly folds
-/// `and([])` / `or([])` before `matrix_to_list` normalises the domain, and so before any
-/// solver-family rule can fire on an expression that is already known to be constant.
-fn is_empty_matrix_operand(operand: &Expr) -> bool {
-    match operand {
-        Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) => {
-            is_empty_matrix_operand(inner)
-        }
-        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(elems, _)) => elems.is_empty(),
-        Expr::Atomic(_, Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, _)))) => {
-            elems.is_empty()
-        }
-        _ => false,
     }
 }
 
