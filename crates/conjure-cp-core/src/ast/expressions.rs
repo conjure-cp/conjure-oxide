@@ -2124,9 +2124,16 @@ impl Expression {
             }
             Expression::AbstractLiteral(_, l) => l.fmt(f),
             Expression::Comprehension(_, c) => c.fmt(f),
-            Expression::UnsafeIndex(_, e1, e2) => write!(f, "{e1}{}", pretty_vec(e2)),
+            Expression::UnsafeIndex(_, e1, e2) => {
+                write!(
+                    f,
+                    "{}{}",
+                    Operand::AtLeast(Postfix).display(e1),
+                    pretty_vec(e2)
+                )
+            }
             Expression::RecordField(_, r, fld) => {
-                write!(f, "{r}[{fld}]")
+                write!(f, "{}[{fld}]", Operand::AtLeast(Postfix).display(r))
             }
             Expression::SafeIndex(_, e1, e2) => write!(f, "SafeIndex({e1},{})", pretty_vec(e2)),
             Expression::UnsafeSlice(_, e1, es) => {
@@ -2138,7 +2145,7 @@ impl Expression {
                     })
                     .join(",");
 
-                write!(f, "{e1}[{args}]")
+                write!(f, "{}[{args}]", Operand::AtLeast(Postfix).display(e1))
             }
             Expression::SafeSlice(_, e1, es) => {
                 let args = es
