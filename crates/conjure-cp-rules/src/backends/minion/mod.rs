@@ -3581,6 +3581,12 @@ fn eq_atom_literal_to_wliteral(expr: &Expr, _: &SymbolTable) -> ApplicationResul
         _ => return Err(RuleNotApplicable),
     };
 
+    // A named collection can still be waiting for expansion. A watched
+    // literal only compares a scalar variable with a scalar value.
+    if matches!(lit, Lit::AbstractLiteral(_)) {
+        return Err(RuleNotApplicable);
+    }
+
     Ok(RuleEffect::pure(Expr::FlatWatchedLiteral(
         m.clone(),
         reference.clone(),
