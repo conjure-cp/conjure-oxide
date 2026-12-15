@@ -1,7 +1,7 @@
 use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::errors::{FatalParseError, RecoverableParseError};
 use crate::parser::ParseContext;
-use crate::parser::atom::{parse_atom, parse_table_operand, type_accepts};
+use crate::parser::atom::{matrix_operand_type, parse_atom, parse_table_operand, type_accepts};
 use crate::parser::comprehension::parse_quantifier_or_aggregate_expr;
 use crate::parser::domain::parse_domain;
 use crate::parser::global_constraints::{
@@ -445,6 +445,7 @@ fn parse_active_expression(
     )))
 }
 
+/// Parse a scalar aggregate, checking the rank even if its argument is named.
 fn parse_list_combining_expression(
     ctx: &mut ParseContext,
     node: &Node,
@@ -462,6 +463,16 @@ fn parse_list_combining_expression(
     let Some(inner) = parse_expression(ctx, arg_node)? else {
         return Ok(None);
     };
+
+    if let Some(ReturnType::Matrix(element)) = matrix_operand_type(&inner)
+        && matches!(*element, ReturnType::Matrix(_))
+    {
+        ctx.record_error(RecoverableParseError::new(
+            format!("{operator_str} expects a one-dimensional matrix, got a matrix of rows"),
+            Some(arg_node.range()),
+        ));
+        return Ok(None);
+    }
 
     let skip_operator = list_combining_skip_operator(operator_str);
     let inner = set_comprehension_skip_operator(inner, skip_operator);

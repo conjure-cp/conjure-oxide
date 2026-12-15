@@ -253,13 +253,18 @@ fn mismatched_flatten_leaf(expr: &Expression, expected: &ReturnType) -> Option<R
     (actual != *expected && actual != ReturnType::Unknown).then_some(actual)
 }
 
-/// A matrix domain stores every axis together. Recover the nested type used
-/// by matrix literals so a two-dimensional parameter has rows as well as cells.
-fn table_operand_type(expr: &Expression) -> Option<ReturnType> {
+/// Recover the nested type of a matrix literal when a reference, slice or
+/// partial flatten stores all its axes in a single domain.
+pub(super) fn matrix_operand_type(expr: &Expression) -> Option<ReturnType> {
     expr.with_resolved(|body| {
         let mut ty = body.try_return_type()?;
-        if matches!(body, Expression::Atomic(_, Atom::Reference(_)))
-            && matches!(ty, ReturnType::Matrix(_))
+        if matches!(
+            body,
+            Expression::Atomic(_, Atom::Reference(_))
+                | Expression::Flatten(_, Some(_), _)
+                | Expression::UnsafeSlice(..)
+                | Expression::SafeSlice(..)
+        ) && matches!(ty, ReturnType::Matrix(_))
             && let Some((_, axes)) = body.domain_of().and_then(|domain| domain.as_matrix())
         {
             for _ in axes.iter().skip(1) {
@@ -273,7 +278,7 @@ fn table_operand_type(expr: &Expression) -> Option<ReturnType> {
 /// A dense table compares an ordered row with the inputs, one cell at a time.
 /// The sparse rows of shortTable have a different shape.
 fn dense_table_error(inputs: &Expression, rows: &Expression) -> Option<String> {
-    let input_type = match table_operand_type(inputs)? {
+    let input_type = match matrix_operand_type(inputs)? {
         ReturnType::Matrix(t) | ReturnType::Sequence(t) => *t,
         ReturnType::Unknown => return None,
         other => {
@@ -282,7 +287,7 @@ fn dense_table_error(inputs: &Expression, rows: &Expression) -> Option<String> {
             ));
         }
     };
-    let row_type = match table_operand_type(rows)? {
+    let row_type = match matrix_operand_type(rows)? {
         ReturnType::Matrix(t) | ReturnType::Set(t) => *t,
         ReturnType::Unknown => return None,
         other => {
