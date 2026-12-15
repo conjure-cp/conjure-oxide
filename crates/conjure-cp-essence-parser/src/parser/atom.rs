@@ -15,7 +15,8 @@ use crate::{field, named_child};
 
 use conjure_cp_core::ast::{
     AbstractLiteral, Atom, DeclarationKind, DeclarationPtr, Expression, GroundDomain, Literal,
-    Metadata, Moo, Name, ReturnType, Typeable,
+    Metadata, Moo, Name, ReturnType, SliceIndex, Typeable,
+    categories::{Category, CategoryOf},
 };
 
 use tree_sitter::Node;
@@ -1203,21 +1204,30 @@ fn parse_index_or_slice(
     // Parse the rest of the indices as normal
     let mut indices = Vec::new();
     for idx_node in &idx_nodes {
-        indices.push(parse_index(ctx, idx_node)?);
+        let Some(selector) = parse_index(ctx, idx_node)? else {
+            return Ok(None);
+        };
+        indices.push(selector);
     }
 
-    let has_null_idx = indices.iter().any(|idx| idx.is_none());
+    let is_slice = indices.iter().any(|idx| idx.index().is_none());
     if let Some(error) = index_error(&collection, &indices, &idx_nodes, node, &indices_field) {
         ctx.record_error(error);
         return Ok(None);
     }
 
-    let expression = if has_null_idx {
+    let expression = if is_slice {
         // It's a slice
         Expression::UnsafeSlice(Metadata::new(), Moo::new(collection), indices)
     } else {
         // It's an index
-        let idx_exprs: Vec<Expression> = indices.into_iter().map(|idx| idx.unwrap()).collect();
+        let idx_exprs: Vec<Expression> = indices
+            .into_iter()
+            .map(|idx| match idx {
+                SliceIndex::At(value) => value,
+                SliceIndex::Range(..) => unreachable!("ranges produce a slice"),
+            })
+            .collect();
         Expression::UnsafeIndex(Metadata::new(), Moo::new(collection), idx_exprs)
     };
 
@@ -1233,7 +1243,7 @@ fn parse_index_or_slice(
 /// A tuple index selects the type to check next. A matrix consumes all its axes at once.
 fn index_error(
     collection: &Expression,
-    indices: &[Option<Expression>],
+    indices: &[SliceIndex],
     nodes: &VecDeque<Node>,
     node: &Node,
     indices_field: &Node,
@@ -1252,7 +1262,7 @@ fn index_error(
                     break;
                 };
                 if axes.len() != indices.len() {
-                    let operation = if indices.iter().any(Option::is_none) {
+                    let operation = if indices.iter().any(|idx| idx.index().is_none()) {
                         "slice"
                     } else {
                         "index"
@@ -1268,7 +1278,13 @@ fn index_error(
                 }
                 for ((axis, index), node) in axes.iter().zip(indices).zip(nodes) {
                     let expected = axis.return_type();
-                    if let Some(actual) = index.as_ref().and_then(Expression::try_return_type)
+                    if index.is_limited() && !type_accepts(&ReturnType::Int, &expected) {
+                        return Some(RecoverableParseError::new(
+                            format!("Expected an integer axis for a bounded slice, got {expected}"),
+                            Some(node.range()),
+                        ));
+                    }
+                    if let Some(actual) = index.index().and_then(Expression::try_return_type)
                         && !type_accepts(&expected, &actual)
                     {
                         return Some(RecoverableParseError::new(
@@ -1280,7 +1296,13 @@ fn index_error(
                 break;
             }
             ReturnType::Tuple(fields) => {
-                if let Some(actual) = index.as_ref().and_then(Expression::try_return_type)
+                if index.index().is_none() {
+                    return Some(RecoverableParseError::new(
+                        "Cannot slice a tuple".into(),
+                        range,
+                    ));
+                }
+                if let Some(actual) = index.index().and_then(Expression::try_return_type)
                     && !type_accepts(&ReturnType::Int, &actual)
                 {
                     return Some(RecoverableParseError::new(
@@ -1288,7 +1310,9 @@ fn index_error(
                         range,
                     ));
                 }
-                let Some(Expression::Atomic(_, Atom::Literal(Literal::Int(index)))) = index else {
+                let SliceIndex::At(Expression::Atomic(_, Atom::Literal(Literal::Int(index)))) =
+                    index
+                else {
                     break;
                 };
                 let Some(field) = index
@@ -1368,29 +1392,44 @@ fn expected_scalar_type(context: TypecheckingContext) -> Option<ReturnType> {
     }
 }
 
-/// Parse one index or a wildcard, leaving type checks to the subject.
-fn parse_index(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>, FatalParseError> {
-    match node.kind() {
-        "arithmetic_expr" | "atom" => {
-            let saved_context = ctx.typechecking_context;
-            ctx.typechecking_context = TypecheckingContext::Unknown;
-
-            let Some(expr) = parse_expression(ctx, *node)? else {
-                return Ok(None);
-            };
-
-            ctx.typechecking_context = saved_context;
-            Ok(Some(expr))
+/// Parse a scalar coordinate or a retained axis with optional inclusive bounds.
+fn parse_index(ctx: &mut ParseContext, node: &Node) -> Result<Option<SliceIndex>, FatalParseError> {
+    let outer = ctx.typechecking_context;
+    let inner = ctx.inner_typechecking_context;
+    ctx.typechecking_context = TypecheckingContext::Unknown;
+    ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+    let result = if node.kind() == "int_range" {
+        let mut bounds = [None, None];
+        for (field, value) in ["lower", "upper"].into_iter().zip(&mut bounds) {
+            if let Some(child) = node.child_by_field_name(field) {
+                let Some(expr) = parse_expression(ctx, child)? else {
+                    continue;
+                };
+                if !type_accepts(&ReturnType::Int, &expr.return_type()) {
+                    ctx.record_error(RecoverableParseError::new(
+                        format!(
+                            "Expected an integer slice bound, got {}",
+                            expr.return_type()
+                        ),
+                        Some(child.range()),
+                    ));
+                } else if expr.category_of() == Category::Decision {
+                    ctx.record_error(RecoverableParseError::new(
+                        "Slice bounds depending on decision variables are not supported".into(),
+                        Some(child.range()),
+                    ));
+                }
+                *value = Some(Moo::new(expr));
+            }
         }
-        "null_index" => Ok(None),
-        _ => {
-            ctx.record_error(RecoverableParseError::new(
-                format!("Expected an index, got: '{}'", node.kind()),
-                Some(node.range()),
-            ));
-            Ok(None)
-        }
-    }
+        let [lower, upper] = bounds;
+        Some(SliceIndex::Range(lower, upper))
+    } else {
+        parse_expression(ctx, *node)?.map(SliceIndex::At)
+    };
+    ctx.typechecking_context = outer;
+    ctx.inner_typechecking_context = inner;
+    Ok(result)
 }
 
 /// Resolve an identifier before suggesting a replacement for a retired operator.

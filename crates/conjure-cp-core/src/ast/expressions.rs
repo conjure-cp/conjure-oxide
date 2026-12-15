@@ -109,6 +109,103 @@ impl Display for WeightedTerm {
     }
 }
 
+/// A matrix selector either consumes an axis or retains its labels in an inclusive range.
+#[derive(Clone, Debug, Hash, PartialEq, Eq, Serialize, Deserialize, Uniplate, Quine)]
+#[biplate(to=AbstractLiteral<Expression>)]
+#[biplate(to=AbstractLiteral<Literal>)]
+#[biplate(to=Atom)]
+#[biplate(to=Comprehension)]
+#[biplate(to=DeclarationPtr)]
+#[biplate(to=DomainPtr)]
+#[biplate(to=Literal)]
+#[biplate(to=Metadata)]
+#[biplate(to=Name)]
+#[biplate(to=Option<Expression>)]
+#[biplate(to=Field<Expression>)]
+#[biplate(to=Field<Literal>)]
+#[biplate(to=Reference)]
+#[biplate(to=Model)]
+#[biplate(to=SymbolTable)]
+#[biplate(to=SymbolTablePtr)]
+#[biplate(to=Vec<Expression>)]
+#[path_prefix(conjure_cp::ast)]
+#[biplate(to=Expression)]
+pub enum SliceIndex {
+    /// A single coordinate, as in `m[i,..]`.
+    At(Expression),
+    /// Either endpoint may be omitted. Two omitted endpoints give the whole axis.
+    Range(Option<Moo<Expression>>, Option<Moo<Expression>>),
+}
+
+impl SliceIndex {
+    /// The coordinate if this selector removes an axis.
+    pub fn index(&self) -> Option<&Expression> {
+        match self {
+            Self::At(value) => Some(value),
+            Self::Range(..) => None,
+        }
+    }
+
+    /// Whether this selector changes the labels on a retained axis.
+    pub fn is_limited(&self) -> bool {
+        matches!(self, Self::Range(Some(_), _) | Self::Range(_, Some(_)))
+    }
+
+    /// Intersect the bounds with the existing integer labels, preserving gaps.
+    pub fn restrict(&self, axis: &Moo<GroundDomain>) -> Option<Moo<GroundDomain>> {
+        let Self::Range(lower, upper) = self else {
+            return Some(axis.clone());
+        };
+        if !self.is_limited() {
+            return Some(axis.clone());
+        }
+        let bound = |value: &Option<Moo<Expression>>, default| match value {
+            None => Some(default),
+            Some(expr) => match eval_constant(expr)? {
+                Literal::Int(n) => Some(n),
+                _ => None,
+            },
+        };
+        let lo = bound(lower, i32::MIN)?;
+        let hi = bound(upper, i32::MAX)?;
+        let GroundDomain::Int(ranges, _) = axis.as_ref() else {
+            return None;
+        };
+        // A comprehension may still have a provisional int(1..) axis.
+        // Wait for its expansion before deciding which labels exist.
+        if !ranges.iter().all(Range::is_finite) {
+            return None;
+        }
+        let clipped = ranges
+            .iter()
+            .filter_map(|range| {
+                let start = lo.max(*range.low()?);
+                let end = hi.min(*range.high()?);
+                (start <= end).then(|| Range::new(Some(start), Some(end)))
+            })
+            .collect();
+        Some(Moo::new(GroundDomain::Int(clipped, None)))
+    }
+}
+
+impl Display for SliceIndex {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::At(value) => write!(f, "{value}"),
+            Self::Range(lower, upper) => {
+                if let Some(lo) = lower {
+                    write!(f, "{lo}")?;
+                }
+                write!(f, "..")?;
+                if let Some(hi) = upper {
+                    write!(f, "{hi}")?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
 /// Represents different types of expressions used to define rules and constraints in the model.
 ///
 /// The `Expression` enum includes operations, constants, and variable references
@@ -200,17 +297,10 @@ pub enum Expression {
     /// Whole-value distinctness after constructing representation-independent comparisons.
     SatAllDifferentComparisons(Metadata, Moo<Expression>),
 
-    /// A matrix slice: `a[indices]`.
-    ///
-    /// One of the indicies may be `None`, representing the dimension of the matrix we want to take
-    /// a slice of. For example, for some 3d matrix a, `a[1,..,2]` has the indices
-    /// `Some(1),None,Some(2)`.
-    ///
-    /// It is assumed that the slice only has one "wild-card" dimension and thus is 1 dimensional.
-    ///
-    /// Defined iff the defined indices are within their respective index domains.
+    /// A matrix slice such as `m[i,..,2..5]`. Only the scalar coordinates
+    /// must belong to their axes. Ranges retain the labels in the intersection.
     #[compatible(JsonInput)]
-    UnsafeSlice(Metadata, Moo<Expression>, Vec<Option<Expression>>),
+    UnsafeSlice(Metadata, Moo<Expression>, Vec<SliceIndex>),
 
     /// A safe matrix slice: `a[indices]`.
     ///
@@ -948,8 +1038,27 @@ impl Expression {
                     "subject of an index operation should support indexing, but got {matrix}: {dom}"
                 )
             }
-            Expression::UnsafeSlice(_, matrix, indices)
-            | Expression::SafeSlice(_, matrix, indices) => {
+            Expression::UnsafeSlice(_, matrix, indices) => {
+                let (element, domains) = matrix.domain_of()?.as_matrix()?;
+                if domains.len() != indices.len() {
+                    return None;
+                }
+                let axes = indices
+                    .iter()
+                    .any(SliceIndex::is_limited)
+                    .then(|| matrix::bound_index_domains_of_expr(matrix))
+                    .flatten();
+                let mut retained = Vec::new();
+                for (i, (axis, selector)) in domains.into_iter().zip(indices).enumerate() {
+                    if selector.is_limited() {
+                        retained.push(selector.restrict(axes.as_ref()?.get(i)?)?.into());
+                    } else if selector.index().is_none() {
+                        retained.push(axis);
+                    }
+                }
+                Some(Domain::matrix(element, retained))
+            }
+            Expression::SafeSlice(_, matrix, indices) => {
                 let (element, index_domains) = matrix.domain_of()?.as_matrix()?;
                 let retained = super::matrix::retained_domains(index_domains, indices)?;
                 if retained.is_empty() {
@@ -2137,14 +2246,7 @@ impl Expression {
             }
             Expression::SafeIndex(_, e1, e2) => write!(f, "SafeIndex({e1},{})", pretty_vec(e2)),
             Expression::UnsafeSlice(_, e1, es) => {
-                let args = es
-                    .iter()
-                    .map(|x| match x {
-                        Some(x) => format!("{x}"),
-                        None => "..".into(),
-                    })
-                    .join(",");
-
+                let args = es.iter().join(",");
                 write!(f, "{}[{args}]", Operand::AtLeast(Postfix).display(e1))
             }
             Expression::SafeSlice(_, e1, es) => {
@@ -3008,10 +3110,24 @@ impl Expression {
                     f(v);
                 }
             }
+            Expression::UnsafeSlice(_, m, vs) => {
+                f(m);
+                for v in vs {
+                    match v {
+                        SliceIndex::At(expr) => f(expr),
+                        SliceIndex::Range(lo, hi) => {
+                            if let Some(expr) = lo {
+                                f(expr);
+                            }
+                            if let Some(expr) = hi {
+                                f(expr);
+                            }
+                        }
+                    }
+                }
+            }
             // Moo<Expression> + Vec<Option<Expression>>
-            Expression::UnsafeSlice(_, m, vs)
-            | Expression::SafeSlice(_, m, vs)
-            | Expression::RelationProj(_, m, vs) => {
+            Expression::SafeSlice(_, m, vs) | Expression::RelationProj(_, m, vs) => {
                 f(m);
                 for e in vs.iter().flatten() {
                     f(e);
@@ -3338,10 +3454,25 @@ impl Expression {
                 }
             }
 
+            Expression::UnsafeSlice(_, m, vs) => {
+                child_hash(child_hashes).hash(&mut hasher);
+                for v in vs {
+                    std::mem::discriminant(v).hash(&mut hasher);
+                    match v {
+                        SliceIndex::At(_) => child_hash(child_hashes).hash(&mut hasher),
+                        SliceIndex::Range(lo, hi) => {
+                            for bound in [lo, hi] {
+                                bound.is_some().hash(&mut hasher);
+                                if bound.is_some() {
+                                    child_hash(child_hashes).hash(&mut hasher);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             // Moo<Expression> + Vec<Option<Expression>>
-            Expression::UnsafeSlice(_, m, vs)
-            | Expression::SafeSlice(_, m, vs)
-            | Expression::RelationProj(_, m, vs) => {
+            Expression::SafeSlice(_, m, vs) | Expression::RelationProj(_, m, vs) => {
                 child_hash(child_hashes).hash(&mut hasher);
                 for v in vs {
                     match v {

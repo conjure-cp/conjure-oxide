@@ -1,5 +1,5 @@
 use conjure_cp::ast::{Atom, DomainPtr, GroundDomain, Literal, Metadata, Range, eval_constant};
-use conjure_cp::ast::{Expression, Moo, SymbolTable};
+use conjure_cp::ast::{Expression, Moo, SliceIndex, SymbolTable};
 use conjure_cp::rule_engine::{
     ApplicationError, ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect,
     register_rule,
@@ -198,7 +198,8 @@ fn index_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     )))
 }
 
-/// Converts an unsafe slice to a safe slice using a bubble expression.
+/// Guard only scalar indices. Retain the original labels within each range.
+/// For a matrix indexed from one, `m[i,2..3] ~~> {[m[i,2],m[i,3];int(2..3)] @ i in rows}`.
 #[register_rule("Bubble", 6000, [UnsafeSlice])]
 fn slice_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     let Expression::UnsafeSlice(_, subject, indices) = expr else {
@@ -221,17 +222,28 @@ fn slice_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
         "in a slice expression, there should be the same number of indices as the subject has index domains"
     );
 
-    let constrained_index_domains = izip!(index_domains, indices)
+    let selectors: Vec<_> = indices.iter().map(|index| index.index().cloned()).collect();
+    let constrained_index_domains = izip!(index_domains, &selectors)
         .filter_map(|(domain, index)| index.clone().map(|index| (domain.clone(), index)))
         .collect_vec();
     let (filtered_index_domains, filtered_indices): (Vec<_>, Vec<_>) =
         constrained_index_domains.into_iter().unzip();
 
-    let new_expr = Moo::new(Expression::SafeSlice(
-        Metadata::new(),
-        subject.clone(),
-        indices.clone(),
-    ));
+    let new_expr = if indices.iter().any(SliceIndex::is_limited) {
+        let axes = indices
+            .iter()
+            .zip(index_domains)
+            .map(|(selector, axis)| selector.restrict(axis))
+            .collect::<Option<Vec<_>>>()
+            .ok_or(RuleNotApplicable)?;
+        Moo::new(super::slice::expand_slice(subject, &selectors, &axes).ok_or(RuleNotApplicable)?)
+    } else {
+        Moo::new(Expression::SafeSlice(
+            Metadata::new(),
+            subject.clone(),
+            selectors,
+        ))
+    };
 
     match index_bubble_condition(&filtered_index_domains, &filtered_indices)? {
         None => Ok(RuleEffect::pure(Moo::unwrap_or_clone(new_expr))),

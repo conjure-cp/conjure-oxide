@@ -538,6 +538,28 @@ pub(super) fn retained_domains<T>(domains: Vec<T>, indices: &[Option<Expr>]) -> 
     })
 }
 
+/// Filter a constant slice by its retained labels, without renumbering them.
+pub(super) fn restrict_literal(
+    value: &Literal,
+    selectors: &[&super::SliceIndex],
+) -> Option<Literal> {
+    let Some((selector, rest)) = selectors.split_first() else {
+        return Some(value.clone());
+    };
+    let AbstractLiteral::Matrix(entries, domain) = value.as_nested_matrix()? else {
+        return None;
+    };
+    let axis = bound_index_domain_from_length(domain.clone(), entries.len());
+    let restricted = selector.restrict(&axis)?;
+    let mut kept = Vec::new();
+    for (label, entry) in axis.values().ok()?.zip(entries) {
+        if restricted.contains(&label).ok()? {
+            kept.push(restrict_literal(entry, rest)?);
+        }
+    }
+    Some(AbstractLiteral::Matrix(kept, restricted).into())
+}
+
 /// Slice a matrix literal at constant indices, keeping the domain of each open axis.
 pub fn slice_literal<T: MatrixValue>(subject: &T, indices: &[Option<Expr>]) -> Option<T> {
     let indices = indices

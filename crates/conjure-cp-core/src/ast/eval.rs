@@ -982,7 +982,20 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
                 _ => None,
             }
         }
-        Expr::UnsafeSlice(_, subject, indices) | Expr::SafeSlice(_, subject, indices) => {
+        Expr::UnsafeSlice(_, subject, indices) => {
+            let source = eval_constant(subject)?;
+            let selectors = indices.iter().map(|idx| idx.index().cloned()).collect_vec();
+            let selected = matrix::slice_literal(&source, &selectors)?;
+            if !indices.iter().any(super::SliceIndex::is_limited) {
+                return Some(selected);
+            }
+            let retained = indices
+                .iter()
+                .filter(|idx| idx.index().is_none())
+                .collect_vec();
+            matrix::restrict_literal(&selected, &retained)
+        }
+        Expr::SafeSlice(_, subject, indices) => {
             matrix::slice_literal(&eval_constant(subject)?, indices)
         }
         Expr::Abs(_, e) => unwrap_expr::<i32>(e)?.checked_abs().map(Lit::Int),
