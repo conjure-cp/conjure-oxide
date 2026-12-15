@@ -21,19 +21,26 @@ fn flatten_matrix_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     };
 
     let matrix = without_annotations(matrix);
-    let nested = match matrix {
-        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(rows, _)) => rows
-            .iter()
-            .any(|row| without_annotations(row).is_matrix_literal()),
+    // An empty outer axis has no row from which to recover the remaining rank.
+    let nested_or_empty = match matrix {
+        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(rows, _)) => {
+            rows.is_empty()
+                || rows
+                    .iter()
+                    .any(|row| without_annotations(row).is_matrix_literal())
+        }
         Expr::Atomic(
             _,
             Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Matrix(rows, _))),
-        ) => rows
-            .iter()
-            .any(|row| matches!(row, Literal::AbstractLiteral(AbstractLiteral::Matrix(..)))),
+        ) => {
+            rows.is_empty()
+                || rows
+                    .iter()
+                    .any(|row| matches!(row, Literal::AbstractLiteral(AbstractLiteral::Matrix(..))))
+        }
         _ => false,
     };
-    if !nested {
+    if !nested_or_empty {
         return Err(RuleNotApplicable);
     }
 
