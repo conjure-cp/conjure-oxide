@@ -42,5 +42,4 @@ for order in permutations(sections):
             body = subprocess.check_output([sys.executable, "-I", script], cwd=tmp, env=env, text=True)
             headings = [line for line in body.splitlines() if line.startswith("## ")]
             assert headings == [title for key, title in sections.items() if key in published], body
-            assert body.startswith("<!-- pr-reports -->\n")
             assert (book_url in body) == ("book" in published)

@@ -143,7 +143,7 @@ def book_section(_folder, url):
 
 
 def report_comment(root, pr_folder, head_sha):
-    lines = ["<!-- pr-reports -->"]
+    sections = []
     for report, section in [
         ("coverage-code", code_section),
         ("coverage-docs", docs_section),
@@ -153,11 +153,10 @@ def report_comment(root, pr_folder, head_sha):
         folder = Path("reports") / path
         revision = folder / "source-revision.txt"
         if revision.is_file() and revision.read_text().strip() == head_sha:
-            lines.extend(["", *section(folder, f"{root}/{path}")])
-    return lines
+            sections.append("\n".join(section(folder, f"{root}/{path}")))
+    return "\n\n".join(sections)
 
 
 if __name__ == "__main__":
     root = f"https://{os.environ['GITHUB_REPOSITORY_OWNER']}.github.io/conjure-oxide-reports"
-    lines = report_comment(root, Path(os.environ["REPORT_FOLDER"]).parent, os.environ["HEAD_SHA"])
-    print("\n".join(lines))
+    print(report_comment(root, Path(os.environ["REPORT_FOLDER"]).parent, os.environ["HEAD_SHA"]))

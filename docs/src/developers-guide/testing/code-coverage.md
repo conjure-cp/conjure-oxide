@@ -32,7 +32,8 @@ Use `target/branch-coverage/lcov.info` for editors that support LCOV.
 
 Conjure Bot updates one pull request comment as reports for the current commit
 arrive. It lists code coverage first, RustDoc coverage second, and the book
-preview last, omitting any reports that aren't available.
+preview last, omitting any reports that aren't available. If the bot assigned
+the PR to its author, the assignment note appears below the reports.
 
 The tables compare line coverage, branch coverage, and the percentage of
 documented items against main. The changed-line report is available alongside
