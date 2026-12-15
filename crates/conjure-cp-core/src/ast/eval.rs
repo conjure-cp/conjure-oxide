@@ -1696,7 +1696,12 @@ fn eval_constant_comprehension(comprehension: &Comprehension) -> Option<Lit> {
 /// A decision-valued result has to wait for rewriting.
 pub(crate) fn checked_comprehension(comprehension: &Comprehension) -> anyhow::Result<Option<Lit>> {
     let mut values = Vec::new();
-    if eval_comprehension_qualifiers(comprehension, 0, &mut values).is_none() {
+    if visit_comprehension_bindings(comprehension, 0, false, &mut |entry| {
+        values.push(eval_constant(entry)?);
+        Some(())
+    })
+    .is_none()
+    {
         return Ok(None);
     }
     let Some(collection) = comprehension.kind.collect_literals(values) else {
@@ -1714,16 +1719,24 @@ pub(crate) fn checked_comprehension(comprehension: &Comprehension) -> anyhow::Re
 }
 
 /// Visit qualifiers in order with the current generator values in scope.
-fn eval_comprehension_qualifiers(
+pub(super) fn visit_comprehension_bindings(
     comprehension: &Comprehension,
     qualifier_index: usize,
-    values: &mut Vec<Lit>,
+    include_possible_rows: bool,
+    visit: &mut impl FnMut(&Expr) -> Option<()>,
 ) -> Option<()> {
     if qualifier_index == comprehension.qualifiers.len() {
-        values.push(eval_constant(&comprehension.return_expression)?);
-        return Some(());
+        return visit(&comprehension.return_expression);
     }
 
+    let mut next = || {
+        visit_comprehension_bindings(
+            comprehension,
+            qualifier_index + 1,
+            include_possible_rows,
+            visit,
+        )
+    };
     match &comprehension.qualifiers[qualifier_index] {
         ComprehensionQualifier::Generator { ptr } => {
             let domain = ptr.domain()?;
@@ -1734,9 +1747,7 @@ fn eval_comprehension_qualifiers(
                 .collect_vec();
 
             for value in generator_values {
-                with_temporary_quantified_binding(ptr, &value, || {
-                    eval_comprehension_qualifiers(comprehension, qualifier_index + 1, values)
-                })?;
+                with_temporary_quantified_binding(ptr, &value, &mut next)?;
             }
         }
         ComprehensionQualifier::ExpressionGenerator { ptr } => {
@@ -1745,20 +1756,15 @@ fn eval_comprehension_qualifiers(
             let generator_values = generator_values_from_expr(&expr)?;
 
             for value in generator_values {
-                with_temporary_quantified_binding(ptr, &value, || {
-                    eval_comprehension_qualifiers(comprehension, qualifier_index + 1, values)
-                })?;
+                with_temporary_quantified_binding(ptr, &value, &mut next)?;
             }
         }
         // References evaluate the local declaration lazily under the current bindings.
-        ComprehensionQualifier::Letting { .. } => {
-            eval_comprehension_qualifiers(comprehension, qualifier_index + 1, values)?
-        }
-        ComprehensionQualifier::Condition(condition) => match eval_constant(condition)? {
-            Lit::Bool(true) => {
-                eval_comprehension_qualifiers(comprehension, qualifier_index + 1, values)?
-            }
-            Lit::Bool(false) => {}
+        ComprehensionQualifier::Letting { .. } => next()?,
+        ComprehensionQualifier::Condition(condition) => match eval_constant(condition) {
+            Some(Lit::Bool(false)) => {}
+            None if !include_possible_rows => return None,
+            Some(Lit::Bool(true)) | None => next()?,
             _ => return None,
         },
     }

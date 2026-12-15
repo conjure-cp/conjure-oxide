@@ -178,8 +178,12 @@ fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
                 Expression::Table(_, inputs, rows) | Expression::NegativeTable(_, inputs, rows) => {
                     crate::ast::matrix::validate_table_width(inputs, rows)
                 }
+                Expression::Comprehension(_, comp) if comp.kind.is_matrix() => {
+                    crate::ast::matrix::validate_generated_rows(expr)
+                }
                 Expression::AbstractLiteral(_, AbstractLiteral::Matrix(entries, axis)) => {
                     crate::ast::matrix::validate_literal(axis, entries)
+                        .and_then(|()| crate::ast::matrix::validate_generated_rows(expr))
                 }
                 Expression::AbstractLiteral(_, AbstractLiteral::Function(entries)) => {
                     validate_function_literal(entries)

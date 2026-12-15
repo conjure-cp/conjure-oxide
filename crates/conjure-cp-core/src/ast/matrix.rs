@@ -76,6 +76,76 @@ fn known_row_axes(entry: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
     })?
 }
 
+/// Before rewriting, verify the labels of generated rows under their actual bindings.
+/// Decisions may supply cell values. They cannot determine the shape of a row.
+pub(crate) fn validate_generated_rows(matrix: &Expr) -> anyhow::Result<()> {
+    use super::ReturnType;
+    let needs_check = match matrix {
+        Expr::Comprehension(_, comp) if comp.kind.is_matrix() => {
+            matches!(
+                comp.return_expression.try_return_type(),
+                Some(ReturnType::Matrix(_))
+            )
+        }
+        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(rows, _)) => rows.iter().any(|row| {
+            row.with_resolved(
+                |body| matches!(body, Expr::Comprehension(_, c) if c.kind.is_matrix()),
+            ) == Some(true)
+        }),
+        _ => false,
+    };
+    if needs_check && generated_shape(matrix, true).is_none() {
+        anyhow::bail!(
+            "Cannot establish common index domains for matrix rows. Use nested sequences for rows of different or decision-dependent lengths."
+        );
+    }
+    Ok(())
+}
+
+/// Count retained entries without evaluating their values. Compare the whole
+/// shape of each row, including axes after the first one.
+fn generated_shape(matrix: &Expr, outer: bool) -> Option<Vec<Moo<GroundDomain>>> {
+    use super::ReturnType;
+    matrix.with_resolved(|body| {
+        let mut common: Option<Vec<Moo<GroundDomain>>> = None;
+        let mut check = |row: &Expr| {
+            if matches!(row.try_return_type()?, ReturnType::Matrix(_)) {
+                let axes = generated_shape(row, false)?;
+                if let Some(previous) = &common {
+                    if !same_index_domains(previous, &axes) {
+                        return None;
+                    }
+                } else {
+                    common = Some(axes);
+                }
+            }
+            Some(())
+        };
+        let first = match body {
+            Expr::Comprehension(_, comp) if comp.kind.is_matrix() => {
+                let mut count = 0i32;
+                // A decision can remove whole rows of a rectangle. Within
+                // each row we need the exact number of retained columns.
+                super::eval::visit_comprehension_bindings(comp, 0, outer, &mut |row| {
+                    count = count.checked_add(1)?;
+                    check(row)
+                })?;
+                Moo::new(GroundDomain::Int(vec![Range::Bounded(1, count)], None))
+            }
+            Expr::AbstractLiteral(_, AbstractLiteral::Matrix(rows, axis)) => {
+                for row in rows {
+                    check(row)?;
+                }
+                bound_index_domain_from_length(axis.resolve().ok()?, rows.len())
+            }
+            _ => return known_row_axes(body),
+        };
+        let mut axes = vec![first];
+        axes.extend(common.unwrap_or_default());
+        Some(axes)
+    })?
+}
+
 /// Check dense table widths before a redundant constraint can be simplified away.
 /// A parameter may supply either the rows themselves or an axis bound.
 pub fn validate_table_width(inputs: &Expr, rows: &Expr) -> anyhow::Result<()> {
