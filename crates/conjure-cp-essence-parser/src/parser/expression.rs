@@ -38,6 +38,7 @@ fn parse_expression_in_context(
 ) -> Result<Option<Expression>, FatalParseError> {
     match node.kind() {
         "atom"
+        | "sub_atom_expr"
         | "primary_atom"
         | "constant"
         | "identifier"
