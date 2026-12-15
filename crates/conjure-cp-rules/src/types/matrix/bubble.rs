@@ -120,6 +120,10 @@ fn access_domain(subject: &Expression) -> Result<Moo<GroundDomain>, ApplicationE
             if matches!(body, Expression::Comprehension(..)) {
                 return Err(RuleNotApplicable);
             }
+            // An empty expansion keeps its element type in an annotation.
+            if axes.len() == 1 && body.list_len() == Some(0) {
+                return Ok(Some(vec![Moo::new(GroundDomain::Int(Vec::new(), None))]));
+            }
             Ok(conjure_cp::ast::matrix::bound_index_domains_of_expr(body))
         })
         .ok_or(RuleNotApplicable)??;
