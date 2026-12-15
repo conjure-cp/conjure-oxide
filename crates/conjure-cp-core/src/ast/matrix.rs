@@ -87,11 +87,9 @@ pub(crate) fn validate_generated_rows(matrix: &Expr) -> anyhow::Result<()> {
                 Some(ReturnType::Matrix(_))
             )
         }
-        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(rows, _)) => rows.iter().any(|row| {
-            row.with_resolved(
-                |body| matches!(body, Expr::Comprehension(_, c) if c.kind.is_matrix()),
-            ) == Some(true)
-        }),
+        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(rows, _)) => rows
+            .iter()
+            .any(|row| matches!(row.try_return_type(), Some(ReturnType::Matrix(_)))),
         _ => false,
     };
     if needs_check && generated_shape(matrix, true).is_none() {
@@ -137,6 +135,31 @@ fn generated_shape(matrix: &Expr, outer: bool) -> Option<Vec<Moo<GroundDomain>>>
                     check(row)?;
                 }
                 bound_index_domain_from_length(axis.resolve().ok()?, rows.len())
+            }
+            Expr::UnsafeSlice(_, source, selectors) => {
+                let axes = generated_shape(source, false)?;
+                if axes.len() != selectors.len() {
+                    return None;
+                }
+                return selectors
+                    .iter()
+                    .zip(axes)
+                    .filter(|(selector, _)| selector.index().is_none())
+                    .map(|(selector, axis)| selector.restrict(&axis))
+                    .collect();
+            }
+            Expr::TypeAnnotation(_, source, _) | Expr::DomainAnnotation(_, source, _) => {
+                return generated_shape(source, false);
+            }
+            Expr::Flatten(_, None, source) => {
+                let axes = generated_shape(source, false)?;
+                let size = axes
+                    .iter()
+                    .try_fold(1_u64, |n, axis| n.checked_mul(axis.length().ok()?))?;
+                return Some(vec![Moo::new(GroundDomain::Int(
+                    vec![Range::Bounded(1, i32::try_from(size).ok()?)],
+                    None,
+                ))]);
             }
             _ => return known_row_axes(body),
         };
