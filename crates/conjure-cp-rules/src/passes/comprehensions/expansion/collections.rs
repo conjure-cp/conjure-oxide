@@ -431,10 +431,13 @@ pub(crate) fn filtered_matrix_items(
     let mut views = Vec::new();
     let comp = filtered_matrix(source, &mut views)?;
     let mut symbols = symbols.clone();
+    let mut checks = Vec::new();
+    let comp = crate::types::matrix::lower_nested_generators(comp, &mut symbols, &mut checks)?;
     let entries = retained_entries(&comp, views, &mut symbols)?;
+    checks.extend(entries.checks);
     Some(FilteredMatrix {
         items: entries.items,
-        checks: entries.checks,
+        checks,
         symbols,
     })
 }

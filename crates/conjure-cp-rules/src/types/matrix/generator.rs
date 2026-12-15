@@ -2,7 +2,7 @@ use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationPtr, Domain, DomainPtr, Expression as Expr, Metadata, Moo,
     Range, Reference, SymbolTable,
     ac_operators::ACOperatorKind,
-    comprehension::{ComprehensionKind, ComprehensionQualifier},
+    comprehension::{Comprehension, ComprehensionKind, ComprehensionQualifier},
 };
 use conjure_cp::into_matrix_expr;
 use conjure_cp::rule_engine::{
@@ -114,6 +114,37 @@ fn lower_matrix_expression_generator(expr: &Expr, symbols: &SymbolTable) -> Appl
         Some(symbols) => RuleEffect::with_symbols(result, symbols),
         None => RuleEffect::pure(result),
     })
+}
+
+/// Generator sources live in declarations, so the rewriter does not visit
+/// a comprehension inside one. Lower one matrix generator per step and
+/// preserve any definedness checks on the source.
+pub(crate) fn lower_nested_generators(
+    mut comp: Moo<Comprehension>,
+    symbols: &mut SymbolTable,
+    checks: &mut Vec<Expr>,
+) -> Option<Moo<Comprehension>> {
+    while comp
+        .qualifiers
+        .iter()
+        .any(|q| matches!(q, ComprehensionQualifier::ExpressionGenerator { .. }))
+    {
+        let source = Expr::Comprehension(Metadata::new(), comp);
+        let lowered = lower_matrix_expression_generator(&source, symbols).ok()?;
+        let result = match lowered.new_expression {
+            Expr::Bubble(_, inner, condition) => {
+                checks.push(Moo::unwrap_or_clone(condition));
+                Moo::unwrap_or_clone(inner)
+            }
+            other => other,
+        };
+        let Expr::Comprehension(_, inner) = result else {
+            return None;
+        };
+        symbols.extend(lowered.symbols);
+        comp = inner;
+    }
+    Some(comp)
 }
 
 /// Recover the finite index domain of a one-dimensional generator.
