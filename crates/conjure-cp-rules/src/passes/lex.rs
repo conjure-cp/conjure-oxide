@@ -1,4 +1,4 @@
-use conjure_cp::ast::{Expression as Expr, GroundDomain, Moo, SymbolTable};
+use conjure_cp::ast::{Expression as Expr, GroundDomain, Moo, ReturnType, SymbolTable};
 use conjure_cp::matrix_expr;
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
@@ -16,19 +16,26 @@ fn promote_abstract_cmp_to_lex(expr: &Expr, _: &SymbolTable) -> ApplicationResul
         | Expr::Geq(_, lhs, rhs) => (lhs, rhs),
         _ => return Err(RuleNotApplicable),
     };
-    // An aliased lookup may have no resolved domain until its guard is exposed.
-    // Matrix literals already establish the comparison kind independently of their entries.
+    // Two filtered slices can both have unknown lengths. Their types still
+    // tell us to compare them entry by entry.
     let is_matrix = if lhs.is_matrix_literal() || rhs.is_matrix_literal() {
         true
     } else {
         let domain = [lhs, rhs]
             .into_iter()
-            .find_map(|operand| operand.domain_of()?.resolve().ok())
-            .ok_or(RuleNotApplicable)?;
-        match domain.as_ref() {
-            GroundDomain::Bool | GroundDomain::Int(_, _) => return Err(RuleNotApplicable),
-            GroundDomain::Matrix(..) => true,
-            _ => false,
+            .find_map(|operand| operand.domain_of()?.resolve().ok());
+        match domain.as_deref() {
+            Some(GroundDomain::Bool | GroundDomain::Int(_, _)) => return Err(RuleNotApplicable),
+            Some(GroundDomain::Matrix(..)) => true,
+            Some(_) => false,
+            None => {
+                let matrix =
+                    |op: &Expr| matches!(op.try_return_type(), Some(ReturnType::Matrix(_)));
+                if !matrix(lhs) && !matrix(rhs) {
+                    return Err(RuleNotApplicable);
+                }
+                true
+            }
         }
     };
 
