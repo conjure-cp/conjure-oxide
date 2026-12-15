@@ -388,15 +388,16 @@ pub fn partial_flatten<T: MatrixValue>(n: usize, matrix: AbstractLiteral<T>) -> 
 
 /// Get the realised index labels in each dimension of a literal matrix.
 pub fn literal_index_domains(matrix: &AbstractLiteral<Literal>) -> Option<Vec<Moo<GroundDomain>>> {
-    let shape = shape_of(matrix)?;
-    Some(
-        shape
-            .idx_doms
-            .into_iter()
-            .zip(shape.dims)
-            .map(|(domain, len)| bound_index_domain_from_length(domain, len))
-            .collect(),
-    )
+    let mut axes = Vec::new();
+    let mut row = matrix;
+    while let AbstractLiteral::Matrix(entries, axis) = row {
+        axes.push(bound_index_domain_from_length(axis.clone(), entries.len()));
+        let Some(Literal::AbstractLiteral(inner)) = entries.first() else {
+            break;
+        };
+        row = inner;
+    }
+    (!axes.is_empty()).then_some(axes)
 }
 
 /// Flattens a multi-dimensional matrix into a one-dimensional slice of its elements.

@@ -705,10 +705,19 @@ impl AbstractLiteral<Expression> {
                     .iter()
                     .map(Expression::domain_of)
                     .collect::<Option<Vec<_>>>()?;
-                // Rows may be slices, projections or aliases. Their cells have a
-                // common domain even when one axis is still written as int(1..).
-                // Instantiation checks that the realised labels agree.
-                let mut indices = vec![index.clone()];
+                // Retain the length even when a projection sees only the domain.
+                let outer = if let Domain::Ground(axis) = index.as_ref()
+                    && let GroundDomain::Int(ranges, _) = axis.as_ref()
+                    && ranges.iter().any(|r| !r.is_finite())
+                {
+                    super::matrix::bound_index_domain_from_length(axis.clone(), items.len()).into()
+                } else {
+                    index.clone()
+                };
+
+                // Rows may be slices, projections or aliases. Combine the
+                // cell domains here and check the labels at instantiation.
+                let mut indices = vec![outer];
                 let element = if let Some((cell, axes)) = item_domains.first()?.as_matrix() {
                     indices.extend(axes);
                     item_domains[1..].iter().try_fold(cell, |domain, row| {
