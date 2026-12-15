@@ -223,20 +223,34 @@ fn slice_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     );
 
     let selectors: Vec<_> = indices.iter().map(|index| index.index().cloned()).collect();
-    let constrained_index_domains = izip!(index_domains, &selectors)
-        .filter_map(|(domain, index)| index.clone().map(|index| (domain.clone(), index)))
-        .collect_vec();
     let (filtered_index_domains, filtered_indices): (Vec<_>, Vec<_>) =
-        constrained_index_domains.into_iter().unzip();
-
-    let new_expr = if indices.iter().any(SliceIndex::is_limited) {
-        let axes = indices
-            .iter()
-            .zip(index_domains)
-            .map(|(selector, axis)| selector.restrict(axis))
-            .collect::<Option<Vec<_>>>()
-            .ok_or(RuleNotApplicable)?;
-        Moo::new(super::slice::expand_slice(subject, &selectors, &axes).ok_or(RuleNotApplicable)?)
+        izip!(index_domains, &selectors)
+            .filter_map(|(domain, index)| index.as_ref().map(|i| (domain.clone(), i.clone())))
+            .unzip();
+    let axes = indices
+        .iter()
+        .zip(index_domains)
+        .map(|(selector, axis)| selector.restrict(axis))
+        .collect::<Option<Vec<_>>>()
+        .ok_or(RuleNotApplicable)?;
+    let empty_axis = selectors
+        .iter()
+        .zip(&axes)
+        .any(|(selector, axis)| selector.is_none() && axis.length() == Ok(0));
+    let new_expr = if empty_axis || indices.iter().any(SliceIndex::is_limited) {
+        let expanded = Moo::new(
+            super::slice::expand_slice(subject, &selectors, &axes).ok_or(RuleNotApplicable)?,
+        );
+        // A subsequent lookup still needs the labels after an empty axis.
+        if empty_axis {
+            Moo::new(Expression::DomainAnnotation(
+                Metadata::new(),
+                expanded,
+                expr.domain_of().ok_or(RuleNotApplicable)?,
+            ))
+        } else {
+            expanded
+        }
     } else {
         Moo::new(Expression::SafeSlice(
             Metadata::new(),

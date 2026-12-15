@@ -429,6 +429,7 @@ fn fold_constant_expression_local(expr: &Expr) -> Option<Expr> {
     fold_constant_expression(expr, constant).filter(|folded| folded != expr)
 }
 
+/// Keep the domain when a folded matrix has no entries to witness its shape.
 fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
     if let Expr::Atomic(_, Atom::Literal(existing)) = expr
         && existing == &constant
@@ -437,7 +438,7 @@ fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
     }
 
     if matches!(
-        (expr, constant.clone()),
+        (expr, &constant),
         (
             Expr::Atomic(_, Atom::Reference(_)),
             Lit::AbstractLiteral(AbstractLiteral::Matrix(_, _))
@@ -447,47 +448,30 @@ fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
     }
 
     let folded = Expr::Atomic(Metadata::new(), Atom::Literal(constant));
-    if let Expr::TypeAnnotation(_, _, domain) = expr
-        && let Expr::Atomic(
-            _,
-            Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, _))),
-        ) = &folded
-        && elems.is_empty()
+    if let Expr::Atomic(_, Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(entries, _)))) =
+        &folded
+        && entries.is_empty()
     {
-        return Some(Expr::TypeAnnotation(
-            Metadata::new(),
-            Moo::new(folded),
-            domain.clone(),
-        ));
-    }
-
-    if let Expr::DomainAnnotation(_, _, domain) = expr
-        && let Expr::Atomic(
-            _,
-            Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, _))),
-        ) = &folded
-        && elems.is_empty()
-    {
-        return Some(Expr::DomainAnnotation(
-            Metadata::new(),
-            Moo::new(folded),
-            domain.clone(),
-        ));
-    }
-
-    if let Expr::Comprehension(_, comprehension) = expr
-        && let Expr::Atomic(
-            _,
-            Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, _))),
-        ) = &folded
-        && elems.is_empty()
-        && let Some(domain) = comprehension.domain_of()
-    {
-        return Some(Expr::DomainAnnotation(
-            Metadata::new(),
-            Moo::new(folded),
-            domain,
-        ));
+        let domain = match expr {
+            Expr::TypeAnnotation(_, _, domain) => {
+                return Some(Expr::TypeAnnotation(
+                    Metadata::new(),
+                    Moo::new(folded),
+                    domain.clone(),
+                ));
+            }
+            Expr::DomainAnnotation(_, _, domain) => Some(domain.clone()),
+            Expr::Comprehension(_, comprehension) => comprehension.domain_of(),
+            Expr::UnsafeSlice(..) | Expr::SafeSlice(..) => expr.domain_of(),
+            _ => None,
+        };
+        if let Some(domain) = domain {
+            return Some(Expr::DomainAnnotation(
+                Metadata::new(),
+                Moo::new(folded),
+                domain,
+            ));
+        }
     }
 
     Some(folded)
