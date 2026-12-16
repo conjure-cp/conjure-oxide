@@ -464,11 +464,16 @@ fn parse_list_combining_expression(
         return Ok(None);
     };
 
-    if let Some(ReturnType::Matrix(element)) = matrix_operand_type(&inner)
-        && matches!(*element, ReturnType::Matrix(_))
-    {
+    let invalid = match matrix_operand_type(&inner) {
+        Some(ReturnType::Matrix(element)) if matches!(*element, ReturnType::Matrix(_)) => {
+            Some("a matrix of rows")
+        }
+        Some(ReturnType::Int | ReturnType::Bool) => Some("a scalar"),
+        _ => None,
+    };
+    if let Some(actual) = invalid {
         ctx.record_error(RecoverableParseError::new(
-            format!("{operator_str} expects a one-dimensional matrix, got a matrix of rows"),
+            format!("{operator_str} expects a one-dimensional matrix or collection, got {actual}"),
             Some(arg_node.range()),
         ));
         return Ok(None);
