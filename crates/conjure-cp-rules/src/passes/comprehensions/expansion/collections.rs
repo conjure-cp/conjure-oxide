@@ -382,14 +382,17 @@ fn view_labels(length: usize, views: Vec<View>) -> Option<(Moo<GroundDomain>, i3
 
 /// Apply inner selectors to each candidate row. Rectangularity has already
 /// been checked, so a fixed coordinate has the same domain in every row.
-fn project_rows(entries: &mut Entries, selectors: &[SliceIndex]) -> Option<()> {
-    let axes = matrix::bound_index_domains_of_expr(&entries.items.first()?[1])?;
+fn project_rows(
+    entries: &mut Entries,
+    selectors: &[SliceIndex],
+    axes: &mut Vec<Moo<GroundDomain>>,
+) -> Option<()> {
     if selectors.len() != axes.len() {
         return None;
     }
     let mut dimensions = Vec::new();
     let mut restricted = Vec::new();
-    for (selector, axis) in selectors.iter().zip(axes) {
+    for (selector, axis) in selectors.iter().zip(std::mem::take(axes)) {
         if let Some(key) = selector.index() {
             entries.checks.push(Expr::InDomain(
                 Metadata::new(),
@@ -404,16 +407,30 @@ fn project_rows(entries: &mut Entries, selectors: &[SliceIndex]) -> Option<()> {
         *row =
             crate::types::matrix::expand_slice(&Moo::new(row.clone()), &dimensions, &restricted)?;
     }
+    axes.extend(
+        restricted
+            .into_iter()
+            .zip(dimensions)
+            .filter_map(|(labels, index)| index.is_none().then_some(labels)),
+    );
     Some(())
 }
 
 /// Duplicate each row guard over the merged axes. A partial flatten
 /// leaves the unmerged axes, with their original labels, on each entry.
-fn flatten_rows(entries: &mut Entries, depth: Option<usize>) -> Option<bool> {
-    let axes = matrix::bound_index_domains_of_expr(&entries.items.first()?[1])?;
+fn flatten_rows(
+    entries: &mut Entries,
+    depth: Option<usize>,
+    axes: &mut Vec<Moo<GroundDomain>>,
+) -> Option<()> {
     let merged = depth.unwrap_or(axes.len());
+    let prefix = axes.get(..merged)?;
+    if entries.items.is_empty() {
+        axes.drain(..merged);
+        return Some(());
+    }
     let mut positions = Vec::new();
-    for prefix in matrix::try_enumerate_indices(axes.get(..merged)?.to_vec()).ok()? {
+    for prefix in matrix::try_enumerate_indices(prefix.to_vec()).ok()? {
         let mut selectors: Vec<_> = prefix.into_iter().map(|v| Some(Expr::from(v))).collect();
         selectors.resize(axes.len(), None);
         positions.push(selectors);
@@ -421,11 +438,12 @@ fn flatten_rows(entries: &mut Entries, depth: Option<usize>) -> Option<bool> {
     for [guard, row] in std::mem::take(&mut entries.items) {
         let row = Moo::new(row);
         for selectors in &positions {
-            let value = crate::types::matrix::expand_slice(&row, selectors, &axes)?;
+            let value = crate::types::matrix::expand_slice(&row, selectors, axes)?;
             entries.items.push([guard.clone(), value]);
         }
     }
-    Some(merged < axes.len())
+    axes.drain(..merged);
+    Some(())
 }
 
 /// Keep outer ranges as label changes until the consumer needs positions.
@@ -436,19 +454,29 @@ fn expanded_matrix(
     symbols: &mut SymbolTable,
 ) -> Option<Entries> {
     let mut entries = Entries::new(Kind::Sequence, expand_guarded_entries(comp, symbols)?);
-    let mut rows = matches!(
-        comp.return_expression.try_return_type(),
-        Some(ReturnType::Matrix(_))
-    );
+    // A comprehension can have no rows, or lose its last row when
+    // flattening. Keep the remaining axes for subsequent column checks.
+    let mut axes = if views.iter().any(|v| !matches!(v, View::Slice(_)))
+        && matches!(
+            comp.return_expression.try_return_type(),
+            Some(ReturnType::Matrix(_))
+        ) {
+        let row = entries
+            .items
+            .first()
+            .map_or(&comp.return_expression, |item| &item[1]);
+        matrix::bound_index_domains_of_expr(row)?
+    } else {
+        Vec::new()
+    };
     for view in std::mem::take(views) {
         match view {
             View::Inner(selectors) => {
-                project_rows(&mut entries, &selectors)?;
-                rows = selectors.iter().any(|s| s.index().is_none());
+                project_rows(&mut entries, &selectors, &mut axes)?;
             }
-            View::Flatten(depth) if rows => {
+            View::Flatten(depth) if !axes.is_empty() => {
                 entries = apply_ranges(entries, std::mem::take(views))?;
-                rows = flatten_rows(&mut entries, depth)?;
+                flatten_rows(&mut entries, depth, &mut axes)?;
             }
             View::Flatten(_) if views.is_empty() => (),
             view => views.push(view),
