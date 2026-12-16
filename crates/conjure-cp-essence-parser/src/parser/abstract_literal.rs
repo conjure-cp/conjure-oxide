@@ -68,7 +68,7 @@ fn check_literal(literal: &AbstractLiteral<Expression>) -> Result<(), String> {
     };
     match literal {
         Matrix(entries, axis) => {
-            conjure_cp_core::ast::matrix::validate_literal_length(axis, entries.len())
+            conjure_cp_core::ast::matrix::validate_literal(axis, entries)
                 .map_err(|e| e.to_string())?;
             check_entries(entries.iter())
         }

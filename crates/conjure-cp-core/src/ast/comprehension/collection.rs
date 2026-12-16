@@ -82,7 +82,15 @@ impl ComprehensionKind {
                 .map_or(Range::Unbounded, |n| Range::UnboundedL(Int::from(n)))
         };
         Some(match self {
-            Self::Matrix => Domain::matrix(element, vec![Domain::int(vec![Range::UnboundedR(1)])]),
+            Self::Matrix => {
+                let mut indices = vec![Domain::int(vec![Range::UnboundedR(1)])];
+                if let Some((cell, axes)) = element.as_matrix() {
+                    indices.extend(axes);
+                    Domain::matrix(cell, indices)
+                } else {
+                    Domain::matrix(element, indices)
+                }
+            }
             Self::Sequence => Domain::sequence(
                 SequenceAttr {
                     size: size(),

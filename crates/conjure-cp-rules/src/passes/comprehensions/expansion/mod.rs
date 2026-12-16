@@ -6,6 +6,7 @@ mod expand_via_solver;
 mod expand_via_solver_ac;
 mod via_solver_common;
 
+pub(crate) use collections::{filtered_matrix_items, matrix_generator_items};
 pub use expand_native::expand_native;
 pub use expand_via_solver::expand_via_solver;
 pub use expand_via_solver_ac::expand_via_solver_ac;
@@ -212,7 +213,28 @@ fn expression_depends_only_on_quantified_decisions(
         && comprehension.is_quantified_guard(expression)
 }
 
-/// Expand a filtered comprehension to (guard, value) pairs. Keeping the pair
+/// A nested matrix generator has to capture enclosing bindings before
+/// expansion leaves their scope. Keep any guard on the source matrix.
+fn lower_nested_matrix(comp: &Moo<Comprehension>, symbols: &mut SymbolTable) -> Option<Expr> {
+    if !comp.kind.is_matrix() {
+        return None;
+    }
+    let mut checks = Vec::new();
+    let lowered =
+        crate::types::matrix::lower_nested_generators(comp.clone(), symbols, &mut checks)?;
+    let expr = Expr::Comprehension(Metadata::new(), lowered);
+    if checks.is_empty() {
+        return Some(expr);
+    }
+    let guard = Expr::And(Metadata::new(), Moo::new(into_matrix_expr!(checks)));
+    Some(Expr::Bubble(
+        Metadata::new(),
+        Moo::new(expr),
+        Moo::new(guard),
+    ))
+}
+
+/// Expand a comprehension to (guard, value) pairs. Keeping the pair
 /// together avoids relying on two solver runs visiting assignments in the same order.
 pub(crate) fn expand_guarded_entries(
     comp: &Comprehension,
@@ -228,10 +250,11 @@ pub(crate) fn expand_guarded_entries(
         return None;
     }
     let (mut paired, guards) = via_solver_common::split_symbolic_guards(comp);
-    if guards.is_empty() {
-        return None;
-    }
-    let guard = Expr::And(Metadata::new(), Moo::new(into_matrix_expr![guards]));
+    let guard = if guards.is_empty() {
+        true.into()
+    } else {
+        Expr::And(Metadata::new(), Moo::new(into_matrix_expr![guards]))
+    };
     paired.return_expression = AbstractLiteral::Tuple(vec![guard, paired.return_expression]).into();
     paired.skip_operator = None;
     paired.kind = Default::default();
@@ -427,7 +450,8 @@ fn expanded_collection(
     comp: &Comprehension,
     results: Vec<Expr>,
 ) -> Result<Expr, conjure_cp::solver::SolverError> {
-    comp.kind
+    let expanded = comp
+        .kind
         .collect_expressions(results)
         .map(Expr::from)
         .ok_or_else(|| {
@@ -435,7 +459,19 @@ fn expanded_collection(
                 "Invalid element in {:?} comprehension",
                 comp.kind
             ))
-        })
+        })?;
+    // A nested row can be empty too. Its type decides whether a missing
+    // lookup evaluates to false or makes the enclosing expression undefined.
+    if expanded.is_empty_matrix_literal()
+        && let Some(domain) = conjure_cp::ast::matrix::empty_comprehension_domain(comp)
+    {
+        return Ok(Expr::DomainAnnotation(
+            Metadata::new(),
+            Moo::new(expanded),
+            domain,
+        ));
+    }
+    Ok(expanded)
 }
 
 /// Materialise the part sets before an enclosing projection can discard their
@@ -454,9 +490,10 @@ fn expand_partition_literal(expr: &Expr, symbols: &SymbolTable) -> ApplicationRe
 
 /// Expand comprehensions using `--comprehension-expander native`.
 ///
-/// Does not unroll expression generators (`i <- expr`): quantification over decision variables
-/// is handled by representation-specific vertical rules, not by enumerating values here.
-/// Constant quantifier collections are constant-folded via [`eval_constant`] instead.
+/// Matrix generators normally lower to index domains first. For a dependent
+/// source we may need to bind the prefix natively before its indices are
+/// known, even when using the solver for other comprehensions.
+/// `[v | k : int(1..2), v <- [i | i : int(1..k)]] ~~> [1,1,2]`.
 #[register_rule("Base", 2000, [Comprehension])]
 fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::Comprehension(_, comprehension) = expr else {
@@ -465,18 +502,21 @@ fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applicatio
 
     let comprehension = comprehension.as_ref();
 
-    if selected_comprehension_expander(comprehension) != QuantifiedExpander::Native {
+    if comprehension
+        .qualifiers
+        .iter()
+        .any(|q| matches!(q, ComprehensionQualifier::ExpressionGenerator { .. }))
+    {
+        if !comprehension.kind.is_matrix()
+            || !collections::has_matrix_source_after_binding(comprehension)
+        {
+            return Err(RuleNotApplicable);
+        }
+    } else if selected_comprehension_expander(comprehension) != QuantifiedExpander::Native {
         return Err(RuleNotApplicable);
     }
 
-    for qual in &comprehension.qualifiers {
-        if let ComprehensionQualifier::ExpressionGenerator { .. } = qual {
-            return Err(RuleNotApplicable);
-        }
-    }
-
     let mut symbols = symbols.clone();
-    let comprehension_domain = comprehension.domain_of();
     let skip_operator = comprehension.skip_operator;
     let results = expand_native(comprehension.clone(), &mut symbols).or(Err(RuleNotApplicable))?;
     let results = match skip_operator {
@@ -484,12 +524,6 @@ fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applicatio
         None => results,
     };
     let expanded = expanded_collection(comprehension, results).map_err(|_| RuleNotApplicable)?;
-    let expanded = match comprehension_domain {
-        Some(domain) if expanded.list_len() == Some(0) => {
-            Expr::DomainAnnotation(Metadata::new(), Moo::new(expanded), domain)
-        }
-        _ => expanded,
-    };
     let expanded = guard_extremum_presence(comprehension, expanded);
     Ok(RuleEffect::with_symbols(expanded, symbols))
 }

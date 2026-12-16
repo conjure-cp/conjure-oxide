@@ -4,15 +4,97 @@
 //! interpret slices such as `a[..,1]` and nested lookups such as `m[m[2]]`.
 
 use conjure_cp::ast::{
-    AbstractLiteral, DomainPtr, Expression as Expr, Literal, Metadata, Moo, SymbolTable,
-    eval_constant,
+    AbstractLiteral, Domain, DomainPtr, Expression as Expr, GroundDomain, Literal, Metadata, Moo,
+    SymbolTable, eval_constant,
 };
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 use conjure_cp::{essence_expr, into_matrix_expr};
 
+/// Expand an open axis using its labels. Each cell uses a full index, so
+/// selecting a row by a decision never needs a matrix-valued element constraint.
+/// For example, `m[i,..] ~~> [m[i,3],m[i,4]; int(3..4)]`.
+pub(crate) fn expand_slice(
+    subject: &Moo<Expr>,
+    dimensions: &[Option<Expr>],
+    axes: &[Moo<GroundDomain>],
+) -> Option<Expr> {
+    fn build(
+        subject: &Moo<Expr>,
+        dimensions: &[Option<Expr>],
+        axes: &[Moo<GroundDomain>],
+        indices: &mut Vec<Expr>,
+        padding: Option<&Expr>,
+    ) -> Option<Expr> {
+        let Some((dimension, rest)) = dimensions.split_first() else {
+            if let Some(value) = padding {
+                return Some(value.clone());
+            }
+            return Some(Expr::SafeIndex(
+                Metadata::new(),
+                subject.clone(),
+                indices.clone(),
+            ));
+        };
+        let (axis, tail) = axes.split_first()?;
+        if let Some(index) = dimension {
+            indices.push(index.clone());
+            let result = build(subject, rest, tail, indices, padding);
+            indices.pop();
+            return result;
+        }
+        let mut entries = Vec::new();
+        for label in axis.values().ok()? {
+            indices.push(label.into());
+            entries.push(build(subject, rest, tail, indices, padding)?);
+            indices.pop();
+        }
+        Some(Expr::from(AbstractLiteral::Matrix(entries, axis.into())))
+    }
+    let mut missing = false;
+    let mut empty = false;
+    for (index, axis) in dimensions.iter().zip(axes) {
+        if axis.length() == Ok(0) {
+            missing |= index.is_some();
+            empty |= index.is_none();
+        }
+    }
+    let cell = || subject.domain_of()?.as_matrix().map(|(cell, _)| cell);
+    // A fixed coordinate on an empty axis is guarded by false. There
+    // is no element to select even if the coordinate is a decision.
+    let padding = if missing && !empty {
+        cell().and_then(|domain| super::bubble::scalar_padding(domain.resolve().ok()?.as_ref()))
+    } else {
+        None
+    };
+    let result = build(
+        subject,
+        dimensions,
+        axes,
+        &mut Vec::with_capacity(dimensions.len()),
+        padding.as_ref(),
+    )?;
+    // Without cells a literal cannot tell a missing Boolean from a
+    // missing integer, or recover labels beyond the first empty axis.
+    if empty {
+        let retained = dimensions
+            .iter()
+            .zip(axes)
+            .filter(|(index, _)| index.is_none())
+            .map(|(_, axis)| DomainPtr::from(axis.clone()))
+            .collect();
+        return Some(Expr::DomainAnnotation(
+            Metadata::new(),
+            Moo::new(result),
+            Domain::matrix(cell()?, retained),
+        ));
+    }
+    Some(result)
+}
+
 /// Resolve a slice of a matrix literal into the sub-matrix it names.
+/// `[[1,2],[3,4]][..,2] ~~> [2,4]`.
 #[register_rule("Base", 5000, [SafeSlice])]
 fn slice_matrix_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::SafeSlice(_, subject, dimensions) = expr else {
@@ -20,14 +102,17 @@ fn slice_matrix_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     };
     // References are sliced by their representation's own rules, which know where the entries
     // actually live.
-    if !matches!(
-        subject.as_ref(),
-        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(..))
-    ) {
+    if !subject.is_matrix_literal() {
         return Err(RuleNotApplicable);
     }
 
     conjure_cp::ast::matrix::slice_literal(subject.as_ref(), dimensions)
+        .or_else(|| {
+            // A constant selector can still cross a folded row inside a
+            // decision-valued literal. Full cell lookups handle both forms.
+            let axes = conjure_cp::ast::matrix::bound_index_domains_of_expr(subject)?;
+            expand_slice(subject, dimensions, &axes)
+        })
         .map(RuleEffect::pure)
         .ok_or(RuleNotApplicable)
 }

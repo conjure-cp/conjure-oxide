@@ -63,6 +63,11 @@ pub fn detach_comprehension_scopes(expr: Expression) -> Expression {
             DeclarationKind::Quantified(q) => {
                 let domain = if q.domain().as_ground().is_some() {
                     q.domain().clone()
+                } else if let Ok(bound) = q.domain().resolve() {
+                    // A filtered matrix can outlive its enclosing generator.
+                    // Capture bounds such as int(1..i) while i and any local
+                    // lettings that depend on it still have their values.
+                    bound.into()
                 } else {
                     replace_declaration_ptrs_in_domain(
                         q.domain().clone(),
@@ -149,7 +154,10 @@ pub fn replace_declaration_ptrs_in_expr(
     replacements_by_name: &HashMap<Name, DeclarationPtr>,
 ) -> Expr {
     let rewritten = expr
-        .transform_bi(&|decl: DeclarationPtr| {
+        // Replace each pointer at the use site. Recursing through a pointer
+        // also rewrites the original declaration, so a local letting in the
+        // parent can end up referring to the copy in a temporary solver model.
+        .descend_bi(&|decl: DeclarationPtr| {
             if let Some(replacement) = replacements_by_id.get(&decl.id()) {
                 return replacement.clone();
             }

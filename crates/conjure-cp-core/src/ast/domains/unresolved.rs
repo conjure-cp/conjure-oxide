@@ -472,6 +472,9 @@ impl UnresolvedDomain {
     /// Return the domain of a generator element before parameters are resolved.
     pub fn element_domain(&self) -> Option<DomainPtr> {
         match self {
+            UnresolvedDomain::Matrix(inner, indices, _) if indices.len() > 1 => Some(
+                crate::ast::Domain::matrix(inner.clone(), indices[1..].to_vec()),
+            ),
             UnresolvedDomain::Matrix(inner, _, _) => Some(inner.clone()),
             UnresolvedDomain::Function(_, from, to) => {
                 Some(crate::ast::Domain::tuple(vec![from.clone(), to.clone()]))

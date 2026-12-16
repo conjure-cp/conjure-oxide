@@ -5,6 +5,7 @@ use crate::ast::enumerated::EnumVariant;
 use crate::ast::{
     AbstractLiteral, Atom, DeclarationKind, Expression as Expr, Field, Literal as Lit, Metadata,
     Moo,
+    ac_operators::ACOperatorKind,
     comprehension::{Comprehension, ComprehensionQualifier},
     matrix,
 };
@@ -423,12 +424,27 @@ fn fold_constant_expression_local(expr: &Expr) -> Option<Expr> {
     let constant = match expr {
         // Comprehensions are atomic in arena traversal; evaluate them in one step here rather than
         // via operand checks that would repeat the same work for every parent.
-        Expr::Comprehension(_, _) => eval_constant(expr)?,
+        Expr::Comprehension(_, comp) => {
+            // Leave existential matrix generators for exists_quantified_to_finds.
+            // Folding here would enumerate every matrix before Minion can search.
+            if matches!(comp.skip_operator, Some(ACOperatorKind::Or))
+                && comp.qualifiers.iter().any(|q| match q {
+                    ComprehensionQualifier::Generator { ptr } => {
+                        ptr.domain().is_some_and(|d| d.as_matrix().is_some())
+                    }
+                    _ => false,
+                })
+            {
+                return None;
+            }
+            eval_constant(expr)?
+        }
         _ => eval_constant_local(expr)?,
     };
     fold_constant_expression(expr, constant).filter(|folded| folded != expr)
 }
 
+/// Keep the domain when a folded matrix has no entries to witness its shape.
 fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
     if let Expr::Atomic(_, Atom::Literal(existing)) = expr
         && existing == &constant
@@ -437,7 +453,7 @@ fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
     }
 
     if matches!(
-        (expr, constant.clone()),
+        (expr, &constant),
         (
             Expr::Atomic(_, Atom::Reference(_)),
             Lit::AbstractLiteral(AbstractLiteral::Matrix(_, _))
@@ -446,51 +462,56 @@ fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
         return None;
     }
 
+    // Let the source comprehension supply its hidden axes before
+    // replacing a slice of it by an empty literal.
+    if matches!(expr, Expr::UnsafeSlice(..) | Expr::SafeSlice(..))
+        && constant.has_empty_matrix_axis()
+        && matrix::bound_index_domains_of_expr(expr).is_none()
+    {
+        return None;
+    }
+
+    Some(materialise_constant(expr, constant))
+}
+
+/// Keep the element type and any axes hidden by an empty matrix when
+/// substituting a constant, including a parameter in a comprehension.
+pub fn materialise_constant(expr: &Expr, constant: Lit) -> Expr {
+    let empty = constant.has_empty_matrix_axis();
     let folded = Expr::Atomic(Metadata::new(), Atom::Literal(constant));
-    if let Expr::TypeAnnotation(_, _, domain) = expr
-        && let Expr::Atomic(
-            _,
-            Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, _))),
-        ) = &folded
-        && elems.is_empty()
-    {
-        return Some(Expr::TypeAnnotation(
-            Metadata::new(),
-            Moo::new(folded),
-            domain.clone(),
-        ));
+    if empty {
+        let domain = match expr {
+            Expr::TypeAnnotation(_, _, domain) => {
+                return Expr::TypeAnnotation(Metadata::new(), Moo::new(folded), domain.clone());
+            }
+            Expr::DomainAnnotation(_, _, domain) => Some(domain.clone()),
+            Expr::Comprehension(_, comprehension) if folded.is_empty_matrix_literal() => {
+                matrix::empty_comprehension_domain(comprehension)
+            }
+            Expr::Comprehension(_, comprehension) => comprehension.domain_of(),
+            // Folding a list of empty rows removes the annotations on
+            // individual rows. Keep both their labels and their cell type.
+            Expr::AbstractLiteral(_, AbstractLiteral::Matrix(..)) => {
+                matrix::bound_index_domains_of_expr(expr).and_then(|axes| {
+                    let (cell, _) = expr.domain_of()?.as_matrix()?;
+                    Some(super::Domain::matrix(
+                        cell,
+                        axes.into_iter().map(Into::into).collect(),
+                    ))
+                })
+            }
+            Expr::Atomic(_, Atom::Reference(_))
+            | Expr::UnsafeSlice(..)
+            | Expr::SafeSlice(..)
+            | Expr::Flatten(_, Some(_), _) => expr.domain_of(),
+            _ => None,
+        };
+        if let Some(domain) = domain {
+            return Expr::DomainAnnotation(Metadata::new(), Moo::new(folded), domain);
+        }
     }
 
-    if let Expr::DomainAnnotation(_, _, domain) = expr
-        && let Expr::Atomic(
-            _,
-            Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, _))),
-        ) = &folded
-        && elems.is_empty()
-    {
-        return Some(Expr::DomainAnnotation(
-            Metadata::new(),
-            Moo::new(folded),
-            domain.clone(),
-        ));
-    }
-
-    if let Expr::Comprehension(_, comprehension) = expr
-        && let Expr::Atomic(
-            _,
-            Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, _))),
-        ) = &folded
-        && elems.is_empty()
-        && let Some(domain) = comprehension.domain_of()
-    {
-        return Some(Expr::DomainAnnotation(
-            Metadata::new(),
-            Moo::new(folded),
-            domain,
-        ));
-    }
-
-    Some(folded)
+    folded
 }
 
 fn has_only_locally_evaluable_operands(expr: &Expr) -> bool {
@@ -982,7 +1003,34 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
                 _ => None,
             }
         }
-        Expr::UnsafeSlice(_, subject, indices) | Expr::SafeSlice(_, subject, indices) => {
+        Expr::UnsafeSlice(_, subject, indices) => {
+            let source = eval_constant(subject)?;
+            // No row visits the fixed column in [][..,j]. Check the
+            // labels in the original domain before folding the empty slice.
+            if source.has_empty_matrix_axis()
+                && indices.iter().any(|selector| selector.index().is_some())
+            {
+                let axes = matrix::bound_index_domains_of_expr(subject)?;
+                for (i, selector) in indices.iter().enumerate() {
+                    if let Some(index) = selector.index()
+                        && !axes.get(i)?.contains(&eval_constant(index)?).ok()?
+                    {
+                        return None;
+                    }
+                }
+            }
+            let selectors = indices.iter().map(|idx| idx.index().cloned()).collect_vec();
+            let selected = matrix::slice_literal(&source, &selectors)?;
+            if !indices.iter().any(super::SliceIndex::is_limited) {
+                return Some(selected);
+            }
+            let retained = indices
+                .iter()
+                .filter(|idx| idx.index().is_none())
+                .collect_vec();
+            matrix::restrict_literal(&selected, &retained)
+        }
+        Expr::SafeSlice(_, subject, indices) => {
             matrix::slice_literal(&eval_constant(subject)?, indices)
         }
         Expr::Abs(_, e) => unwrap_expr::<i32>(e)?.checked_abs().map(Lit::Int),
@@ -1222,9 +1270,20 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
 
             Some(Lit::Bool(false))
         }
-        Expr::Flatten(_, _, _) => {
-            // TODO
-            None
+        Expr::Flatten(_, depth, source) => {
+            let Lit::AbstractLiteral(matrix @ AbstractLiteral::Matrix(..)) = eval_constant(source)?
+            else {
+                return None;
+            };
+            let result = if let Some(depth) = depth {
+                let Lit::Int(n) = eval_constant(depth)? else {
+                    return None;
+                };
+                matrix::try_partial_flatten(usize::try_from(n).ok()?, matrix)?
+            } else {
+                AbstractLiteral::matrix_implied_indices(matrix::flatten_owned(matrix).collect())
+            };
+            Some(Lit::AbstractLiteral(result))
         }
         // Constant folding treats the SMT-native form exactly like the one it came from.
         Expr::AllDifferent(_, e) | Expr::SmtDistinct(_, e) => {
@@ -1689,7 +1748,12 @@ fn eval_constant_comprehension(comprehension: &Comprehension) -> Option<Lit> {
 /// A decision-valued result has to wait for rewriting.
 pub(crate) fn checked_comprehension(comprehension: &Comprehension) -> anyhow::Result<Option<Lit>> {
     let mut values = Vec::new();
-    if eval_comprehension_qualifiers(comprehension, 0, &mut values).is_none() {
+    if visit_comprehension_bindings(comprehension, 0, false, &mut |entry| {
+        values.push(eval_constant(entry)?);
+        Some(())
+    })
+    .is_none()
+    {
         return Ok(None);
     }
     let Some(collection) = comprehension.kind.collect_literals(values) else {
@@ -1707,16 +1771,24 @@ pub(crate) fn checked_comprehension(comprehension: &Comprehension) -> anyhow::Re
 }
 
 /// Visit qualifiers in order with the current generator values in scope.
-fn eval_comprehension_qualifiers(
+pub(super) fn visit_comprehension_bindings(
     comprehension: &Comprehension,
     qualifier_index: usize,
-    values: &mut Vec<Lit>,
+    include_possible_rows: bool,
+    visit: &mut impl FnMut(&Expr) -> Option<()>,
 ) -> Option<()> {
     if qualifier_index == comprehension.qualifiers.len() {
-        values.push(eval_constant(&comprehension.return_expression)?);
-        return Some(());
+        return visit(&comprehension.return_expression);
     }
 
+    let mut next = || {
+        visit_comprehension_bindings(
+            comprehension,
+            qualifier_index + 1,
+            include_possible_rows,
+            visit,
+        )
+    };
     match &comprehension.qualifiers[qualifier_index] {
         ComprehensionQualifier::Generator { ptr } => {
             let domain = ptr.domain()?;
@@ -1727,9 +1799,7 @@ fn eval_comprehension_qualifiers(
                 .collect_vec();
 
             for value in generator_values {
-                with_temporary_quantified_binding(ptr, &value, || {
-                    eval_comprehension_qualifiers(comprehension, qualifier_index + 1, values)
-                })?;
+                with_temporary_quantified_binding(ptr, &value, &mut next)?;
             }
         }
         ComprehensionQualifier::ExpressionGenerator { ptr } => {
@@ -1738,20 +1808,15 @@ fn eval_comprehension_qualifiers(
             let generator_values = generator_values_from_expr(&expr)?;
 
             for value in generator_values {
-                with_temporary_quantified_binding(ptr, &value, || {
-                    eval_comprehension_qualifiers(comprehension, qualifier_index + 1, values)
-                })?;
+                with_temporary_quantified_binding(ptr, &value, &mut next)?;
             }
         }
         // References evaluate the local declaration lazily under the current bindings.
-        ComprehensionQualifier::Letting { .. } => {
-            eval_comprehension_qualifiers(comprehension, qualifier_index + 1, values)?
-        }
-        ComprehensionQualifier::Condition(condition) => match eval_constant(condition)? {
-            Lit::Bool(true) => {
-                eval_comprehension_qualifiers(comprehension, qualifier_index + 1, values)?
-            }
-            Lit::Bool(false) => {}
+        ComprehensionQualifier::Letting { .. } => next()?,
+        ComprehensionQualifier::Condition(condition) => match eval_constant(condition) {
+            Some(Lit::Bool(false)) => {}
+            None if !include_possible_rows => return None,
+            Some(Lit::Bool(true)) | None => next()?,
             _ => return None,
         },
     }

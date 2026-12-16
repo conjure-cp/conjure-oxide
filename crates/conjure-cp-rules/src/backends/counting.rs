@@ -101,10 +101,14 @@ fn filtered_occurrences(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult
         Expr::GlobalCardinality(_, vars, bounds) => (vars, bounds, Expr::GlobalCardinality),
         _ => return Err(RuleNotApplicable),
     };
-    if !expr.is_safe_resolving_lettings() {
+    // A slice can be partial. The guarded entries carry its source checks.
+    if !bounds.is_safe_resolving_lettings() {
         return Err(RuleNotApplicable);
     }
     if let Some(comp) = as_comprehension(bounds) {
+        if !vars.is_safe_resolving_lettings() {
+            return Err(RuleNotApplicable);
+        }
         let mut symbols = symbols.clone();
         let entries = expand_guarded_entries(&comp, &mut symbols).ok_or(RuleNotApplicable)?;
         let mappings = entries
@@ -150,8 +154,7 @@ fn filtered_occurrences(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult
             symbols,
         ));
     }
-    let comp = as_comprehension(vars).ok_or(RuleNotApplicable)?;
-    compare_occurrences(expr, Some(comp))
+    compare_occurrences(expr, Some(symbols))
 }
 
 /// `atMost([x,y], function(v --> n)) ~~> sum([toInt(x=v), toInt(y=v)]) <= n`.
@@ -162,8 +165,10 @@ fn occurrence_counts(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 }
 
 /// Compare each occurrence count inside the original Boolean context.
-fn compare_occurrences(expr: &Expr, filtered: Option<Moo<Comprehension>>) -> ApplicationResult {
+fn compare_occurrences(expr: &Expr, filtered: Option<&SymbolTable>) -> ApplicationResult {
+    use crate::passes::comprehensions::expansion::filtered_matrix_items;
     enum Inputs {
+        Guarded(Vec<[Expr; 2]>),
         Entries(Vec<Expr>),
         Filtered(Moo<Comprehension>),
     }
@@ -226,8 +231,18 @@ fn compare_occurrences(expr: &Expr, filtered: Option<Moo<Comprehension>>) -> App
         }
         _ => return Err(RuleNotApplicable),
     };
+    let mut updated = None;
     let inputs = match filtered {
-        Some(comp) => Inputs::Filtered(comp),
+        Some(symbols) => {
+            if let Some(comp) = as_comprehension(vars) {
+                Inputs::Filtered(comp)
+            } else {
+                let matrix = filtered_matrix_items(vars, symbols).ok_or(RuleNotApplicable)?;
+                conditions.extend(matrix.checks);
+                updated = Some(matrix.symbols);
+                Inputs::Guarded(matrix.items)
+            }
+        }
         None => Inputs::Entries(entries(vars)?),
     };
     let comparisons = pairs.into_iter().map(|(value, count)| {
@@ -244,6 +259,12 @@ fn compare_occurrences(expr: &Expr, filtered: Option<Moo<Comprehension>>) -> App
                 comp.return_expression = indicator(comp.return_expression);
                 comp.skip_operator = Some(ACOperatorKind::Sum);
                 Expr::Comprehension(Metadata::new(), Moo::new(comp))
+            }
+            Inputs::Guarded(items) => {
+                let terms = items.iter().map(|[g, v]| {
+                    ACOperatorKind::Sum.make_skip_operation(g.clone(), indicator(v.clone()))
+                });
+                into_matrix_expr!(terms.collect::<Vec<_>>())
             }
             Inputs::Entries(items) => {
                 into_matrix_expr!(items.iter().cloned().map(indicator).collect::<Vec<_>>())
@@ -282,10 +303,11 @@ fn compare_occurrences(expr: &Expr, filtered: Option<Moo<Comprehension>>) -> App
             Moo::new(Expr::Comprehension(Metadata::new(), Moo::new(present))),
         ));
     }
-    Ok(RuleEffect::pure(Expr::And(
-        Metadata::new(),
-        Moo::new(into_matrix_expr!(conditions)),
-    )))
+    let result = Expr::And(Metadata::new(), Moo::new(into_matrix_expr!(conditions)));
+    Ok(match updated {
+        Some(symbols) => RuleEffect::with_symbols(result, symbols),
+        None => RuleEffect::pure(result),
+    })
 }
 
 /// Only a lower bound could be satisfied by a negative count.
@@ -305,7 +327,7 @@ fn lower_bound(total: Moo<Expr>, count: Moo<Expr>) -> Expr {
 }
 
 /// Under relational semantics, `x = x` tests definedness of a partial entry.
-pub(super) fn entry_defined(entry: &Expr) -> Option<Expr> {
+fn entry_defined(entry: &Expr) -> Option<Expr> {
     if entry.is_safe_resolving_lettings() {
         return None;
     }

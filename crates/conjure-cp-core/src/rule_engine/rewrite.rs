@@ -1940,9 +1940,18 @@ pub fn rewrite_model<'a>(
         .map(|(priority, rules)| RuleGroup::new(*priority, rules.clone()))
         .collect_vec();
 
+    let minion = rule_sets.iter().any(|rules| rules.name == "Minion");
     crate::ast::eval::check_constant_operands(model.root())?;
     if let Some(objective) = &model.objective {
         crate::ast::eval::check_constant_operands(&objective.expression)?;
+        if minion
+            && matches!(
+                objective.expression.try_return_type(),
+                Some(crate::ast::ReturnType::Matrix(_))
+            )
+        {
+            return Err(RewriteError::MatrixObjective);
+        }
     }
     for (_, decl) in model.symbols().iter_local() {
         if let Some(value) = decl.as_value_letting() {
@@ -1970,7 +1979,7 @@ pub fn rewrite_model<'a>(
         ));
     }
     tighten_domains_from_constraints(&mut model);
-    if rule_sets.iter().any(|rules| rules.name == "Minion") {
+    if minion {
         lower_branching(&mut model)?;
         crate::objective::lower_dominance_components(&mut model);
     }

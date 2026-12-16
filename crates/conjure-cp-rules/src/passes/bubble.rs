@@ -141,7 +141,7 @@ fn empty_extremum_is_undefined(expr: &Expression, _: &SymbolTable) -> Applicatio
     let (Expression::Min(_, elements) | Expression::Max(_, elements)) = expr else {
         return Err(RuleNotApplicable);
     };
-    if elements.list_len() != Some(0) {
+    if !elements.is_empty_matrix_literal() {
         return Err(RuleNotApplicable);
     }
     Ok(RuleEffect::pure(Expression::Bubble(

@@ -1265,9 +1265,7 @@ module.exports = grammar ({
       ")"
     ),
 
-    indices: $ => commaSep1(choice(field("index", choice($.arithmetic_expr, $.atom)), field("null_index", $.null_index))),
-
-    null_index: $ => "..",
+    indices: $ => commaSep1(choice(field("index", choice($.arithmetic_expr, $.atom)), field("range", $.int_range))),
 
     sub_arith_expr: $ => seq("(", field("expression", $.arithmetic_expr), ")"),
 
@@ -1338,6 +1336,7 @@ module.exports = grammar ({
 function quantifierCollection($) {
   return choice(
     $.set_literal, $.matrix, $.tuple, $.record, $.identifier, $.index_or_slice,
+    $.comprehension, $.flatten,
     $.parts_expr, $.party_expr, $.participants_expr
   );
 }

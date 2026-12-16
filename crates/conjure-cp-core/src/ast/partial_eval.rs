@@ -121,15 +121,18 @@ fn cheap_singleton_int_value(expr: &Expr) -> Option<i32> {
     }
 }
 
-fn matrix_index_offset(index_domain: &DomainPtr, index: i32) -> Option<usize> {
-    integer_index_offset(index_domain.as_int_ground()?, index)
-}
-
-fn ground_matrix_index_offset(index_domain: &GroundDomain, index: i32) -> Option<usize> {
-    let GroundDomain::Int(ranges, _) = index_domain else {
-        return None;
-    };
-    integer_index_offset(ranges, index)
+/// Locate a constant label without enumerating integer ranges.
+fn ground_matrix_index_offset(index_domain: &GroundDomain, index: &Lit) -> Option<usize> {
+    match (index_domain, index) {
+        (GroundDomain::Int(ranges, _), Lit::Int(value)) => integer_index_offset(ranges, *value),
+        (GroundDomain::EnumeratedType(ty, _), Lit::EnumVariant(value)) if ty == &value.ty => {
+            index_domain
+                .values()
+                .ok()?
+                .position(|label| label.essence_eq(index))
+        }
+        _ => None,
+    }
 }
 
 /// Locate a label by its domain position, including gaps, without enumerating ranges.
@@ -152,14 +155,25 @@ fn integer_index_offset(ranges: &[Range<i32>], index: i32) -> Option<usize> {
 ///
 /// This deliberately clones only the selected element. Resolving the complete matrix into an
 /// owned `Vec` for every index makes N selections from an N-element matrix quadratic.
-fn resolve_matrix_element(subject: &Expr, index: i32) -> Option<Expr> {
+fn resolve_matrix_element(subject: &Expr, index: &Lit) -> Option<Expr> {
     match subject {
         Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) => {
             resolve_matrix_element(inner, index)
         }
-        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(elems, index_domain)) => elems
-            .get(matrix_index_offset(index_domain, index)?)
-            .cloned(),
+        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(elems, index_domain)) => {
+            // Let guards on other cells bubble up before discarding them.
+            // For example, [1/i,1][2] still requires i != 0.
+            let offset = ground_matrix_index_offset(index_domain.resolve().ok()?.as_ref(), index)?;
+            let selected = elems.get(offset)?;
+            if elems
+                .iter()
+                .enumerate()
+                .any(|(i, cell)| i != offset && !is_semantically_safe(cell))
+            {
+                return None;
+            }
+            Some(selected.clone())
+        }
         Expr::Atomic(
             _,
             Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, index_domain))),
@@ -225,7 +239,7 @@ fn resolved_ground_domain_of_for_partial_eval(expr: &Expr) -> Option<Moo<GroundD
 /// `min`/`max` of an empty collection carries an empty domain despite being unsafe.
 /// Enum neighbours also carry useful partial domains and are handled separately below.
 fn is_empty_min_max(expr: &Expr) -> bool {
-    matches!(expr, Expr::Min(_, values) | Expr::Max(_, values) if is_empty_matrix_operand(values))
+    matches!(expr, Expr::Min(_, values) | Expr::Max(_, values) if values.is_empty_matrix_literal())
 }
 
 /// Whether an unsafe expression's domain still describes all values it can take.
@@ -271,6 +285,14 @@ fn simplify_comparison_with_literal(
     // containing Boolean expression is false, for both equality and disequality.
     if matches!(expr_domain.as_ref(), GroundDomain::Empty(_)) {
         return Some((Some(false), Some(false)));
+    }
+
+    // An open axis in an inferred domain is provisional. Only the
+    // realised labels can rule out equality with a particular matrix.
+    if let GroundDomain::Matrix(_, axes, _) = expr_domain.as_ref()
+        && axes.iter().any(|axis| axis.length().is_err())
+    {
+        return None;
     }
 
     if !expr_domain.contains(lit).ok()? {
@@ -457,7 +479,10 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
             }
 
             // the leading index must be fixed to a single value
-            let index = singleton_int_value(&indices[0]).ok_or(RuleNotApplicable)?;
+            let index = match &indices[0] {
+                Expr::Atomic(_, Atom::Literal(label @ Lit::EnumVariant(_))) => label,
+                other => &Lit::Int(singleton_int_value(other).ok_or(RuleNotApplicable)?),
+            };
 
             let selected = resolve_matrix_element(subject, index).ok_or(RuleNotApplicable)?;
             if indices.len() == 1 {
@@ -749,7 +774,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         }
         Expr::Or(m, e) => {
             // Empty disjunction is the Or-identity, whatever index domain the matrix carries.
-            if is_empty_matrix_operand(e) {
+            if e.is_empty_matrix_literal() {
                 return Ok(RuleEffect::pure(Expr::from(false)));
             }
 
@@ -808,7 +833,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
             // produces -- is then walked per visit rather than copied, keeping repeated visits
             // linear rather than quadratic in the number of conjuncts.
             // Empty conjunction is the And-identity, whatever index domain the matrix carries.
-            if is_empty_matrix_operand(e) {
+            if e.is_empty_matrix_literal() {
                 return Ok(RuleEffect::pure(Expr::from(true)));
             }
 
@@ -1182,25 +1207,6 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         | Expr::IndexOf(_, _, _)
         | Expr::SatElement(_, _, _, _)
         | Expr::SatAllDifferentComparisons(_, _) => Err(RuleNotApplicable),
-    }
-}
-
-/// Whether an `and`/`or` operand is a matrix literal holding no elements.
-///
-/// This deliberately ignores the index domain: `unwrap_list*` only recognise the normalised
-/// `int(1..)`, and an empty `[]` parses to `[;int(1..0)]`. Matching the elements directly folds
-/// `and([])` / `or([])` before `matrix_to_list` normalises the domain, and so before any
-/// solver-family rule can fire on an expression that is already known to be constant.
-fn is_empty_matrix_operand(operand: &Expr) -> bool {
-    match operand {
-        Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) => {
-            is_empty_matrix_operand(inner)
-        }
-        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(elems, _)) => elems.is_empty(),
-        Expr::Atomic(_, Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, _)))) => {
-            elems.is_empty()
-        }
-        _ => false,
     }
 }
 
