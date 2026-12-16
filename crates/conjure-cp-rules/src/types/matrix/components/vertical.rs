@@ -494,6 +494,23 @@ fn slice_matrix_components(expr: &Expression, _: &SymbolTable) -> ApplicationRes
     );
     let idx_doms = &components.index_domains;
 
+    // A row generator uses a safe slice directly. An empty row has no
+    // component from which a later lookup can recover the remaining axes.
+    if components.is_empty()
+        && dim_slices
+            .iter()
+            .zip(idx_doms)
+            .any(|(selector, axis)| selector.is_none() && axis.length() == Ok(0))
+    {
+        let row = super::super::slice::expand_slice(subject, dim_slices, idx_doms)
+            .ok_or(RuleNotApplicable)?;
+        return Ok(Reduction::pure(Expression::DomainAnnotation(
+            Metadata::new(),
+            Moo::new(row),
+            expr.domain_of().ok_or(RuleNotApplicable)?,
+        )));
+    }
+
     let mut slices = Vec::new();
     let mut new_index_domains: Vec<DomainPtr> = Vec::new();
     for (axis, selector) in idx_doms.iter().zip(dim_slices) {
