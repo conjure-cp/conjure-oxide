@@ -1051,7 +1051,21 @@ impl Expression {
                 let mut retained = Vec::new();
                 for (i, (axis, selector)) in domains.into_iter().zip(indices).enumerate() {
                     if selector.is_limited() {
-                        retained.push(selector.restrict(axes.as_ref()?.get(i)?)?.into());
+                        // An open outer axis does not prevent clipping a known
+                        // inner axis. Leave the open axis provisional until we
+                        // know which of its positions actually exist.
+                        let resolved;
+                        let labels = if let Some(axes) = &axes {
+                            axes.get(i)?
+                        } else {
+                            resolved = axis.resolve().ok()?;
+                            &resolved
+                        };
+                        if labels.length().is_ok() {
+                            retained.push(selector.restrict(labels)?.into());
+                        } else {
+                            retained.push(axis);
+                        }
                     } else if selector.index().is_none() {
                         retained.push(axis);
                     }
