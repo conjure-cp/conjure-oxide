@@ -10,7 +10,7 @@ use conjure_cp::rule_engine::{
 };
 use uniplate::{Biplate, Uniplate};
 
-/// A filtered source supplies a guard for each potential index.
+/// An expanded source supplies a guard for each potential index.
 struct Filter {
     guards: Expr,
     defined: Option<Expr>,
@@ -152,8 +152,8 @@ fn indexed_source(
     source: &Expr,
     symbols: &SymbolTable,
 ) -> Option<(Expr, DomainPtr, Option<Filter>)> {
-    use crate::passes::comprehensions::expansion::filtered_matrix_items;
-    if let Some(matrix) = filtered_matrix_items(source, symbols) {
+    use crate::passes::comprehensions::expansion::matrix_generator_items;
+    if let Some(matrix) = matrix_generator_items(source, symbols) {
         let len = i32::try_from(matrix.items.len()).ok()?;
         let defined = (!matrix.checks.is_empty())
             .then(|| Expr::And(Metadata::new(), Moo::new(into_matrix_expr!(matrix.checks))));

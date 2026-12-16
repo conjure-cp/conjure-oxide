@@ -299,18 +299,14 @@ enum View {
 }
 
 /// Follow lettings at each step, including aliases of sliced lists.
-fn filtered_matrix(source: &Expr, views: &mut Vec<View>) -> Option<Moo<Comprehension>> {
+fn matrix_comprehension(source: &Expr, views: &mut Vec<View>) -> Option<Moo<Comprehension>> {
     source.with_resolved(|value| match value {
-        Expr::Comprehension(_, c)
-            if c.kind.is_matrix() && super::comprehension_has_non_quantified_guards(c) =>
-        {
-            Some(c.clone())
-        }
+        Expr::Comprehension(_, c) if c.kind.is_matrix() => Some(c.clone()),
         Expr::UnsafeSlice(_, inner, selectors) => {
             let [range @ SliceIndex::Range(..), rest @ ..] = selectors.as_slice() else {
                 return None;
             };
-            let c = filtered_matrix(inner, views)?;
+            let c = matrix_comprehension(inner, views)?;
             if range.is_limited() {
                 views.push(View::Slice(range.clone()));
             }
@@ -320,10 +316,10 @@ fn filtered_matrix(source: &Expr, views: &mut Vec<View>) -> Option<Moo<Comprehen
             Some(c)
         }
         Expr::SafeSlice(_, inner, selectors) if matches!(selectors.as_slice(), [None]) => {
-            filtered_matrix(inner, views)
+            matrix_comprehension(inner, views)
         }
         Expr::Flatten(_, depth, inner) => {
-            let c = filtered_matrix(inner, views)?;
+            let c = matrix_comprehension(inner, views)?;
             let depth = match depth {
                 Some(n) => {
                     let conjure_cp::ast::Literal::Int(n) = conjure_cp::ast::eval_constant(n)?
@@ -341,6 +337,13 @@ fn filtered_matrix(source: &Expr, views: &mut Vec<View>) -> Option<Moo<Comprehen
         }
         _ => None,
     })?
+}
+
+/// Consumers outside generator declarations can wait for ordinary expansion
+/// unless a decision condition changes the length of the matrix.
+fn filtered_matrix(source: &Expr, views: &mut Vec<View>) -> Option<Moo<Comprehension>> {
+    matrix_comprehension(source, views)
+        .filter(|c| super::comprehension_has_non_quantified_guards(c))
 }
 
 /// Return the possible labels and the offset into the original filtered list.
@@ -529,6 +532,27 @@ pub(crate) fn filtered_matrix_items(
 ) -> Option<FilteredMatrix> {
     let mut views = Vec::new();
     let comp = filtered_matrix(source, &mut views)?;
+    matrix_items(comp, views, symbols)
+}
+
+/// Generator sources live in declarations. Expand even an unfiltered
+/// comprehension here, since ordinary rewriting cannot reach it.
+/// `[x | x <- [i+j | j : int(1..2)]] ~~> [x | x <- [i+1,i+2]]`.
+pub(crate) fn matrix_generator_items(
+    source: &Expr,
+    symbols: &SymbolTable,
+) -> Option<FilteredMatrix> {
+    let mut views = Vec::new();
+    let comp = matrix_comprehension(source, &mut views)?;
+    matrix_items(comp, views, symbols)
+}
+
+/// Apply the views in source order, keeping checks for discarded entries.
+fn matrix_items(
+    comp: Moo<Comprehension>,
+    views: Vec<View>,
+    symbols: &SymbolTable,
+) -> Option<FilteredMatrix> {
     let mut symbols = symbols.clone();
     let mut checks = Vec::new();
     let comp = crate::types::matrix::lower_nested_generators(comp, &mut symbols, &mut checks)?;

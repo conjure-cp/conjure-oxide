@@ -6,7 +6,7 @@ mod expand_via_solver;
 mod expand_via_solver_ac;
 mod via_solver_common;
 
-pub(crate) use collections::filtered_matrix_items;
+pub(crate) use collections::{filtered_matrix_items, matrix_generator_items};
 pub use expand_native::expand_native;
 pub use expand_via_solver::expand_via_solver;
 pub use expand_via_solver_ac::expand_via_solver_ac;
@@ -213,7 +213,7 @@ fn expression_depends_only_on_quantified_decisions(
         && comprehension.is_quantified_guard(expression)
 }
 
-/// Expand a filtered comprehension to (guard, value) pairs. Keeping the pair
+/// Expand a comprehension to (guard, value) pairs. Keeping the pair
 /// together avoids relying on two solver runs visiting assignments in the same order.
 pub(crate) fn expand_guarded_entries(
     comp: &Comprehension,
@@ -229,10 +229,11 @@ pub(crate) fn expand_guarded_entries(
         return None;
     }
     let (mut paired, guards) = via_solver_common::split_symbolic_guards(comp);
-    if guards.is_empty() {
-        return None;
-    }
-    let guard = Expr::And(Metadata::new(), Moo::new(into_matrix_expr![guards]));
+    let guard = if guards.is_empty() {
+        true.into()
+    } else {
+        Expr::And(Metadata::new(), Moo::new(into_matrix_expr![guards]))
+    };
     paired.return_expression = AbstractLiteral::Tuple(vec![guard, paired.return_expression]).into();
     paired.skip_operator = None;
     paired.kind = Default::default();
