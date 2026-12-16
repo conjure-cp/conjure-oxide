@@ -101,7 +101,58 @@ pub(crate) fn validate_generated_rows(matrix: &Expr) -> anyhow::Result<()> {
             "Cannot establish common index domains for matrix rows. Use nested sequences for rows of different or decision-dependent lengths."
         );
     }
+    if let Expr::Comprehension(_, comp) = matrix {
+        validate_nested_rows(comp)?;
+    }
     Ok(())
+}
+
+/// A comprehension is a leaf of expression traversal. Check matrices inside
+/// its sources, local lettings, guards and result before folding can hide them.
+fn validate_nested_rows(comp: &super::comprehension::Comprehension) -> anyhow::Result<()> {
+    use super::comprehension::ComprehensionQualifier as Qualifier;
+    let check = |position: usize, expr: &Expr| -> anyhow::Result<()> {
+        let validate = || {
+            let mut result = Ok(());
+            expr.any_expression(|node| {
+                result = validate_generated_rows(node);
+                result.is_err()
+            });
+            result
+        };
+        let Err(error) = validate() else {
+            return Ok(());
+        };
+        // A nested domain can depend on an earlier generator. Retry with
+        // the bindings in scope at this position, including possible rows.
+        if position > 0 {
+            let mut prefix = comp.clone();
+            prefix.qualifiers.truncate(position);
+            if super::eval::visit_comprehension_bindings(&prefix, 0, true, &mut |_| validate().ok())
+                .is_some()
+            {
+                return Ok(());
+            }
+        }
+        Err(error)
+    };
+    for (position, qualifier) in comp.qualifiers.iter().enumerate() {
+        match qualifier {
+            Qualifier::Generator { .. } => {}
+            Qualifier::ExpressionGenerator { ptr } => {
+                if let Some(source) = ptr.as_quantified_expr() {
+                    check(position, &source)?;
+                }
+            }
+            Qualifier::Letting { ptr } => {
+                if let Some(value) = ptr.as_value_letting() {
+                    check(position, &value)?;
+                }
+            }
+            Qualifier::Condition(condition) => check(position, condition)?,
+        }
+    }
+    check(comp.qualifiers.len(), &comp.return_expression)
 }
 
 /// Count retained entries without evaluating their values. Compare the whole
