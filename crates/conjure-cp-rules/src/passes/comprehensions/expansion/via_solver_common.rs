@@ -7,6 +7,7 @@ use conjure_cp::{
         Metadata, Model, Moo, Name, Range, Reference, SymbolTable,
         ac_operators::ACOperatorKind,
         comprehension::{Comprehension, ComprehensionQualifier},
+        eval::materialise_constant,
         eval_constant, run_partial_evaluator,
         serde::{HasId as _, ObjId},
     },
@@ -352,7 +353,7 @@ pub(super) fn simplify_expression(mut expr: Expression) -> Expression {
     for _ in 0..128 {
         let next = expr.clone().transform_bi(&|subexpr: Expression| {
             if let Some(lit) = eval_constant(&subexpr) {
-                return Expression::Atomic(Metadata::new(), Atom::Literal(lit));
+                return materialise_constant(&subexpr, lit);
             }
             if let Some(lowered) = try_lower_const_unsafe_index_matrix_components(&subexpr) {
                 return lowered;
@@ -462,6 +463,15 @@ pub(super) fn instantiate_expression(expr: Expression, symbols: &SymbolTable) ->
         return expr.transform_bi(&|atom: Atom| match atom {
             Atom::Reference(reference) => reference
                 .resolve_constant()
+                // Keep a named empty matrix until simplify_expression can
+                // attach its domain. Temporary bindings must be captured now.
+                .filter(|value| {
+                    !value.has_empty_matrix_axis()
+                        || matches!(
+                            &*reference.ptr().kind(),
+                            DeclarationKind::TemporaryValueLetting(_)
+                        )
+                })
                 .map_or_else(|| Atom::Reference(reference), Atom::Literal),
             other => other,
         });
@@ -471,7 +481,7 @@ pub(super) fn instantiate_expression(expr: Expression, symbols: &SymbolTable) ->
             return expr;
         };
         if let Some(value) = reference.resolve_constant() {
-            return Expression::from(value);
+            return materialise_constant(&expr, value);
         }
         if let Some(local) = symbols.lookup_local(&reference.name())
             && local.id() == reference.id()

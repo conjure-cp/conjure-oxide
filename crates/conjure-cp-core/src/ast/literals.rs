@@ -114,6 +114,14 @@ impl Ord for EssenceValue<'_> {
 }
 
 impl Literal {
+    /// A rectangular matrix has no cells if any axis along the first row is empty.
+    pub fn has_empty_matrix_axis(&self) -> bool {
+        let Literal::AbstractLiteral(AbstractLiteral::Matrix(entries, _)) = self else {
+            return false;
+        };
+        entries.first().is_none_or(Literal::has_empty_matrix_axis)
+    }
+
     /// Recover directed cycles from a bijection in domain order, omitting fixed points.
     pub fn permutation_from_mapping<'a>(
         domain: &[Literal],

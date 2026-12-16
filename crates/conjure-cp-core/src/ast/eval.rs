@@ -429,16 +429,6 @@ fn fold_constant_expression_local(expr: &Expr) -> Option<Expr> {
     fold_constant_expression(expr, constant).filter(|folded| folded != expr)
 }
 
-/// All rows have the same shape. Follow the first row until an empty axis
-/// hides the remaining labels, as in a 1 by 0 by 2 matrix.
-fn has_empty_axis(entries: &[Lit]) -> bool {
-    match entries.first() {
-        None => true,
-        Some(Lit::AbstractLiteral(AbstractLiteral::Matrix(row, _))) => has_empty_axis(row),
-        _ => false,
-    }
-}
-
 /// Keep the domain when a folded matrix has no entries to witness its shape.
 fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
     if let Expr::Atomic(_, Atom::Literal(existing)) = expr
@@ -457,34 +447,32 @@ fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
         return None;
     }
 
+    Some(materialise_constant(expr, constant))
+}
+
+/// Keep the element type and any axes hidden by an empty matrix when
+/// substituting a constant, including a parameter in a comprehension.
+pub fn materialise_constant(expr: &Expr, constant: Lit) -> Expr {
+    let empty = constant.has_empty_matrix_axis();
     let folded = Expr::Atomic(Metadata::new(), Atom::Literal(constant));
-    if let Expr::Atomic(_, Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(entries, _)))) =
-        &folded
-        && has_empty_axis(entries)
-    {
+    if empty {
         let domain = match expr {
             Expr::TypeAnnotation(_, _, domain) => {
-                return Some(Expr::TypeAnnotation(
-                    Metadata::new(),
-                    Moo::new(folded),
-                    domain.clone(),
-                ));
+                return Expr::TypeAnnotation(Metadata::new(), Moo::new(folded), domain.clone());
             }
             Expr::DomainAnnotation(_, _, domain) => Some(domain.clone()),
             Expr::Comprehension(_, comprehension) => comprehension.domain_of(),
-            Expr::UnsafeSlice(..) | Expr::SafeSlice(..) => expr.domain_of(),
+            Expr::Atomic(_, Atom::Reference(_)) | Expr::UnsafeSlice(..) | Expr::SafeSlice(..) => {
+                expr.domain_of()
+            }
             _ => None,
         };
         if let Some(domain) = domain {
-            return Some(Expr::DomainAnnotation(
-                Metadata::new(),
-                Moo::new(folded),
-                domain,
-            ));
+            return Expr::DomainAnnotation(Metadata::new(), Moo::new(folded), domain);
         }
     }
 
-    Some(folded)
+    folded
 }
 
 fn has_only_locally_evaluable_operands(expr: &Expr) -> bool {
@@ -980,8 +968,7 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             let source = eval_constant(subject)?;
             // No row visits the fixed column in [][..,j]. Check the
             // labels in the original domain before folding the empty slice.
-            if let Lit::AbstractLiteral(AbstractLiteral::Matrix(entries, _)) = &source
-                && has_empty_axis(entries)
+            if source.has_empty_matrix_axis()
                 && indices.iter().any(|selector| selector.index().is_some())
             {
                 let axes = matrix::bound_index_domains_of_expr(subject)?;
