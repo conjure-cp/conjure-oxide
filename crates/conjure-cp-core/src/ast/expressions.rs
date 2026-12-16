@@ -41,7 +41,7 @@ use super::eval::eval_constant;
 use super::expression_domains::{
     absolute_integer_domain, binary_integer_domain,
     bounded_i32_domain_for_matrix_literal_monotonic, division_domain,
-    empty_matrix_integer_element_domain, factorial_domain, get_function_codomain,
+    empty_matrix_integer_element_domain, expression_size, factorial_domain, get_function_codomain,
     matrix_aggregate_domain, matrix_element_domain, modulo_domain, mset_union_result_domain,
     power_integer_domain, sum_domain_of_child,
 };
@@ -1501,7 +1501,7 @@ impl Expression {
                 let domain = collection.domain_of()?;
                 if matches!(domain.as_ground(), Some(GroundDomain::Empty(_))) {
                     Some(Domain::empty(ReturnType::Int))
-                } else if let Some(bounds) = collection_size(&domain) {
+                } else if let Some(bounds) = expression_size(collection, &domain) {
                     Some(match bounds.range() {
                         Some(size) => Domain::int(vec![size]),
                         None => Domain::empty(ReturnType::Int),

@@ -482,6 +482,22 @@ fn matrix_axis_counts(expr: &Expression, axis: usize) -> Option<(u64, u64)> {
     })?
 }
 
+/// Bound matrix cardinality by the number of rows, including when
+/// an enum labels them or a guard can remove some of them.
+pub(super) fn expression_size(source: &Expression, domain: &DomainPtr) -> Option<SizeBounds> {
+    let bounds = collection_size(domain)?;
+    if bounds.high.is_none()
+        && domain.as_matrix().is_some()
+        && let Some((low, high)) = matrix_axis_counts(source, 0)
+    {
+        return Some(SizeBounds::new(
+            i64::try_from(low).ok()?,
+            i64::try_from(high).ok(),
+        ));
+    }
+    Some(bounds)
+}
+
 /// Bounds on the number of bindings produced by a collection expression.
 fn generator_size(source: &Expression) -> Option<SizeBounds> {
     if let Some(len) = source.list_len() {
@@ -494,14 +510,7 @@ fn generator_size(source: &Expression) -> Option<SizeBounds> {
         return bounds;
     }
     let domain = source.domain_of_uncached()?;
-    if domain.as_matrix().is_some() {
-        let (low, high) = matrix_axis_counts(source, 0)?;
-        return Some(SizeBounds::new(
-            i64::try_from(low).ok()?,
-            Some(i64::try_from(high).ok()?),
-        ));
-    }
-    collection_size(&domain).or_else(|| {
+    expression_size(source, &domain).or_else(|| {
         let (attrs, from, to) = domain.as_function()?;
         Some(function_size(&attrs, &from, &to))
     })
