@@ -149,7 +149,10 @@ pub fn replace_declaration_ptrs_in_expr(
     replacements_by_name: &HashMap<Name, DeclarationPtr>,
 ) -> Expr {
     let rewritten = expr
-        .transform_bi(&|decl: DeclarationPtr| {
+        // Replace each pointer at the use site. Recursing through a pointer
+        // also rewrites the original declaration, so a local letting in the
+        // parent can end up referring to the copy in a temporary solver model.
+        .descend_bi(&|decl: DeclarationPtr| {
             if let Some(replacement) = replacements_by_id.get(&decl.id()) {
                 return replacement.clone();
             }
