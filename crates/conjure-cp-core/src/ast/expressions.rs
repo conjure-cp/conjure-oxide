@@ -2603,6 +2603,8 @@ impl Expression {
     }
 }
 
+/// Infer the operand type even for references without a domain. An
+/// expression generator binds one element of its source collection.
 fn minus_operand_return_type(expr: &Expression) -> ReturnType {
     match expr {
         Expression::Atomic(_, Atom::Reference(reference)) => {
@@ -2616,8 +2618,8 @@ fn minus_operand_return_type(expr: &Expression) -> ReturnType {
                 DeclarationKind::Given(domain)
                 | DeclarationKind::DomainLetting(domain) => domain.return_type(),
                 DeclarationKind::Quantified(inner) => inner.domain().return_type(),
-                DeclarationKind::QuantifiedExpr(inner)
-                | DeclarationKind::TemporaryValueLetting(inner)
+                DeclarationKind::QuantifiedExpr(_) => expr.return_type(),
+                DeclarationKind::TemporaryValueLetting(inner)
                 // not sure if i should ever be looking at the domain ptr but seems to work
                 | DeclarationKind::ValueLetting(inner, _) => inner.return_type(),
             }
