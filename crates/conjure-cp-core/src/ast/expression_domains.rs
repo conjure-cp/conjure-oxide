@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use super::collection_domains::{SizeBounds, collection_size, min_known, mset_size};
-use super::comprehension::ComprehensionQualifier;
+use super::comprehension::{Comprehension, ComprehensionQualifier};
 use super::eval::factorial_i32;
 use super::function_domains::function_size;
 use super::{
@@ -83,28 +83,29 @@ pub(super) fn bounded_i32_domain_for_matrix_literal_monotonic(
     }
 }
 
-/// Bound a sum or product over a decision matrix before its representation
-/// has been chosen. Combine intervals in pairs to avoid visiting each cell.
-pub(super) fn decision_matrix_aggregate_domain(
+/// Bound a sum or product before the matrix has been expanded. A slice
+/// or flatten has its own axes, which may differ from the source matrix.
+pub(super) fn matrix_aggregate_domain(
     e: &Expression,
     identity: i32,
     op: fn(i32, i32) -> Option<i32>,
 ) -> Option<DomainPtr> {
-    let Expression::Atomic(_, Atom::Reference(reference)) = e else {
-        return None;
-    };
-    let super::ResolvedReference::Decision(matrix) = reference.resolve().ok()? else {
-        return None;
-    };
-    let (element, axes) = matrix.domain_of().as_matrix()?;
-    let [axis] = axes.as_slice() else {
-        return None;
-    };
-    let mut count = axis.resolve().ok()?.length().ok()?;
+    let (min_count, mut count, element) = e.with_resolved(|value| {
+        if let Expression::Comprehension(_, comp) = value {
+            let (low, high) = comprehension_counts(comp)?;
+            return Some((low, high, comp.return_expression.domain_of()));
+        }
+        let (element, axes) = value.domain_of()?.as_matrix()?;
+        let [axis] = axes.as_slice() else {
+            return None;
+        };
+        let n = axis.resolve().ok()?.length().ok()?;
+        Some((n, n, Some(element)))
+    })??;
     if count == 0 {
         return Some(Domain::int(vec![Range::Single(identity)]));
     }
-    let domain = element.resolve().ok()?;
+    let domain = element?.resolve().ok()?;
     let GroundDomain::Int(ranges, _) = domain.as_ref() else {
         return None;
     };
@@ -114,6 +115,11 @@ pub(super) fn decision_matrix_aggregate_domain(
     };
     let mut bounds = (identity, identity);
     let mut block = range_vec_bounds_i32(ranges)?;
+    // A guard can omit factors. Include the identity in the interval for
+    // each optional entry so that shorter products are also covered.
+    if min_count < count {
+        block = (block.0.min(identity), block.1.max(identity));
+    }
     while count > 0 {
         if count % 2 == 1 {
             bounds = combine(bounds, block)?;
@@ -452,12 +458,8 @@ fn generator_size(source: &Expression) -> Option<SizeBounds> {
     })
 }
 
-/// Integer domain bounds for [`Expression::Sum`] over a comprehension.
-fn sum_domain_for_comprehension(expr: &Expression) -> Option<DomainPtr> {
-    let Expression::Comprehension(_, comp) = expr else {
-        return None;
-    };
-    let comp = comp.as_ref();
+/// Lower and upper bounds on the number of terms before expansion.
+fn comprehension_counts(comp: &Comprehension) -> Option<(u64, u64)> {
     let mut min_count = 1u64;
     let mut max_count = 1u64;
     for qual in &comp.qualifiers {
@@ -481,6 +483,15 @@ fn sum_domain_for_comprehension(expr: &Expression) -> Option<DomainPtr> {
         max_count = max_count.saturating_mul(high);
     }
 
+    Some((min_count, max_count))
+}
+
+/// Integer domain bounds for [`Expression::Sum`] over a comprehension.
+fn sum_domain_for_comprehension(expr: &Expression) -> Option<DomainPtr> {
+    let Expression::Comprehension(_, comp) = expr else {
+        return None;
+    };
+    let (min_count, max_count) = comprehension_counts(comp)?;
     if max_count == 0 {
         return Some(Domain::int(vec![Range::Single(0)]));
     }

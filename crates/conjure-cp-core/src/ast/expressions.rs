@@ -40,10 +40,10 @@ use super::domains::HasDomain as _;
 use super::eval::eval_constant;
 use super::expression_domains::{
     absolute_integer_domain, binary_integer_domain,
-    bounded_i32_domain_for_matrix_literal_monotonic, decision_matrix_aggregate_domain,
-    division_domain, empty_matrix_integer_element_domain, factorial_domain, get_function_codomain,
-    matrix_element_domain, modulo_domain, mset_union_result_domain, power_integer_domain,
-    sum_domain_of_child,
+    bounded_i32_domain_for_matrix_literal_monotonic, division_domain,
+    empty_matrix_integer_element_domain, factorial_domain, get_function_codomain,
+    matrix_aggregate_domain, matrix_element_domain, modulo_domain, mset_union_result_domain,
+    power_integer_domain, sum_domain_of_child,
 };
 use super::function_domains::{
     defined_domain, function_size, image_set_domain, pre_image_domain, range_domain,
@@ -1091,12 +1091,12 @@ impl Expression {
                     // Fall back when corner products of bounds overflow i32.
                     bounded_i32_domain_for_matrix_literal_monotonic(e, i32::checked_add)
                 })
-                .or_else(|| decision_matrix_aggregate_domain(e, 0, i32::checked_add)),
+                .or_else(|| matrix_aggregate_domain(e, 0, i32::checked_add)),
             Expression::Product(_, e) => {
                 // Grocery-style products (e.g. four int(0..711) factors) overflow i32;
                 // return None so callers can omit a precise product domain rather than panic.
                 bounded_i32_domain_for_matrix_literal_monotonic(e, i32::checked_mul)
-                    .or_else(|| decision_matrix_aggregate_domain(e, 1, i32::checked_mul))
+                    .or_else(|| matrix_aggregate_domain(e, 1, i32::checked_mul))
             }
             Expression::Min(_, e) => {
                 if empty_matrix_integer_element_domain(e).is_some() {
