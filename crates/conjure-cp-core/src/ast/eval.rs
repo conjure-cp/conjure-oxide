@@ -462,9 +462,10 @@ pub fn materialise_constant(expr: &Expr, constant: Lit) -> Expr {
             }
             Expr::DomainAnnotation(_, _, domain) => Some(domain.clone()),
             Expr::Comprehension(_, comprehension) => comprehension.domain_of(),
-            Expr::Atomic(_, Atom::Reference(_)) | Expr::UnsafeSlice(..) | Expr::SafeSlice(..) => {
-                expr.domain_of()
-            }
+            Expr::Atomic(_, Atom::Reference(_))
+            | Expr::UnsafeSlice(..)
+            | Expr::SafeSlice(..)
+            | Expr::Flatten(_, Some(_), _) => expr.domain_of(),
             _ => None,
         };
         if let Some(domain) = domain {
@@ -1231,9 +1232,20 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
 
             Some(Lit::Bool(false))
         }
-        Expr::Flatten(_, _, _) => {
-            // TODO
-            None
+        Expr::Flatten(_, depth, source) => {
+            let Lit::AbstractLiteral(matrix @ AbstractLiteral::Matrix(..)) = eval_constant(source)?
+            else {
+                return None;
+            };
+            let result = if let Some(depth) = depth {
+                let Lit::Int(n) = eval_constant(depth)? else {
+                    return None;
+                };
+                matrix::try_partial_flatten(usize::try_from(n).ok()?, matrix)?
+            } else {
+                AbstractLiteral::matrix_implied_indices(matrix::flatten_owned(matrix).collect())
+            };
+            Some(Lit::AbstractLiteral(result))
         }
         // Constant folding treats the SMT-native form exactly like the one it came from.
         Expr::AllDifferent(_, e) | Expr::SmtDistinct(_, e) => {

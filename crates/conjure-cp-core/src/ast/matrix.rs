@@ -406,26 +406,41 @@ pub fn shape_of_dom(
 // = Matrix flattening operations =
 // ================================
 
-/// Given a nested matrix, flatten its first `n+1` dimensions into one.
-/// The resulting matrix will be a list because otherwise index domains would get weird, fast...
-/// (unless we want to only support integer indices?)
+/// Merge the first `n+1` axes in row-major order, retaining all later labels.
+///
+/// # Panics
+///
+/// Panics if a nonempty prefix runs out of matrix dimensions.
 pub fn partial_flatten<T: MatrixValue>(n: usize, matrix: AbstractLiteral<T>) -> AbstractLiteral<T> {
+    try_partial_flatten(n, matrix).unwrap_or_else(|| bug!("Invalid matrix flatten depth"))
+}
+
+/// Remove one level of nesting per step. Keeping the unmerged rows intact
+/// preserves their labels and distinguishes empty rows from no rows.
+pub(super) fn try_partial_flatten<T: MatrixValue>(
+    n: usize,
+    matrix: AbstractLiteral<T>,
+) -> Option<AbstractLiteral<T>> {
     if n == 0 {
-        return matrix;
+        return Some(matrix);
     }
-
-    let shape = shape_of(&matrix).unwrap_or_else(|| bug!("Expected a matrix, got: {matrix}"));
-    debug_assert!(
-        n > 0 && n < shape.dims.len(),
-        "Invalid number of dimensions to flatten"
-    );
-    let new_strides = Vec::from(&shape.strides[n..]);
-
-    let flattened = flatten_owned(matrix).collect_vec();
-    let res = unflatten_list(&flattened, &new_strides);
-
-    res.into_nested_matrix()
-        .unwrap_or_else(|e| bug!("Not a matrix: {e}"))
+    let AbstractLiteral::Matrix(mut rows, _) = matrix else {
+        return None;
+    };
+    for _ in 0..n {
+        if rows.is_empty() {
+            break;
+        }
+        let mut merged = Vec::new();
+        for row in rows {
+            let AbstractLiteral::Matrix(cells, _) = row.into_nested_matrix().ok()? else {
+                return None;
+            };
+            merged.extend(cells);
+        }
+        rows = merged;
+    }
+    Some(AbstractLiteral::matrix_implied_indices(rows))
 }
 
 /// Get the realised index labels in each dimension of a literal matrix.
