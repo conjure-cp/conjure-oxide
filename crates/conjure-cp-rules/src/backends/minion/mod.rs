@@ -1729,6 +1729,21 @@ fn filtered_all_different(expr: &Expr, symbols: &SymbolTable) -> ApplicationResu
     ))
 }
 
+/// Minion can use a scalar directly. A compound value needs comparisons
+/// on its representation, even when it is already a reference.
+fn is_compound_value(value: &Expr) -> bool {
+    !matches!(
+        value.try_return_type(),
+        None | Some(
+            ReturnType::Unknown
+                | ReturnType::Int
+                | ReturnType::Bool
+                | ReturnType::EnumeratedType(_)
+                | ReturnType::UnnamedType(_)
+        )
+    )
+}
+
 /// Compare whole values before the matrix or its entries are represented.
 /// `allDifferent([a,b,c]) ~~> and([!(a=b), !(a=c), !(b=c)])` for structured entries.
 #[register_rule("Minion", 8800, [AllDifferent])]
@@ -1742,17 +1757,7 @@ fn compound_all_diff(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Some(first) = entries.first() else {
         return Err(RuleNotApplicable);
     };
-    if matches!(
-        first.try_return_type(),
-        None | Some(
-            ReturnType::Unknown
-                | ReturnType::Int
-                | ReturnType::Bool
-                | ReturnType::EnumeratedType(_)
-                | ReturnType::UnnamedType(_)
-        )
-    ) || !entries.iter().all(Expr::is_safe_resolving_lettings)
-    {
+    if !is_compound_value(first) || !entries.iter().all(Expr::is_safe_resolving_lettings) {
         return Err(RuleNotApplicable);
     }
     let comparisons = entries
@@ -2969,10 +2974,7 @@ fn introduce_element_from_index(expr: &Expr, symtab: &SymbolTable) -> Applicatio
         flatten_expression_to_atom(position, &mut symtab, &mut top_level_exprs)?
     };
 
-    if matches!(
-        Expr::from(equalto.clone()).try_return_type(),
-        Some(ReturnType::Tuple(_) | ReturnType::Record(_) | ReturnType::Variant(_))
-    ) {
+    if is_compound_value(&Expr::from(equalto.clone())) {
         let result = Moo::new(Expr::from(equalto));
         let position = Moo::new(Expr::from(index));
         let mut cases = Vec::with_capacity(list.len());
