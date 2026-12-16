@@ -1198,9 +1198,15 @@ impl Expression {
                 };
                 // Only the merged prefix gets new labels. The tail can still contain
                 // a parameterised index domain.
-                let count = axes.get(..merged)?.iter().try_fold(1_u64, |size, axis| {
-                    size.checked_mul(axis.resolve().ok()?.length().ok()?)
-                });
+                let prefix = axes.get(..merged)?;
+                let count = if m.is_empty_matrix_literal() {
+                    // A folded comprehension can still carry an open outer axis.
+                    Some(0)
+                } else {
+                    prefix.iter().try_fold(1_u64, |size, axis| {
+                        size.checked_mul(axis.resolve().ok()?.length().ok()?)
+                    })
+                };
                 // A filtered matrix can have a known rank before its length
                 // is known. Keep the same open first axis as a comprehension.
                 let first = match count {
