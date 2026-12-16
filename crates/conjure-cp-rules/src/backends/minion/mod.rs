@@ -2858,6 +2858,24 @@ fn introduce_wininterval_set_from_indomain(expr: &Expr, _: &SymbolTable) -> Appl
     )))
 }
 
+/// A constant matrix lookup can reduce to a represented value after
+/// introducing the auxiliary. Compare the two values via their representations.
+/// For sets, `s =aux t ~~> s = t`.
+#[register_rule("Minion", 4400, [AuxDeclaration / Atomic])]
+fn compound_aux_equality(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::AuxDeclaration(meta, reference, value) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if !matches!(value.as_ref(), Expr::Atomic(..)) || !is_compound_value(value) {
+        return Err(RuleNotApplicable);
+    }
+    Ok(RuleEffect::pure(Expr::Eq(
+        meta.clone(),
+        Moo::new(reference.clone().into()),
+        value.clone(),
+    )))
+}
+
 /// Converts `[....][i]` to `element_one` if:
 ///
 /// 1. the subject is a list literal
