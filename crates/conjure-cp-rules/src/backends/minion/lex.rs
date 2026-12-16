@@ -1,4 +1,5 @@
 use crate::shared::utils::{as_resolved_atom, to_aux_var_in};
+use crate::types::enumerated::nominal_rank;
 use crate::types::matrix::MatrixComponents;
 use crate::types::record::{RecordComponents, RecordPacked, record_expr_entries};
 use crate::types::tuple::{TupleComponents, TuplePacked};
@@ -30,7 +31,7 @@ fn lex_operand_elements(
 struct LexPrefix {
     left: Vec<Expr>,
     right: Vec<Expr>,
-    expanded_fields: bool,
+    expanded: bool,
 }
 
 impl LexPrefix {
@@ -51,6 +52,7 @@ impl LexPrefix {
                     return Ok(order);
                 }
             } else if let Some((x, y)) = common_ranks(&a, &b) {
+                self.expanded |= !matches!((&x, &y), (Expr::Atomic(..), Expr::Atomic(..)));
                 self.left.push(x);
                 self.right.push(y);
             } else {
@@ -58,7 +60,7 @@ impl LexPrefix {
                     (Some(xs), Some(ys)) if xs.len() == ys.len() => {
                         self.left.extend(xs);
                         self.right.extend(ys);
-                        self.expanded_fields = true;
+                        self.expanded = true;
                     }
                     (None, None) => {
                         self.left.push(a);
@@ -72,8 +74,21 @@ impl LexPrefix {
     }
 }
 
+/// Compare members of one nominal type by their declaration indices.
 /// Packed ranks are comparable only within the same field domains.
 fn common_ranks(a: &Expr, b: &Expr) -> Option<(Expr, Expr)> {
+    if let Some(ty @ (ReturnType::EnumeratedType(_) | ReturnType::UnnamedType(_))) =
+        a.try_return_type()
+    {
+        if b.try_return_type().as_ref() != Some(&ty) {
+            return None;
+        }
+        let last = match ty {
+            ReturnType::EnumeratedType(t) => Some(i32::try_from(t.len()).ok()? - 1),
+            _ => None,
+        };
+        return Some((nominal_rank(a, last)?, nominal_rank(b, last)?));
+    }
     let (Expr::Atomic(_, Atom::Reference(a)), Expr::Atomic(_, Atom::Reference(b))) = (a, b) else {
         return None;
     };
@@ -201,6 +216,7 @@ fn represented_matrix_entries(
         .map(Some)
 }
 
+/// `[x] < [Blue] ~~> FlatLexLt([rank(x)], [rank(Blue)])` for an enum x.
 /// `[(a,b)] < [(c,d)] ~~> [a,b] < [c,d]`.
 /// `[[a],[b]] < [[c,d],[e,f]] ~~> FlatLexLeq([a], [c])` since the first left row is shorter.
 #[register_rule("Minion", 2000, [LexLt, LexLeq])]
@@ -219,11 +235,11 @@ fn flatten_lex_lt_leq(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let LexPrefix {
         left,
         right,
-        expanded_fields,
+        expanded,
     } = prefix;
     // Scalar components can go straight to Minion. Projections and nested fields
     // still need their representation rules.
-    if expanded_fields
+    if expanded
         && !left.iter().chain(&right).all(|field| {
             matches!(field, Expr::Atomic(..))
                 && matches!(
