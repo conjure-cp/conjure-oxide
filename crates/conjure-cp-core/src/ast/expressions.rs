@@ -1056,16 +1056,22 @@ impl Expression {
                         // know which of its positions actually exist.
                         let resolved;
                         let labels = if let Some(axes) = &axes {
-                            axes.get(i)?
+                            axes.get(i)
                         } else {
-                            resolved = axis.resolve().ok()?;
-                            &resolved
+                            resolved = axis.resolve().ok();
+                            resolved.as_ref()
                         };
-                        if labels.length().is_ok() {
-                            retained.push(selector.restrict(labels)?.into());
-                        } else {
-                            retained.push(axis);
-                        }
+                        // A given can determine either the axis or the slice limit.
+                        // Keep the rank so that |row| parses as cardinality before
+                        // we know the labels. Only limited integer slices reach here.
+                        let clipped = match labels {
+                            Some(labels) if labels.length().is_err() => axis,
+                            _ => labels
+                                .and_then(|labels| selector.restrict(labels))
+                                .map(DomainPtr::from)
+                                .unwrap_or_else(|| Domain::int_ground(vec![Range::Unbounded])),
+                        };
+                        retained.push(clipped);
                     } else if selector.index().is_none() {
                         retained.push(axis);
                     }
