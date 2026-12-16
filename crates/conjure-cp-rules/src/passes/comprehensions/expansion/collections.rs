@@ -194,6 +194,12 @@ impl Entries {
 
     /// Select the first active occurrence of a key. Index zero is undefined.
     fn image(&self, key: &Expr) -> Option<Expr> {
+        self.select(key, &[])
+    }
+
+    /// Select from the fixed candidate list. A row slice uses the same
+    /// one-based position, including zero for a missing row.
+    fn select(&self, key: &Expr, columns: &[SliceIndex]) -> Option<Expr> {
         let mappings = self.mappings()?;
         let mut indices = Vec::new();
         let mut values = Vec::new();
@@ -220,11 +226,14 @@ impl Entries {
         }
         let index = fold(Op::Sum, indices.into_iter());
         let axis = Domain::int(vec![Range::Bounded(1, i32::try_from(values.len()).ok()?)]);
-        let image = Expr::UnsafeIndex(
-            Metadata::new(),
-            Moo::new(into_matrix_expr![values;axis]),
-            vec![index],
-        );
+        let matrix = Moo::new(into_matrix_expr![values;axis]);
+        let image = if columns.is_empty() {
+            Expr::UnsafeIndex(Metadata::new(), matrix, vec![index])
+        } else {
+            let mut selectors = vec![SliceIndex::At(index)];
+            selectors.extend_from_slice(columns);
+            Expr::UnsafeSlice(Metadata::new(), matrix, selectors)
+        };
         Some(self.protect(image))
     }
 
@@ -609,13 +618,21 @@ fn original_position(entries: &mut Entries, key: &Expr, views: Vec<View>) -> Opt
 /// A filtered list and a sequence number the retained entries from one.
 /// For a decision-dependent guard, select by the count of retained entries so far.
 /// `[v | i : D, g][k] ~~> image(sequence(v | i : D, g), k)`.
-#[register_rule("Minion", 8901, [UnsafeIndex])]
+/// For one candidate row, `[r | i : int(1), g][1,..] ~~> [r][toInt(g),..]`.
+#[register_rule("Minion", 8901, [UnsafeIndex, UnsafeSlice])]
 fn index_filtered_matrix(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
-    let Expr::UnsafeIndex(_, source, indices) = expr else {
-        return Err(RuleNotApplicable);
-    };
-    let [key, remaining @ ..] = indices.as_slice() else {
-        return Err(RuleNotApplicable);
+    let (source, key, remaining, columns) = match expr {
+        Expr::UnsafeIndex(_, source, indices) => {
+            let (key, rest) = indices.split_first().ok_or(RuleNotApplicable)?;
+            (source, key, rest, &[][..])
+        }
+        Expr::UnsafeSlice(_, source, selectors) => {
+            let [SliceIndex::At(key), rest @ ..] = selectors.as_slice() else {
+                return Err(RuleNotApplicable);
+            };
+            (source, key, &[][..], rest)
+        }
+        _ => return Err(RuleNotApplicable),
     };
     let mut views = Vec::new();
     let comp = filtered_matrix(source, &mut views).ok_or(RuleNotApplicable)?;
@@ -627,7 +644,9 @@ fn index_filtered_matrix(expr: &Expr, symbols: &SymbolTable) -> ApplicationResul
             *row = Expr::UnsafeIndex(Metadata::new(), Moo::new(row.clone()), remaining.to_vec());
         }
     }
-    let value = entries.image(&position).ok_or(RuleNotApplicable)?;
+    let value = entries
+        .select(&position, columns)
+        .ok_or(RuleNotApplicable)?;
     Ok(RuleEffect::with_symbols(value, symbols))
 }
 
