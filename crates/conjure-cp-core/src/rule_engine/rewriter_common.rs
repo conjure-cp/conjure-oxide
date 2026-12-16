@@ -407,6 +407,9 @@ pub enum RewriteError {
     NegativeOccurrenceBound(i32),
     #[error(transparent)]
     AliasCycle(#[from] crate::ast::AliasCycle),
+    /// The Minion adaptor optimises a single variable.
+    #[error("Minion requires a scalar objective. Select a matrix entry or aggregate the entries.")]
+    MatrixObjective,
     #[error("Could not infer a domain for the optimisation objective: {0}")]
     ObjectiveDomainUnavailable(String),
     #[error("{0}")]
