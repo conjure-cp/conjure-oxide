@@ -6,6 +6,7 @@ use conjure_cp::{
         Atom, DecisionVariable, DeclarationKind, DeclarationPtr, Expression, GroundDomain, Literal,
         Metadata, Model, Moo, Name, Range, Reference, SymbolTable,
         ac_operators::ACOperatorKind,
+        categories::{Category, CategoryOf},
         comprehension::{Comprehension, ComprehensionQualifier},
         eval::materialise_constant,
         eval_constant, run_partial_evaluator,
@@ -60,7 +61,15 @@ pub(super) fn generator_model(comprehension: &Comprehension) -> Model {
         let Expression::Comprehension(_, detached) = detach_comprehension_scopes(expr) else {
             unreachable!()
         };
-        return detached.to_generator_model();
+        let mut model = detached.to_generator_model();
+        // Symbolic guards and the result use the original lettings after
+        // enumeration. Rewriting a local row here could select a representation
+        // for an outer matrix and leave its components in this temporary model.
+        model.symbols_mut().retain_local(|_, decl| {
+            decl.as_value_letting()
+                .is_none_or(|value| value.category_of() != Category::Decision)
+        });
+        return model;
     }
     let mut model = comprehension.to_generator_model();
     let detached = model.symbols_ptr_unchecked_mut().detach();
