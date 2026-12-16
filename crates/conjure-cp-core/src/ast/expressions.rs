@@ -1180,9 +1180,15 @@ impl Expression {
                 // a parameterised index domain.
                 let count = axes.get(..merged)?.iter().try_fold(1_u64, |size, axis| {
                     size.checked_mul(axis.resolve().ok()?.length().ok()?)
-                })?;
-                let end = i32::try_from(count).ok()?;
-                let mut indices = vec![Domain::int(vec![Range::Bounded(1, end)])];
+                });
+                // A filtered matrix can have a known rank before its length
+                // is known. Keep the same open first axis as a comprehension.
+                let first = match count {
+                    Some(n) => Range::Bounded(1, i32::try_from(n).ok()?),
+                    None if merged < axes.len() => Range::UnboundedR(1),
+                    None => return None,
+                };
+                let mut indices = vec![Domain::int(vec![first])];
                 indices.extend_from_slice(&axes[merged..]);
                 Some(Domain::matrix(element, indices))
             }
