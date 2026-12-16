@@ -1173,16 +1173,18 @@ fn parse_index_or_slice(
         return Ok(None);
     }
 
-    // Save current context and temporarily set to Unknown for the collection
+    // An aggregate constrains the projected elements. Its input can still
+    // have whole rows before the selectors remove the other axes.
     let saved_context = ctx.typechecking_context;
     let saved_inner_context = ctx.inner_typechecking_context;
     ctx.typechecking_context = TypecheckingContext::Unknown;
-    let mut collection: Expression;
-    match parse_atom(ctx, &field!(node, "collection"))? {
-        Some(expr) => collection = expr,
-        None => return Ok(None),
-    }
+    ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+    let collection = parse_atom(ctx, &field!(node, "collection"));
     ctx.typechecking_context = saved_context;
+    ctx.inner_typechecking_context = saved_inner_context;
+    let Some(mut collection) = collection? else {
+        return Ok(None);
+    };
 
     let indices_field = field!(node, "indices");
     let mut idx_nodes = named_children(&indices_field).collect::<VecDeque<_>>();
