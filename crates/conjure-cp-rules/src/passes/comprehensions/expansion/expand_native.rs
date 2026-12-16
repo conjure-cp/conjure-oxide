@@ -189,6 +189,13 @@ fn expand_nested_comprehensions(
             }
             return Ok(expr);
         }
+        // A nested matrix with no aggregate identity must keep its guards
+        // until its consumer can count or select the surviving entries.
+        if comprehension.skip_operator.is_none()
+            && super::comprehension_has_non_quantified_guards(comprehension)
+        {
+            return Ok(expr);
+        }
         let results = expand_native(comprehension.as_ref().clone(), parent_symbols)?;
         let expanded = super::guard_extremum_presence(
             comprehension,
