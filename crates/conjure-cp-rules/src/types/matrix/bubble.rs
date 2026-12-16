@@ -189,6 +189,17 @@ pub(super) fn generator_guard(source: &Expression) -> Result<Option<Expression>,
     Ok(conjoin_guards(checks))
 }
 
+/// A value for a lookup under a false guard. Avoid enumerating compound domains.
+pub(super) fn scalar_padding(element: &GroundDomain) -> Option<Expression> {
+    match element {
+        GroundDomain::Bool
+        | GroundDomain::Int(..)
+        | GroundDomain::EnumeratedType(..)
+        | GroundDomain::UnnamedType(..) => element.values().ok()?.next().map(Expression::from),
+        _ => None,
+    }
+}
+
 /// Guard matrix access and use a value from the element domain for a known miss.
 /// For example, `[1,2][0] ~~> {1 @ false}`. An enclosing lookup can then constrain
 /// the key without emitting a solver constraint on an invalid index.
@@ -227,22 +238,14 @@ fn index_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
         return Ok(RuleEffect::pure(index()));
     };
 
-    // Some compound domains enumerate eagerly. Only take padding from scalar domains.
     let value = if indices.len() == index_domains.len()
         && matches!(
             condition,
             Expression::Atomic(_, Atom::Literal(Literal::Bool(false)))
         )
-        && matches!(
-            element.as_ref(),
-            GroundDomain::Bool
-                | GroundDomain::Int(..)
-                | GroundDomain::EnumeratedType(..)
-                | GroundDomain::UnnamedType(..)
-        )
-        && let Some(value) = element.values().ok().and_then(|mut values| values.next())
+        && let Some(value) = scalar_padding(element)
     {
-        Expression::from(value)
+        value
     } else {
         index()
     };

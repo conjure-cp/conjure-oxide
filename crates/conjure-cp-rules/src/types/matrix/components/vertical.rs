@@ -342,6 +342,7 @@ pub(crate) fn try_index_matrix_components(
     index_matrix_components_impl(expr, symbols)
 }
 
+/// Resolve constant coordinates, then index the remaining components in label order.
 fn index_matrix_components_impl(expr: &Expression, symbols: &SymbolTable) -> ApplicationResult {
     guard!(
         // this is a safe indexing expression
@@ -376,6 +377,18 @@ fn index_matrix_components_impl(expr: &Expression, symbols: &SymbolTable) -> App
 
     // Flat slice of remaining elements to index
     let mut lhs_elems: Vec<Expression> = components.view_as_exprs(&view);
+
+    // An empty axis has no position to remap. The enclosing slice still
+    // carries the false guard for the missing coordinate.
+    if lhs_elems.is_empty() {
+        let element = expr
+            .domain_of()
+            .and_then(|d| d.resolve().ok())
+            .ok_or(RuleNotApplicable)?;
+        return super::super::bubble::scalar_padding(&element)
+            .map(Reduction::pure)
+            .ok_or(RuleNotApplicable);
+    }
 
     // We've resolved all indices so the result is a scalar
     if remaining_dims.is_empty() {
