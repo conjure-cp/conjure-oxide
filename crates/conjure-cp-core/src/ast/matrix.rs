@@ -708,9 +708,10 @@ fn bound_index_domains_of_value(expr: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
     };
 
     // A literal may contain a row expression with no literal children.
-    // Use its declared labels instead of stopping at the first such row.
+    // A generator over a column may be visited before a named row expands.
+    // Use the same proof of its width as the rectangularity check.
     if expr.is_matrix_literal()
-        && let Some(axes) = known_row_axes(expr)
+        && let Some(axes) = known_row_axes(expr).or_else(|| generated_shape(expr, false))
         && axes.len() == index_domains.len()
     {
         return Some(axes);
