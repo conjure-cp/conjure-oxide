@@ -477,18 +477,10 @@ pub fn materialise_constant(expr: &Expr, constant: Lit) -> Expr {
             }
             Expr::DomainAnnotation(_, _, domain) => Some(domain.clone()),
             Expr::Comprehension(_, comprehension) => comprehension.domain_of(),
-            // Folding a list of empty rows also folds away the annotations
-            // on the rows. Keep the axes which the resulting literal cannot show.
+            // Folding a list of empty rows removes the annotations on
+            // individual rows. Keep both their labels and their cell type.
             Expr::AbstractLiteral(_, AbstractLiteral::Matrix(..)) => {
-                let axes = matrix::bound_index_domains_of_expr(expr);
-                axes.and_then(|axes| {
-                    let Expr::Atomic(_, Atom::Literal(Lit::AbstractLiteral(value))) = &folded
-                    else {
-                        return None;
-                    };
-                    if matrix::literal_index_domains(value)?.len() >= axes.len() {
-                        return None;
-                    }
+                matrix::bound_index_domains_of_expr(expr).and_then(|axes| {
                     let (cell, _) = expr.domain_of()?.as_matrix()?;
                     Some(super::Domain::matrix(
                         cell,

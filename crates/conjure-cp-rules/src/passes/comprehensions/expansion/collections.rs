@@ -454,6 +454,15 @@ fn expanded_matrix(
     symbols: &mut SymbolTable,
 ) -> Option<Entries> {
     let mut entries = Entries::new(Kind::Sequence, expand_guarded_entries(comp, symbols)?);
+    // Expansion pairs each value with its guard. Folding that tuple can
+    // remove the only remaining evidence of the cell type on an empty row.
+    for [_, value] in &mut entries.items {
+        if value.is_empty_matrix_literal()
+            && let Some(domain) = comp.return_expression.domain_of()
+        {
+            *value = Expr::DomainAnnotation(Metadata::new(), Moo::new(value.clone()), domain);
+        }
+    }
     // A comprehension can have no rows, or lose its last row when
     // flattening. Keep the remaining axes for subsequent column checks.
     let mut axes = if views.iter().any(|v| !matches!(v, View::Slice(_)))

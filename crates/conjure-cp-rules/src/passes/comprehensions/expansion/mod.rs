@@ -450,7 +450,8 @@ fn expanded_collection(
     comp: &Comprehension,
     results: Vec<Expr>,
 ) -> Result<Expr, conjure_cp::solver::SolverError> {
-    comp.kind
+    let expanded = comp
+        .kind
         .collect_expressions(results)
         .map(Expr::from)
         .ok_or_else(|| {
@@ -458,7 +459,19 @@ fn expanded_collection(
                 "Invalid element in {:?} comprehension",
                 comp.kind
             ))
-        })
+        })?;
+    // A nested row can be empty too. Its type decides whether a missing
+    // lookup evaluates to false or makes the enclosing expression undefined.
+    if expanded.is_empty_matrix_literal()
+        && let Some(domain) = comp.domain_of()
+    {
+        return Ok(Expr::DomainAnnotation(
+            Metadata::new(),
+            Moo::new(expanded),
+            domain,
+        ));
+    }
+    Ok(expanded)
 }
 
 /// Materialise the part sets before an enclosing projection can discard their
@@ -504,7 +517,6 @@ fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applicatio
     }
 
     let mut symbols = symbols.clone();
-    let comprehension_domain = comprehension.domain_of();
     let skip_operator = comprehension.skip_operator;
     let results = expand_native(comprehension.clone(), &mut symbols).or(Err(RuleNotApplicable))?;
     let results = match skip_operator {
@@ -512,12 +524,6 @@ fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applicatio
         None => results,
     };
     let expanded = expanded_collection(comprehension, results).map_err(|_| RuleNotApplicable)?;
-    let expanded = match comprehension_domain {
-        Some(domain) if expanded.list_len() == Some(0) => {
-            Expr::DomainAnnotation(Metadata::new(), Moo::new(expanded), domain)
-        }
-        _ => expanded,
-    };
     let expanded = guard_extremum_presence(comprehension, expanded);
     Ok(RuleEffect::with_symbols(expanded, symbols))
 }
