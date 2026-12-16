@@ -155,6 +155,25 @@ fn validate_nested_rows(comp: &super::comprehension::Comprehension) -> anyhow::R
     check(comp.qualifiers.len(), &comp.return_expression)
 }
 
+/// Recover the column labels of a comprehension that produced no rows.
+/// Its body can still determine the width independently of the outer binding.
+pub fn empty_comprehension_domain(comp: &super::comprehension::Comprehension) -> Option<DomainPtr> {
+    let domain = comp.domain_of()?;
+    let (cell, mut axes) = domain.as_matrix()?;
+    if axes.len() > 1
+        && axes[1..]
+            .iter()
+            .any(|axis| axis.resolve().is_ok_and(|axis| axis.length().is_err()))
+        && let Some(inner) = generated_shape(&comp.return_expression, false)
+        && inner.len() == axes.len() - 1
+    {
+        axes.truncate(1);
+        axes.extend(inner.into_iter().map(DomainPtr::from));
+    }
+    *axes.first_mut()? = super::Domain::int_ground(vec![]);
+    Some(super::Domain::matrix(cell, axes))
+}
+
 /// Count retained entries without evaluating their values. Compare the whole
 /// shape of each row, including axes after the first one.
 fn generated_shape(matrix: &Expr, outer: bool) -> Option<Vec<Moo<GroundDomain>>> {

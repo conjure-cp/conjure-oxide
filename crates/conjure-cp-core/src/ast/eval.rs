@@ -462,6 +462,15 @@ fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
         return None;
     }
 
+    // Let the source comprehension supply its hidden axes before
+    // replacing a slice of it by an empty literal.
+    if matches!(expr, Expr::UnsafeSlice(..) | Expr::SafeSlice(..))
+        && constant.has_empty_matrix_axis()
+        && matrix::bound_index_domains_of_expr(expr).is_none()
+    {
+        return None;
+    }
+
     Some(materialise_constant(expr, constant))
 }
 
@@ -476,6 +485,9 @@ pub fn materialise_constant(expr: &Expr, constant: Lit) -> Expr {
                 return Expr::TypeAnnotation(Metadata::new(), Moo::new(folded), domain.clone());
             }
             Expr::DomainAnnotation(_, _, domain) => Some(domain.clone()),
+            Expr::Comprehension(_, comprehension) if folded.is_empty_matrix_literal() => {
+                matrix::empty_comprehension_domain(comprehension)
+            }
             Expr::Comprehension(_, comprehension) => comprehension.domain_of(),
             // Folding a list of empty rows removes the annotations on
             // individual rows. Keep both their labels and their cell type.

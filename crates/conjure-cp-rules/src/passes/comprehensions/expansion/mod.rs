@@ -463,7 +463,7 @@ fn expanded_collection(
     // A nested row can be empty too. Its type decides whether a missing
     // lookup evaluates to false or makes the enclosing expression undefined.
     if expanded.is_empty_matrix_literal()
-        && let Some(domain) = comp.domain_of()
+        && let Some(domain) = conjure_cp::ast::matrix::empty_comprehension_domain(comp)
     {
         return Ok(Expr::DomainAnnotation(
             Metadata::new(),
