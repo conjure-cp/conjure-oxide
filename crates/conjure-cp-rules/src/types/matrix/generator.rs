@@ -1,8 +1,11 @@
 use conjure_cp::ast::{
-    AbstractLiteral, Atom, DeclarationPtr, Domain, DomainPtr, Expression as Expr, Metadata, Moo,
-    Range, Reference, SymbolTable,
+    AbstractLiteral, Atom, DeclarationKind, DeclarationPtr, Domain, DomainPtr, Expression as Expr,
+    Metadata, Moo, Range, Reference, SymbolTable,
     ac_operators::ACOperatorKind,
-    comprehension::{Comprehension, ComprehensionKind, ComprehensionQualifier},
+    comprehension::{
+        Comprehension, ComprehensionKind, ComprehensionQualifier,
+        scope::detach_comprehension_scopes,
+    },
 };
 use conjure_cp::into_matrix_expr;
 use conjure_cp::rule_engine::{
@@ -25,13 +28,30 @@ fn lower_matrix_expression_generator(expr: &Expr, symbols: &SymbolTable) -> Appl
     let Expr::Comprehension(metadata, comprehension) = expr else {
         return Err(RuleNotApplicable);
     };
-    if has_embedded_domain(&comprehension.return_expression)
-        || comprehension.qualifiers.iter().any(|qualifier| {
-            matches!(qualifier, ComprehensionQualifier::Condition(condition) if has_embedded_domain(condition))
-        })
+    if !comprehension
+        .qualifiers
+        .iter()
+        .any(|q| matches!(q, ComprehensionQualifier::ExpressionGenerator { .. }))
     {
         return Err(RuleNotApplicable);
     }
+    // Substitution cannot reach nested generator domains or their local
+    // declarations. In that case keep the element as a local letting.
+    // `[[x+j | j:D] | x <- m] ~~> [[x+j | j:D] | k:I, letting x be m[k]]`.
+    let nested = has_embedded_domain(&comprehension.return_expression)
+        || comprehension.qualifiers.iter().any(|qualifier| {
+            matches!(qualifier, ComprehensionQualifier::Condition(condition) if has_embedded_domain(condition))
+        });
+    let detached;
+    let comprehension = if nested {
+        detached = detach_comprehension_scopes(expr.clone());
+        let Expr::Comprehension(_, inner) = &detached else {
+            return Err(RuleNotApplicable);
+        };
+        inner
+    } else {
+        comprehension
+    };
     let (index, old_ptr, (source, index_domain, mut filter)) = comprehension
         .matching_generators(|source| indexed_source(source, symbols))
         .next_back()
@@ -68,28 +88,41 @@ fn lower_matrix_expression_generator(expr: &Expr, symbols: &SymbolTable) -> Appl
             Moo::new(Expr::Comprehension(Metadata::new(), Moo::new(prefix))),
         )
     });
-    let index_ptr = DeclarationPtr::new_quantified(old_ptr.name().clone(), index_domain);
+    let name = if nested {
+        comprehension.symbols.write().gen_sym()
+    } else {
+        old_ptr.name().clone()
+    };
+    let index_ptr = DeclarationPtr::new_quantified(name, index_domain);
     let value = Expr::SafeIndex(
         Metadata::new(),
         Moo::new(source),
         vec![Expr::from(Reference::new(index_ptr.clone()))],
     );
-    let replace_reference = |expression: Expr| {
-        expression.transform(&|candidate| match candidate {
-            Expr::Atomic(_, Atom::Reference(reference)) if reference.ptr() == &old_ptr => {
-                value.clone()
-            }
-            other => other,
-        })
-    };
     let mut comprehension = comprehension.as_ref().clone();
-    comprehension.symbols = comprehension.symbols.detach();
-    comprehension.return_expression = replace_reference(comprehension.return_expression);
-    comprehension.qualifiers = comprehension
-        .qualifiers
-        .into_iter()
-        .map(|qualifier| qualifier.transform_bi(&replace_reference))
-        .collect();
+    if nested {
+        let mut ptr = old_ptr;
+        let _ = ptr.replace_kind(DeclarationKind::ValueLetting(value, None));
+        comprehension
+            .qualifiers
+            .insert(index + 1, ComprehensionQualifier::Letting { ptr });
+    } else {
+        let replace_reference = |expression: Expr| {
+            expression.transform(&|candidate| match candidate {
+                Expr::Atomic(_, Atom::Reference(reference)) if reference.ptr() == &old_ptr => {
+                    value.clone()
+                }
+                other => other,
+            })
+        };
+        comprehension.symbols = comprehension.symbols.detach();
+        comprehension.return_expression = replace_reference(comprehension.return_expression);
+        comprehension.qualifiers = comprehension
+            .qualifiers
+            .into_iter()
+            .map(|qualifier| qualifier.transform_bi(&replace_reference))
+            .collect();
+    }
     comprehension.qualifiers[index] = ComprehensionQualifier::Generator {
         ptr: index_ptr.clone(),
     };
@@ -178,7 +211,7 @@ fn indexed_source(
     Some((source.clone(), index.clone().into(), None))
 }
 
-/// Domain bounds need substitution beyond the expression traversal used here.
+/// These nodes hold declarations outside ordinary expression traversal.
 fn has_embedded_domain(expression: &Expr) -> bool {
     expression.any_expression(|candidate| match candidate {
         Expr::Comprehension(..)
