@@ -3277,11 +3277,11 @@ fn flatten_matrix_products(
 // nodes or as `Atomic` literals wrapping a matrix.
 #[register_rule("Minion", 1000, [* / AbstractLiteral, * / Atomic])] // lower than matrix_to_list
 fn flatten_matrix_literal(expr: &Expr, symtab: &SymbolTable) -> ApplicationResult {
-    // do not flatten matrix literals inside sum, or, and, product as these expressions either do
-    // their own flattening, or do not need flat expressions.
+    // Aggregates do their own flattening. A comprehension must first
+    // bind its generators, including those used through local lettings.
     if matches!(
         expr,
-        Expr::And(_, _) | Expr::Or(_, _) | Expr::Sum(_, _) | Expr::Product(_, _)
+        Expr::And(..) | Expr::Or(..) | Expr::Sum(..) | Expr::Product(..) | Expr::Comprehension(..)
     ) {
         return Err(RuleNotApplicable);
     }
