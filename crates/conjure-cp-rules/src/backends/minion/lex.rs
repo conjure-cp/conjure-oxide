@@ -3,7 +3,8 @@ use crate::types::matrix::MatrixComponents;
 use crate::types::record::{RecordComponents, RecordPacked, record_expr_entries};
 use crate::types::tuple::{TupleComponents, TuplePacked};
 use conjure_cp::ast::{
-    Atom, Expression as Expr, GroundDomain, Metadata, Moo, Name, ReprLookup, SymbolTable, matrix,
+    Atom, Expression as Expr, GroundDomain, Metadata, Moo, Name, ReprLookup, ReturnType,
+    SymbolTable, matrix,
 };
 use conjure_cp::into_matrix_expr;
 use conjure_cp::representation::ReprRule;
@@ -220,7 +221,17 @@ fn flatten_lex_lt_leq(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
         right,
         expanded_fields,
     } = prefix;
-    if expanded_fields {
+    // Scalar components can go straight to Minion. Projections and nested fields
+    // still need their representation rules.
+    if expanded_fields
+        && !left.iter().chain(&right).all(|field| {
+            matches!(field, Expr::Atomic(..))
+                && matches!(
+                    field.try_return_type(),
+                    Some(ReturnType::Int | ReturnType::Bool)
+                )
+        })
+    {
         let op = if allow_tie { Expr::LexLeq } else { Expr::LexLt };
         return Ok(RuleEffect::pure(op(
             Metadata::new(),
