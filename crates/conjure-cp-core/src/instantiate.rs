@@ -111,7 +111,16 @@ pub fn instantiate_model_with(
             // constant. Keep the tighter domain inferred from its value when possible so bounds
             // derived from instantiated parameters (for example optimisation auxiliaries) stay
             // finite.
-            let instantiated_domain = expr.domain_of().unwrap_or_else(|| domain.clone());
+            // An empty axis has no entries from which to infer the remaining
+            // labels or the element type. Keep them from the given instead.
+            let instantiated_domain = match ground_domain.as_ref() {
+                GroundDomain::Matrix(_, axes, _)
+                    if axes.iter().any(|axis| axis.length() == Ok(0)) =>
+                {
+                    domain.clone()
+                }
+                _ => expr.domain_of().unwrap_or_else(|| domain.clone()),
+            };
             let new_decl = Declaration::new(
                 name.clone(),
                 DeclarationKind::ValueLetting(expr, Some(instantiated_domain)),
