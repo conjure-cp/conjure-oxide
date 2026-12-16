@@ -978,6 +978,21 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         }
         Expr::UnsafeSlice(_, subject, indices) => {
             let source = eval_constant(subject)?;
+            // No row visits the fixed column in [][..,j]. Check the
+            // labels in the original domain before folding the empty slice.
+            if let Lit::AbstractLiteral(AbstractLiteral::Matrix(entries, _)) = &source
+                && has_empty_axis(entries)
+                && indices.iter().any(|selector| selector.index().is_some())
+            {
+                let axes = matrix::bound_index_domains_of_expr(subject)?;
+                for (i, selector) in indices.iter().enumerate() {
+                    if let Some(index) = selector.index()
+                        && !axes.get(i)?.contains(&eval_constant(index)?).ok()?
+                    {
+                        return None;
+                    }
+                }
+            }
             let selectors = indices.iter().map(|idx| idx.index().cloned()).collect_vec();
             let selected = matrix::slice_literal(&source, &selectors)?;
             if !indices.iter().any(super::SliceIndex::is_limited) {
