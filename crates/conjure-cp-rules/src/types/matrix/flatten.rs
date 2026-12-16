@@ -1,6 +1,6 @@
 use conjure_cp::ast::{
-    AbstractLiteral, Atom, Expression as Expr, Literal, ReturnType, SymbolTable, Typeable,
-    eval_constant, matrix,
+    AbstractLiteral, Atom, Expression as Expr, Literal, Metadata, Moo, ReturnType, SymbolTable,
+    Typeable, eval_constant, matrix,
 };
 use conjure_cp::into_matrix_expr;
 use conjure_cp::rule_engine::{
@@ -51,11 +51,17 @@ pub(super) fn rebuild_flattened(expr: &Expr, leaves: Vec<Expr>) -> ApplicationRe
     if shape.size != leaves.len() {
         return Err(RuleNotApplicable);
     }
-    Ok(RuleEffect::pure(matrix::unflatten_matrix(
-        &leaves,
-        &axes,
-        &shape.strides,
-    )))
+    let result = matrix::unflatten_matrix(&leaves, &axes, &shape.strides);
+    // Empty rows cannot witness the labels on subsequent axes.
+    // A later slice still has to check those coordinates.
+    if leaves.is_empty() && axes.len() > 1 {
+        return Ok(RuleEffect::pure(Expr::DomainAnnotation(
+            Metadata::new(),
+            Moo::new(result),
+            domain,
+        )));
+    }
+    Ok(RuleEffect::pure(result))
 }
 
 /// Expose the literal inside a type or representation annotation.
