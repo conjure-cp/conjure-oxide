@@ -1916,6 +1916,9 @@ impl GroundDomain {
     /// Return the domain of a value bound by a collection generator.
     pub fn element_domain(&self) -> Option<Moo<GroundDomain>> {
         match self {
+            GroundDomain::Matrix(inner, indices, _) if indices.len() > 1 => Some(Moo::new(
+                GroundDomain::Matrix(inner.clone(), indices[1..].to_vec(), None),
+            )),
             GroundDomain::Matrix(inner, _, _) => Some(inner.clone()),
             GroundDomain::Set(_, inner) => Some(inner.clone()),
             GroundDomain::MSet(_, inner) => Some(inner.clone()),

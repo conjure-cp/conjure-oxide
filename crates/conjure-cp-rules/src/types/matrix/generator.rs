@@ -20,7 +20,8 @@ struct Filter {
     symbols: SymbolTable,
 }
 
-/// Iterate a one-dimensional matrix by its indices, preserving its actual elements.
+/// Iterate over the first axis of a matrix, keeping the labels on each row.
+/// `[sum(row) | row <- m] ~~> [sum(m[i,..]) | i : indexDomain(m,1)]` for a two-dimensional m.
 /// `[f(x,y) | x : D, y <- m] ~~> [f(x,m[i]) | x : D, i : indexDomain(m)]`.
 /// `[f(y) | y <- [v[i] | i : D, g[i]]] ~~> [f(v[i]) | i : D, g[i]]`.
 #[register_rule("Base", 8600, [Comprehension])]
@@ -94,11 +95,14 @@ fn lower_matrix_expression_generator(expr: &Expr, symbols: &SymbolTable) -> Appl
         old_ptr.name().clone()
     };
     let index_ptr = DeclarationPtr::new_quantified(name, index_domain);
-    let value = Expr::SafeIndex(
-        Metadata::new(),
-        Moo::new(source),
-        vec![Expr::from(Reference::new(index_ptr.clone()))],
-    );
+    let position = Expr::from(Reference::new(index_ptr.clone()));
+    let value = if let Some((_, axes)) = old_ptr.domain().and_then(|d| d.as_matrix()) {
+        let mut selectors = vec![Some(position)];
+        selectors.resize(axes.len() + 1, None);
+        Expr::SafeSlice(Metadata::new(), Moo::new(source), selectors)
+    } else {
+        Expr::SafeIndex(Metadata::new(), Moo::new(source), vec![position])
+    };
     let mut comprehension = comprehension.as_ref().clone();
     if nested {
         let mut ptr = old_ptr;
@@ -180,7 +184,7 @@ pub(crate) fn lower_nested_generators(
     Some(comp)
 }
 
-/// Recover the finite index domain of a one-dimensional generator.
+/// Recover the finite outer index domain of a matrix generator.
 fn indexed_source(
     source: &Expr,
     symbols: &SymbolTable,
@@ -204,9 +208,7 @@ fn indexed_source(
         ));
     }
     let indices = conjure_cp::ast::matrix::bound_index_domains_of_expr(source)?;
-    let [index] = indices.as_slice() else {
-        return None;
-    };
+    let index = indices.first()?;
     index.length().ok()?;
     Some((source.clone(), index.clone().into(), None))
 }
