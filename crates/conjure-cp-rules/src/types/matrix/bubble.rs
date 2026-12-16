@@ -307,19 +307,7 @@ fn slice_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     }
     let new_expr = if empty_axis || indices.iter().any(SliceIndex::is_limited) {
-        let expanded = Moo::new(
-            super::slice::expand_slice(subject, &selectors, &axes).ok_or(RuleNotApplicable)?,
-        );
-        // A subsequent lookup still needs the labels after an empty axis.
-        if empty_axis {
-            Moo::new(Expression::DomainAnnotation(
-                Metadata::new(),
-                expanded,
-                expr.domain_of().ok_or(RuleNotApplicable)?,
-            ))
-        } else {
-            expanded
-        }
+        Moo::new(super::slice::expand_slice(subject, &selectors, &axes).ok_or(RuleNotApplicable)?)
     } else {
         Moo::new(Expression::SafeSlice(
             Metadata::new(),

@@ -4,7 +4,7 @@
 //! interpret slices such as `a[..,1]` and nested lookups such as `m[m[2]]`.
 
 use conjure_cp::ast::{
-    AbstractLiteral, DomainPtr, Expression as Expr, GroundDomain, Literal, Metadata, Moo,
+    AbstractLiteral, Domain, DomainPtr, Expression as Expr, GroundDomain, Literal, Metadata, Moo,
     SymbolTable, eval_constant,
 };
 use conjure_cp::rule_engine::{
@@ -25,8 +25,12 @@ pub(crate) fn expand_slice(
         dimensions: &[Option<Expr>],
         axes: &[Moo<GroundDomain>],
         indices: &mut Vec<Expr>,
+        padding: Option<&Expr>,
     ) -> Option<Expr> {
         let Some((dimension, rest)) = dimensions.split_first() else {
+            if let Some(value) = padding {
+                return Some(value.clone());
+            }
             return Some(Expr::SafeIndex(
                 Metadata::new(),
                 subject.clone(),
@@ -36,24 +40,57 @@ pub(crate) fn expand_slice(
         let (axis, tail) = axes.split_first()?;
         if let Some(index) = dimension {
             indices.push(index.clone());
-            let result = build(subject, rest, tail, indices);
+            let result = build(subject, rest, tail, indices, padding);
             indices.pop();
             return result;
         }
         let mut entries = Vec::new();
         for label in axis.values().ok()? {
             indices.push(label.into());
-            entries.push(build(subject, rest, tail, indices)?);
+            entries.push(build(subject, rest, tail, indices, padding)?);
             indices.pop();
         }
         Some(Expr::from(AbstractLiteral::Matrix(entries, axis.into())))
     }
-    build(
+    let mut missing = false;
+    let mut empty = false;
+    for (index, axis) in dimensions.iter().zip(axes) {
+        if axis.length() == Ok(0) {
+            missing |= index.is_some();
+            empty |= index.is_none();
+        }
+    }
+    let cell = || subject.domain_of()?.as_matrix().map(|(cell, _)| cell);
+    // A fixed coordinate on an empty axis is guarded by false. There
+    // is no element to select even if the coordinate is a decision.
+    let padding = if missing && !empty {
+        cell().and_then(|domain| super::bubble::scalar_padding(domain.resolve().ok()?.as_ref()))
+    } else {
+        None
+    };
+    let result = build(
         subject,
         dimensions,
         axes,
         &mut Vec::with_capacity(dimensions.len()),
-    )
+        padding.as_ref(),
+    )?;
+    // Without cells a literal cannot tell a missing Boolean from a
+    // missing integer, or recover labels beyond the first empty axis.
+    if empty {
+        let retained = dimensions
+            .iter()
+            .zip(axes)
+            .filter(|(index, _)| index.is_none())
+            .map(|(_, axis)| DomainPtr::from(axis.clone()))
+            .collect();
+        return Some(Expr::DomainAnnotation(
+            Metadata::new(),
+            Moo::new(result),
+            Domain::matrix(cell()?, retained),
+        ));
+    }
+    Some(result)
 }
 
 /// Resolve a slice of a matrix literal into the sub-matrix it names.

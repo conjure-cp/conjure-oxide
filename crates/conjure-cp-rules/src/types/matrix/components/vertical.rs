@@ -502,13 +502,9 @@ fn slice_matrix_components(expr: &Expression, _: &SymbolTable) -> ApplicationRes
             .zip(idx_doms)
             .any(|(selector, axis)| selector.is_none() && axis.length() == Ok(0))
     {
-        let row = super::super::slice::expand_slice(subject, dim_slices, idx_doms)
-            .ok_or(RuleNotApplicable)?;
-        return Ok(Reduction::pure(Expression::DomainAnnotation(
-            Metadata::new(),
-            Moo::new(row),
-            expr.domain_of().ok_or(RuleNotApplicable)?,
-        )));
+        return super::super::slice::expand_slice(subject, dim_slices, idx_doms)
+            .map(Reduction::pure)
+            .ok_or(RuleNotApplicable);
     }
 
     let mut slices = Vec::new();
