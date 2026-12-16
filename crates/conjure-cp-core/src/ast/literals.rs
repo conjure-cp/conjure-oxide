@@ -114,6 +114,14 @@ impl Ord for EssenceValue<'_> {
 }
 
 impl Literal {
+    /// A rectangular matrix has no cells if any axis along the first row is empty.
+    pub fn has_empty_matrix_axis(&self) -> bool {
+        let Literal::AbstractLiteral(AbstractLiteral::Matrix(entries, _)) = self else {
+            return false;
+        };
+        entries.first().is_none_or(Literal::has_empty_matrix_axis)
+    }
+
     /// Recover directed cycles from a bijection in domain order, omitting fixed points.
     pub fn permutation_from_mapping<'a>(
         domain: &[Literal],
@@ -581,6 +589,34 @@ fn union_item_domains(item_domains: Vec<DomainPtr>) -> Option<DomainPtr> {
     domains.try_fold(first, |lhs, rhs| lhs.union(&rhs)).ok()
 }
 
+/// Identical cell domains already describe the whole matrix. A union
+/// can discard attributes such as the size bound of a multiset.
+fn matrix_cell_domain(lhs: DomainPtr, rhs: &DomainPtr) -> Option<DomainPtr> {
+    if &lhs == rhs {
+        Some(lhs)
+    } else {
+        lhs.union(rhs).ok()
+    }
+}
+
+/// A projection retains only the field domain. Preserve the labels of
+/// a literal matrix while its entries are still available.
+fn member_domain(expr: &Expression) -> Option<DomainPtr> {
+    let domain = expr.domain_of()?;
+    if let Some((cell, axes)) = domain.as_matrix()
+        && axes.iter().any(|axis| !axis.has_finite_bounds())
+        && let Some(labels) = expr
+            .with_resolved(super::matrix::bound_index_domains_of_expr)
+            .flatten()
+    {
+        return Some(Domain::matrix(
+            cell,
+            labels.into_iter().map(Into::into).collect(),
+        ));
+    }
+    Some(domain)
+}
+
 impl AbstractLiteral<Expression> {
     /// Infer the domain of a literal from its members.
     pub fn domain_of(&self) -> Option<DomainPtr> {
@@ -705,23 +741,25 @@ impl AbstractLiteral<Expression> {
                     .iter()
                     .map(Expression::domain_of)
                     .collect::<Option<Vec<_>>>()?;
-                let item_domain = union_item_domains(item_domains)?;
-
-                // Combine the dimensions of literal rows, including constant-folded rows.
-                // A lookup over matrix-valued expressions selects a whole matrix element.
+                // Rows may be slices, projections or aliases. Combine the
+                // cell domains here and check the labels at instantiation.
                 let mut indices = vec![index.clone()];
-                if items.iter().all(Expression::is_matrix_literal) {
-                    let (element, row_indices) = item_domain.as_matrix()?;
-                    indices.extend(row_indices);
-                    Some(Domain::matrix(element, indices))
+                let element = if let Some((cell, axes)) = item_domains.first()?.as_matrix() {
+                    indices.extend(axes);
+                    item_domains[1..].iter().try_fold(cell, |domain, row| {
+                        let (other, _) = row.as_matrix()?;
+                        matrix_cell_domain(domain, &other)
+                    })?
                 } else {
-                    Some(Domain::matrix(item_domain, indices))
-                }
+                    let (first, rest) = item_domains.split_first()?;
+                    rest.iter().try_fold(first.clone(), matrix_cell_domain)?
+                };
+                Some(Domain::matrix(element, indices))
             }
             AbstractLiteral::Tuple(items) => Some(Domain::tuple(
                 items
                     .iter()
-                    .map(Expression::domain_of)
+                    .map(member_domain)
                     .collect::<Option<Vec<_>>>()?,
             )),
             AbstractLiteral::Record(items) => Some(Domain::record(
@@ -730,18 +768,18 @@ impl AbstractLiteral<Expression> {
                     .map(|field| {
                         Some(super::Field {
                             name: field.name.clone(),
-                            value: field.value.domain_of()?,
+                            value: member_domain(&field.value)?,
                         })
                     })
                     .collect::<Option<Vec<_>>>()?,
             )),
             AbstractLiteral::Function(entries) => {
                 let (from, to) = if let Some(((key, image), rest)) = entries.split_first() {
-                    let mut from = key.domain_of()?;
-                    let mut to = image.domain_of()?;
+                    let mut from = member_domain(key)?;
+                    let mut to = member_domain(image)?;
                     for (key, image) in rest {
-                        from = from.union(&key.domain_of()?).ok()?;
-                        to = to.union(&image.domain_of()?).ok()?;
+                        from = from.union(&member_domain(key)?).ok()?;
+                        to = to.union(&member_domain(image)?).ok()?;
                     }
                     (from, to)
                 } else {

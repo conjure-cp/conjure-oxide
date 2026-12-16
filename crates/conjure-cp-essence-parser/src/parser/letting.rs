@@ -45,6 +45,13 @@ fn value_letting_domain(expr: &Expression) -> Option<DomainPtr> {
                 .ok()
                 .map(|value| Domain::int(vec![Range::Single(value)]))
         }
+        // A slice limit can be a given. Keeping the provisional axis on
+        // the declaration would hide the labels after parameter binding.
+        ReturnType::Matrix(_) => expr.domain_of().filter(|domain| {
+            domain
+                .as_matrix()
+                .is_none_or(|(_, axes)| axes.iter().all(|axis| axis.has_finite_bounds()))
+        }),
         _ => expr.domain_of(),
     }
 }

@@ -137,14 +137,24 @@ fn expand_qualifiers(
                     ac_operator,
                     min_max_skip_value,
                     &comprehension.symbols(),
+                    parent_symbols,
                 )?
             }
         },
         ComprehensionQualifier::ExpressionGenerator { .. } => {
-            // See `expand_comprehension_native`: expression generators are not unrolled natively.
-            bug!(
-                "Comprehension expander should not be called on comprehensions containing ExpressionGenerator"
-            );
+            // A dependent matrix source can now see its prefix bindings. Leave
+            // sources needing a bubble to the normal generator rule, since a
+            // source check must hold even when the suffix generates no entries.
+            let mut suffix = comprehension.clone();
+            suffix.qualifiers.drain(..qualifier_index);
+            let Some(Expression::Comprehension(_, lowered)) =
+                super::lower_nested_matrix(&suffix.into(), parent_symbols)
+            else {
+                return Err(SolverError::ModelFeatureNotSupported(
+                    "cannot expand dependent matrix generator".into(),
+                ));
+            };
+            expand_qualifiers(&lowered, 0, parent_symbols, ac_operator, min_max_skip_value)?
         }
     };
 
@@ -174,6 +184,16 @@ fn expand_nested_comprehensions(
                 ComprehensionQualifier::ExpressionGenerator { .. }
             )
         }) {
+            if let Some(lowered) = super::lower_nested_matrix(comprehension, parent_symbols) {
+                return expand_nested_comprehensions(lowered, parent_symbols);
+            }
+            return Ok(expr);
+        }
+        // A nested matrix with no aggregate identity must keep its guards
+        // until its consumer can count or select the surviving entries.
+        if comprehension.skip_operator.is_none()
+            && super::comprehension_has_non_quantified_guards(comprehension)
+        {
             return Ok(expr);
         }
         let results = expand_native(comprehension.as_ref().clone(), parent_symbols)?;
@@ -204,6 +224,7 @@ fn apply_guard_to_suffix(
     ac_operator: Option<ACOperatorKind>,
     min_max_skip_value: Option<Literal>,
     symbols: &SymbolTable,
+    parent_symbols: &mut SymbolTable,
 ) -> Result<Vec<Expression>, SolverError> {
     if suffix.is_empty() {
         return Ok(vec![]);
@@ -216,7 +237,7 @@ fn apply_guard_to_suffix(
     };
 
     let guard = instantiate_expression(guard.clone(), symbols);
-    let guard = simplify_expression(guard);
+    let guard = simplify_expression(expand_nested_comprehensions(guard, parent_symbols)?);
     let suffix = ac_operator.as_expression(into_matrix_expr!(suffix));
 
     let skip_expr = match (ac_operator, min_max_skip_value) {

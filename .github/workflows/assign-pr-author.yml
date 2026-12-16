@@ -15,7 +15,12 @@ jobs:
       github.event.workflow_run.path == '.github/workflows/semantic-pr-title.yml' &&
       startsWith(github.event.workflow_run.display_title, 'opened PR #')
     runs-on: ubuntu-latest
+    # Serialize edits to the shared comment with Publish reports.
+    concurrency:
+      group: conjure-oxide-reports-deploy
+      queue: max
     permissions:
+      contents: read
       pull-requests: read
     steps:
     - name: Find the PR that opened
@@ -36,6 +41,14 @@ jobs:
           core.setOutput('number', pr.number);
           core.setOutput('author', pr.user.login);
 
+    - name: Check out the comment helper from the default branch
+      if: steps.pr.outputs.number
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+        sparse-checkout: .github/workflows/tools
+
     - name: Create conjure-bot token
       if: steps.pr.outputs.number
       id: bot-token
@@ -49,6 +62,7 @@ jobs:
       if: steps.pr.outputs.number
       env:
         PR_NUMBER: ${{ steps.pr.outputs.number }}
+        BOT: ${{ steps.bot-token.outputs.app-slug }}[bot]
         AUTHOR: ${{ steps.pr.outputs.author }}
       uses: actions/github-script@v9
       with:
@@ -64,13 +78,5 @@ jobs:
             assignees: [author],
           });
 
-          await github.rest.issues.createComment({
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            issue_number: prNumber,
-            body: [
-              `Automatically assigned this pull request to @${author}.`,
-              "",
-              "If it makes more sense for someone else to own it, feel free to reassign it."
-            ].join("\n"),
-          });
+          const update = require('./.github/workflows/tools/update-pr-comment.cjs');
+          await update({github, context, author});

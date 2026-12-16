@@ -111,7 +111,16 @@ pub fn instantiate_model_with(
             // constant. Keep the tighter domain inferred from its value when possible so bounds
             // derived from instantiated parameters (for example optimisation auxiliaries) stay
             // finite.
-            let instantiated_domain = expr.domain_of().unwrap_or_else(|| domain.clone());
+            // An empty axis has no entries from which to infer the remaining
+            // labels or the element type. Keep them from the given instead.
+            let instantiated_domain = match ground_domain.as_ref() {
+                GroundDomain::Matrix(_, axes, _)
+                    if axes.iter().any(|axis| axis.length() == Ok(0)) =>
+                {
+                    domain.clone()
+                }
+                _ => expr.domain_of().unwrap_or_else(|| domain.clone()),
+            };
             let new_decl = Declaration::new(
                 name.clone(),
                 DeclarationKind::ValueLetting(expr, Some(instantiated_domain)),
@@ -178,8 +187,12 @@ fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
                 Expression::Table(_, inputs, rows) | Expression::NegativeTable(_, inputs, rows) => {
                     crate::ast::matrix::validate_table_width(inputs, rows)
                 }
+                Expression::Comprehension(_, comp) if comp.kind.is_matrix() => {
+                    crate::ast::matrix::validate_generated_rows(expr)
+                }
                 Expression::AbstractLiteral(_, AbstractLiteral::Matrix(entries, axis)) => {
-                    crate::ast::matrix::validate_literal_length(axis, entries.len())
+                    crate::ast::matrix::validate_literal(axis, entries)
+                        .and_then(|()| crate::ast::matrix::validate_generated_rows(expr))
                 }
                 Expression::AbstractLiteral(_, AbstractLiteral::Function(entries)) => {
                     validate_function_literal(entries)

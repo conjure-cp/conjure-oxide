@@ -57,8 +57,8 @@ jobs:
         fi
         test -f deploy/index.html
 
-    - name: Record the PR revision for this coverage report
-      if: steps.target.outputs.pr && startsWith(steps.target.outputs.report, 'coverage-')
+    - name: Record the PR revision for this report
+      if: steps.target.outputs.pr
       env:
         HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
       run: echo "$HEAD_SHA" > deploy/source-revision.txt
@@ -84,7 +84,6 @@ jobs:
     - name: Prepare PR comment
       if: steps.target.outputs.pr
       env:
-        REPORT: ${{ steps.target.outputs.report }}
         REPORT_FOLDER: ${{ steps.target.outputs.folder }}
         HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
       run: |
@@ -111,22 +110,6 @@ jobs:
         github-token: ${{ steps.bot-token.outputs.token }}
         script: |
           const fs = require('node:fs');
-          const body = fs.readFileSync(process.env.RUNNER_TEMP + '/report-comment.md', 'utf8');
-          const [marker] = body.split('\n');
-          // Reuse the bot's existing coverage comment and retire any old per-report duplicates.
-          const markers = marker === '<!-- coverage-report -->'
-            ? [marker, '<!-- coverage-code-report -->', '<!-- coverage-docs-report -->']
-            : [marker];
-          const issue = {...context.repo, issue_number: Number(process.env.PR_NUMBER)};
-          const comments = await github.paginate(github.rest.issues.listComments, {...issue, per_page: 100});
-          const [current, ...duplicates] = comments.filter(c =>
-            c.user.login === process.env.BOT && markers.includes(c.body?.split('\n', 1)[0])
-          ).reverse();
-          if (current) {
-            await github.rest.issues.updateComment({...context.repo, comment_id: current.id, body});
-          } else {
-            await github.rest.issues.createComment({...issue, body});
-          }
-          for (const duplicate of duplicates) {
-            await github.rest.issues.deleteComment({...context.repo, comment_id: duplicate.id});
-          }
+          const update = require('./.github/workflows/tools/update-pr-comment.cjs');
+          const reports = fs.readFileSync(process.env.RUNNER_TEMP + '/report-comment.md', 'utf8');
+          await update({github, context, reports});

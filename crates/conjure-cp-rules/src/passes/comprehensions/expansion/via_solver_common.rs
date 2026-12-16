@@ -6,7 +6,9 @@ use conjure_cp::{
         Atom, DecisionVariable, DeclarationKind, DeclarationPtr, Expression, GroundDomain, Literal,
         Metadata, Model, Moo, Name, Range, Reference, SymbolTable,
         ac_operators::ACOperatorKind,
+        categories::{Category, CategoryOf},
         comprehension::{Comprehension, ComprehensionQualifier},
+        eval::materialise_constant,
         eval_constant, run_partial_evaluator,
         serde::{HasId as _, ObjId},
     },
@@ -59,7 +61,15 @@ pub(super) fn generator_model(comprehension: &Comprehension) -> Model {
         let Expression::Comprehension(_, detached) = detach_comprehension_scopes(expr) else {
             unreachable!()
         };
-        return detached.to_generator_model();
+        let mut model = detached.to_generator_model();
+        // Symbolic guards and the result use the original lettings after
+        // enumeration. Rewriting a local row here could select a representation
+        // for an outer matrix and leave its components in this temporary model.
+        model.symbols_mut().retain_local(|_, decl| {
+            decl.as_value_letting()
+                .is_none_or(|value| value.category_of() != Category::Decision)
+        });
+        return model;
     }
     let mut model = comprehension.to_generator_model();
     let detached = model.symbols_ptr_unchecked_mut().detach();
@@ -140,7 +150,12 @@ pub(super) fn min_max_skip_value(
     let domain = resolved_domain(return_expression)
         .or_else(|| return_expression.with_resolved(resolved_domain).flatten())
         .ok_or_else(not_supported)?;
-    let GroundDomain::Int(ranges, _) = domain.as_ref() else {
+    // Projecting or flattening a generated row keeps its element bounds.
+    let element = match domain.as_ref() {
+        GroundDomain::Matrix(element, _, _) => element.as_ref(),
+        scalar => scalar,
+    };
+    let GroundDomain::Int(ranges, _) = element else {
         return Err(not_supported());
     };
     let spanning = Range::spanning(ranges);
@@ -256,7 +271,6 @@ fn expand_nested_comprehensions(expr: Expression) -> Result<Expression, SolverEr
     let Expression::Comprehension(_, comprehension) = &expr else {
         return Ok(expr);
     };
-    let comprehension = comprehension.as_ref().clone();
 
     let has_expression_generator = comprehension.qualifiers.iter().any(|qualifier| {
         matches!(
@@ -264,10 +278,16 @@ fn expand_nested_comprehensions(expr: Expression) -> Result<Expression, SolverEr
             ComprehensionQualifier::ExpressionGenerator { .. }
         )
     });
+    if has_expression_generator {
+        let mut symbols = comprehension.symbols().clone();
+        return match super::lower_nested_matrix(comprehension, &mut symbols) {
+            Some(lowered) => expand_nested_comprehensions(lowered),
+            None => Ok(expr),
+        };
+    }
+    let comprehension = comprehension.as_ref().clone();
     let (_, symbolic_guards) = split_symbolic_guards(&comprehension);
-    if has_expression_generator
-        || (comprehension.skip_operator.is_none() && !symbolic_guards.is_empty())
-    {
+    if comprehension.skip_operator.is_none() && !symbolic_guards.is_empty() {
         return Ok(expr);
     }
 
@@ -292,7 +312,8 @@ fn instantiate_symbolic_guards(
     let mut remaining = vec![];
 
     for guard in symbolic_guards {
-        let guard = simplify_expression(instantiate_expression(guard.clone(), symbols));
+        let guard = instantiate_expression(guard.clone(), symbols);
+        let guard = simplify_expression(expand_nested_comprehensions(guard)?);
         match eval_constant(&guard) {
             Some(Literal::Bool(true)) => {}
             Some(Literal::Bool(false)) => return Ok(None),
@@ -347,7 +368,7 @@ pub(super) fn simplify_expression(mut expr: Expression) -> Expression {
     for _ in 0..128 {
         let next = expr.clone().transform_bi(&|subexpr: Expression| {
             if let Some(lit) = eval_constant(&subexpr) {
-                return Expression::Atomic(Metadata::new(), Atom::Literal(lit));
+                return materialise_constant(&subexpr, lit);
             }
             if let Some(lowered) = try_lower_const_unsafe_index_matrix_components(&subexpr) {
                 return lowered;
@@ -457,6 +478,15 @@ pub(super) fn instantiate_expression(expr: Expression, symbols: &SymbolTable) ->
         return expr.transform_bi(&|atom: Atom| match atom {
             Atom::Reference(reference) => reference
                 .resolve_constant()
+                // Keep a named empty matrix until simplify_expression can
+                // attach its domain. Temporary bindings must be captured now.
+                .filter(|value| {
+                    !value.has_empty_matrix_axis()
+                        || matches!(
+                            &*reference.ptr().kind(),
+                            DeclarationKind::TemporaryValueLetting(_)
+                        )
+                })
                 .map_or_else(|| Atom::Reference(reference), Atom::Literal),
             other => other,
         });
@@ -466,7 +496,7 @@ pub(super) fn instantiate_expression(expr: Expression, symbols: &SymbolTable) ->
             return expr;
         };
         if let Some(value) = reference.resolve_constant() {
-            return Expression::from(value);
+            return materialise_constant(&expr, value);
         }
         if let Some(local) = symbols.lookup_local(&reference.name())
             && local.id() == reference.id()

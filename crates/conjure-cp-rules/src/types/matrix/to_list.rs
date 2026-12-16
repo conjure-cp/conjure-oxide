@@ -79,6 +79,19 @@ fn matrix_to_list(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
                 | Expr::And(..)
                 | Expr::Or(..)
         );
+        // An empty literal has no row to recover the other axes from.
+        // Keep the domain on its alias for subsequent lookups and slices.
+        if elems.is_empty()
+            && matches!(
+                expr,
+                Expr::UnsafeIndex(..)
+                    | Expr::UnsafeSlice(..)
+                    | Expr::SafeIndex(..)
+                    | Expr::SafeSlice(..)
+            )
+        {
+            return (child, false);
+        }
         if !aggregate
             && !matches!(domain.as_int(), Some(ranges) if matches!(
                 ranges[..], [Range::Bounded(IntVal::Const(1), _) | Range::UnboundedR(IntVal::Const(1))]

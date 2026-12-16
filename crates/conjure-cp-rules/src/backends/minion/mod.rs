@@ -1698,7 +1698,7 @@ fn introduce_poweq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 /// With `allDifferentExcept`, an equal pair may also share the exempt value.
 #[register_rule("Minion", 1997, [AllDifferent, AllDifferentExcept])]
 fn filtered_all_different(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
-    use crate::passes::comprehensions::expansion::expand_guarded_entries;
+    use crate::passes::comprehensions::expansion::filtered_matrix_items;
 
     let (matrix, except) = match expr {
         Expr::AllDifferent(_, matrix) => (matrix, None),
@@ -1707,20 +1707,10 @@ fn filtered_all_different(expr: &Expr, symbols: &SymbolTable) -> ApplicationResu
         }
         _ => return Err(RuleNotApplicable),
     };
-    let comp = super::counting::as_comprehension(matrix).ok_or(RuleNotApplicable)?;
-    let mut symbols = symbols.clone();
-    let entries = expand_guarded_entries(&comp, &mut symbols).ok_or(RuleNotApplicable)?;
-    let mut checks = Vec::new();
-    for [guard, value] in &entries {
-        // A selected singleton still has to be defined.
-        if let Some(defined) = super::counting::entry_defined(value) {
-            checks.push(Expr::Imply(
-                Metadata::new(),
-                Moo::new(guard.clone()),
-                Moo::new(defined),
-            ));
-        }
-    }
+    let filtered = filtered_matrix_items(matrix, symbols).ok_or(RuleNotApplicable)?;
+    let mut checks = filtered.checks;
+    let symbols = filtered.symbols;
+    let entries = filtered.items;
     for [[g, x], [h, y]] in entries.iter().array_combinations() {
         let both = Expr::And(
             Metadata::new(),
@@ -1739,6 +1729,21 @@ fn filtered_all_different(expr: &Expr, symbols: &SymbolTable) -> ApplicationResu
     ))
 }
 
+/// Minion can use a scalar directly. A compound value needs comparisons
+/// on its representation, even when it is already a reference.
+fn is_compound_value(value: &Expr) -> bool {
+    !matches!(
+        value.try_return_type(),
+        None | Some(
+            ReturnType::Unknown
+                | ReturnType::Int
+                | ReturnType::Bool
+                | ReturnType::EnumeratedType(_)
+                | ReturnType::UnnamedType(_)
+        )
+    )
+}
+
 /// Compare whole values before the matrix or its entries are represented.
 /// `allDifferent([a,b,c]) ~~> and([!(a=b), !(a=c), !(b=c)])` for structured entries.
 #[register_rule("Minion", 8800, [AllDifferent])]
@@ -1752,17 +1757,7 @@ fn compound_all_diff(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Some(first) = entries.first() else {
         return Err(RuleNotApplicable);
     };
-    if matches!(
-        first.try_return_type(),
-        None | Some(
-            ReturnType::Unknown
-                | ReturnType::Int
-                | ReturnType::Bool
-                | ReturnType::EnumeratedType(_)
-                | ReturnType::UnnamedType(_)
-        )
-    ) || !entries.iter().all(Expr::is_safe_resolving_lettings)
-    {
+    if !is_compound_value(first) || !entries.iter().all(Expr::is_safe_resolving_lettings) {
         return Err(RuleNotApplicable);
     }
     let comparisons = entries
@@ -2863,6 +2858,24 @@ fn introduce_wininterval_set_from_indomain(expr: &Expr, _: &SymbolTable) -> Appl
     )))
 }
 
+/// A constant matrix lookup can reduce to a represented value after
+/// introducing the auxiliary. Compare the two values via their representations.
+/// For sets, `s =aux t ~~> s = t`.
+#[register_rule("Minion", 4400, [AuxDeclaration / Atomic])]
+fn compound_aux_equality(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::AuxDeclaration(meta, reference, value) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if !matches!(value.as_ref(), Expr::Atomic(..)) || !is_compound_value(value) {
+        return Err(RuleNotApplicable);
+    }
+    Ok(RuleEffect::pure(Expr::Eq(
+        meta.clone(),
+        Moo::new(reference.clone().into()),
+        value.clone(),
+    )))
+}
+
 /// Converts `[....][i]` to `element_one` if:
 ///
 /// 1. the subject is a list literal
@@ -2979,10 +2992,7 @@ fn introduce_element_from_index(expr: &Expr, symtab: &SymbolTable) -> Applicatio
         flatten_expression_to_atom(position, &mut symtab, &mut top_level_exprs)?
     };
 
-    if matches!(
-        Expr::from(equalto.clone()).try_return_type(),
-        Some(ReturnType::Tuple(_) | ReturnType::Record(_) | ReturnType::Variant(_))
-    ) {
+    if is_compound_value(&Expr::from(equalto.clone())) {
         let result = Moo::new(Expr::from(equalto));
         let position = Moo::new(Expr::from(index));
         let mut cases = Vec::with_capacity(list.len());
@@ -3267,11 +3277,11 @@ fn flatten_matrix_products(
 // nodes or as `Atomic` literals wrapping a matrix.
 #[register_rule("Minion", 1000, [* / AbstractLiteral, * / Atomic])] // lower than matrix_to_list
 fn flatten_matrix_literal(expr: &Expr, symtab: &SymbolTable) -> ApplicationResult {
-    // do not flatten matrix literals inside sum, or, and, product as these expressions either do
-    // their own flattening, or do not need flat expressions.
+    // Aggregates do their own flattening. A comprehension must first
+    // bind its generators, including those used through local lettings.
     if matches!(
         expr,
-        Expr::And(_, _) | Expr::Or(_, _) | Expr::Sum(_, _) | Expr::Product(_, _)
+        Expr::And(..) | Expr::Or(..) | Expr::Sum(..) | Expr::Product(..) | Expr::Comprehension(..)
     ) {
         return Err(RuleNotApplicable);
     }
@@ -3580,6 +3590,12 @@ fn eq_atom_literal_to_wliteral(expr: &Expr, _: &SymbolTable) -> ApplicationResul
         }
         _ => return Err(RuleNotApplicable),
     };
+
+    // A named collection can still be waiting for expansion. A watched
+    // literal only compares a scalar variable with a scalar value.
+    if matches!(lit, Lit::AbstractLiteral(_)) {
+        return Err(RuleNotApplicable);
+    }
 
     Ok(RuleEffect::pure(Expr::FlatWatchedLiteral(
         m.clone(),

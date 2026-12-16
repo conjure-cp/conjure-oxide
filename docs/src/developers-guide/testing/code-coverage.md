@@ -29,11 +29,16 @@ install the matching LLVM tools with `rustup component add llvm-tools-preview --
 Run `./tools/coverage.sh --branch` and open `target/branch-coverage/html/index.html`.
 The HTML report shows execution counts for each branch outcome.
 Use `target/branch-coverage/lcov.info` for editors that support LCOV.
-Code coverage and RustDoc coverage share one pull request comment. The tables
-compare line coverage, branch coverage, and the percentage of documented items
-against main. The changed-line report is
-available alongside the branch report when `diff-cover` is installed. The PR
-comment also shows how many branch outcomes on added or modified lines were taken.
+
+Conjure Bot updates one pull request comment as reports for the current commit
+arrive. It lists code coverage first, RustDoc coverage second, and the book
+preview last, omitting any reports that aren't available. If the bot assigned
+the PR to its author, the assignment note appears below the reports.
+
+The tables compare line coverage, branch coverage, and the percentage of
+documented items against main. The changed-line report is available alongside
+the branch report when `diff-cover` is installed. The PR comment also shows how
+many branch outcomes on added or modified lines were taken.
 
 The RustDoc diff percentage counts documented items among the source-defined
 public items touched by the PR. Changes to an item's declaration, body, or

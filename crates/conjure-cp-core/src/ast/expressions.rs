@@ -40,10 +40,10 @@ use super::domains::HasDomain as _;
 use super::eval::eval_constant;
 use super::expression_domains::{
     absolute_integer_domain, binary_integer_domain,
-    bounded_i32_domain_for_matrix_literal_monotonic, decision_matrix_aggregate_domain,
-    division_domain, empty_matrix_integer_element_domain, factorial_domain, get_function_codomain,
-    matrix_element_domain, modulo_domain, mset_union_result_domain, power_integer_domain,
-    sum_domain_of_child,
+    bounded_i32_domain_for_matrix_literal_monotonic, division_domain,
+    empty_matrix_integer_element_domain, expression_size, factorial_domain, get_function_codomain,
+    matrix_aggregate_domain, matrix_element_domain, modulo_domain, mset_union_result_domain,
+    power_integer_domain, sum_domain_of_child,
 };
 use super::function_domains::{
     defined_domain, function_size, image_set_domain, pre_image_domain, range_domain,
@@ -106,6 +106,103 @@ pub struct WeightedTerm {
 impl Display for WeightedTerm {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(f, "({}, {})", self.coefficient, self.atom)
+    }
+}
+
+/// A matrix selector either consumes an axis or retains its labels in an inclusive range.
+#[derive(Clone, Debug, Hash, PartialEq, Eq, Serialize, Deserialize, Uniplate, Quine)]
+#[biplate(to=AbstractLiteral<Expression>)]
+#[biplate(to=AbstractLiteral<Literal>)]
+#[biplate(to=Atom)]
+#[biplate(to=Comprehension)]
+#[biplate(to=DeclarationPtr)]
+#[biplate(to=DomainPtr)]
+#[biplate(to=Literal)]
+#[biplate(to=Metadata)]
+#[biplate(to=Name)]
+#[biplate(to=Option<Expression>)]
+#[biplate(to=Field<Expression>)]
+#[biplate(to=Field<Literal>)]
+#[biplate(to=Reference)]
+#[biplate(to=Model)]
+#[biplate(to=SymbolTable)]
+#[biplate(to=SymbolTablePtr)]
+#[biplate(to=Vec<Expression>)]
+#[path_prefix(conjure_cp::ast)]
+#[biplate(to=Expression)]
+pub enum SliceIndex {
+    /// A single coordinate, as in `m[i,..]`.
+    At(Expression),
+    /// Either endpoint may be omitted. Two omitted endpoints give the whole axis.
+    Range(Option<Moo<Expression>>, Option<Moo<Expression>>),
+}
+
+impl SliceIndex {
+    /// The coordinate if this selector removes an axis.
+    pub fn index(&self) -> Option<&Expression> {
+        match self {
+            Self::At(value) => Some(value),
+            Self::Range(..) => None,
+        }
+    }
+
+    /// Whether this selector changes the labels on a retained axis.
+    pub fn is_limited(&self) -> bool {
+        matches!(self, Self::Range(Some(_), _) | Self::Range(_, Some(_)))
+    }
+
+    /// Intersect the bounds with the existing integer labels, preserving gaps.
+    pub fn restrict(&self, axis: &Moo<GroundDomain>) -> Option<Moo<GroundDomain>> {
+        let Self::Range(lower, upper) = self else {
+            return Some(axis.clone());
+        };
+        if !self.is_limited() {
+            return Some(axis.clone());
+        }
+        let bound = |value: &Option<Moo<Expression>>, default| match value {
+            None => Some(default),
+            Some(expr) => match eval_constant(expr)? {
+                Literal::Int(n) => Some(n),
+                _ => None,
+            },
+        };
+        let lo = bound(lower, i32::MIN)?;
+        let hi = bound(upper, i32::MAX)?;
+        let GroundDomain::Int(ranges, _) = axis.as_ref() else {
+            return None;
+        };
+        // A comprehension may still have a provisional int(1..) axis.
+        // Wait for its expansion before deciding which labels exist.
+        if !ranges.iter().all(Range::is_finite) {
+            return None;
+        }
+        let clipped = ranges
+            .iter()
+            .filter_map(|range| {
+                let start = lo.max(*range.low()?);
+                let end = hi.min(*range.high()?);
+                (start <= end).then(|| Range::new(Some(start), Some(end)))
+            })
+            .collect();
+        Some(Moo::new(GroundDomain::Int(clipped, None)))
+    }
+}
+
+impl Display for SliceIndex {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::At(value) => write!(f, "{value}"),
+            Self::Range(lower, upper) => {
+                if let Some(lo) = lower {
+                    write!(f, "{lo}")?;
+                }
+                write!(f, "..")?;
+                if let Some(hi) = upper {
+                    write!(f, "{hi}")?;
+                }
+                Ok(())
+            }
+        }
     }
 }
 
@@ -200,17 +297,10 @@ pub enum Expression {
     /// Whole-value distinctness after constructing representation-independent comparisons.
     SatAllDifferentComparisons(Metadata, Moo<Expression>),
 
-    /// A matrix slice: `a[indices]`.
-    ///
-    /// One of the indicies may be `None`, representing the dimension of the matrix we want to take
-    /// a slice of. For example, for some 3d matrix a, `a[1,..,2]` has the indices
-    /// `Some(1),None,Some(2)`.
-    ///
-    /// It is assumed that the slice only has one "wild-card" dimension and thus is 1 dimensional.
-    ///
-    /// Defined iff the defined indices are within their respective index domains.
+    /// A matrix slice such as `m[i,..,2..5]`. Only the scalar coordinates
+    /// must belong to their axes. Ranges retain the labels in the intersection.
     #[compatible(JsonInput)]
-    UnsafeSlice(Metadata, Moo<Expression>, Vec<Option<Expression>>),
+    UnsafeSlice(Metadata, Moo<Expression>, Vec<SliceIndex>),
 
     /// A safe matrix slice: `a[indices]`.
     ///
@@ -948,8 +1038,47 @@ impl Expression {
                     "subject of an index operation should support indexing, but got {matrix}: {dom}"
                 )
             }
-            Expression::UnsafeSlice(_, matrix, indices)
-            | Expression::SafeSlice(_, matrix, indices) => {
+            Expression::UnsafeSlice(_, matrix, indices) => {
+                let (element, domains) = matrix.domain_of()?.as_matrix()?;
+                if domains.len() != indices.len() {
+                    return None;
+                }
+                let axes = indices
+                    .iter()
+                    .any(SliceIndex::is_limited)
+                    .then(|| matrix::bound_index_domains_of_expr(matrix))
+                    .flatten();
+                let mut retained = Vec::new();
+                for (i, (axis, selector)) in domains.into_iter().zip(indices).enumerate() {
+                    if selector.is_limited() {
+                        // An open outer axis does not prevent clipping a known
+                        // inner axis. Leave the open axis provisional until we
+                        // know which of its positions actually exist.
+                        let resolved;
+                        let labels = if let Some(axes) = &axes {
+                            axes.get(i)
+                        } else {
+                            resolved = axis.resolve().ok();
+                            resolved.as_ref()
+                        };
+                        // A given can determine either the axis or the slice limit.
+                        // Keep the rank so that |row| parses as cardinality before
+                        // we know the labels. Only limited integer slices reach here.
+                        let clipped = match labels {
+                            Some(labels) if labels.length().is_err() => axis,
+                            _ => labels
+                                .and_then(|labels| selector.restrict(labels))
+                                .map(DomainPtr::from)
+                                .unwrap_or_else(|| Domain::int_ground(vec![Range::Unbounded])),
+                        };
+                        retained.push(clipped);
+                    } else if selector.index().is_none() {
+                        retained.push(axis);
+                    }
+                }
+                Some(Domain::matrix(element, retained))
+            }
+            Expression::SafeSlice(_, matrix, indices) => {
                 let (element, index_domains) = matrix.domain_of()?.as_matrix()?;
                 let retained = super::matrix::retained_domains(index_domains, indices)?;
                 if retained.is_empty() {
@@ -968,12 +1097,12 @@ impl Expression {
                     // Fall back when corner products of bounds overflow i32.
                     bounded_i32_domain_for_matrix_literal_monotonic(e, i32::checked_add)
                 })
-                .or_else(|| decision_matrix_aggregate_domain(e, 0, i32::checked_add)),
+                .or_else(|| matrix_aggregate_domain(e, 0, i32::checked_add)),
             Expression::Product(_, e) => {
                 // Grocery-style products (e.g. four int(0..711) factors) overflow i32;
                 // return None so callers can omit a precise product domain rather than panic.
                 bounded_i32_domain_for_matrix_literal_monotonic(e, i32::checked_mul)
-                    .or_else(|| decision_matrix_aggregate_domain(e, 1, i32::checked_mul))
+                    .or_else(|| matrix_aggregate_domain(e, 1, i32::checked_mul))
             }
             Expression::Min(_, e) => {
                 if empty_matrix_integer_element_domain(e).is_some() {
@@ -1056,28 +1185,48 @@ impl Expression {
             Expression::MinionDivEqUndefZero(_, _, _, _) => Some(Domain::bool()),
             Expression::MinionModuloEqUndefZero(_, _, _, _) => Some(Domain::bool()),
             Expression::FlatIneq(_, _, _, _) => Some(Domain::bool()),
-            Expression::Flatten(_, n, m) => {
-                if let Some(expr) = n {
-                    if expr.return_type() == ReturnType::Int {
-                        // TODO: handle flatten with depth argument
-                        return None;
-                    }
-                } else {
-                    // TODO: currently only works for matrices
-                    let dom = m.domain_of()?.resolve().ok()?;
-                    let (val_dom, idx_doms) = match dom.as_ref() {
-                        GroundDomain::Matrix(val, idx, _) => (val, idx),
+            Expression::Flatten(_, depth, m) => {
+                let domain = m.domain_of()?;
+                let (element, axes) = domain.as_matrix()?;
+                let merged = match depth {
+                    None => axes.len(),
+                    Some(n) => match eval_constant(n)? {
+                        Literal::Int(0) => return Some(domain),
+                        Literal::Int(n) => usize::try_from(n).ok()?.checked_add(1)?,
                         _ => return None,
-                    };
-                    let num_elems = matrix::num_elements(idx_doms).ok()? as i32;
-
-                    let new_index_domain = Domain::int(vec![Range::Bounded(1, num_elems)]);
-                    return Some(Domain::matrix(
-                        val_dom.clone().into(),
-                        vec![new_index_domain],
-                    ));
-                }
-                None
+                    },
+                };
+                // Only the merged prefix gets new labels. The tail can still contain
+                // a parameterised index domain.
+                let prefix = axes.get(..merged)?;
+                let count = if m.is_empty_matrix_literal() {
+                    // A folded comprehension can still carry an open outer axis.
+                    Some(0)
+                } else {
+                    prefix
+                        .iter()
+                        .try_fold(1_u64, |size, axis| {
+                            size.checked_mul(axis.resolve().ok()?.length().ok()?)
+                        })
+                        .or_else(|| {
+                            // Nested lists can still be labelled int(1..) after
+                            // expansion. Count the realised labels on each axis.
+                            let labels = matrix::bound_index_domains_of_expr(m)?;
+                            labels
+                                .get(..merged)?
+                                .iter()
+                                .try_fold(1_u64, |size, axis| size.checked_mul(axis.length().ok()?))
+                        })
+                };
+                // A filtered matrix can have a known rank before its length
+                // is known. Keep the same open first axis as a comprehension.
+                let first = match count {
+                    Some(n) => Range::Bounded(1, i32::try_from(n).ok()?),
+                    None => Range::UnboundedR(1),
+                };
+                let mut indices = vec![Domain::int(vec![first])];
+                indices.extend_from_slice(&axes[merged..]);
+                Some(Domain::matrix(element, indices))
             }
             Expression::AllDifferent(_, _) => Some(Domain::bool()),
             Expression::SmtDistinct(_, _) => Some(Domain::bool()),
@@ -1375,7 +1524,7 @@ impl Expression {
                 let domain = collection.domain_of()?;
                 if matches!(domain.as_ground(), Some(GroundDomain::Empty(_))) {
                     Some(Domain::empty(ReturnType::Int))
-                } else if let Some(bounds) = collection_size(&domain) {
+                } else if let Some(bounds) = expression_size(collection, &domain) {
                     Some(match bounds.range() {
                         Some(size) => Domain::int(vec![size]),
                         None => Domain::empty(ReturnType::Int),
@@ -1608,6 +1757,22 @@ impl Expression {
     /// True if the expression is an associative and commutative operator
     pub fn is_associative_commutative_operator(&self) -> bool {
         TryInto::<ACOperatorKind>::try_into(self).is_ok()
+    }
+
+    /// Recognise an empty matrix before its index domain is normalised to a list.
+    /// An empty slice can carry `int()`, even under a domain annotation.
+    pub fn is_empty_matrix_literal(&self) -> bool {
+        match self {
+            Expression::TypeAnnotation(_, inner, _) | Expression::DomainAnnotation(_, inner, _) => {
+                inner.is_empty_matrix_literal()
+            }
+            Expression::AbstractLiteral(_, AbstractLiteral::Matrix(elems, _)) => elems.is_empty(),
+            Expression::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Matrix(elems, _))),
+            ) => elems.is_empty(),
+            _ => false,
+        }
     }
 
     /// True if the expression is a matrix literal.
@@ -2137,14 +2302,7 @@ impl Expression {
             }
             Expression::SafeIndex(_, e1, e2) => write!(f, "SafeIndex({e1},{})", pretty_vec(e2)),
             Expression::UnsafeSlice(_, e1, es) => {
-                let args = es
-                    .iter()
-                    .map(|x| match x {
-                        Some(x) => format!("{x}"),
-                        None => "..".into(),
-                    })
-                    .join(",");
-
+                let args = es.iter().join(",");
                 write!(f, "{}[{args}]", Operand::AtLeast(Postfix).display(e1))
             }
             Expression::SafeSlice(_, e1, es) => {
@@ -2487,6 +2645,8 @@ impl Expression {
     }
 }
 
+/// Infer the operand type even for references without a domain. An
+/// expression generator binds one element of its source collection.
 fn minus_operand_return_type(expr: &Expression) -> ReturnType {
     match expr {
         Expression::Atomic(_, Atom::Reference(reference)) => {
@@ -2500,8 +2660,8 @@ fn minus_operand_return_type(expr: &Expression) -> ReturnType {
                 DeclarationKind::Given(domain)
                 | DeclarationKind::DomainLetting(domain) => domain.return_type(),
                 DeclarationKind::Quantified(inner) => inner.domain().return_type(),
-                DeclarationKind::QuantifiedExpr(inner)
-                | DeclarationKind::TemporaryValueLetting(inner)
+                DeclarationKind::QuantifiedExpr(_) => expr.return_type(),
+                DeclarationKind::TemporaryValueLetting(inner)
                 // not sure if i should ever be looking at the domain ptr but seems to work
                 | DeclarationKind::ValueLetting(inner, _) => inner.return_type(),
             }
@@ -3008,10 +3168,24 @@ impl Expression {
                     f(v);
                 }
             }
+            Expression::UnsafeSlice(_, m, vs) => {
+                f(m);
+                for v in vs {
+                    match v {
+                        SliceIndex::At(expr) => f(expr),
+                        SliceIndex::Range(lo, hi) => {
+                            if let Some(expr) = lo {
+                                f(expr);
+                            }
+                            if let Some(expr) = hi {
+                                f(expr);
+                            }
+                        }
+                    }
+                }
+            }
             // Moo<Expression> + Vec<Option<Expression>>
-            Expression::UnsafeSlice(_, m, vs)
-            | Expression::SafeSlice(_, m, vs)
-            | Expression::RelationProj(_, m, vs) => {
+            Expression::SafeSlice(_, m, vs) | Expression::RelationProj(_, m, vs) => {
                 f(m);
                 for e in vs.iter().flatten() {
                     f(e);
@@ -3338,10 +3512,25 @@ impl Expression {
                 }
             }
 
+            Expression::UnsafeSlice(_, m, vs) => {
+                child_hash(child_hashes).hash(&mut hasher);
+                for v in vs {
+                    std::mem::discriminant(v).hash(&mut hasher);
+                    match v {
+                        SliceIndex::At(_) => child_hash(child_hashes).hash(&mut hasher),
+                        SliceIndex::Range(lo, hi) => {
+                            for bound in [lo, hi] {
+                                bound.is_some().hash(&mut hasher);
+                                if bound.is_some() {
+                                    child_hash(child_hashes).hash(&mut hasher);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             // Moo<Expression> + Vec<Option<Expression>>
-            Expression::UnsafeSlice(_, m, vs)
-            | Expression::SafeSlice(_, m, vs)
-            | Expression::RelationProj(_, m, vs) => {
+            Expression::SafeSlice(_, m, vs) | Expression::RelationProj(_, m, vs) => {
                 child_hash(child_hashes).hash(&mut hasher);
                 for v in vs {
                     match v {

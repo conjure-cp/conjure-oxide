@@ -290,6 +290,16 @@ fn union_sequence_sizes(left: &Range<i32>, right: &Range<i32>) -> Range<i32> {
     }
 }
 
+/// A union needs the same labels on every axis, even after an empty one.
+/// In particular, int(1) and int(1..1) describe the same axis.
+fn same_matrix_axes(lhs: &[Moo<GroundDomain>], rhs: &[Moo<GroundDomain>]) -> bool {
+    lhs.len() == rhs.len()
+        && lhs
+            .iter()
+            .zip(rhs)
+            .all(|(a, b)| crate::ast::literals::matrix_index::compare(a, b).is_eq())
+}
+
 impl GroundDomain {
     /// Combine two compatible ground domains.
     pub fn union(&self, other: &GroundDomain) -> Result<GroundDomain, DomainOpError> {
@@ -369,7 +379,7 @@ impl GroundDomain {
                 Err(DomainOpError::WrongType)
             }
             (GroundDomain::Matrix(in1, idx1, _), GroundDomain::Matrix(in2, idx2, _))
-                if idx1 == idx2 =>
+                if same_matrix_axes(idx1, idx2) =>
             {
                 Ok(GroundDomain::Matrix(
                     Moo::new(in1.union(in2)?),
@@ -1906,6 +1916,9 @@ impl GroundDomain {
     /// Return the domain of a value bound by a collection generator.
     pub fn element_domain(&self) -> Option<Moo<GroundDomain>> {
         match self {
+            GroundDomain::Matrix(inner, indices, _) if indices.len() > 1 => Some(Moo::new(
+                GroundDomain::Matrix(inner.clone(), indices[1..].to_vec(), None),
+            )),
             GroundDomain::Matrix(inner, _, _) => Some(inner.clone()),
             GroundDomain::Set(_, inner) => Some(inner.clone()),
             GroundDomain::MSet(_, inner) => Some(inner.clone()),
