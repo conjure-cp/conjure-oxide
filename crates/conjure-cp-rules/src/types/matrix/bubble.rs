@@ -20,6 +20,11 @@ fn expression_membership_proof(
     domain: &GroundDomain,
     index: &Expression,
 ) -> Result<MembershipProof, ApplicationError> {
+    // An empty axis excludes every coordinate, even for domains
+    // such as enumerations which do not implement intersection.
+    if domain.length() == Ok(0) {
+        return Ok(MembershipProof::AlwaysOut);
+    }
     let Some(index_domain) = index.domain_of().and_then(|domain| domain.resolve().ok()) else {
         return Ok(MembershipProof::Unknown);
     };
@@ -32,9 +37,7 @@ fn expression_membership_proof(
         return Ok(MembershipProof::AlwaysIn);
     }
 
-    if let Ok(values) = intersection.values_i32()
-        && values.is_empty()
-    {
+    if intersection.length() == Ok(0) {
         return Ok(MembershipProof::AlwaysOut);
     }
 
