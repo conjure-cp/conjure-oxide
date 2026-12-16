@@ -470,11 +470,10 @@ fn expanded_matrix(
             comp.return_expression.try_return_type(),
             Some(ReturnType::Matrix(_))
         ) {
-        let row = entries
-            .items
-            .first()
-            .map_or(&comp.return_expression, |item| &item[1]);
-        matrix::bound_index_domains_of_expr(row)?
+        match entries.items.first() {
+            Some([_, row]) => matrix::bound_index_domains_of_expr(row)?,
+            None => matrix::generated_row_axes(&comp.return_expression)?,
+        }
     } else {
         Vec::new()
     };

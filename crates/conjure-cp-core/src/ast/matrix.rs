@@ -155,6 +155,16 @@ fn validate_nested_rows(comp: &super::comprehension::Comprehension) -> anyhow::R
     check(comp.qualifiers.len(), &comp.return_expression)
 }
 
+/// Obtain a row's labels even if an outer guard discarded every binding.
+/// Only use a generated shape when it accounts for every axis of the row.
+pub fn generated_row_axes(row: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
+    bound_index_domains_of_expr(row).or_else(|| {
+        let (_, expected) = row.domain_of()?.as_matrix()?;
+        let axes = generated_shape(row, false)?;
+        (axes.len() == expected.len()).then_some(axes)
+    })
+}
+
 /// Recover the column labels of a comprehension that produced no rows.
 /// Its body can still determine the width independently of the outer binding.
 pub fn empty_comprehension_domain(comp: &super::comprehension::Comprehension) -> Option<DomainPtr> {
@@ -164,8 +174,7 @@ pub fn empty_comprehension_domain(comp: &super::comprehension::Comprehension) ->
         && axes[1..]
             .iter()
             .any(|axis| axis.resolve().is_ok_and(|axis| axis.length().is_err()))
-        && let Some(inner) = generated_shape(&comp.return_expression, false)
-        && inner.len() == axes.len() - 1
+        && let Some(inner) = generated_row_axes(&comp.return_expression)
     {
         axes.truncate(1);
         axes.extend(inner.into_iter().map(DomainPtr::from));
