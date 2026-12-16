@@ -81,17 +81,25 @@ impl List {
             let mut less = Vec::new();
             for ([present, y], other_rank) in b.items.iter().zip(&other.positions) {
                 let paired = essence_expr!(r"&present /\ (&rank = &other_rank)");
-                different.push(essence_expr!(r"&paired /\ (&x != &y)"));
-                if lex {
-                    let lt = if matches!(
+                if lex
+                    && matches!(
                         x.try_return_type(),
                         Some(conjure_cp::ast::ReturnType::Matrix(_))
-                    ) {
-                        Expr::LexLt(Metadata::new(), Moo::new(x.clone()), Moo::new(y.clone()))
-                    } else {
-                        essence_expr!(&x < &y)
-                    };
+                    )
+                {
+                    // Lexicographic order ignores labels. Two rows can tie
+                    // here even when their index domains make them unequal.
+                    let x = Moo::new(x.clone());
+                    let y = Moo::new(y.clone());
+                    let lt = Expr::LexLt(Metadata::new(), x.clone(), y.clone());
+                    let gt = Expr::LexLt(Metadata::new(), y, x);
+                    different.push(essence_expr!(r"&paired /\ (&lt \/ &gt)"));
                     less.push(essence_expr!(r"&paired /\ &lt"));
+                } else {
+                    different.push(essence_expr!(r"&paired /\ (&x != &y)"));
+                    if lex {
+                        less.push(essence_expr!(r"&paired /\ (&x < &y)"));
+                    }
                 }
             }
             let differs = fold(Op::Or, different.into_iter());
