@@ -295,7 +295,7 @@ impl Entries {
 enum View {
     Inner(Vec<SliceIndex>),
     Slice(SliceIndex),
-    Flatten,
+    Flatten(Option<usize>),
 }
 
 /// Follow lettings at each step, including aliases of sliced lists.
@@ -322,9 +322,21 @@ fn filtered_matrix(source: &Expr, views: &mut Vec<View>) -> Option<Moo<Comprehen
         Expr::SafeSlice(_, inner, selectors) if matches!(selectors.as_slice(), [None]) => {
             filtered_matrix(inner, views)
         }
-        Expr::Flatten(_, None, inner) => {
+        Expr::Flatten(_, depth, inner) => {
             let c = filtered_matrix(inner, views)?;
-            views.push(View::Flatten);
+            let depth = match depth {
+                Some(n) => {
+                    let conjure_cp::ast::Literal::Int(n) = conjure_cp::ast::eval_constant(n)?
+                    else {
+                        return None;
+                    };
+                    Some(usize::try_from(n).ok()?)
+                }
+                None => None,
+            };
+            if depth != Some(0) {
+                views.push(View::Flatten(depth));
+            }
             Some(c)
         }
         _ => None,
@@ -340,7 +352,7 @@ fn view_labels(length: usize, views: Vec<View>) -> Option<(Moo<GroundDomain>, i3
         match view {
             View::Inner(_) => return None,
             View::Slice(range) => labels = range.restrict(&labels)?,
-            View::Flatten => {
+            View::Flatten(_) => {
                 let GroundDomain::Int(ranges, _) = labels.as_ref() else {
                     return None;
                 };
@@ -381,21 +393,25 @@ fn project_rows(entries: &mut Entries, selectors: &[SliceIndex]) -> Option<()> {
     Some(())
 }
 
-/// A row contributes one copy of its guard per cell, in label order.
-fn flatten_rows(entries: &mut Entries) -> Option<()> {
+/// Duplicate each row guard over the merged axes. A partial flatten
+/// leaves the unmerged axes, with their original labels, on each entry.
+fn flatten_rows(entries: &mut Entries, depth: Option<usize>) -> Option<bool> {
     let axes = matrix::bound_index_domains_of_expr(&entries.items.first()?[1])?;
-    let indices: Vec<Vec<Expr>> = matrix::try_enumerate_indices(axes)
-        .ok()?
-        .map(|tuple| tuple.into_iter().map(Expr::from).collect())
-        .collect();
+    let merged = depth.unwrap_or(axes.len());
+    let mut positions = Vec::new();
+    for prefix in matrix::try_enumerate_indices(axes.get(..merged)?.to_vec()).ok()? {
+        let mut selectors: Vec<_> = prefix.into_iter().map(|v| Some(Expr::from(v))).collect();
+        selectors.resize(axes.len(), None);
+        positions.push(selectors);
+    }
     for [guard, row] in std::mem::take(&mut entries.items) {
         let row = Moo::new(row);
-        for index in &indices {
-            let cell = Expr::SafeIndex(Metadata::new(), row.clone(), index.clone());
-            entries.items.push([guard.clone(), cell]);
+        for selectors in &positions {
+            let value = crate::types::matrix::expand_slice(&row, selectors, &axes)?;
+            entries.items.push([guard.clone(), value]);
         }
     }
-    Some(())
+    Some(merged < axes.len())
 }
 
 /// Keep outer ranges as label changes until the consumer needs positions.
@@ -416,12 +432,11 @@ fn expanded_matrix(
                 project_rows(&mut entries, &selectors)?;
                 rows = selectors.iter().any(|s| s.index().is_none());
             }
-            View::Flatten if rows => {
+            View::Flatten(depth) if rows => {
                 entries = apply_ranges(entries, std::mem::take(views))?;
-                flatten_rows(&mut entries)?;
-                rows = false;
+                rows = flatten_rows(&mut entries, depth)?;
             }
-            View::Flatten if views.is_empty() => (),
+            View::Flatten(_) if views.is_empty() => (),
             view => views.push(view),
         }
     }
