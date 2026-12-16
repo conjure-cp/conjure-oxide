@@ -10,8 +10,8 @@ use super::comprehension::{Comprehension, ComprehensionQualifier};
 use super::eval::factorial_i32;
 use super::function_domains::function_size;
 use super::{
-    Atom, Domain, DomainPtr, Expression, GroundDomain, HasDomain, MSetAttr, Moo, Range, ReturnType,
-    Typeable, UnresolvedDomain,
+    Atom, Domain, DomainPtr, Expression, GroundDomain, HasDomain, IntVal, MSetAttr, Moo, Range,
+    ReturnType, Typeable, UnresolvedDomain,
 };
 
 /// Bound a monotone operation on a matrix by applying it to element bounds.
@@ -516,16 +516,51 @@ fn generator_size(source: &Expression) -> Option<SizeBounds> {
     })
 }
 
+/// A dependent interval such as `int(1..i)` has no fixed length until
+/// the enclosing generator binds i. Bound its length from the endpoints.
+fn generator_counts(domain: &DomainPtr) -> Option<(u64, u64)> {
+    if let Ok(ground) = domain.resolve() {
+        let n = ground.length().ok()?;
+        return Some((n, n));
+    }
+    let UnresolvedDomain::Int(ranges, _) = domain.as_unresolved()? else {
+        return None;
+    };
+    let bounds = |v: &IntVal| {
+        let dom = match v {
+            IntVal::Const(n) => return Some((*n, *n)),
+            IntVal::Reference(r) => r.try_domain_of()?,
+            IntVal::Expr(expr) => expr.domain_of()?,
+        };
+        let ground = dom.resolve().ok()?;
+        let GroundDomain::Int(ranges, _) = ground.as_ref() else {
+            return None;
+        };
+        let (low, high) = range_vec_bounds_i32(ranges)?;
+        Some((i64::from(low), i64::from(high)))
+    };
+    // Overlapping ranges may count a binding more than once.
+    let high = ranges.iter().try_fold(0u64, |total, range| {
+        let size = match range {
+            Range::Single(_) => 1,
+            Range::Bounded(a, b) => {
+                let width = bounds(b)?.1.checked_sub(bounds(a)?.0)?.checked_add(1)?;
+                u64::try_from(width.max(0)).ok()?
+            }
+            _ => return None,
+        };
+        total.checked_add(size)
+    })?;
+    Some((0, high))
+}
+
 /// Lower and upper bounds on the number of terms before expansion.
 fn comprehension_counts(comp: &Comprehension) -> Option<(u64, u64)> {
     let mut min_count = 1u64;
     let mut max_count = 1u64;
     for qual in &comp.qualifiers {
         let (low, high) = match qual {
-            ComprehensionQualifier::Generator { ptr } => {
-                let count = ptr.domain()?.resolve().ok()?.length().ok()?;
-                (count, count)
-            }
+            ComprehensionQualifier::Generator { ptr } => generator_counts(&ptr.domain()?)?,
             ComprehensionQualifier::ExpressionGenerator { ptr } => {
                 let source = ptr.as_quantified_expr()?;
                 let bounds = generator_size(&source)?;
