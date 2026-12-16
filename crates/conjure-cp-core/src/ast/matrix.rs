@@ -180,8 +180,16 @@ fn generated_shape(matrix: &Expr, outer: bool) -> Option<Vec<Moo<GroundDomain>>>
                 // If the row shape is independent of its binding, we can
                 // iterate a decision matrix without knowing the cell values.
                 // Only the outermost check may count rows a guard can discard.
-                let count = if let Some((0, _, axes)) =
-                    comp.matching_generators(known_row_axes).next()
+                let count = if let Some((0, _, axes)) = comp
+                    .matching_generators(|source| match source {
+                        // Copying a filtered matrix preserves the width of its rows.
+                        // Within another row we still need its exact length.
+                        Expr::Comprehension(_, source_comp) if source_comp.kind.is_matrix() => {
+                            generated_shape(source, outer)
+                        }
+                        _ => known_row_axes(source),
+                    })
+                    .next()
                     && comp.qualifiers[1..].iter().all(|q| match q {
                         Q::Letting { .. } => true,
                         Q::Condition(_) => outer,
