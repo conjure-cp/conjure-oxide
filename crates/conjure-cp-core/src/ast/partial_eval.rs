@@ -160,12 +160,20 @@ fn resolve_matrix_element(subject: &Expr, index: &Lit) -> Option<Expr> {
         Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) => {
             resolve_matrix_element(inner, index)
         }
-        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(elems, index_domain)) => elems
-            .get(ground_matrix_index_offset(
-                index_domain.resolve().ok()?.as_ref(),
-                index,
-            )?)
-            .cloned(),
+        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(elems, index_domain)) => {
+            // Let guards on other cells bubble up before discarding them.
+            // For example, [1/i,1][2] still requires i != 0.
+            let offset = ground_matrix_index_offset(index_domain.resolve().ok()?.as_ref(), index)?;
+            let selected = elems.get(offset)?;
+            if elems
+                .iter()
+                .enumerate()
+                .any(|(i, cell)| i != offset && !is_semantically_safe(cell))
+            {
+                return None;
+            }
+            Some(selected.clone())
+        }
         Expr::Atomic(
             _,
             Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, index_domain))),
