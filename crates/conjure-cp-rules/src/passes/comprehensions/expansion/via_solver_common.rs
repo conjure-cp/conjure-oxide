@@ -303,7 +303,8 @@ fn instantiate_symbolic_guards(
     let mut remaining = vec![];
 
     for guard in symbolic_guards {
-        let guard = simplify_expression(instantiate_expression(guard.clone(), symbols));
+        let guard = instantiate_expression(guard.clone(), symbols);
+        let guard = simplify_expression(expand_nested_comprehensions(guard)?);
         match eval_constant(&guard) {
             Some(Literal::Bool(true)) => {}
             Some(Literal::Bool(false)) => return Ok(None),

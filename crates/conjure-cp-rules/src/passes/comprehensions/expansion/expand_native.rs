@@ -137,6 +137,7 @@ fn expand_qualifiers(
                     ac_operator,
                     min_max_skip_value,
                     &comprehension.symbols(),
+                    parent_symbols,
                 )?
             }
         },
@@ -216,6 +217,7 @@ fn apply_guard_to_suffix(
     ac_operator: Option<ACOperatorKind>,
     min_max_skip_value: Option<Literal>,
     symbols: &SymbolTable,
+    parent_symbols: &mut SymbolTable,
 ) -> Result<Vec<Expression>, SolverError> {
     if suffix.is_empty() {
         return Ok(vec![]);
@@ -228,7 +230,7 @@ fn apply_guard_to_suffix(
     };
 
     let guard = instantiate_expression(guard.clone(), symbols);
-    let guard = simplify_expression(guard);
+    let guard = simplify_expression(expand_nested_comprehensions(guard, parent_symbols)?);
     let suffix = ac_operator.as_expression(into_matrix_expr!(suffix));
 
     let skip_expr = match (ac_operator, min_max_skip_value) {
