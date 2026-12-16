@@ -650,6 +650,16 @@ pub fn flat_index_to_full_index(
 /// the literal's realised size in that dimension. For non-literals, this falls back to the
 /// expression's resolved domain.
 pub fn bound_index_domains_of_expr(expr: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
+    expr.with_resolved(bound_index_domains_of_value)?
+}
+
+/// Rewriting a named comprehension can expose a list with an implied
+/// upper bound, possibly inside a definedness guard. Neither the alias
+/// nor the guard changes the labels of the list.
+fn bound_index_domains_of_value(expr: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
+    if let Expr::Bubble(_, value, _) = expr {
+        return bound_index_domains_of_expr(value);
+    }
     let dom = expr.domain_of().and_then(|dom| dom.resolve().ok())?;
     let GroundDomain::Matrix(_, index_domains, _) = dom.as_ref() else {
         return None;
