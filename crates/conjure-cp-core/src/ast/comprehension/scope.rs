@@ -63,6 +63,11 @@ pub fn detach_comprehension_scopes(expr: Expression) -> Expression {
             DeclarationKind::Quantified(q) => {
                 let domain = if q.domain().as_ground().is_some() {
                     q.domain().clone()
+                } else if let Ok(bound) = q.domain().resolve() {
+                    // A filtered matrix can outlive its enclosing generator.
+                    // Capture bounds such as int(1..i) while i and any local
+                    // lettings that depend on it still have their values.
+                    bound.into()
                 } else {
                     replace_declaration_ptrs_in_domain(
                         q.domain().clone(),
