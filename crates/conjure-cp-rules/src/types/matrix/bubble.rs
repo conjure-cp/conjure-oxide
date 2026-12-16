@@ -139,7 +139,8 @@ fn access_domain(subject: &Expression) -> Result<Moo<GroundDomain>, ApplicationE
             axes,
             repr.clone(),
         ))),
-        None => Ok(domain),
+        // Wait for nested row comprehensions to supply their upper bounds.
+        None => Err(RuleNotApplicable),
     }
 }
 

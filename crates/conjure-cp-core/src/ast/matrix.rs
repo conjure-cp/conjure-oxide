@@ -157,16 +157,7 @@ fn generated_shape(matrix: &Expr, outer: bool) -> Option<Vec<Moo<GroundDomain>>>
                 bound_index_domain_from_length(axis.resolve().ok()?, rows.len())
             }
             Expr::UnsafeSlice(_, source, selectors) => {
-                let axes = generated_shape(source, false)?;
-                if axes.len() != selectors.len() {
-                    return None;
-                }
-                return selectors
-                    .iter()
-                    .zip(axes)
-                    .filter(|(selector, _)| selector.index().is_none())
-                    .map(|(selector, axis)| selector.restrict(&axis))
-                    .collect();
+                return sliced_axes(generated_shape(source, false)?, selectors);
             }
             Expr::TypeAnnotation(_, source, _) | Expr::DomainAnnotation(_, source, _) => {
                 return generated_shape(source, false);
@@ -673,12 +664,20 @@ fn bound_index_domains_of_value(expr: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
     {
         return Some(axes);
     }
-    // An unexpanded comprehension still has a provisional int(1..) axis.
-    // It cannot be compared with the labels of another matrix yet.
-    index_domains
-        .iter()
-        .all(|axis| axis.length().is_ok())
-        .then(|| index_domains.clone())
+    // A slice can inherit an open list axis from a generated row.
+    // Recover its actual labels once the row has expanded.
+    if index_domains.iter().any(|axis| axis.length().is_err()) {
+        match expr {
+            Expr::SafeSlice(_, source, selectors) => {
+                return retained_domains(bound_index_domains_of_expr(source)?, selectors);
+            }
+            Expr::UnsafeSlice(_, source, selectors) => {
+                return sliced_axes(bound_index_domains_of_expr(source)?, selectors);
+            }
+            _ => return None,
+        }
+    }
+    Some(index_domains.clone())
 }
 
 /// Compare the labels of every realised axis, as for nested matrix literals.
@@ -693,6 +692,22 @@ pub fn same_index_domains(lhs: &[Moo<GroundDomain>], rhs: &[Moo<GroundDomain>]) 
         }
     }
     lhs.len() == rhs.len()
+}
+
+/// Keep each open axis with its original labels restricted by the slice.
+fn sliced_axes(
+    axes: Vec<Moo<GroundDomain>>,
+    selectors: &[super::SliceIndex],
+) -> Option<Vec<Moo<GroundDomain>>> {
+    if axes.len() != selectors.len() {
+        return None;
+    }
+    selectors
+        .iter()
+        .zip(axes)
+        .filter(|(selector, _)| selector.index().is_none())
+        .map(|(selector, axis)| selector.restrict(&axis))
+        .collect()
 }
 
 /// Select the index domains retained by the open dimensions of a slice.
