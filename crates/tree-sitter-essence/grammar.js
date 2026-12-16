@@ -1336,6 +1336,7 @@ module.exports = grammar ({
 function quantifierCollection($) {
   return choice(
     $.set_literal, $.matrix, $.tuple, $.record, $.identifier, $.index_or_slice,
+    $.comprehension, $.flatten,
     $.parts_expr, $.party_expr, $.participants_expr
   );
 }
