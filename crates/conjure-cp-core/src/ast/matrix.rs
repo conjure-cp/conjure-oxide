@@ -754,6 +754,18 @@ fn bound_index_domains_of_value(expr: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
     // Recover its actual labels once the row has expanded.
     if index_domains.iter().any(|axis| axis.length().is_err()) {
         match expr {
+            // A generator binds one row. The expanded source can supply
+            // the row's actual labels even when its inferred axis is open.
+            Expr::Atomic(_, Atom::Reference(reference)) => {
+                let source = reference.ptr().as_quantified_expr()?;
+                let mut axes = bound_index_domains_of_expr(&source)
+                    .or_else(|| generated_shape(&source, true))?;
+                if axes.len() != index_domains.len() + 1 {
+                    return None;
+                }
+                axes.remove(0);
+                return Some(axes);
+            }
             Expr::SafeSlice(_, source, selectors) => {
                 return retained_domains(bound_index_domains_of_expr(source)?, selectors);
             }
