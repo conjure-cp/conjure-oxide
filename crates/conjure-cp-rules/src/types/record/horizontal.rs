@@ -7,13 +7,9 @@ use conjure_cp::bug_assert;
 use conjure_cp::rule_engine::ApplicationError::RuleNotApplicable;
 use conjure_cp::rule_engine::{ApplicationResult, RuleEffect as Reduction, register_rule};
 
-/// Gets the fields of a record literal expression, if it is one. Mirrors
-/// `types::tuple::horizontal`'s own `tuple_expr_entries`/`tuple_literal_eq_literal` -- see there for
-/// why an *inline* literal (as opposed to a reference into some record representation) needs its own
-/// rule at all: no representation-specific rule matches two freshly-built literal expressions, since
-/// they all key off an atomic reference on at least one side.
-fn record_expr_entries(expr: &Expr) -> Option<Vec<Field<Expr>>> {
-    match expr {
+/// Read the fields of a record literal through value lettings.
+pub(crate) fn record_expr_entries(expr: &Expr) -> Option<Vec<Field<Expr>>> {
+    expr.with_resolved(|expr| match expr {
         Expr::AbstractLiteral(_, AbstractLiteral::Record(fields)) => Some(fields.clone()),
         Expr::Atomic(
             _,
@@ -29,7 +25,7 @@ fn record_expr_entries(expr: &Expr) -> Option<Vec<Field<Expr>>> {
                 .collect(),
         ),
         _ => None,
-    }
+    })?
 }
 
 /// Compare two inline record literal expressions field by field, matching fields by name (a
@@ -80,7 +76,7 @@ fn record_literal_eq_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
 fn record_literal_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
         let Expr::RecordField(_, subject, field_name) = expr &&
-        let Some(Some(fields)) = subject.with_resolved(record_expr_entries)
+        let Some(fields) = record_expr_entries(subject)
         else {
             return Err(RuleNotApplicable);
         }
