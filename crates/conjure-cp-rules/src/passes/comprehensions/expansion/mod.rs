@@ -213,6 +213,27 @@ fn expression_depends_only_on_quantified_decisions(
         && comprehension.is_quantified_guard(expression)
 }
 
+/// A nested matrix generator has to capture enclosing bindings before
+/// expansion leaves their scope. Keep any guard on the source matrix.
+fn lower_nested_matrix(comp: &Moo<Comprehension>, symbols: &mut SymbolTable) -> Option<Expr> {
+    if !comp.kind.is_matrix() {
+        return None;
+    }
+    let mut checks = Vec::new();
+    let lowered =
+        crate::types::matrix::lower_nested_generators(comp.clone(), symbols, &mut checks)?;
+    let expr = Expr::Comprehension(Metadata::new(), lowered);
+    if checks.is_empty() {
+        return Some(expr);
+    }
+    let guard = Expr::And(Metadata::new(), Moo::new(into_matrix_expr!(checks)));
+    Some(Expr::Bubble(
+        Metadata::new(),
+        Moo::new(expr),
+        Moo::new(guard),
+    ))
+}
+
 /// Expand a comprehension to (guard, value) pairs. Keeping the pair
 /// together avoids relying on two solver runs visiting assignments in the same order.
 pub(crate) fn expand_guarded_entries(

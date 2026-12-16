@@ -262,7 +262,6 @@ fn expand_nested_comprehensions(expr: Expression) -> Result<Expression, SolverEr
     let Expression::Comprehension(_, comprehension) = &expr else {
         return Ok(expr);
     };
-    let comprehension = comprehension.as_ref().clone();
 
     let has_expression_generator = comprehension.qualifiers.iter().any(|qualifier| {
         matches!(
@@ -270,10 +269,16 @@ fn expand_nested_comprehensions(expr: Expression) -> Result<Expression, SolverEr
             ComprehensionQualifier::ExpressionGenerator { .. }
         )
     });
+    if has_expression_generator {
+        let mut symbols = comprehension.symbols().clone();
+        return match super::lower_nested_matrix(comprehension, &mut symbols) {
+            Some(lowered) => expand_nested_comprehensions(lowered),
+            None => Ok(expr),
+        };
+    }
+    let comprehension = comprehension.as_ref().clone();
     let (_, symbolic_guards) = split_symbolic_guards(&comprehension);
-    if has_expression_generator
-        || (comprehension.skip_operator.is_none() && !symbolic_guards.is_empty())
-    {
+    if comprehension.skip_operator.is_none() && !symbolic_guards.is_empty() {
         return Ok(expr);
     }
 

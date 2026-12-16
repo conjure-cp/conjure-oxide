@@ -174,6 +174,9 @@ fn expand_nested_comprehensions(
                 ComprehensionQualifier::ExpressionGenerator { .. }
             )
         }) {
+            if let Some(lowered) = super::lower_nested_matrix(comprehension, parent_symbols) {
+                return expand_nested_comprehensions(lowered, parent_symbols);
+            }
             return Ok(expr);
         }
         let results = expand_native(comprehension.as_ref().clone(), parent_symbols)?;
