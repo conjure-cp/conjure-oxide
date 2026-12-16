@@ -581,6 +581,16 @@ fn union_item_domains(item_domains: Vec<DomainPtr>) -> Option<DomainPtr> {
     domains.try_fold(first, |lhs, rhs| lhs.union(&rhs)).ok()
 }
 
+/// Identical cell domains already describe the whole matrix. A union
+/// can discard attributes such as the size bound of a multiset.
+fn matrix_cell_domain(lhs: DomainPtr, rhs: &DomainPtr) -> Option<DomainPtr> {
+    if &lhs == rhs {
+        Some(lhs)
+    } else {
+        lhs.union(rhs).ok()
+    }
+}
+
 /// A projection retains only the field domain. Preserve the labels of
 /// a literal matrix while its entries are still available.
 fn member_domain(expr: &Expression) -> Option<DomainPtr> {
@@ -730,10 +740,11 @@ impl AbstractLiteral<Expression> {
                     indices.extend(axes);
                     item_domains[1..].iter().try_fold(cell, |domain, row| {
                         let (other, _) = row.as_matrix()?;
-                        domain.union(&other).ok()
+                        matrix_cell_domain(domain, &other)
                     })?
                 } else {
-                    union_item_domains(item_domains)?
+                    let (first, rest) = item_domains.split_first()?;
+                    rest.iter().try_fold(first.clone(), matrix_cell_domain)?
                 };
                 Some(Domain::matrix(element, indices))
             }
