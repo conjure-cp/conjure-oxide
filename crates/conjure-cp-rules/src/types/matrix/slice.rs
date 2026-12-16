@@ -15,7 +15,7 @@ use conjure_cp::{essence_expr, into_matrix_expr};
 /// Expand an open axis using its labels. Each cell uses a full index, so
 /// selecting a row by a decision never needs a matrix-valued element constraint.
 /// For example, `m[i,..] ~~> [m[i,3],m[i,4]; int(3..4)]`.
-pub(super) fn expand_slice(
+pub(crate) fn expand_slice(
     subject: &Moo<Expr>,
     dimensions: &[Option<Expr>],
     axes: &[Moo<GroundDomain>],

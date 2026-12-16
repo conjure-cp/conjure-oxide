@@ -140,7 +140,12 @@ pub(super) fn min_max_skip_value(
     let domain = resolved_domain(return_expression)
         .or_else(|| return_expression.with_resolved(resolved_domain).flatten())
         .ok_or_else(not_supported)?;
-    let GroundDomain::Int(ranges, _) = domain.as_ref() else {
+    // Projecting or flattening a generated row keeps its element bounds.
+    let element = match domain.as_ref() {
+        GroundDomain::Matrix(element, _, _) => element.as_ref(),
+        scalar => scalar,
+    };
+    let GroundDomain::Int(ranges, _) = element else {
         return Err(not_supported());
     };
     let spanning = Range::spanning(ranges);

@@ -9,6 +9,7 @@ use conjure_cp::{
         ac_operators::ACOperatorKind as Op,
         comprehension::{Comprehension, ComprehensionKind as Kind},
         eval::mapping_agreement,
+        matrix,
     },
     essence_expr, into_matrix_expr,
     rule_engine::{
@@ -280,9 +281,10 @@ impl Entries {
     }
 }
 
-/// Collect changes to the labels of a one-dimensional filtered list, inside out.
+/// Collect projections of a filtered matrix, inside out.
 /// Slicing retains the labels. Flattening renumbers them from one.
 enum View {
+    Inner(Vec<SliceIndex>),
     Slice(SliceIndex),
     Flatten,
 }
@@ -296,12 +298,15 @@ fn filtered_matrix(source: &Expr, views: &mut Vec<View>) -> Option<Moo<Comprehen
             Some(c.clone())
         }
         Expr::UnsafeSlice(_, inner, selectors) => {
-            let [range @ SliceIndex::Range(..)] = selectors.as_slice() else {
+            let [range @ SliceIndex::Range(..), rest @ ..] = selectors.as_slice() else {
                 return None;
             };
             let c = filtered_matrix(inner, views)?;
             if range.is_limited() {
                 views.push(View::Slice(range.clone()));
+            }
+            if rest.iter().any(|s| s.index().is_some() || s.is_limited()) {
+                views.push(View::Inner(rest.to_vec()));
             }
             Some(c)
         }
@@ -310,15 +315,7 @@ fn filtered_matrix(source: &Expr, views: &mut Vec<View>) -> Option<Moo<Comprehen
         }
         Expr::Flatten(_, None, inner) => {
             let c = filtered_matrix(inner, views)?;
-            if matches!(
-                c.return_expression.try_return_type()?,
-                ReturnType::Matrix(_)
-            ) {
-                return None;
-            }
-            if !views.is_empty() {
-                views.push(View::Flatten);
-            }
+            views.push(View::Flatten);
             Some(c)
         }
         _ => None,
@@ -332,6 +329,7 @@ fn view_labels(length: usize, views: Vec<View>) -> Option<(Moo<GroundDomain>, i3
     let mut offset = 0;
     for view in views {
         match view {
+            View::Inner(_) => return None,
             View::Slice(range) => labels = range.restrict(&labels)?,
             View::Flatten => {
                 let GroundDomain::Int(ranges, _) = labels.as_ref() else {
@@ -347,6 +345,80 @@ fn view_labels(length: usize, views: Vec<View>) -> Option<(Moo<GroundDomain>, i3
     Some((labels, offset))
 }
 
+/// Apply inner selectors to each candidate row. Rectangularity has already
+/// been checked, so a fixed coordinate has the same domain in every row.
+fn project_rows(entries: &mut Entries, selectors: &[SliceIndex]) -> Option<()> {
+    let axes = matrix::bound_index_domains_of_expr(&entries.items.first()?[1])?;
+    if selectors.len() != axes.len() {
+        return None;
+    }
+    let mut dimensions = Vec::new();
+    let mut restricted = Vec::new();
+    for (selector, axis) in selectors.iter().zip(axes) {
+        if let Some(key) = selector.index() {
+            entries.checks.push(Expr::InDomain(
+                Metadata::new(),
+                Moo::new(key.clone()),
+                DomainPtr::from(axis.clone()),
+            ));
+        }
+        dimensions.push(selector.index().cloned());
+        restricted.push(selector.restrict(&axis)?);
+    }
+    for [_, row] in &mut entries.items {
+        *row =
+            crate::types::matrix::expand_slice(&Moo::new(row.clone()), &dimensions, &restricted)?;
+    }
+    Some(())
+}
+
+/// A row contributes one copy of its guard per cell, in label order.
+fn flatten_rows(entries: &mut Entries) -> Option<()> {
+    let axes = matrix::bound_index_domains_of_expr(&entries.items.first()?[1])?;
+    let indices: Vec<Vec<Expr>> = matrix::try_enumerate_indices(axes)
+        .ok()?
+        .map(|tuple| tuple.into_iter().map(Expr::from).collect())
+        .collect();
+    for [guard, row] in std::mem::take(&mut entries.items) {
+        let row = Moo::new(row);
+        for index in &indices {
+            let cell = Expr::SafeIndex(Metadata::new(), row.clone(), index.clone());
+            entries.items.push([guard.clone(), cell]);
+        }
+    }
+    Some(())
+}
+
+/// Keep outer ranges as label changes until the consumer needs positions.
+/// Flattening rows first applies any ranges on rows, then starts a new list.
+fn expanded_matrix(
+    comp: &Comprehension,
+    views: &mut Vec<View>,
+    symbols: &mut SymbolTable,
+) -> Option<Entries> {
+    let mut entries = Entries::new(Kind::Sequence, expand_guarded_entries(comp, symbols)?);
+    let mut rows = matches!(
+        comp.return_expression.try_return_type(),
+        Some(ReturnType::Matrix(_))
+    );
+    for view in std::mem::take(views) {
+        match view {
+            View::Inner(selectors) => {
+                project_rows(&mut entries, &selectors)?;
+                rows = selectors.iter().any(|s| s.index().is_none());
+            }
+            View::Flatten if rows => {
+                entries = apply_ranges(entries, std::mem::take(views))?;
+                flatten_rows(&mut entries)?;
+                rows = false;
+            }
+            View::Flatten if views.is_empty() => (),
+            view => views.push(view),
+        }
+    }
+    Some(entries)
+}
+
 /// The labels of a filtered list are consecutive. A fixed operand can
 /// also have a sparse or non-integer axis, which cannot match a nonempty list.
 struct List {
@@ -359,8 +431,13 @@ impl List {
     /// A slice keeps a consecutive interval of the original prefix counts.
     /// Test its bounds before renumbering the surviving entries for comparison.
     fn filtered(comp: &Comprehension, views: Vec<View>, symbols: &mut SymbolTable) -> Option<Self> {
-        let items = expand_guarded_entries(comp, symbols)?;
-        let mut entries = Entries::new(Kind::Sequence, items);
+        let mut views = views;
+        let entries = expanded_matrix(comp, &mut views, symbols)?;
+        Self::from_entries(entries, views)
+    }
+
+    /// Translate original labels to positions within the sliced list.
+    fn from_entries(mut entries: Entries, views: Vec<View>) -> Option<Self> {
         let mut positions: Vec<_> = (0..entries.items.len())
             .map(|i| entries.position(i))
             .collect();
@@ -396,13 +473,17 @@ fn retained_entries(
     views: Vec<View>,
     symbols: &mut SymbolTable,
 ) -> Option<Entries> {
+    let mut views = views;
+    let entries = expanded_matrix(comp, &mut views, symbols)?;
+    apply_ranges(entries, views)
+}
+
+/// Avoid computing prefix counts when all outer positions survive.
+fn apply_ranges(entries: Entries, views: Vec<View>) -> Option<Entries> {
     if views.is_empty() {
-        Some(Entries::new(
-            Kind::Sequence,
-            expand_guarded_entries(comp, symbols)?,
-        ))
+        Some(entries)
     } else {
-        Some(List::filtered(comp, views, symbols)?.entries)
+        Some(List::from_entries(entries, views)?.entries)
     }
 }
 
@@ -463,16 +544,16 @@ fn consume_filtered_matrix(expr: &Expr, source: &Expr, symbols: &SymbolTable) ->
     {
         return Err(RuleNotApplicable);
     }
+    let mut symbols = symbols.clone();
+    let xs = retained_entries(&comp, views, &mut symbols).ok_or(RuleNotApplicable)?;
     if !matches!(expr, Expr::In(..) | Expr::Card(..))
-        && matches!(
-            comp.return_expression.try_return_type(),
-            Some(ReturnType::Matrix(_))
-        )
+        && xs
+            .items
+            .first()
+            .is_some_and(|[_, v]| matches!(v.try_return_type(), Some(ReturnType::Matrix(_))))
     {
         return Err(RuleNotApplicable);
     }
-    let mut symbols = symbols.clone();
-    let xs = retained_entries(&comp, views, &mut symbols).ok_or(RuleNotApplicable)?;
     let result = match expr {
         Expr::In(_, v, _) => fold(Op::Or, xs.matches(v)),
         Expr::Card(..) => count(xs.items.iter().map(|[g, _]| g.clone())),
@@ -539,8 +620,7 @@ fn index_filtered_matrix(expr: &Expr, symbols: &SymbolTable) -> ApplicationResul
     let mut views = Vec::new();
     let comp = filtered_matrix(source, &mut views).ok_or(RuleNotApplicable)?;
     let mut symbols = symbols.clone();
-    let items = expand_guarded_entries(&comp, &mut symbols).ok_or(RuleNotApplicable)?;
-    let mut entries = Entries::new(Kind::Sequence, items);
+    let mut entries = expanded_matrix(&comp, &mut views, &mut symbols).ok_or(RuleNotApplicable)?;
     let position = original_position(&mut entries, key, views).ok_or(RuleNotApplicable)?;
     if !remaining.is_empty() {
         for [_, row] in &mut entries.items {
