@@ -738,6 +738,18 @@ fn bound_index_domains_of_value(expr: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
     {
         return Some(axes);
     }
+    // Folding an empty comprehension can leave the provisional int(1..)
+    // on its annotation. The literal fixes the row count. The annotation
+    // still supplies the labels on the remaining axes.
+    if expr.is_empty_matrix_literal()
+        && let [first, rest @ ..] = index_domains.as_slice()
+        && first.length().is_err()
+        && rest.iter().all(|axis| axis.length().is_ok())
+    {
+        let mut axes = index_domains.clone();
+        axes[0] = bound_index_domain_from_length(first.clone(), 0);
+        return Some(axes);
+    }
     // A slice can inherit an open list axis from a generated row.
     // Recover its actual labels once the row has expanded.
     if index_domains.iter().any(|axis| axis.length().is_err()) {

@@ -121,18 +121,7 @@ fn access_domain(subject: &Expression) -> Result<Moo<GroundDomain>, ApplicationE
     if axes.iter().all(|axis| axis.length().is_ok()) {
         return Ok(domain);
     }
-    let bounded = subject
-        .with_resolved(|body| {
-            if matches!(body, Expression::Comprehension(..)) {
-                return Err(RuleNotApplicable);
-            }
-            // An empty expansion keeps its element type in an annotation.
-            if axes.len() == 1 && body.list_len() == Some(0) {
-                return Ok(Some(vec![Moo::new(GroundDomain::Int(Vec::new(), None))]));
-            }
-            Ok(conjure_cp::ast::matrix::bound_index_domains_of_expr(body))
-        })
-        .ok_or(RuleNotApplicable)??;
+    let bounded = conjure_cp::ast::matrix::bound_index_domains_of_expr(subject);
     match bounded {
         Some(axes) => Ok(Moo::new(GroundDomain::Matrix(
             inner.clone(),
