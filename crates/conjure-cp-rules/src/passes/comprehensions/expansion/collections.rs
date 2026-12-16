@@ -558,6 +558,24 @@ pub(crate) fn matrix_generator_items(
     matrix_items(comp, views, symbols)
 }
 
+/// Selection and iteration build a fixed matrix including discarded entries.
+/// A discarded cell must not make this matrix undefined. `Entries::new` already
+/// requires every retained entry to be defined, including unselected ones.
+fn pad_excluded_cells(value: &mut Expr) {
+    if value.is_safe_resolving_lettings() {
+        return;
+    }
+    if let Some((cells, axis)) = value.unwrap_matrix_unchecked_ref() {
+        let mut cells = cells.to_vec();
+        for cell in &mut cells {
+            pad_excluded_cells(cell);
+        }
+        *value = into_matrix_expr![cells;axis.clone()];
+    } else if value.try_return_type() == Some(ReturnType::Int) {
+        *value = Expr::CatchUndefined(Metadata::new(), Moo::new(value.clone()), Moo::new(0.into()));
+    }
+}
+
 /// Apply the views in source order, keeping checks for discarded entries.
 fn matrix_items(
     comp: Moo<Comprehension>,
@@ -567,7 +585,10 @@ fn matrix_items(
     let mut symbols = symbols.clone();
     let mut checks = Vec::new();
     let comp = crate::types::matrix::lower_nested_generators(comp, &mut symbols, &mut checks)?;
-    let entries = retained_entries(&comp, views, &mut symbols)?;
+    let mut entries = retained_entries(&comp, views, &mut symbols)?;
+    for [_, value] in &mut entries.items {
+        pad_excluded_cells(value);
+    }
     checks.extend(entries.checks);
     Some(FilteredMatrix {
         items: entries.items,
@@ -689,8 +710,9 @@ fn index_filtered_matrix(expr: &Expr, symbols: &SymbolTable) -> ApplicationResul
     let mut symbols = symbols.clone();
     let mut entries = expanded_matrix(&comp, &mut views, &mut symbols).ok_or(RuleNotApplicable)?;
     let position = original_position(&mut entries, key, views).ok_or(RuleNotApplicable)?;
-    if !remaining.is_empty() {
-        for [_, row] in &mut entries.items {
+    for [_, row] in &mut entries.items {
+        pad_excluded_cells(row);
+        if !remaining.is_empty() {
             *row = Expr::UnsafeIndex(Metadata::new(), Moo::new(row.clone()), remaining.to_vec());
         }
     }
