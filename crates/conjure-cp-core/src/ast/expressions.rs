@@ -1203,9 +1203,20 @@ impl Expression {
                     // A folded comprehension can still carry an open outer axis.
                     Some(0)
                 } else {
-                    prefix.iter().try_fold(1_u64, |size, axis| {
-                        size.checked_mul(axis.resolve().ok()?.length().ok()?)
-                    })
+                    prefix
+                        .iter()
+                        .try_fold(1_u64, |size, axis| {
+                            size.checked_mul(axis.resolve().ok()?.length().ok()?)
+                        })
+                        .or_else(|| {
+                            // Nested lists can still be labelled int(1..) after
+                            // expansion. Count the realised labels on each axis.
+                            let labels = matrix::bound_index_domains_of_expr(m)?;
+                            labels
+                                .get(..merged)?
+                                .iter()
+                                .try_fold(1_u64, |size, axis| size.checked_mul(axis.length().ok()?))
+                        })
                 };
                 // A filtered matrix can have a known rank before its length
                 // is known. Keep the same open first axis as a comprehension.
