@@ -5,6 +5,7 @@ use crate::ast::enumerated::EnumVariant;
 use crate::ast::{
     AbstractLiteral, Atom, DeclarationKind, Expression as Expr, Field, Literal as Lit, Metadata,
     Moo,
+    ac_operators::ACOperatorKind,
     comprehension::{Comprehension, ComprehensionQualifier},
     matrix,
 };
@@ -423,7 +424,21 @@ fn fold_constant_expression_local(expr: &Expr) -> Option<Expr> {
     let constant = match expr {
         // Comprehensions are atomic in arena traversal; evaluate them in one step here rather than
         // via operand checks that would repeat the same work for every parent.
-        Expr::Comprehension(_, _) => eval_constant(expr)?,
+        Expr::Comprehension(_, comp) => {
+            // Leave existential matrix generators for exists_quantified_to_finds.
+            // Folding here would enumerate every matrix before Minion can search.
+            if matches!(comp.skip_operator, Some(ACOperatorKind::Or))
+                && comp.qualifiers.iter().any(|q| match q {
+                    ComprehensionQualifier::Generator { ptr } => {
+                        ptr.domain().is_some_and(|d| d.as_matrix().is_some())
+                    }
+                    _ => false,
+                })
+            {
+                return None;
+            }
+            eval_constant(expr)?
+        }
         _ => eval_constant_local(expr)?,
     };
     fold_constant_expression(expr, constant).filter(|folded| folded != expr)
