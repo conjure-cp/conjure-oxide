@@ -359,12 +359,6 @@ impl List {
     /// A slice keeps a consecutive interval of the original prefix counts.
     /// Test its bounds before renumbering the surviving entries for comparison.
     fn filtered(comp: &Comprehension, views: Vec<View>, symbols: &mut SymbolTable) -> Option<Self> {
-        if matches!(
-            comp.return_expression.try_return_type()?,
-            ReturnType::Matrix(_)
-        ) {
-            return None;
-        }
         let items = expand_guarded_entries(comp, symbols)?;
         let mut entries = Entries::new(Kind::Sequence, items);
         let mut positions: Vec<_> = (0..entries.items.len())
@@ -442,7 +436,7 @@ pub(crate) fn filtered_matrix_items(
     })
 }
 
-/// Apply a consumer to the retained entries of a one-dimensional matrix.
+/// Membership and cardinality inspect whole entries, including rows.
 /// `sum([i | i : int(1..2), i <= x][2..]) ~~> 2 * toInt(x >= 2)`.
 fn consume_filtered_matrix(expr: &Expr, source: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     if matches!(expr, Expr::In(..) | Expr::Card(..))
@@ -469,10 +463,12 @@ fn consume_filtered_matrix(expr: &Expr, source: &Expr, symbols: &SymbolTable) ->
     {
         return Err(RuleNotApplicable);
     }
-    if matches!(
-        comp.return_expression.try_return_type(),
-        Some(ReturnType::Matrix(_))
-    ) {
+    if !matches!(expr, Expr::In(..) | Expr::Card(..))
+        && matches!(
+            comp.return_expression.try_return_type(),
+            Some(ReturnType::Matrix(_))
+        )
+    {
         return Err(RuleNotApplicable);
     }
     let mut symbols = symbols.clone();

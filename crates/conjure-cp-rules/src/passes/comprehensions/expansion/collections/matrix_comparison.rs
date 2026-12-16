@@ -25,7 +25,9 @@ impl List {
                 });
             }
             let axes = matrix::bound_index_domains_of_expr(body)?;
-            let [axis] = axes.as_slice() else { return None };
+            let [axis, inner @ ..] = axes.as_slice() else {
+                return None;
+            };
             let values = if body.is_matrix_literal() {
                 body.clone().unwrap_matrix_unchecked()?.0
             } else {
@@ -33,7 +35,13 @@ impl List {
                 axis.values()
                     .ok()?
                     .map(|label| {
-                        Expr::SafeIndex(Metadata::new(), source.clone(), vec![label.into()])
+                        if inner.is_empty() {
+                            Expr::SafeIndex(Metadata::new(), source.clone(), vec![label.into()])
+                        } else {
+                            let mut selectors = vec![None; axes.len()];
+                            selectors[0] = Some(label.into());
+                            Expr::SafeSlice(Metadata::new(), source.clone(), selectors)
+                        }
                     })
                     .collect()
             };
@@ -75,7 +83,15 @@ impl List {
                 let paired = essence_expr!(r"&present /\ (&rank = &other_rank)");
                 different.push(essence_expr!(r"&paired /\ (&x != &y)"));
                 if lex {
-                    less.push(essence_expr!(r"&paired /\ (&x < &y)"));
+                    let lt = if matches!(
+                        x.try_return_type(),
+                        Some(conjure_cp::ast::ReturnType::Matrix(_))
+                    ) {
+                        Expr::LexLt(Metadata::new(), Moo::new(x.clone()), Moo::new(y.clone()))
+                    } else {
+                        essence_expr!(&x < &y)
+                    };
+                    less.push(essence_expr!(r"&paired /\ &lt"));
                 }
             }
             let differs = fold(Op::Or, different.into_iter());
@@ -92,7 +108,7 @@ impl List {
     }
 }
 
-/// Compare one-dimensional matrices when a decision guard filters either side.
+/// Compare entries in order when a decision guard filters either side.
 /// For total scalar x and y, `[x | i : int(1), g] = [y] ~~> g /\ (x = y)`
 /// and `[x | i : int(1), g] < [y] ~~> !g \/ (x < y)`.
 #[register_rule("Minion", 8901, [Eq, Neq, LexLt, LexLeq])]
