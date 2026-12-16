@@ -176,29 +176,28 @@ fn generated_shape(matrix: &Expr, outer: bool) -> Option<Vec<Moo<GroundDomain>>>
         };
         let first = match body {
             Expr::Comprehension(_, comp) if comp.kind.is_matrix() => {
-                // Iterating a list once preserves its length, even when
-                // we cannot evaluate the cells before solving.
-                if comp.qualifiers.len() == 1
-                    && !matches!(
-                        comp.return_expression.try_return_type()?,
-                        ReturnType::Matrix(_)
-                    )
-                    && let Some((_, _, axes)) = comp.matching_generators(known_row_axes).next()
-                    && let [axis] = axes.as_slice()
+                use super::comprehension::ComprehensionQualifier as Q;
+                // If the row shape is independent of its binding, we can
+                // iterate a decision matrix without knowing the cell values.
+                // Only the outermost check may count rows a guard can discard.
+                let count = if let Some((0, _, axes)) =
+                    comp.matching_generators(known_row_axes).next()
+                    && comp.qualifiers[1..].iter().all(|q| match q {
+                        Q::Letting { .. } => true,
+                        Q::Condition(_) => outer,
+                        _ => false,
+                    })
+                    && check(&comp.return_expression).is_some()
                 {
-                    let n = i32::try_from(axis.length().ok()?).ok()?;
-                    return Some(vec![Moo::new(GroundDomain::Int(
-                        vec![Range::Bounded(1, n)],
-                        None,
-                    ))]);
-                }
-                let mut count = 0i32;
-                // A decision can remove whole rows of a rectangle. Within
-                // each row we need the exact number of retained columns.
-                super::eval::visit_comprehension_bindings(comp, 0, outer, &mut |row| {
-                    count = count.checked_add(1)?;
-                    check(row)
-                })?;
+                    i32::try_from(axes.first()?.length().ok()?).ok()?
+                } else {
+                    let mut count = 0i32;
+                    super::eval::visit_comprehension_bindings(comp, 0, outer, &mut |row| {
+                        count = count.checked_add(1)?;
+                        check(row)
+                    })?;
+                    count
+                };
                 Moo::new(GroundDomain::Int(vec![Range::Bounded(1, count)], None))
             }
             Expr::AbstractLiteral(_, AbstractLiteral::Matrix(rows, axis)) => {
