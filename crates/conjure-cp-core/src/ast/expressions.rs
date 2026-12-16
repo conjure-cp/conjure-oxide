@@ -1199,8 +1199,7 @@ impl Expression {
                 // is known. Keep the same open first axis as a comprehension.
                 let first = match count {
                     Some(n) => Range::Bounded(1, i32::try_from(n).ok()?),
-                    None if merged < axes.len() => Range::UnboundedR(1),
-                    None => return None,
+                    None => Range::UnboundedR(1),
                 };
                 let mut indices = vec![Domain::int(vec![first])];
                 indices.extend_from_slice(&axes[merged..]);

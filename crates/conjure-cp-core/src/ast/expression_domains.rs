@@ -96,11 +96,11 @@ pub(super) fn matrix_aggregate_domain(
             return Some((low, high, comp.return_expression.domain_of()));
         }
         let (element, axes) = value.domain_of()?.as_matrix()?;
-        let [axis] = axes.as_slice() else {
+        if axes.len() != 1 {
             return None;
-        };
-        let n = axis.resolve().ok()?.length().ok()?;
-        Some((n, n, Some(element)))
+        }
+        let (low, high) = matrix_axis_counts(value, 0)?;
+        Some((low, high, Some(element)))
     })??;
     if count == 0 {
         return Some(Domain::int(vec![Range::Single(identity)]));
@@ -440,6 +440,48 @@ pub(super) fn modulo_domain(a: &Expression, b: &Expression, safe: bool) -> Optio
     Some(Domain::int(vec![Range::new(Some(lo), Some(hi))]))
 }
 
+/// Bound the number of entries on an axis without using an upper bound
+/// as a set of labels. A condition can remove every row.
+fn matrix_axis_counts(expr: &Expression, axis: usize) -> Option<(u64, u64)> {
+    let (_, axes) = expr.domain_of()?.as_matrix()?;
+    if let Ok(n) = axes.get(axis)?.resolve().ok()?.length() {
+        return Some((n, n));
+    }
+    expr.with_resolved(|value| match value {
+        Expression::Comprehension(_, comp) if axis == 0 => comprehension_counts(comp),
+        Expression::Comprehension(_, comp) => matrix_axis_counts(&comp.return_expression, axis - 1),
+        Expression::SafeSlice(_, source, selectors) => {
+            let (i, _) = selectors
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.is_none())
+                .nth(axis)?;
+            matrix_axis_counts(source, i)
+        }
+        Expression::UnsafeSlice(_, source, selectors) => {
+            let (i, selector) = selectors
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.index().is_none())
+                .nth(axis)?;
+            let (low, high) = matrix_axis_counts(source, i)?;
+            Some((if selector.is_limited() { 0 } else { low }, high))
+        }
+        Expression::Flatten(_, _, source) => {
+            let (_, original) = source.domain_of()?.as_matrix()?;
+            let merged = original.len().checked_sub(axes.len())? + 1;
+            if axis > 0 {
+                return matrix_axis_counts(source, axis + merged - 1);
+            }
+            (0..merged).try_fold((1u64, 1u64), |(lo, hi), i| {
+                let (low, high) = matrix_axis_counts(source, i)?;
+                Some((lo.checked_mul(low)?, hi.checked_mul(high)?))
+            })
+        }
+        _ => None,
+    })?
+}
+
 /// Bounds on the number of bindings produced by a collection expression.
 fn generator_size(source: &Expression) -> Option<SizeBounds> {
     if let Some(len) = source.list_len() {
@@ -452,6 +494,13 @@ fn generator_size(source: &Expression) -> Option<SizeBounds> {
         return bounds;
     }
     let domain = source.domain_of_uncached()?;
+    if domain.as_matrix().is_some() {
+        let (low, high) = matrix_axis_counts(source, 0)?;
+        return Some(SizeBounds::new(
+            i64::try_from(low).ok()?,
+            Some(i64::try_from(high).ok()?),
+        ));
+    }
     collection_size(&domain).or_else(|| {
         let (attrs, from, to) = domain.as_function()?;
         Some(function_size(&attrs, &from, &to))
