@@ -178,7 +178,15 @@ pub(super) fn generator_guard(source: &Expression) -> Result<Option<Expression>,
                     | Expression::TypeAnnotation(_, inner, _)
                     | Expression::DomainAnnotation(_, inner, _)
                     | Expression::SafeSlice(_, inner, _) => inner,
-                    _ => return Ok(()),
+                    _ => {
+                        // Iteration can discard every entry. A missing image or an
+                        // undefined cell still makes the source matrix undefined.
+                        if !body.is_safe_resolving_lettings() {
+                            let value = Moo::new(body.clone());
+                            checks.push(Expression::Eq(Metadata::new(), value.clone(), value));
+                        }
+                        return Ok(());
+                    }
                 };
                 collect(inner, checks)
             })
