@@ -7,7 +7,7 @@ use conjure_cp::{
         AbstractLiteral, Domain, DomainPtr, Expression as Expr, GroundDomain, Metadata, Moo, Range,
         ReturnType, SliceIndex, SymbolTable,
         ac_operators::ACOperatorKind as Op,
-        comprehension::{Comprehension, ComprehensionKind as Kind},
+        comprehension::{Comprehension, ComprehensionKind as Kind, ComprehensionQualifier},
         eval::mapping_agreement,
         matrix,
     },
@@ -337,6 +337,17 @@ fn matrix_comprehension(source: &Expr, views: &mut Vec<View>) -> Option<Moo<Comp
         }
         _ => None,
     })?
+}
+
+/// A source such as `flatten([[j | j : int(1..k)] | i : D])` may only
+/// acquire a finite index domain after a preceding generator binds `k`.
+pub(super) fn has_matrix_source_after_binding(comp: &Comprehension) -> bool {
+    comp.matching_generators(|src| matrix_comprehension(src, &mut Vec::new()))
+        .any(|(i, _, _)| {
+            comp.qualifiers[..i]
+                .iter()
+                .any(|q| matches!(q, ComprehensionQualifier::Generator { .. }))
+        })
 }
 
 /// Consumers outside generator declarations can wait for ordinary expansion

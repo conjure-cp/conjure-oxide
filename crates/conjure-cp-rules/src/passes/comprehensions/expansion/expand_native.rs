@@ -141,10 +141,19 @@ fn expand_qualifiers(
             }
         },
         ComprehensionQualifier::ExpressionGenerator { .. } => {
-            // See `expand_comprehension_native`: expression generators are not unrolled natively.
-            bug!(
-                "Comprehension expander should not be called on comprehensions containing ExpressionGenerator"
-            );
+            // A dependent matrix source can now see its prefix bindings. Leave
+            // sources needing a bubble to the normal generator rule, since a
+            // source check must hold even when the suffix generates no entries.
+            let mut suffix = comprehension.clone();
+            suffix.qualifiers.drain(..qualifier_index);
+            let Some(Expression::Comprehension(_, lowered)) =
+                super::lower_nested_matrix(&suffix.into(), parent_symbols)
+            else {
+                return Err(SolverError::ModelFeatureNotSupported(
+                    "cannot expand dependent matrix generator".into(),
+                ));
+            };
+            expand_qualifiers(&lowered, 0, parent_symbols, ac_operator, min_max_skip_value)?
         }
     };
 

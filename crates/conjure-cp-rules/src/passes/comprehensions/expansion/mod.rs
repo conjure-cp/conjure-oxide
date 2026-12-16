@@ -477,9 +477,10 @@ fn expand_partition_literal(expr: &Expr, symbols: &SymbolTable) -> ApplicationRe
 
 /// Expand comprehensions using `--comprehension-expander native`.
 ///
-/// Does not unroll expression generators (`i <- expr`): quantification over decision variables
-/// is handled by representation-specific vertical rules, not by enumerating values here.
-/// Constant quantifier collections are constant-folded via [`eval_constant`] instead.
+/// Matrix generators normally lower to index domains first. For a dependent
+/// source we may need to bind the prefix natively before its indices are
+/// known, even when using the solver for other comprehensions.
+/// `[v | k : int(1..2), v <- [i | i : int(1..k)]] ~~> [1,1,2]`.
 #[register_rule("Base", 2000, [Comprehension])]
 fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::Comprehension(_, comprehension) = expr else {
@@ -488,14 +489,18 @@ fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applicatio
 
     let comprehension = comprehension.as_ref();
 
-    if selected_comprehension_expander(comprehension) != QuantifiedExpander::Native {
-        return Err(RuleNotApplicable);
-    }
-
-    for qual in &comprehension.qualifiers {
-        if let ComprehensionQualifier::ExpressionGenerator { .. } = qual {
+    if comprehension
+        .qualifiers
+        .iter()
+        .any(|q| matches!(q, ComprehensionQualifier::ExpressionGenerator { .. }))
+    {
+        if !comprehension.kind.is_matrix()
+            || !collections::has_matrix_source_after_binding(comprehension)
+        {
             return Err(RuleNotApplicable);
         }
+    } else if selected_comprehension_expander(comprehension) != QuantifiedExpander::Native {
+        return Err(RuleNotApplicable);
     }
 
     let mut symbols = symbols.clone();
