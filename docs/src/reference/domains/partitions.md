@@ -85,7 +85,7 @@ letting a be partition({1, 2}, {3}, {4, 5, 6}, {})
 ### `parts`
 
 > ```rs
-> parts(p: partition from T): set of (set of T);
+> parts(p: partition from T): set of (set of T)
 > ```
 >
 > Takes a partition and returns its set of parts.
@@ -99,7 +99,7 @@ letting a be partition({1, 2}, {3}, {4, 5, 6}, {})
 ### `participants`
 
 > ```rs
-> participants(p: partition from T): set of T;
+> participants(p: partition from T): set of T
 > ```
 >
 > Returns the union of all parts of a partition.

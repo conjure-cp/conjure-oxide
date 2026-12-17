@@ -35,7 +35,7 @@ letting a be variant { second = 5 }
 ### active
 
 > ```essence
-> active(v: variant, f: identifier): bool;
+> active(v: variant, f: identifier): bool
 > ```
 >
 > Returns true if field `f` is currently the field active in variant `v`.

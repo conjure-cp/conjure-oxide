@@ -18,7 +18,7 @@ An instantiation of a domain is known as a **literal**. A literal is a represent
 | [Relation](relations.md)          | `relation of (int * int)`         | `relation ((1, 3), (2, 5))`      |
 | [Sequence](sequences.md)          | `sequence of int`                 | `sequence (1, 2, 3)`             |
 | [Partition](partitions.md)        | `partition from int(1..3)`        | `partition({1, 2}, {3})`         |
-| [Permutation](permutations.md)    | `permutation of int(1..3)`        | `permutation((1, 2, 3), (4, 5))` |
+| [Permutation](permutations.md)    | `permutation of int(1..5)`        | `permutation((1, 2, 3), (4, 5))` |
 | [Enum](enumerated-types.md)       | `new type enum`                   | `new type enum { Left, Right }`  |
 | [Unnamed](unnamed-types.md)       | `new type of size 5`              | N/A                              |
 

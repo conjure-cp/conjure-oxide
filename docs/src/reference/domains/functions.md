@@ -86,16 +86,16 @@ find b: int(1..10) such that b = myFunc(3)
 > Applies function `f` to value `x`, returning `{f(x)}` if `f(x)` is defined, or `{}` otherwise.
 >
 > ```essence
-> letting myFunc be function(1 --> 2)
-> letting a be imageSet(sqrt, 1)
-> letting b be imageSet(sqrt, 3)
+> letting myFunc be function (1 --> 2)
+> letting a be imageSet(myFunc, 1)
+> letting b be imageSet(myFunc, 3)
 > $ a = {2}, b = {}
 > ```
 
 ### `preImage`
 
 > ```essence
-> preImage(f: Function T --> V, x: V): set of T;
+> preImage(f: Function T --> V, x: V): set of T
 > ```
 >
 > Applies the function `f` in reverse.
@@ -103,9 +103,9 @@ find b: int(1..10) such that b = myFunc(3)
 > Returns the set containing every value `y` for which `f(y) = x`.
 >
 > ```essence
-> given addOne: function int --> int
-> letting a be preImage(addOne, 5)
-> $ a = {4}
+> letting square be function (2 --> 4, -2 --> 4, 3 --> 9, -3 --> 9)
+> letting a be preImage(square, 4)
+> $ a = {2, -2}
 > ```
 
 ### `inverse`
@@ -117,8 +117,8 @@ find b: int(1..10) such that b = myFunc(3)
 > Returns true if functions `f1` and `f2` are the inverse of each other.
 >
 > ```essence
-> given addOne: function int --> int
-> given subtractOne: function int --> int
+> letting addOne be function (1 --> 2, 2 --> 3, 3 --> 4)
+> letting subtractOne be function(4 --> 3, 3 --> 2, 2 --> 1)
 > letting a be inverse(addOne, subtractOne)
 > $ a = true
 > ```
@@ -132,8 +132,11 @@ find b: int(1..10) such that b = myFunc(3)
 > Returns the set of domain values for which function `f` is defined.
 >
 > ```essence
-> given openingHoursPerWeekday: int(1..7) --> set of int
-> letting a be defined(openingHoursPerWeekday)
+> letting isOpenOnDay be function (
+>   1 --> true, 2 --> true, 3 --> false, 4 --> true,
+>   5 --> true, 6 --> false, 7 --> false,
+> )
+> letting a be defined(isOpenOnDay)
 > $ a = {1, 2, 3, 4, 5, 6, 7}
 > ```
 
@@ -146,7 +149,11 @@ find b: int(1..10) such that b = myFunc(3)
 > Returns the set of codomain values which function `f` can output.
 >
 > ```essence
-> given daysInMonth: int(1..12) --> int
+> letting daysInMonth be function (
+>   1 --> 31, 2 --> 28, 3 --> 31, 4 --> 30,
+>   5 --> 31, 6 --> 30, 7 --> 31, 8 --> 31,
+>   9 --> 30, 10 --> 31, 11 --> 30, 12 --> 31,
+> )
 > letting a be range(daysInMonth)
 > $ a = {28, 30, 31}
 > ```
@@ -154,19 +161,19 @@ find b: int(1..10) such that b = myFunc(3)
 ### `restrict`
 
 > ```essence
-> restrict(f: function T --> V, domain: domain in T): function T --> V;
+> restrict(f: function T --> V, domain: domain in T): function T --> V
 > ```
 >
 > Returns a sub-function of `f` which has its mapping restricted to values in `domain`.
 >
 > ```essence
-> given sqrt: int(1..40) --> int
+> letting sqrt be function (1 --> 1, 4 --> 2, 9 --> 3, 16 --> 4, 25 --> 5)
 > letting sqrtReduced be restrict(sqrt, int(1..10))
 >
 > letting a be sqrt(16)
 > $ a = 4
 > letting b be sqrtReduced(16)
-> $ b = [undefined!]
+> $ b is not defined!
 > ```
 
 ## BNF
