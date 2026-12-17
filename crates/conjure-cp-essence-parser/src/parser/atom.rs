@@ -9,18 +9,20 @@ use crate::parser::abstract_literal::parse_abstract;
 use crate::parser::comprehension::parse_comprehension;
 use crate::parser::domain::parse_domain;
 use crate::parser::dominance::parse_pareto_expression;
-use crate::parser::global_constraints::ELEMENT_ID;
+use crate::parser::global_constraints::{ELEMENT_ID, replacement_for};
 use crate::util::{TypecheckingContext, named_children};
 use crate::{field, named_child};
 
 use conjure_cp_core::ast::{
-    Atom, DeclarationKind, DeclarationPtr, Expression, GroundDomain, Literal, Metadata, Moo, Name,
-    ReturnType, Typeable,
+    AbstractLiteral, Atom, DeclarationKind, DeclarationPtr, Expression, GroundDomain, Literal,
+    Metadata, Moo, Name, ReturnType, SliceIndex, Typeable,
+    categories::{Category, CategoryOf},
 };
 
 use tree_sitter::Node;
 use ustr::Ustr;
 
+/// Parses an atomic Essence expression.
 pub fn parse_atom(
     ctx: &mut ParseContext,
     node: &Node,
@@ -95,6 +97,7 @@ pub fn parse_atom(
             };
             Ok(Some(Expression::AbstractLiteral(Metadata::new(), abs)))
         }
+        "catch_undefined_expr" => parse_catch_undefined_expression(ctx, node),
         "flatten" => parse_flatten(ctx, node),
         "element_id" => parse_element_id(ctx, node),
         "table" | "negative_table" | "short_table" => parse_table(ctx, node),
@@ -153,6 +156,7 @@ pub fn parse_atom(
     }
 }
 
+/// Validate the matrix operand before inferring the flattened element type.
 fn parse_flatten(
     ctx: &mut ParseContext,
     node: &Node,
@@ -172,15 +176,53 @@ fn parse_flatten(
     let Some(expr_node) = field!(recover, ctx, node, "expression") else {
         return Ok(None);
     };
-    // TODO: verify the atom is a matrix
-    let Some(expr) = parse_atom(ctx, &expr_node)? else {
+    // For flatten, the enclosing operator constrains the leaves, not the rows.
+    let inner_context = ctx.inner_typechecking_context;
+    let expected_leaf = expected_scalar_type(inner_context);
+    if expected_leaf.is_some() {
+        ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+    }
+    let parsed = parse_atom(ctx, &expr_node);
+    ctx.inner_typechecking_context = inner_context;
+    let Some(expr) = parsed? else {
         return Ok(None);
     };
+    if let Some(ty) = expr.try_return_type()
+        && !matches!(ty, ReturnType::Matrix(_) | ReturnType::Unknown)
+    {
+        ctx.record_error(RecoverableParseError::new(
+            format!("flatten expects a matrix, got {ty}"),
+            Some(expr_node.range()),
+        ));
+        return Ok(None);
+    }
+    if let Some(expected) = expected_leaf
+        && let Some(actual) = mismatched_flatten_leaf(&expr, &expected)
+    {
+        ctx.record_error(RecoverableParseError::new(
+            format!("Expected {expected} elements in flatten, got {actual}"),
+            Some(expr_node.range()),
+        ));
+        return Ok(None);
+    }
 
     if let Some(depth_node) = node.child_by_field_name("depth") {
         let Some(depth) = parse_int(ctx, &depth_node) else {
             return Ok(None);
         };
+        if let Some((_, axes)) = expr.domain_of().and_then(|domain| domain.as_matrix())
+            && !matches!(usize::try_from(depth), Ok(n) if n < axes.len())
+        {
+            ctx.record_error(RecoverableParseError::new(
+                format!(
+                    "flatten depth {depth} requires at least {} axes, got {}",
+                    i64::from(depth) + 1,
+                    axes.len()
+                ),
+                Some(depth_node.range()),
+            ));
+            return Ok(None);
+        }
         let depth_expression =
             Expression::Atomic(Metadata::new(), Atom::Literal(Literal::Int(depth)));
         Ok(Some(Expression::Flatten(
@@ -197,6 +239,88 @@ fn parse_flatten(
     }
 }
 
+/// Checks each literal row, including rows whose first element has the expected type.
+fn mismatched_flatten_leaf(expr: &Expression, expected: &ReturnType) -> Option<ReturnType> {
+    if let Expression::AbstractLiteral(_, AbstractLiteral::Matrix(elements, _)) = expr {
+        return elements
+            .iter()
+            .find_map(|element| mismatched_flatten_leaf(element, expected));
+    }
+    let mut actual = expr.return_type();
+    while let ReturnType::Matrix(inner) = actual {
+        actual = *inner;
+    }
+    (actual != *expected && actual != ReturnType::Unknown).then_some(actual)
+}
+
+/// Recover the nested type of a matrix literal when a reference, slice or
+/// partial flatten stores all its axes in a single domain.
+pub(super) fn matrix_operand_type(expr: &Expression) -> Option<ReturnType> {
+    expr.with_resolved(|body| {
+        let mut ty = body.try_return_type()?;
+        if matches!(
+            body,
+            Expression::Atomic(_, Atom::Reference(_))
+                | Expression::Flatten(_, Some(_), _)
+                | Expression::UnsafeSlice(..)
+                | Expression::SafeSlice(..)
+        ) && matches!(ty, ReturnType::Matrix(_))
+            && let Some((_, axes)) = body.domain_of().and_then(|domain| domain.as_matrix())
+        {
+            for _ in axes.iter().skip(1) {
+                ty = ReturnType::Matrix(Box::new(ty));
+            }
+        }
+        Some(ty)
+    })?
+}
+
+/// A dense table compares an ordered row with the inputs, one cell at a time.
+/// The sparse rows of shortTable have a different shape.
+fn dense_table_error(inputs: &Expression, rows: &Expression) -> Option<String> {
+    let input_type = match matrix_operand_type(inputs)? {
+        ReturnType::Matrix(t) | ReturnType::Sequence(t) => *t,
+        ReturnType::Unknown => return None,
+        other => {
+            return Some(format!(
+                "Expected a matrix or sequence of table inputs, got {other}"
+            ));
+        }
+    };
+    let row_type = match matrix_operand_type(rows)? {
+        ReturnType::Matrix(t) | ReturnType::Set(t) => *t,
+        ReturnType::Unknown => return None,
+        other => {
+            return Some(format!(
+                "Expected a matrix or set of table rows, got {other}"
+            ));
+        }
+    };
+    match row_type {
+        ReturnType::Matrix(t) | ReturnType::Sequence(t) => {
+            if input_type
+                .clone()
+                .merge_literal_type((*t).clone())
+                .is_none()
+            {
+                return Some(format!(
+                    "Expected table entries of type {input_type}, got {t}"
+                ));
+            }
+        }
+        ReturnType::Unknown => (),
+        other => {
+            return Some(format!(
+                "Expected a matrix or sequence for each table row, got {other}"
+            ));
+        }
+    }
+    conjure_cp_core::ast::matrix::validate_table_width(inputs, rows)
+        .err()
+        .map(|error| error.to_string())
+}
+
+/// Parse table, negativeTable or shortTable.
 fn parse_table(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>, FatalParseError> {
     // add error and return early if we're in a set context, since tables aren't allowed there
     if ctx.typechecking_context == TypecheckingContext::Set {
@@ -230,6 +354,13 @@ fn parse_table(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>
 
     ctx.typechecking_context = saved_context;
 
+    if node.kind() != "short_table"
+        && let Some(error) = dense_table_error(&variables, &rows)
+    {
+        ctx.record_error(RecoverableParseError::new(error, Some(rows_node.range())));
+        return Ok(None);
+    }
+
     match node.kind() {
         "table" => Ok(Some(Expression::Table(
             Metadata::new(),
@@ -249,7 +380,7 @@ fn parse_table(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>
         _ => {
             ctx.record_error(RecoverableParseError::new(
                 format!(
-                    "Expected 'table' or 'negative_table', got: '{}'",
+                    "Expected 'table', 'shortTable' or 'negativeTable', got: '{}'",
                     node.kind()
                 ),
                 Some(node.range()),
@@ -350,6 +481,36 @@ fn parse_function_unary_operator(
 
     ctx.typechecking_context = saved_context;
 
+    use ReturnType::{Function, MSet, Matrix, Permutation, Relation, Sequence, Set, Unknown};
+    if let Some(ty) = function.try_return_type().filter(|ty| *ty != Unknown) {
+        let expected = match node.kind() {
+            "defined_expr" | "range_expr" if !matches!(ty, Function(..) | Sequence(_)) => {
+                Some("a function or sequence")
+            }
+            "to_set_expr" if !matches!(ty, Function(..) | Matrix(_) | MSet(_) | Relation(_)) => {
+                Some("a function, matrix, multiset or relation")
+            }
+            "to_mset_expr" if !matches!(ty, Function(..) | Set(_) | Relation(_)) => {
+                Some("a function, set or relation")
+            }
+            "to_relation_expr" if !matches!(ty, Function(..)) => Some("a function"),
+            "perm_inverse_expr" if !matches!(ty, Permutation(_)) => Some("a permutation"),
+            _ => None,
+        };
+        if let Some(expected) = expected {
+            let op = ctx.source_code[node.byte_range()]
+                .split('(')
+                .next()
+                .unwrap_or_default()
+                .trim();
+            ctx.record_error(RecoverableParseError::new(
+                format!("{op} expects {expected}, got {ty}"),
+                Some(function_node.range()),
+            ));
+            return Ok(None);
+        }
+    }
+
     match node.kind() {
         "defined_expr" => Ok(Some(Expression::Defined(
             Metadata::new(),
@@ -379,10 +540,46 @@ fn parse_function_unary_operator(
     }
 }
 
-/// Parses an attribute-as-constraint predicate, e.g. `reflexive(r)` or `size(s, 3)`: a keyword
-/// naming the attribute, immediately followed by a parenthesised target and an optional value.
-/// Arity is not checked here (the grammar allows any attribute name with or without a value); a
-/// later pass validates it against the target's actual domain kind.
+/// Check the arity and operand types before the predicate can be lifted into a domain.
+fn attribute_argument_error(
+    attr: &str,
+    target: &Expression,
+    bound: Option<&Expression>,
+) -> Option<&'static str> {
+    use ReturnType::{
+        Function, Int, MSet, Matrix, Partition, Permutation, Relation, Sequence, Set, Unknown,
+    };
+    let bounded = matches!(
+        attr,
+        "size" | "minSize" | "maxSize" | "minOccur" | "maxOccur"
+    );
+    match (bounded, bound) {
+        (true, None) => return Some("two arguments"),
+        (false, Some(_)) => return Some("one argument"),
+        (true, Some(n)) if !matches!(n.try_return_type()?, Int | Unknown) => {
+            return Some("an integer bound");
+        }
+        _ => {}
+    }
+
+    match (attr, target.try_return_type()?) {
+        (_, Unknown) => None,
+        ("size" | "minSize" | "maxSize", ty) => match ty {
+            Matrix(_) | Sequence(_) | Set(_) | MSet(_) | Function(..) | Relation(_)
+            | Partition(_) | Permutation(_) => None,
+            _ => Some("a collection"),
+        },
+        ("minOccur" | "maxOccur", ty) => (!matches!(ty, MSet(_))).then_some("a multiset"),
+        ("total", ty) => (!matches!(ty, Function(..))).then_some("a function"),
+        ("injective" | "surjective" | "bijective", ty) => {
+            (!matches!(ty, Function(..) | Sequence(_))).then_some("a function or sequence")
+        }
+        (_, Relation(columns)) if columns.len() == 2 => None,
+        _ => Some("a binary relation"),
+    }
+}
+
+/// Parse an attribute predicate such as `reflexive(r)` or `size(s, 3)`.
 fn parse_attribute_as_constraint(
     ctx: &mut ParseContext,
     node: &Node,
@@ -417,12 +614,67 @@ fn parse_attribute_as_constraint(
 
     ctx.typechecking_context = saved_context;
 
+    if let Some(expected) = attribute_argument_error(attr.as_str(), &target, value.as_deref()) {
+        ctx.record_error(RecoverableParseError::new(
+            format!("{attr} expects {expected}"),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
+
+    // Constant folding can leave only the members seen in a parameter file.
+    // Keep the universe that totality, surjectivity and relation attributes quantify over.
+    let declared = target
+        .with_resolved(|expr| match expr {
+            Expression::Atomic(_, Atom::Reference(reference)) => {
+                reference.ptr().as_given().map(|domain| domain.clone())
+            }
+            _ => None,
+        })
+        .flatten();
     Ok(Some(Expression::AttributeAsConstraint(
         Metadata::new(),
         Moo::new(target),
         attr,
         value,
+        declared,
     )))
+}
+
+/// Check the partition and, for a binary operator, the participant or set of participants.
+fn partition_operands(
+    ctx: &mut ParseContext,
+    node: &Node,
+    partition: &Expression,
+    first: Option<&Expression>,
+) -> bool {
+    let actual = partition.try_return_type().unwrap_or(ReturnType::Unknown);
+    let expected = match actual {
+        ReturnType::Partition(ty) => ty,
+        ReturnType::Unknown => Box::new(ReturnType::Unknown),
+        _ => {
+            ctx.record_error(RecoverableParseError::new(
+                format!("Expected a partition, got {actual}"),
+                Some(node.range()),
+            ));
+            return false;
+        }
+    };
+    if let Some(ty) = first.and_then(Expression::try_return_type) {
+        let expected = if node.kind() == "party_expr" {
+            *expected
+        } else {
+            ReturnType::Set(expected)
+        };
+        if !type_accepts(&expected, &ty) {
+            ctx.record_error(RecoverableParseError::new(
+                format!("Expected {expected}, got {ty}"),
+                Some(node.range()),
+            ));
+            return false;
+        }
+    }
+    true
 }
 
 /// Parses a unary partition operator (`parts`, `participants`): keyword immediately followed by
@@ -445,6 +697,9 @@ fn parse_partition_unary_operator(
 
     ctx.typechecking_context = saved_context;
 
+    if !partition_operands(ctx, node, &partition, None) {
+        return Ok(None);
+    }
     match node.kind() {
         "parts_expr" => Ok(Some(Expression::Parts(
             Metadata::new(),
@@ -501,6 +756,9 @@ fn parse_partition_binary_operator(
 
     ctx.typechecking_context = saved_context;
 
+    if !partition_operands(ctx, node, &partition, Some(&first)) {
+        return Ok(None);
+    }
     match node.kind() {
         "together_expr" => Ok(Some(Expression::Together(
             Metadata::new(),
@@ -527,12 +785,7 @@ fn parse_partition_binary_operator(
     }
 }
 
-/// Parses the two arguments of a binary function-call-style operator (`image`, `imageSet`,
-/// `preImage`, `inverse`): keyword immediately followed by a parenthesised, comma-separated
-/// argument pair. `inverse_expr` uses `left`/`right` fields; the rest use `function`/`argument`.
-/// Parses function or sequence application, `f(x)`, into the `image(f, x)` it is sugar for.
-///
-/// Several arguments make a tuple, so `f(1, 2)` and `f((1, 2))` mean the same thing, as in Conjure.
+/// Parse a function or sequence lookup, a relation membership test, or a wildcard projection.
 fn parse_apply_expr(
     ctx: &mut ParseContext,
     node: &Node,
@@ -548,6 +801,10 @@ fn parse_apply_expr(
             return Ok(None);
         };
 
+        if is_relation_application_target(&function) {
+            return parse_relation_application(ctx, node, function);
+        }
+
         let mut cursor = node.walk();
         let mut arguments = Vec::new();
         for argument_node in node.children_by_field_name("argument", &mut cursor) {
@@ -556,7 +813,7 @@ fn parse_apply_expr(
             };
             arguments.push(argument);
         }
-
+        // Several function arguments form a tuple, while one remains a single argument.
         let argument = match <[Expression; 1]>::try_from(arguments) {
             Ok([argument]) => argument,
             Err(arguments) => Expression::AbstractLiteral(
@@ -565,17 +822,195 @@ fn parse_apply_expr(
             ),
         };
 
-        Ok(Some(Expression::Image(
-            Metadata::new(),
-            Moo::new(function),
-            Moo::new(argument),
-        )))
+        Ok(checked_image(ctx, node, function, argument))
     })(ctx);
 
     ctx.typechecking_context = saved_context;
     parsed
 }
 
+/// A literal only shows the variant alternatives that occur in its keys
+/// or rows. The argument can supply the rest of the type. Keep the usual
+/// directional check for a declared function or relation.
+fn accepts_argument(source: &Expression, expected: &ReturnType, actual: &ReturnType) -> bool {
+    type_accepts(expected, actual)
+        || (type_accepts(actual, expected)
+            && source.with_resolved(|value| {
+                matches!(
+                    value,
+                    Expression::AbstractLiteral(..)
+                        | Expression::Atomic(_, Atom::Literal(Literal::AbstractLiteral(_)))
+                        | Expression::Comprehension(..)
+                )
+            }) == Some(true))
+}
+
+/// Check the argument type for `f(x)`, `image(f,x)` and `imageSet(f,x)`.
+/// Values outside the domain are partial applications, not type errors.
+fn checked_image(
+    ctx: &mut ParseContext,
+    node: &Node,
+    function: Expression,
+    argument: Expression,
+) -> Option<Expression> {
+    let expected = match function.try_return_type() {
+        Some(ReturnType::Function(key, _) | ReturnType::Permutation(key)) => *key,
+        Some(ReturnType::Sequence(_)) => ReturnType::Int,
+        None | Some(ReturnType::Unknown) => ReturnType::Unknown,
+        Some(ty) => {
+            ctx.record_error(RecoverableParseError::new(
+                format!("Cannot apply a value of type {ty}"),
+                Some(node.range()),
+            ));
+            return None;
+        }
+    };
+    if let Some(actual) = argument.try_return_type()
+        && !accepts_argument(&function, &expected, &actual)
+    {
+        ctx.record_error(RecoverableParseError::new(
+            format!("Expected {expected} as an argument of {function}, got {actual}"),
+            Some(node.range()),
+        ));
+        return None;
+    }
+    let image = if node.kind() == "image_set_expr" {
+        Expression::ImageSet
+    } else {
+        Expression::Image
+    };
+    Some(image(
+        Metadata::new(),
+        Moo::new(function),
+        Moo::new(argument),
+    ))
+}
+
+/// Check arity and fields in source order for membership and wildcard projection.
+fn parse_relation_application(
+    ctx: &mut ParseContext,
+    node: &Node,
+    relation: Expression,
+) -> Result<Option<Expression>, FatalParseError> {
+    let fields = match relation.try_return_type() {
+        // An untyped empty relation does not tell us its arity.
+        Some(ReturnType::Relation(fields)) if fields != [ReturnType::Unknown] => Some(fields),
+        _ => None,
+    };
+    let arguments: Vec<_> = node
+        .children_by_field_name("argument", &mut node.walk())
+        .collect();
+    if let Some(fields) = &fields
+        && fields.len() != arguments.len()
+    {
+        ctx.record_error(RecoverableParseError::new(
+            format!(
+                "Expected {} relation arguments, got {}",
+                fields.len(),
+                arguments.len()
+            ),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
+    let projection = arguments
+        .iter()
+        .any(|arg| &ctx.source_code[arg.byte_range()] == "_");
+    let mut pattern = Vec::with_capacity(arguments.len());
+    for (index, arg) in arguments.into_iter().enumerate() {
+        if &ctx.source_code[arg.byte_range()] == "_" {
+            pattern.push(None);
+            continue;
+        }
+        let Some(value) = parse_expression(ctx, arg)? else {
+            return Ok(None);
+        };
+        if let Some(expected) = fields.as_ref().map(|fields| &fields[index])
+            && let Some(actual) = value.try_return_type()
+            && !accepts_argument(&relation, expected, &actual)
+        {
+            let operation = if projection {
+                "projection"
+            } else {
+                "membership"
+            };
+            ctx.record_error(RecoverableParseError::new(
+                format!("Expected {expected} in relation {operation}, got {actual}"),
+                Some(arg.range()),
+            ));
+            return Ok(None);
+        }
+        pattern.push(Some(value));
+    }
+    if projection {
+        Ok(Some(Expression::RelationProj(
+            Metadata::new(),
+            Moo::new(relation),
+            pattern,
+        )))
+    } else {
+        let fields = pattern.into_iter().flatten().collect();
+        let row = Expression::AbstractLiteral(Metadata::new(), AbstractLiteral::Tuple(fields));
+        Ok(Some(Expression::In(
+            Metadata::new(),
+            Moo::new(row),
+            Moo::new(relation),
+        )))
+    }
+}
+
+/// Match an inferred type against an expected type, allowing untyped empty literals.
+pub(super) fn type_accepts(expected: &ReturnType, actual: &ReturnType) -> bool {
+    use ReturnType::{
+        Function, MSet, Matrix, Partition, Permutation, Record, Relation, Sequence, Set, Tuple,
+        Unknown, Variant,
+    };
+    if expected == actual {
+        return true;
+    }
+    match (expected, actual) {
+        (Unknown, _) | (_, Unknown) => true,
+        (Matrix(x), Matrix(y))
+        | (Sequence(x), Sequence(y))
+        | (Set(x), Set(y))
+        | (MSet(x), MSet(y))
+        | (Partition(x), Partition(y))
+        | (Permutation(x), Permutation(y)) => type_accepts(x, y),
+        (Function(x, y), Function(a, b)) => type_accepts(x, a) && type_accepts(y, b),
+        (Relation(_), Relation(fields)) if fields == &[Unknown] => true,
+        (Tuple(xs), Tuple(ys)) | (Relation(xs), Relation(ys)) => {
+            xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| type_accepts(x, y))
+        }
+        (Record(xs), Record(ys)) if xs.len() != ys.len() => false,
+        (Record(xs), Record(ys)) | (Variant(xs), Variant(ys)) => ys.iter().all(|y| {
+            xs.iter()
+                .any(|x| x.name == y.name && type_accepts(&x.value, &y.value))
+        }),
+        _ => false,
+    }
+}
+
+/// Identify relation lettings before enum resolution makes their domains available.
+fn is_relation_application_target(expr: &Expression) -> bool {
+    match expr {
+        Expression::AbstractLiteral(_, AbstractLiteral::Relation(_))
+        | Expression::Atomic(
+            _,
+            Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Relation(_))),
+        ) => true,
+        Expression::Atomic(_, Atom::Reference(reference)) => {
+            reference
+                .domain()
+                .is_some_and(|domain| domain.as_relation().is_some())
+                || reference
+                    .with_alias_body(is_relation_application_target)
+                    .unwrap_or(false)
+        }
+        _ => matches!(expr.try_return_type(), Some(ReturnType::Relation(_))),
+    }
+}
+
+/// Check both operands before constructing a mapping or permutation operation.
 fn parse_function_binary_operator(
     ctx: &mut ParseContext,
     node: &Node,
@@ -609,17 +1044,48 @@ fn parse_function_binary_operator(
 
     ctx.typechecking_context = saved_context;
 
+    use ReturnType::{Function, Permutation, Sequence, Unknown};
+    let lhs = first.try_return_type().unwrap_or(Unknown);
+    let rhs = second.try_return_type().unwrap_or(Unknown);
+    let compatible = |x, y| type_accepts(x, y) || type_accepts(y, x);
+    let error = match (node.kind(), &lhs, &rhs) {
+        ("pre_image_expr", Function(_, value) | Sequence(value), arg)
+            if !accepts_argument(&first, value, arg) =>
+        {
+            Some(format!(
+                "preImage expects a value of type {value}, got {arg}"
+            ))
+        }
+        ("pre_image_expr", Function(..) | Sequence(_) | Unknown, _) => None,
+        ("pre_image_expr", _, _) => Some(format!(
+            "preImage expects a function or sequence, got {lhs}"
+        )),
+        ("compose_expr" | "inverse_expr", Permutation(a), Permutation(b)) if compatible(a, b) => {
+            None
+        }
+        ("compose_expr" | "inverse_expr", Unknown, Permutation(_) | Unknown)
+        | ("compose_expr" | "inverse_expr", Permutation(_), Unknown) => None,
+        ("compose_expr", _, _) => Some(format!(
+            "compose expects compatible permutations, got {lhs} and {rhs}"
+        )),
+        ("inverse_expr", Function(a, b), Function(c, d))
+            if compatible(a, d) && compatible(b, c) =>
+        {
+            None
+        }
+        ("inverse_expr", Unknown, Function(..)) | ("inverse_expr", Function(..), Unknown) => None,
+        ("inverse_expr", _, _) => Some(format!(
+            "inverse expects compatible permutations or functions with opposite key and value types, got {lhs} and {rhs}"
+        )),
+        _ => None,
+    };
+    if let Some(message) = error {
+        ctx.record_error(RecoverableParseError::new(message, Some(node.range())));
+        return Ok(None);
+    }
+
     match node.kind() {
-        "image_expr" => Ok(Some(Expression::Image(
-            Metadata::new(),
-            Moo::new(first),
-            Moo::new(second),
-        ))),
-        "image_set_expr" => Ok(Some(Expression::ImageSet(
-            Metadata::new(),
-            Moo::new(first),
-            Moo::new(second),
-        ))),
+        "image_expr" | "image_set_expr" => Ok(checked_image(ctx, node, first, second)),
         "pre_image_expr" => Ok(Some(Expression::PreImage(
             Metadata::new(),
             Moo::new(first),
@@ -645,14 +1111,7 @@ fn parse_function_binary_operator(
     }
 }
 
-/// Parses `restrict(f, dom)`. Unlike the other function operators, the second argument is
-/// syntactically a domain rather than an expression. `Expression::Restrict` still stores it as
-/// an `Expression` though (its `domain_of()` is called directly on that operand): a bare domain
-/// name (e.g. `letting D be domain int(0,2)` used as `restrict(f, D)`) becomes a plain reference
-/// to that declaration, matching the shape the via-conjure/JSON import path produces. An inline
-/// domain literal (not just a name) is wrapped in a `DomainAnnotation` so `domain_of()` still
-/// resolves correctly, though it will not print back out identically (no exhaustive/roundtrip
-/// case in this codebase currently needs that form).
+/// Keep the restriction as a domain throughout rewriting.
 fn parse_restrict_expr(
     ctx: &mut ParseContext,
     node: &Node,
@@ -673,52 +1132,31 @@ fn parse_restrict_expr(
         ctx.typechecking_context = saved_context;
         return Ok(None);
     };
-    let Some(domain_expr) = parse_restrict_domain_argument(ctx, domain_node)? else {
+    let Some(domain_expr) = parse_domain(ctx, domain_node)? else {
         ctx.typechecking_context = saved_context;
         return Ok(None);
     };
 
     ctx.typechecking_context = saved_context;
 
+    if let Some(ty) = function.try_return_type()
+        && ty != ReturnType::Unknown
+        && !matches!(&ty, ReturnType::Function(key,_) if accepts_argument(&function,key,&domain_expr.return_type()))
+    {
+        ctx.record_error(RecoverableParseError::new(
+            format!("Cannot restrict {ty} to {domain_expr}"),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
     Ok(Some(Expression::Restrict(
         Metadata::new(),
         Moo::new(function),
-        Moo::new(domain_expr),
+        domain_expr,
     )))
 }
 
-fn parse_restrict_domain_argument(
-    ctx: &mut ParseContext,
-    domain_node: Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    // Unwrap the generic "domain"/"annotation_domain" wrapper node(s) to see what's underneath.
-    let mut inner = domain_node;
-    while matches!(inner.kind(), "domain" | "annotation_domain") {
-        let Some(child) = inner.child(0) else {
-            break;
-        };
-        inner = child;
-    }
-
-    if inner.kind() == "identifier" {
-        // A name referring to a domain: keep it as a plain reference expression, so it prints
-        // back out as just the name (e.g. `restrict(f,D)`).
-        return parse_atom(ctx, &inner);
-    }
-
-    let Some(domain) = parse_domain(ctx, domain_node)? else {
-        return Ok(None);
-    };
-    Ok(Some(Expression::DomainAnnotation(
-        Metadata::new(),
-        Moo::new(Expression::Atomic(
-            Metadata::new(),
-            Atom::Literal(Literal::Bool(true)),
-        )),
-        domain,
-    )))
-}
-
+/// Check each projection against the type of its subject before constructing an index.
 fn parse_index_or_slice(
     ctx: &mut ParseContext,
     node: &Node,
@@ -735,16 +1173,18 @@ fn parse_index_or_slice(
         return Ok(None);
     }
 
-    // Save current context and temporarily set to Unknown for the collection
+    // An aggregate constrains the projected elements. Its input can still
+    // have whole rows before the selectors remove the other axes.
     let saved_context = ctx.typechecking_context;
     let saved_inner_context = ctx.inner_typechecking_context;
     ctx.typechecking_context = TypecheckingContext::Unknown;
-    let mut collection: Expression;
-    match parse_atom(ctx, &field!(node, "collection"))? {
-        Some(expr) => collection = expr,
-        None => return Ok(None),
-    }
+    ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+    let collection = parse_atom(ctx, &field!(node, "collection"));
     ctx.typechecking_context = saved_context;
+    ctx.inner_typechecking_context = saved_inner_context;
+    let Some(mut collection) = collection? else {
+        return Ok(None);
+    };
 
     let indices_field = field!(node, "indices");
     let mut idx_nodes = named_children(&indices_field).collect::<VecDeque<_>>();
@@ -760,16 +1200,17 @@ fn parse_index_or_slice(
         let name = Name::user(ctx.source_code[idx.start_byte()..idx.end_byte()].trim());
         let has_name = ents.iter().any(|e| e.name == name);
         if !has_name {
-            return Err(FatalParseError::internal_error(
-                format!("`{name}` is not a valid field name for `{collection}`"),
+            ctx.record_error(RecoverableParseError::new(
+                format!("Unknown field '{name}' in {collection}"),
                 Some(idx.range()),
             ));
+            return Ok(None);
         }
         collection = Expression::RecordField(Metadata::new(), Moo::new(collection), name);
 
         // If there are no more indices, return the record field directly
         if idx_nodes.is_empty() {
-            return Ok(typecheck_index_or_slice(
+            return Ok(typecheck_result(
                 ctx,
                 node,
                 collection,
@@ -780,60 +1221,36 @@ fn parse_index_or_slice(
     }
 
     // Parse the rest of the indices as normal
-    let first_index_range = idx_nodes.front().map(|idx| idx.range());
     let mut indices = Vec::new();
-    for idx_node in idx_nodes {
-        indices.push(parse_index(ctx, &idx_node)?);
+    for idx_node in &idx_nodes {
+        let Some(selector) = parse_index(ctx, idx_node)? else {
+            return Ok(None);
+        };
+        indices.push(selector);
     }
 
-    let has_null_idx = indices.iter().any(|idx| idx.is_none());
-    if let Some((_, index_domains)) = collection.domain_of().and_then(|domain| domain.as_matrix())
-        && index_domains.len() != indices.len()
-    {
-        let operation = if has_null_idx { "slice" } else { "index" };
-        ctx.record_error(RecoverableParseError::new(
-            format!(
-                "Invalid matrix {operation}: expected {} indices (one per dimension), but got {}",
-                index_domains.len(),
-                indices.len()
-            ),
-            Some(indices_field.range()),
-        ));
+    let is_slice = indices.iter().any(|idx| idx.index().is_none());
+    if let Some(error) = index_error(&collection, &indices, &idx_nodes, node, &indices_field) {
+        ctx.record_error(error);
         return Ok(None);
     }
 
-    if !has_null_idx
-        && let ReturnType::Tuple(fields) = collection.return_type()
-        && let Some(Some(Expression::Atomic(_, Atom::Literal(Literal::Int(index))))) =
-            indices.first()
-    {
-        let valid_index = index
-            .checked_sub(1)
-            .and_then(|index| usize::try_from(index).ok())
-            .is_some_and(|index| index < fields.len());
-
-        if !valid_index {
-            ctx.record_error(RecoverableParseError::new(
-                format!(
-                    "Tuple index {index} is out of bounds; valid indices are 1..{}",
-                    fields.len()
-                ),
-                Some(first_index_range.unwrap_or(indices_field.range())),
-            ));
-            return Ok(None);
-        }
-    }
-
-    let expression = if has_null_idx {
+    let expression = if is_slice {
         // It's a slice
         Expression::UnsafeSlice(Metadata::new(), Moo::new(collection), indices)
     } else {
         // It's an index
-        let idx_exprs: Vec<Expression> = indices.into_iter().map(|idx| idx.unwrap()).collect();
+        let idx_exprs: Vec<Expression> = indices
+            .into_iter()
+            .map(|idx| match idx {
+                SliceIndex::At(value) => value,
+                SliceIndex::Range(..) => unreachable!("ranges produce a slice"),
+            })
+            .collect();
         Expression::UnsafeIndex(Metadata::new(), Moo::new(collection), idx_exprs)
     };
 
-    Ok(typecheck_index_or_slice(
+    Ok(typecheck_result(
         ctx,
         node,
         expression,
@@ -842,7 +1259,114 @@ fn parse_index_or_slice(
     ))
 }
 
-fn typecheck_index_or_slice(
+/// A tuple index selects the type to check next. A matrix consumes all its axes at once.
+fn index_error(
+    collection: &Expression,
+    indices: &[SliceIndex],
+    nodes: &VecDeque<Node>,
+    node: &Node,
+    indices_field: &Node,
+) -> Option<RecoverableParseError> {
+    let ty = collection.return_type();
+    let mut subject = &ty;
+    for (offset, (index, idx_node)) in indices.iter().zip(nodes).enumerate() {
+        let range = Some(idx_node.range());
+        match subject {
+            ReturnType::Matrix(_) => {
+                if offset != 0 {
+                    // A tuple's return type does not retain the nested matrix's axes.
+                    break;
+                }
+                let Some((_, axes)) = collection.domain_of().and_then(|d| d.as_matrix()) else {
+                    break;
+                };
+                if axes.len() != indices.len() {
+                    let operation = if indices.iter().any(|idx| idx.index().is_none()) {
+                        "slice"
+                    } else {
+                        "index"
+                    };
+                    return Some(RecoverableParseError::new(
+                        format!(
+                            "Invalid matrix {operation}: expected {} indices (one per dimension), but got {}",
+                            axes.len(),
+                            indices.len()
+                        ),
+                        Some(indices_field.range()),
+                    ));
+                }
+                for ((axis, index), node) in axes.iter().zip(indices).zip(nodes) {
+                    let expected = axis.return_type();
+                    if index.is_limited() && !type_accepts(&ReturnType::Int, &expected) {
+                        return Some(RecoverableParseError::new(
+                            format!("Expected an integer axis for a bounded slice, got {expected}"),
+                            Some(node.range()),
+                        ));
+                    }
+                    if let Some(actual) = index.index().and_then(Expression::try_return_type)
+                        && !type_accepts(&expected, &actual)
+                    {
+                        return Some(RecoverableParseError::new(
+                            format!("Expected {expected} as a matrix index, got {actual}"),
+                            Some(node.range()),
+                        ));
+                    }
+                }
+                break;
+            }
+            ReturnType::Tuple(fields) => {
+                if index.index().is_none() {
+                    return Some(RecoverableParseError::new(
+                        "Cannot slice a tuple".into(),
+                        range,
+                    ));
+                }
+                if let Some(actual) = index.index().and_then(Expression::try_return_type)
+                    && !type_accepts(&ReturnType::Int, &actual)
+                {
+                    return Some(RecoverableParseError::new(
+                        format!("Expected int as a tuple index, got {actual}"),
+                        range,
+                    ));
+                }
+                let SliceIndex::At(Expression::Atomic(_, Atom::Literal(Literal::Int(index)))) =
+                    index
+                else {
+                    break;
+                };
+                let Some(field) = index
+                    .checked_sub(1)
+                    .and_then(|i| usize::try_from(i).ok())
+                    .and_then(|i| fields.get(i))
+                else {
+                    return Some(RecoverableParseError::new(
+                        format!(
+                            "Tuple index {index} is out of bounds; valid indices are 1..{}",
+                            fields.len()
+                        ),
+                        range,
+                    ));
+                };
+                subject = field;
+            }
+            ReturnType::Unknown => break,
+            _ => {
+                return Some(RecoverableParseError::new(
+                    format!("Cannot index a value of type {subject}"),
+                    if offset == 0 {
+                        Some(node.range())
+                    } else {
+                        range
+                    },
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// Checks the scalar or element type expected by the enclosing expression.
+fn typecheck_result(
     ctx: &mut ParseContext,
     node: &Node,
     expression: Expression,
@@ -887,35 +1411,47 @@ fn expected_scalar_type(context: TypecheckingContext) -> Option<ReturnType> {
     }
 }
 
-fn parse_index(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>, FatalParseError> {
-    match node.kind() {
-        "arithmetic_expr" | "atom" => {
-            let saved_context = ctx.typechecking_context;
-            ctx.typechecking_context = TypecheckingContext::Unknown;
-
-            // TODO: add collection-aware index typechecking.
-            // For tuple/matrix/set-like indexing, indices should be arithmetic.
-            // For record field access, index atoms should resolve to valid field names.
-            // This requires checking index expression together with the indexed collection type.
-
-            let Some(expr) = parse_expression(ctx, *node)? else {
-                return Ok(None);
-            };
-
-            ctx.typechecking_context = saved_context;
-            Ok(Some(expr))
+/// Parse a scalar coordinate or a retained axis with optional inclusive bounds.
+fn parse_index(ctx: &mut ParseContext, node: &Node) -> Result<Option<SliceIndex>, FatalParseError> {
+    let outer = ctx.typechecking_context;
+    let inner = ctx.inner_typechecking_context;
+    ctx.typechecking_context = TypecheckingContext::Unknown;
+    ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+    let result = if node.kind() == "int_range" {
+        let mut bounds = [None, None];
+        for (field, value) in ["lower", "upper"].into_iter().zip(&mut bounds) {
+            if let Some(child) = node.child_by_field_name(field) {
+                let Some(expr) = parse_expression(ctx, child)? else {
+                    continue;
+                };
+                if !type_accepts(&ReturnType::Int, &expr.return_type()) {
+                    ctx.record_error(RecoverableParseError::new(
+                        format!(
+                            "Expected an integer slice bound, got {}",
+                            expr.return_type()
+                        ),
+                        Some(child.range()),
+                    ));
+                } else if expr.category_of() == Category::Decision {
+                    ctx.record_error(RecoverableParseError::new(
+                        "Slice bounds depending on decision variables are not supported".into(),
+                        Some(child.range()),
+                    ));
+                }
+                *value = Some(Moo::new(expr));
+            }
         }
-        "null_index" => Ok(None),
-        _ => {
-            ctx.record_error(RecoverableParseError::new(
-                format!("Expected an index, got: '{}'", node.kind()),
-                Some(node.range()),
-            ));
-            Ok(None)
-        }
-    }
+        let [lower, upper] = bounds;
+        Some(SliceIndex::Range(lower, upper))
+    } else {
+        parse_expression(ctx, *node)?.map(SliceIndex::At)
+    };
+    ctx.typechecking_context = outer;
+    ctx.inner_typechecking_context = inner;
+    Ok(result)
 }
 
+/// Resolve an identifier before suggesting a replacement for a retired operator.
 fn parse_variable(ctx: &mut ParseContext, node: &Node) -> Result<Option<Atom>, FatalParseError> {
     let raw_name = &ctx.source_code[node.start_byte()..node.end_byte()];
 
@@ -964,10 +1500,23 @@ fn parse_variable(ctx: &mut ParseContext, node: &Node) -> Result<Option<Atom>, F
                 decl,
             ))))
         } else {
-            ctx.record_error(RecoverableParseError::new(
-                format!("The identifier '{}' is not defined", raw_name),
-                Some(node.range()),
-            ));
+            let prefix = &ctx.source_code[..node.start_byte()];
+            let message = if let Some(replacement) = replacement_for(raw_name)
+                && let Some(parent) = node.parent()
+                && parent.kind() == "apply_expr"
+                && parent.child_by_field_name("function").as_ref() == Some(node)
+            {
+                format!("Use '{replacement}' instead of '{raw_name}' in Essence.")
+            } else if raw_name == "lex"
+                && let Some(op) = ["<=", ">=", "<", ">"]
+                    .into_iter()
+                    .find(|op| prefix.ends_with(op))
+            {
+                format!("Use '{op}' instead of '{op}lex' to compare matrices in Essence.")
+            } else {
+                format!("The identifier '{raw_name}' is not defined")
+            };
+            ctx.record_error(RecoverableParseError::new(message, Some(node.range())));
             Ok(None)
         }
     } else {
@@ -1146,4 +1695,49 @@ pub(crate) fn parse_int(ctx: &mut ParseContext, node: &Node) -> Option<i32> {
         ));
         None
     }
+}
+
+/// Parses `catchUndefined(expression, default)`.
+fn parse_catch_undefined_expression(
+    ctx: &mut ParseContext,
+    node: &Node,
+) -> Result<Option<Expression>, FatalParseError> {
+    let Some(expression_node) = field!(recover, ctx, node, "expression") else {
+        return Ok(None);
+    };
+    let Some(default_node) = field!(recover, ctx, node, "default") else {
+        return Ok(None);
+    };
+
+    let mut operand = |node| {
+        let mut operand_ctx = ctx.with_new_symbols(ctx.symbols.clone());
+        operand_ctx.typechecking_context = TypecheckingContext::Unknown;
+        operand_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+        parse_expression(&mut operand_ctx, node)
+    };
+    let Some(expression) = operand(expression_node)? else {
+        return Ok(None);
+    };
+    let Some(default) = operand(default_node)? else {
+        return Ok(None);
+    };
+
+    if let Some(expected @ (ReturnType::Int | ReturnType::Bool)) = expression.try_return_type()
+        && let Some(actual) = default.try_return_type()
+        && actual != ReturnType::Unknown
+        && actual != expected
+    {
+        ctx.record_error(RecoverableParseError::new(
+            format!("Expected a {expected} default, got {actual}"),
+            Some(default_node.range()),
+        ));
+        return Ok(None);
+    }
+    Ok(typecheck_result(
+        ctx,
+        node,
+        Expression::CatchUndefined(Metadata::new(), Moo::new(expression), Moo::new(default)),
+        ctx.typechecking_context,
+        ctx.inner_typechecking_context,
+    ))
 }

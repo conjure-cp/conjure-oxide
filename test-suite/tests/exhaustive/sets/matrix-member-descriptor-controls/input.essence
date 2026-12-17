@@ -1,0 +1,11 @@
+language Essence 1.3
+letting first be [true,false; int(1..2)]
+letting reordered be [true,false; int(2,1)]
+letting overlapping be [true,false; int(1..2,1..1)]
+find matrixEq, isSubset, intersection, difference, unionSize : bool
+such that
+    matrixEq = (first = reordered),
+    isSubset = ({first} subsetEq {reordered}),
+    intersection = (|{first} intersect {overlapping}| = 1),
+    difference = (|{first} - {reordered}| = 0),
+    unionSize = (|{first} union {overlapping}| = 1)

@@ -14,7 +14,7 @@ fn cardinality_relation_as_set(expr: &Expr, _: &SymbolTable) -> ApplicationResul
     let Expr::Atomic(_, Atom::Reference(reference)) = rel.as_ref() else {
         return Err(RuleNotApplicable);
     };
-    let Some(representation) = reference.ptr().get_repr::<RelationAsSet>() else {
+    let Some(representation) = reference.get_repr_as::<RelationAsSet>() else {
         return Err(RuleNotApplicable);
     };
 

@@ -38,16 +38,18 @@ fn empty_set(inner: &DomainPtr) -> DomainPtr {
     Domain::empty(ReturnType::Set(Box::new(inner.return_type())))
 }
 
+/// Infer the possible keys, including the positions of a sequence.
 pub(super) fn defined_domain(function: &Expression) -> Option<DomainPtr> {
-    let (attrs, domain, codomain) = function.domain_of()?.as_function()?;
+    let (attrs, domain, codomain) = function.domain_of()?.as_mapping()?;
     Some(bounded_set(
         function_size(&attrs, &domain, &codomain),
         domain,
     ))
 }
 
+/// Infer the distinct images, respecting the jectivity constraints.
 pub(super) fn range_domain(function: &Expression) -> Option<DomainPtr> {
-    let (attrs, domain, codomain) = function.domain_of()?.as_function()?;
+    let (attrs, domain, codomain) = function.domain_of()?.as_mapping()?;
     let size = function_size(&attrs, &domain, &codomain);
     if size.range().is_none() {
         return Some(empty_set(&codomain));
@@ -92,8 +94,9 @@ fn within(a: &DomainPtr, b: &DomainPtr) -> bool {
     capacity(a).is_some_and(|n| capacity(&overlap_domain(a, b)) == Some(n))
 }
 
+/// Bound the keys or positions with a particular image.
 pub(super) fn pre_image_domain(function: &Expression, image: &Expression) -> Option<DomainPtr> {
-    let (attrs, domain, codomain) = function.domain_of()?.as_function()?;
+    let (attrs, domain, codomain) = function.domain_of()?.as_mapping()?;
     let size = function_size(&attrs, &domain, &codomain);
     let image_domain = image.domain_of()?;
     if size.range().is_none() || capacity(&image_domain) == Some(0) {
@@ -128,8 +131,9 @@ pub(super) fn pre_image_domain(function: &Expression, image: &Expression) -> Opt
     Some(bounded_set(SizeBounds::new(low, high), domain))
 }
 
+/// A supported key contributes one image and an absent key contributes none.
 pub(super) fn image_set_domain(function: &Expression, argument: &Expression) -> Option<DomainPtr> {
-    let (attrs, domain, codomain) = function.domain_of()?.as_function()?;
+    let (attrs, domain, codomain) = function.domain_of()?.as_mapping()?;
     let size = function_size(&attrs, &domain, &codomain);
     let argument_domain = argument.domain_of()?;
     if size.range().is_none() || capacity(&argument_domain) == Some(0) {
@@ -149,13 +153,10 @@ pub(super) fn image_set_domain(function: &Expression, argument: &Expression) -> 
     ))
 }
 
-pub(super) fn restricted_domain(
-    function: &Expression,
-    restriction: &Expression,
-) -> Option<DomainPtr> {
+/// Infer the retained keys and size bounds after restricting a function.
+pub(super) fn restricted_domain(function: &Expression, requested: &DomainPtr) -> Option<DomainPtr> {
     let (attrs, domain, codomain) = function.domain_of()?.as_function()?;
-    let requested = restriction.domain_of()?;
-    let retained = overlap_domain(&domain, &requested);
+    let retained = overlap_domain(&domain, requested);
     let source_size = function_size(&attrs, &domain, &codomain);
     if source_size.range().is_none() {
         return Some(Domain::empty(ReturnType::Function(
@@ -163,8 +164,8 @@ pub(super) fn restricted_domain(
             Box::new(codomain.return_type()),
         )));
     }
-    let unchanged = within(&domain, &requested);
-    let exact = exact_overlap(&domain, &requested);
+    let unchanged = within(&domain, requested);
+    let exact = exact_overlap(&domain, requested);
     let low = if unchanged {
         source_size.low
     } else if exact {
@@ -287,7 +288,7 @@ mod tests {
                                     );
                                     (
                                         mask,
-                                        restricted_domain(&source, &variable("D", target))
+                                        restricted_domain(&source, &target)
                                             .unwrap()
                                             .resolve()
                                             .unwrap(),
@@ -400,7 +401,7 @@ mod tests {
             representation: None,
         };
         let source = variable("f", Domain::function(attrs, ints(10), ints(3)));
-        let result = restricted_domain(&source, &variable("D", ints(5))).unwrap();
+        let result = restricted_domain(&source, &ints(5)).unwrap();
         let (attrs, _, _) = result.as_function().unwrap();
         assert_eq!(attrs.size.resolve().unwrap(), Range::Bounded(3, 5));
         assert_eq!(attrs.jectivity, JectivityAttr::None);
@@ -469,7 +470,7 @@ mod tests {
                 ints(3),
             ),
         );
-        let result = restricted_domain(&source, &variable("D", target)).unwrap();
+        let result = restricted_domain(&source, &target).unwrap();
         let (attrs, _, _) = result.as_function().unwrap();
         assert_eq!(attrs.size.resolve().unwrap(), Range::Bounded(0, 3));
         assert_eq!(attrs.partiality, PartialityAttr::Partial);

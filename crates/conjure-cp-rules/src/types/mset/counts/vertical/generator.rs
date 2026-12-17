@@ -1,4 +1,5 @@
 use super::super::MSetCounts;
+use conjure_cp::ast::ReprLookup;
 use conjure_cp::ast::{
     Atom, DeclarationPtr, Expression as Expr, Metadata, Moo, Name, Reference, SymbolTable,
     comprehension::ComprehensionQualifier,
@@ -10,6 +11,7 @@ use conjure_cp::rule_engine::{
 use conjure_cp::{domain_int, range};
 use uniplate::{Biplate, Uniplate};
 
+/// Substitute the value at the active slot for the generator variable.
 fn replace_reference(expr: Expr, old: &DeclarationPtr, replacement: &Expr) -> Expr {
     expr.transform(&|candidate| match candidate {
         Expr::Atomic(_, Atom::Reference(reference)) if reference.ptr() == old => {
@@ -20,32 +22,20 @@ fn replace_reference(expr: Expr, old: &DeclarationPtr, replacement: &Expr) -> Ex
 }
 
 /// Iterate each active distinct value once for every occurrence count.
+/// `[f(x) | x <- m] ~~> []` when the largest possible multiset is empty.
 #[register_rule("Base", 8637, [Comprehension])]
 fn lower_counts_mset_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Comprehension(metadata, comprehension) = expr else {
         return Err(RuleNotApplicable);
     };
-    let Some((position, old, repr)) =
-        comprehension
-            .qualifiers
-            .iter()
-            .enumerate()
-            .find_map(|(index, qualifier)| {
-                let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                    return None;
-                };
-                let Expr::Atomic(_, Atom::Reference(reference)) =
-                    (*ptr.as_quantified_expr()?).clone()
-                else {
-                    return None;
-                };
-                reference
-                    .get_repr_as::<MSetCounts>()
-                    .map(|repr| (index, ptr.clone(), repr.clone()))
-            })
+    let Some((position, old, repr)) = comprehension
+        .represented_generator::<MSetCounts, _>(ReprLookup::SelectedOrStored, Clone::clone)
     else {
         return Err(RuleNotApplicable);
     };
+    if repr.cardinality.1 == 0 {
+        return Ok(RuleEffect::pure(conjure_cp::into_matrix_expr![]));
+    }
 
     let value_index =
         DeclarationPtr::new_quantified(old.name().clone(), domain_int!(1..repr.max_distinct));

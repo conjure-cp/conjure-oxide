@@ -1,5 +1,6 @@
 use super::super::RelationPacked;
 use crate::types::relation::common::fresh_column_declarations;
+use conjure_cp::ast::ReprLookup;
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationPtr, Expression as Expr, GroundDomain, HasDomain, Metadata,
     Moo, Reference, SymbolTable, comprehension::ComprehensionQualifier,
@@ -28,25 +29,20 @@ fn lower_relation_packed_expression_generator(expr: &Expr, _: &SymbolTable) -> A
         return Err(RuleNotApplicable);
     };
 
-    let Some((index, old_ptr, representation, inner_doms)) = comprehension
-        .qualifiers
-        .iter()
-        .enumerate()
-        .find_map(|(index, qualifier)| {
-            let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                return None;
-            };
-            let source = (*ptr.as_quantified_expr()?).clone();
+    let Some((index, old_ptr, (representation, inner_doms))) = comprehension
+        .matching_generators(|source| {
             let Expr::Atomic(_, Atom::Reference(reference)) = source else {
                 return None;
             };
-            let representation = reference.ptr().get_repr::<RelationPacked>()?;
+            let representation = reference
+                .with_repr::<RelationPacked, _>(ReprLookup::SelectedOrStored, Clone::clone)?;
             let GroundDomain::Relation(_, inner_doms) = reference.domain_of().as_ground()?.clone()
             else {
                 return None;
             };
-            Some((index, ptr.clone(), representation.clone(), inner_doms))
+            Some((representation, inner_doms))
         })
+        .next()
     else {
         return Err(RuleNotApplicable);
     };

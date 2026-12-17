@@ -1,0 +1,58 @@
+Model before rewriting:
+
+find x: int(0, 2)
+find a: int(0..2)
+find b: int(0..2)
+find ok: bool
+letting xs be [x,2;int(1..2)]
+letting counts be function(2 --> a,0 --> b)
+
+such that
+
+(ok) <-> (globalCardinality(xs, counts))
+
+--
+
+xs
+   ~~> inline_matrix_expression ([("Minion", 10050)])
+[x,2;int(1..2)]
+
+--
+
+(ok) <-> (globalCardinality([x,2;int(1..2)], counts))
+   ~~> iff_to_eq ([("Minion", 4400)])
+Reify(globalCardinality([x,2;int(1..2)], counts), ok)
+
+--
+
+globalCardinality([x,2;int(1..2)], counts)
+   ~~> gcc_to_minion_gcc ([("Minion", 4060)])
+and([gcc([x,2;int(1..)], [2,0;int(1..)], [a,b;int(1..)]),sum([a,b;int(1..)]) = 2;int(1..)])
+
+--
+
+sum([a,b;int(1..)]) = 2
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([a, b], 2),SumGeq([a, b], 2);int(1..)])
+
+--
+
+and([gcc([x,2;int(1..)], [2,0;int(1..)], [a,b;int(1..)]),and([SumLeq([a, b], 2),SumGeq([a, b], 2);int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([gcc([x,2;int(1..)], [2,0;int(1..)], [a,b;int(1..)]),SumLeq([a, b], 2),SumGeq([a, b], 2);int(1..)])
+
+--
+
+Final model:
+
+find x: int(0, 2)
+find a: int(0..2)
+find b: int(0..2)
+find ok: bool
+letting xs be [x,2;int(1..2)]
+letting counts be function(2 --> a,0 --> b)
+
+such that
+
+Reify(and([gcc([x,2;int(1..)], [2,0;int(1..)], [a,b;int(1..)]),SumLeq([a, b], 2),SumGeq([a, b], 2);int(1..)]), ok)
+

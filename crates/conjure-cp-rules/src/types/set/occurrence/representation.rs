@@ -152,7 +152,7 @@ register_representation!(
                 .map(|(value, declaration)| {
                     let should_occur = elems
                         .iter()
-                        .any(|elem| elem.essence_cmp(value).is_eq());
+                        .any(|elem| elem.essence_eq(value));
                     Expression::Eq(
                         Metadata::new(),
                         Moo::new(Reference::new(declaration.clone()).into()),
@@ -226,7 +226,7 @@ register_representation!(
             .map(|(value, _)| {
                 let present = elems
                     .iter()
-                    .any(|elem| elem.essence_cmp(value).is_eq());
+                    .any(|elem| elem.essence_eq(value));
                 (value.clone(), present.into())
             })
             .collect();

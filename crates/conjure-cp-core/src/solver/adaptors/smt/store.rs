@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use itertools::Itertools;
 use z3::{Context, Model, Solvable, SortKind, Symbol, Translate, ast::*};
@@ -6,6 +6,7 @@ use z3::{Context, Model, Solvable, SortKind, Symbol, Translate, ast::*};
 use crate::ast::{
     AbstractLiteral, Domain, GroundDomain, Literal, Moo, Name, Range, ReturnType, Typeable,
 };
+use crate::collections::HashMap;
 use crate::solver::{SolverError, SolverResult};
 
 use super::IntTheory;
@@ -289,18 +290,21 @@ fn interpret(
         (_, GroundDomain::Matrix(val_domain, idx_domains, _)) => {
             let arr_ast = lit_ast.as_array().unwrap();
 
-            let inner_domain = match idx_domains.as_slice() {
-                [idx_domain] => val_domain.clone(),
-                [idx_domain, tail @ ..] => Moo::new(GroundDomain::Matrix(
+            let Some((index_domain, remaining)) = idx_domains.split_first() else {
+                return Err(SolverError::Runtime("empty matrix index domain".into()));
+            };
+            let inner_domain = if remaining.is_empty() {
+                val_domain.clone()
+            } else {
+                Moo::new(GroundDomain::Matrix(
                     val_domain.clone(),
-                    tail.to_vec(),
+                    remaining.to_vec(),
                     None,
-                )),
-                [] => return Err(SolverError::Runtime("empty matrix index domain".into())),
+                ))
             };
 
             // Indices are positions, always in the integer theory; see `domain_to_sort`.
-            let indices = domain_to_ast_vec(IntTheory::Lia, &idx_domains[0])?;
+            let indices = domain_to_ast_vec(IntTheory::Lia, index_domain)?;
             let elements_res: Result<Vec<_>, _> = indices
                 .iter()
                 .map(|idx| model.eval(&arr_ast.select(idx), model_completion).unwrap())
@@ -309,9 +313,11 @@ fn interpret(
                 .collect();
             let elements = elements_res?;
 
+            // A matrix literal stores the index domain of this dimension. The full
+            // matrix domain includes its values and any remaining dimensions.
             Ok(Literal::AbstractLiteral(AbstractLiteral::Matrix(
                 elements,
-                domain.clone(),
+                index_domain.clone(),
             )))
         }
         (_, GroundDomain::Set(_, val_domain)) => {

@@ -1,6 +1,4 @@
-use std::collections::HashSet;
-
-use indexmap::IndexMap;
+use crate::collections::{HashSet, HashSetExt, IndexMap, IndexMapExt};
 
 use crate::ast::Typeable;
 use crate::{
@@ -51,53 +49,9 @@ fn normalise_int_domain(domain: &GroundDomain) -> GroundDomain {
     }
 }
 
-/// Returns whether `expr` is safe after resolving any referenced expressions.
+/// Reflexive comparisons and domain simplifications also require defined operands.
 fn is_semantically_safe(expr: &Expr) -> bool {
-    fn helper(expr: &Expr, resolving: &mut HashSet<crate::ast::serde::ObjId>) -> bool {
-        if matches!(
-            expr,
-            Expr::UnsafeDiv(_, _, _)
-                | Expr::UnsafeMod(_, _, _)
-                | Expr::UnsafePow(_, _, _)
-                | Expr::UnsafeIndex(_, _, _)
-                | Expr::Bubble(_, _, _)
-                | Expr::UnsafeSlice(_, _, _)
-                | Expr::Pred(_, _)
-                | Expr::Succ(_, _)
-        ) {
-            return false;
-        }
-
-        // Applying a partial function is undefined outside the positions it defines, so it has to
-        // keep its undefinedness until a bubble discharges it.
-        if let Expr::Image(_, subject, argument) = expr
-            && crate::ast::expressions::image_can_be_undefined(subject, argument)
-        {
-            return false;
-        }
-
-        if let Expr::Atomic(_, Atom::Reference(reference)) = expr {
-            let id = reference.id();
-            if !resolving.insert(id.clone()) {
-                return false;
-            }
-            let is_safe = reference
-                .with_resolved_expression(|resolved| helper(resolved, resolving))
-                .unwrap_or(true);
-            resolving.remove(&id);
-            return is_safe;
-        }
-
-        let mut is_safe = true;
-        expr.for_each_expr_child(&mut |child| {
-            if is_safe {
-                is_safe = helper(child, resolving);
-            }
-        });
-        is_safe
-    }
-
-    helper(expr, &mut HashSet::new())
+    expr.is_safe_resolving_lettings()
 }
 
 /// Tries to decide `expr in domain` from resolved domains alone.
@@ -167,15 +121,18 @@ fn cheap_singleton_int_value(expr: &Expr) -> Option<i32> {
     }
 }
 
-fn matrix_index_offset(index_domain: &DomainPtr, index: i32) -> Option<usize> {
-    integer_index_offset(index_domain.as_int_ground()?, index)
-}
-
-fn ground_matrix_index_offset(index_domain: &GroundDomain, index: i32) -> Option<usize> {
-    let GroundDomain::Int(ranges, _) = index_domain else {
-        return None;
-    };
-    integer_index_offset(ranges, index)
+/// Locate a constant label without enumerating integer ranges.
+fn ground_matrix_index_offset(index_domain: &GroundDomain, index: &Lit) -> Option<usize> {
+    match (index_domain, index) {
+        (GroundDomain::Int(ranges, _), Lit::Int(value)) => integer_index_offset(ranges, *value),
+        (GroundDomain::EnumeratedType(ty, _), Lit::EnumVariant(value)) if ty == &value.ty => {
+            index_domain
+                .values()
+                .ok()?
+                .position(|label| label.essence_eq(index))
+        }
+        _ => None,
+    }
 }
 
 /// Locate a label by its domain position, including gaps, without enumerating ranges.
@@ -198,14 +155,25 @@ fn integer_index_offset(ranges: &[Range<i32>], index: i32) -> Option<usize> {
 ///
 /// This deliberately clones only the selected element. Resolving the complete matrix into an
 /// owned `Vec` for every index makes N selections from an N-element matrix quadratic.
-fn resolve_matrix_element(subject: &Expr, index: i32) -> Option<Expr> {
+fn resolve_matrix_element(subject: &Expr, index: &Lit) -> Option<Expr> {
     match subject {
         Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) => {
             resolve_matrix_element(inner, index)
         }
-        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(elems, index_domain)) => elems
-            .get(matrix_index_offset(index_domain, index)?)
-            .cloned(),
+        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(elems, index_domain)) => {
+            // Let guards on other cells bubble up before discarding them.
+            // For example, [1/i,1][2] still requires i != 0.
+            let offset = ground_matrix_index_offset(index_domain.resolve().ok()?.as_ref(), index)?;
+            let selected = elems.get(offset)?;
+            if elems
+                .iter()
+                .enumerate()
+                .any(|(i, cell)| i != offset && !is_semantically_safe(cell))
+            {
+                return None;
+            }
+            Some(selected.clone())
+        }
         Expr::Atomic(
             _,
             Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, index_domain))),
@@ -214,7 +182,7 @@ fn resolve_matrix_element(subject: &Expr, index: i32) -> Option<Expr> {
             .cloned()
             .map(|literal| Expr::Atomic(Metadata::new(), Atom::Literal(literal))),
         Expr::Atomic(_, Atom::Reference(reference)) => reference
-            .with_resolved_expression(|resolved| resolve_matrix_element(resolved, index))
+            .with_alias_body(|resolved| resolve_matrix_element(resolved, index))
             .flatten()
             .or_else(|| {
                 // Computed constant lettings are uncommon, but retain support for them. This
@@ -250,15 +218,15 @@ fn resolved_ground_domain_of_for_partial_eval(expr: &Expr) -> Option<Moo<GroundD
             else {
                 return None;
             };
-            let sliced_dimension = indices.iter().position(Option::is_none);
-
-            match sliced_dimension {
-                Some(dimension) => Some(Moo::new(GroundDomain::Matrix(
+            let retained = super::matrix::retained_domains(index_domains.clone(), indices)?;
+            if retained.is_empty() {
+                Some(elem_domain.clone())
+            } else {
+                Some(Moo::new(GroundDomain::Matrix(
                     elem_domain.clone(),
-                    vec![index_domains[dimension].clone()],
+                    retained,
                     None,
-                ))),
-                None => Some(elem_domain.clone()),
+                )))
             }
         }
         Expr::UnsafeIndex(_, _, _) | Expr::UnsafeSlice(_, _, _) => None,
@@ -271,7 +239,7 @@ fn resolved_ground_domain_of_for_partial_eval(expr: &Expr) -> Option<Moo<GroundD
 /// `min`/`max` of an empty collection carries an empty domain despite being unsafe.
 /// Enum neighbours also carry useful partial domains and are handled separately below.
 fn is_empty_min_max(expr: &Expr) -> bool {
-    matches!(expr, Expr::Min(_, values) | Expr::Max(_, values) if is_empty_matrix_operand(values))
+    matches!(expr, Expr::Min(_, values) | Expr::Max(_, values) if values.is_empty_matrix_literal())
 }
 
 /// Whether an unsafe expression's domain still describes all values it can take.
@@ -302,12 +270,29 @@ fn simplify_comparison_with_literal(
         return None;
     }
 
+    // A partition comprehension can omit potential participants. A partition
+    // domain requires a cover of the whole inferred universe.
+    if matches!(
+        lit,
+        Lit::AbstractLiteral(crate::ast::AbstractLiteral::Partition(_))
+    ) && expr.with_resolved(|e| matches!(e, Expr::Comprehension(..))) == Some(true)
+    {
+        return None;
+    }
     let expr_domain = resolved_ground_domain_of_for_partial_eval(expr)?;
 
     // An empty domain represents an undefined value. Under relational semantics the closest
     // containing Boolean expression is false, for both equality and disequality.
     if matches!(expr_domain.as_ref(), GroundDomain::Empty(_)) {
         return Some((Some(false), Some(false)));
+    }
+
+    // An open axis in an inferred domain is provisional. Only the
+    // realised labels can rule out equality with a particular matrix.
+    if let GroundDomain::Matrix(_, axes, _) = expr_domain.as_ref()
+        && axes.iter().any(|axis| axis.length().is_err())
+    {
+        return None;
     }
 
     if !expr_domain.contains(lit).ok()? {
@@ -373,6 +358,7 @@ fn simplify_reflexive_comparison(x: &Expr, y: &Expr) -> Option<(bool, bool)> {
     None
 }
 
+/// Fold reflexive comparisons only when the operand is defined.
 fn simplify_reflexive_comparison_with_mode(
     x: &Expr,
     y: &Expr,
@@ -380,7 +366,9 @@ fn simplify_reflexive_comparison_with_mode(
 ) -> Option<(bool, bool)> {
     match mode {
         PartialEvalMode::Deep => simplify_reflexive_comparison(x, y),
-        PartialEvalMode::Local => x.identical_atom_to(y).then_some((true, false)),
+        PartialEvalMode::Local => {
+            (x.identical_atom_to(y) && is_semantically_safe(x)).then_some((true, false))
+        }
     }
 }
 
@@ -437,11 +425,24 @@ pub fn try_lower_bool_atom_eq_true(expr: &Expr) -> Option<Expr> {
     Some(atom.clone())
 }
 
+/// Simplify the parts of an expression that can be evaluated in this mode.
 fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> ApplicationResult {
     // NOTE: If nothing changes, we must return RuleNotApplicable, or the rewriter will try this
     // rule infinitely!
     // This is why we always check whether we found a constant or not.
     match expr {
+        // An undefined integer makes its enclosing comparison false.
+        Expr::Eq(_, x, y)
+        | Expr::Neq(_, x, y)
+        | Expr::Lt(_, x, y)
+        | Expr::Leq(_, x, y)
+        | Expr::Gt(_, x, y)
+        | Expr::Geq(_, x, y)
+            if (x.is_empty_function_image() && y.return_type() == ReturnType::Int)
+                || (y.is_empty_function_image() && x.return_type() == ReturnType::Int) =>
+        {
+            Ok(RuleEffect::pure(false.into()))
+        }
         Expr::Difference(_, _, _) => Err(RuleNotApplicable),
         Expr::Union(_, _, _) => Err(RuleNotApplicable),
         Expr::In(_, _, _) => Err(RuleNotApplicable),
@@ -451,7 +452,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         Expr::Subset(_, _, _) => Err(RuleNotApplicable),
         Expr::SubsetEq(_, _, _) => Err(RuleNotApplicable),
         Expr::AbstractLiteral(_, _) => Err(RuleNotApplicable),
-        Expr::CatchUndef(_, _, _) => Err(RuleNotApplicable),
+        Expr::CatchUndefined(_, _, _) => Err(RuleNotApplicable),
         Expr::Comprehension(_, _) => Err(RuleNotApplicable),
         Expr::DominanceRelation(_, _) => Err(RuleNotApplicable),
         Expr::TypeAnnotation(_, _, _) => Err(RuleNotApplicable),
@@ -464,11 +465,13 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
             Err(RuleNotApplicable)
         }
         Expr::NegativeTable(_, _, _) | Expr::ShortTable(_, _, _) => Err(RuleNotApplicable),
-        Expr::AtLeast(_, _, _, _) => Err(RuleNotApplicable),
-        Expr::AtMost(_, _, _, _) => Err(RuleNotApplicable),
-        Expr::Gcc(_, _, _, _) | Expr::GccWeak(_, _, _, _) => Err(RuleNotApplicable),
+        Expr::AtLeast(_, _, _) => Err(RuleNotApplicable),
+        Expr::AtMost(_, _, _) => Err(RuleNotApplicable),
+        Expr::GlobalCardinality(_, _, _)
+        | Expr::MinionGcc(_, _, _, _)
+        | Expr::MinionGccWeak(_, _, _, _) => Err(RuleNotApplicable),
         Expr::RecordField(_, _, _) => Err(RuleNotApplicable),
-        Expr::AttributeAsConstraint(_, _, _, _) => Err(RuleNotApplicable),
+        Expr::AttributeAsConstraint(..) => Err(RuleNotApplicable),
         Expr::SafeIndex(_, subject, indices) => {
             // partially evaluate matrix literals indexed by a constant.
             if indices.is_empty() {
@@ -476,7 +479,10 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
             }
 
             // the leading index must be fixed to a single value
-            let index = singleton_int_value(&indices[0]).ok_or(RuleNotApplicable)?;
+            let index = match &indices[0] {
+                Expr::Atomic(_, Atom::Literal(label @ Lit::EnumVariant(_))) => label,
+                other => &Lit::Int(singleton_int_value(other).ok_or(RuleNotApplicable)?),
+            };
 
             let selected = resolve_matrix_element(subject, index).ok_or(RuleNotApplicable)?;
             if indices.len() == 1 {
@@ -572,11 +578,11 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         },
         Expr::Sum(m, vec) => {
             let vec = vec.unwrap_list_cow().ok_or(RuleNotApplicable)?;
-            let mut acc = 0;
+            let mut acc = 0_i128;
             let mut n_consts = 0;
             for expr in vec.iter() {
                 if let Expr::Atomic(_, Atom::Literal(Lit::Int(x))) = expr {
-                    acc += *x;
+                    acc += i128::from(*x);
                     n_consts += 1;
                 }
             }
@@ -585,6 +591,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
                 return Err(RuleNotApplicable);
             }
 
+            let acc = i32::try_from(acc).map_err(|_| RuleNotApplicable)?;
             let mut new_vec: Vec<Expr> = vec
                 .iter()
                 .filter(|expr| !matches!(expr, Expr::Atomic(_, Atom::Literal(Lit::Int(_)))))
@@ -604,15 +611,17 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         }
 
         Expr::Product(m, vec) => {
-            let mut acc = 1;
             let mut n_consts = 0;
             let vec = vec.unwrap_list_cow().ok_or(RuleNotApplicable)?;
-            for expr in vec.iter() {
+            let acc = super::eval::checked_integer_product(vec.iter().filter_map(|expr| {
                 if let Expr::Atomic(_, Atom::Literal(Lit::Int(x))) = expr {
-                    acc *= *x;
                     n_consts += 1;
+                    Some(*x)
+                } else {
+                    None
                 }
-            }
+            }))
+            .ok_or(RuleNotApplicable)?;
 
             if n_consts == 0 {
                 return Err(RuleNotApplicable);
@@ -765,7 +774,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         }
         Expr::Or(m, e) => {
             // Empty disjunction is the Or-identity, whatever index domain the matrix carries.
-            if is_empty_matrix_operand(e) {
+            if e.is_empty_matrix_literal() {
                 return Ok(RuleEffect::pure(Expr::from(false)));
             }
 
@@ -824,7 +833,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
             // produces -- is then walked per visit rather than copied, keeping repeated visits
             // linear rather than quadratic in the number of conjuncts.
             // Empty conjunction is the And-identity, whatever index domain the matrix carries.
-            if is_empty_matrix_operand(e) {
+            if e.is_empty_matrix_literal() {
                 return Ok(RuleEffect::pure(Expr::from(true)));
             }
 
@@ -1092,29 +1101,15 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         Expr::SafeDiv(_, _, _) => Err(RuleNotApplicable),
         Expr::UnsafeDiv(_, _, _) => Err(RuleNotApplicable),
         Expr::Flatten(_, _, _) => Err(RuleNotApplicable), // TODO: check if anything can be done here
-        Expr::AllDiff(m, e) => {
+        Expr::AllDifferent(m, e) => {
             let Some((vec, _)) = Moo::unwrap_or_clone(e.clone()).unwrap_matrix_unchecked() else {
                 return Err(RuleNotApplicable);
             };
 
-            let mut consts: HashSet<Lit> = HashSet::new();
-
-            // A fully constant allDiff can be decided immediately.
-            for expr in vec {
-                let Expr::Atomic(_, Atom::Literal(lit)) = expr else {
-                    return Err(RuleNotApplicable);
-                };
-                if !consts.insert(lit) {
-                    return Ok(RuleEffect::pure(Expr::Atomic(
-                        m.clone(),
-                        Atom::Literal(Lit::Bool(false)),
-                    )));
-                }
-            }
-
+            let distinct = super::eval::all_different_literals(&vec).ok_or(RuleNotApplicable)?;
             Ok(RuleEffect::pure(Expr::Atomic(
                 m.clone(),
-                Atom::Literal(Lit::Bool(true)),
+                Atom::Literal(Lit::Bool(distinct)),
             )))
         }
         Expr::Neg(_, _) => Err(RuleNotApplicable),
@@ -1133,11 +1128,11 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
             Ok(RuleEffect::pure(Expr::from(value)))
         }
         Expr::Minus(_, _, _) => Err(RuleNotApplicable),
-        Expr::Card(_, _) => Err(RuleNotApplicable),
+        Expr::Freq(..) | Expr::Card(_, _) => Err(RuleNotApplicable),
 
         // As these are in a low level solver form, I'm assuming that these have already been
         // simplified and partially evaluated.
-        Expr::FlatAllDiff(_, _) => Err(RuleNotApplicable),
+        Expr::FlatAllDifferent(_, _) => Err(RuleNotApplicable),
         Expr::SmtDistinct(_, _) => Err(RuleNotApplicable),
         Expr::FlatAbsEq(_, _, _) => Err(RuleNotApplicable),
         Expr::FlatMinEq(_, _, _) => Err(RuleNotApplicable),
@@ -1147,8 +1142,8 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         Expr::FlatSumLeq(_, _, _) => Err(RuleNotApplicable),
         Expr::FlatSumGeq(_, _, _) => Err(RuleNotApplicable),
         Expr::FlatWatchedLiteral(_, _, _) => Err(RuleNotApplicable),
-        Expr::FlatWeightedSumLeq(_, _, _, _) => Err(RuleNotApplicable),
-        Expr::FlatWeightedSumGeq(_, _, _, _) => Err(RuleNotApplicable),
+        Expr::FlatWeightedSumLeq(_, _, _) => Err(RuleNotApplicable),
+        Expr::FlatWeightedSumGeq(_, _, _) => Err(RuleNotApplicable),
         Expr::MinionDivEqUndefZero(_, _, _, _) => Err(RuleNotApplicable),
         Expr::MinionModuloEqUndefZero(_, _, _, _) => Err(RuleNotApplicable),
         Expr::MinionPow(_, _, _, _) => Err(RuleNotApplicable),
@@ -1193,7 +1188,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         Expr::ToSet(_, _) => Err(RuleNotApplicable),
         Expr::ToMSet(_, _) => Err(RuleNotApplicable),
         Expr::ToRelation(_, _) => Err(RuleNotApplicable),
-        Expr::RelationProj(_, _, _) => todo!(),
+        Expr::RelationProj(_, _, _) => Err(RuleNotApplicable),
         Expr::Apart(_, _, _) => Err(RuleNotApplicable),
         Expr::Together(_, _, _) => Err(RuleNotApplicable),
         Expr::Participants(_, _) => Err(RuleNotApplicable),
@@ -1212,25 +1207,6 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         | Expr::IndexOf(_, _, _)
         | Expr::SatElement(_, _, _, _)
         | Expr::SatAllDifferentComparisons(_, _) => Err(RuleNotApplicable),
-    }
-}
-
-/// Whether an `and`/`or` operand is a matrix literal holding no elements.
-///
-/// This deliberately ignores the index domain: `unwrap_list*` only recognise the normalised
-/// `int(1..)`, and an empty `[]` parses to `[;int(1..0)]`. Matching the elements directly folds
-/// `and([])` / `or([])` before `matrix_to_list` normalises the domain, and so before any
-/// solver-family rule can fire on an expression that is already known to be constant.
-fn is_empty_matrix_operand(operand: &Expr) -> bool {
-    match operand {
-        Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) => {
-            is_empty_matrix_operand(inner)
-        }
-        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(elems, _)) => elems.is_empty(),
-        Expr::Atomic(_, Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, _)))) => {
-            elems.is_empty()
-        }
-        _ => false,
     }
 }
 
@@ -1463,7 +1439,7 @@ mod tests {
         assert_eq!(reduced, bool_lit(false));
     }
 
-    /// An empty matrix written as `[]` parses with the *empty* index domain `int(1..0)`, not the
+    /// An empty matrix can carry the empty index range `int(1..0)` in place of the
     /// normalised `int(1..)` that `unwrap_list` looks for. The evaluator must fold it regardless,
     /// so that no solver-family rule sees an expression that is already known to be constant.
     fn empty_matrix_with_empty_index_domain() -> Expr {

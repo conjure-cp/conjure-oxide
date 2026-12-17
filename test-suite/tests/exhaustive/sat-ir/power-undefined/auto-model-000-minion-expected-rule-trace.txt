@@ -6,7 +6,7 @@ find result: int(-9..9)
 
 such that
 
-result = catchUndef((a ** b), -9)
+result = catchUndefined((a ** b), -9)
 
 --
 
@@ -16,8 +16,8 @@ result = catchUndef((a ** b), -9)
 
 --
 
-catchUndef({SafePow(a, b) @ and([or([a != 0,b != 0;int(1..)]),b >= 0;int(1..)])}, -9)
-   ~~> catch_undef_bubble ([("Base", 8800)])
+catchUndefined({SafePow(a, b) @ and([or([a != 0,b != 0;int(1..)]),b >= 0;int(1..)])}, -9)
+   ~~> catch_undefined_bubble ([("Base", 8800)])
 [-9,SafePow(a, b);int(0..1)][toInt(and([or([a != 0,b != 0;int(1..)]),b >= 0;int(1..)]))]
 
 --

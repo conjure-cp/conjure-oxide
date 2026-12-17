@@ -8,6 +8,9 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 
+/// Both signs of every binary coefficient must fit in an i64.
+pub(super) const MAX_LOG_BITS: usize = i64::BITS as usize - 1;
+
 #[derive(Default)]
 struct Linear {
     constant: i128,
@@ -15,6 +18,7 @@ struct Linear {
     groups: Vec<PbTermGroup>,
 }
 impl Linear {
+    /// Add the weighted terms of an integer expression to this linear form.
     fn add(&mut self, expression: &Expr, scale: i128) -> Option<()> {
         match expression {
             Expr::Atomic(_, Atom::Literal(Literal::Int(value))) => {
@@ -166,7 +170,8 @@ impl Linear {
                         None
                     }
                     SATIntEncoding::Log => {
-                        if bits.is_empty() || bits.len() > 32 {
+                        // Product circuits can be wider than the original operands.
+                        if bits.is_empty() || bits.len() > MAX_LOG_BITS {
                             return None;
                         }
                         for (index, bit) in bits.iter().enumerate() {
@@ -180,7 +185,12 @@ impl Linear {
                                 bit.clone(),
                             ));
                         }
-                        binary_structure(scale, i128::from(*low), i128::from(*high))
+                        if bits.len() > 32 {
+                            // The i32 domain bounds cannot describe this circuit.
+                            None
+                        } else {
+                            binary_structure(scale, i128::from(*low), i128::from(*high))
+                        }
                     }
                 };
                 if self.terms.len() > start

@@ -2,7 +2,7 @@ mod attribute_as_constraint;
 mod attribute_as_constraint_fallback;
 mod base;
 mod bubble;
-mod catch_undef;
+mod catch_undefined;
 pub(crate) mod comprehensions;
 mod element_id;
 mod lex;

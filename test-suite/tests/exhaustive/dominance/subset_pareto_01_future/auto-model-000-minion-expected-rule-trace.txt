@@ -13,6 +13,8 @@ sum([ toInt(selected[i]) | i : int(1..n) ]) = 1,
 total_cost = sum([ cost[i] | i : int(1..n), selected[i] ]),
 total_carbon = sum([ carbon[i] | i : int(1..n), selected[i] ])
 
+dominance relation and([total_cost <= fromSolution(total_cost),total_carbon <= fromSolution(total_carbon),or([total_cost < fromSolution(total_cost),total_carbon < fromSolution(total_carbon);int(1..)]);int(1..)])
+
 --
 
 sum([ toInt(selected[i]) | i : int(1..n) ]) = 1,
@@ -84,7 +86,7 @@ and([SumLeq([selected#components_1, selected#components_2, selected#components_3
 
 total_cost = sum([product([3,toInt(selected#components_1);int(1..)]),product([2,toInt(selected#components_2);int(1..)]),product([4,toInt(selected#components_3);int(1..)]),product([6,toInt(selected#components_4);int(1..)]);int(1..)])
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([FlatWeightedSumLeq([3, 2, 4, 6],[selected#components_1, selected#components_2, selected#components_3, selected#components_4],total_cost),FlatWeightedSumGeq([3, 2, 4, 6],[selected#components_1, selected#components_2, selected#components_3, selected#components_4],total_cost);int(1..)])
+and([FlatWeightedSumLeq([(3, selected#components_1), (2, selected#components_2), (4, selected#components_3), (6, selected#components_4)],total_cost),FlatWeightedSumGeq([(3, selected#components_1), (2, selected#components_2), (4, selected#components_3), (6, selected#components_4)],total_cost);int(1..)])
 
 --
 
@@ -126,7 +128,7 @@ toInt(selected#components_1)
 
 total_carbon = sum([toInt(selected#components_1),product([4,toInt(selected#components_2);int(1..)]),product([2,toInt(selected#components_3);int(1..)]),product([5,toInt(selected#components_4);int(1..)]);int(1..)])
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([FlatWeightedSumLeq([1, 4, 2, 5],[selected#components_1, selected#components_2, selected#components_3, selected#components_4],total_carbon),FlatWeightedSumGeq([1, 4, 2, 5],[selected#components_1, selected#components_2, selected#components_3, selected#components_4],total_carbon);int(1..)])
+and([FlatWeightedSumLeq([(1, selected#components_1), (4, selected#components_2), (2, selected#components_3), (5, selected#components_4)],total_carbon),FlatWeightedSumGeq([(1, selected#components_1), (4, selected#components_2), (2, selected#components_3), (5, selected#components_4)],total_carbon);int(1..)])
 
 --
 
@@ -154,6 +156,8 @@ letting carbon#components_4 be 5
 such that
 
 and([SumLeq([selected#components_1, selected#components_2, selected#components_3, selected#components_4], 1),SumGeq([selected#components_1, selected#components_2, selected#components_3, selected#components_4], 1);int(1..)]),
-and([FlatWeightedSumLeq([3, 2, 4, 6],[selected#components_1, selected#components_2, selected#components_3, selected#components_4],total_cost),FlatWeightedSumGeq([3, 2, 4, 6],[selected#components_1, selected#components_2, selected#components_3, selected#components_4],total_cost);int(1..)]),
-and([FlatWeightedSumLeq([1, 4, 2, 5],[selected#components_1, selected#components_2, selected#components_3, selected#components_4],total_carbon),FlatWeightedSumGeq([1, 4, 2, 5],[selected#components_1, selected#components_2, selected#components_3, selected#components_4],total_carbon);int(1..)])
+and([FlatWeightedSumLeq([(3, selected#components_1), (2, selected#components_2), (4, selected#components_3), (6, selected#components_4)],total_cost),FlatWeightedSumGeq([(3, selected#components_1), (2, selected#components_2), (4, selected#components_3), (6, selected#components_4)],total_cost);int(1..)]),
+and([FlatWeightedSumLeq([(1, selected#components_1), (4, selected#components_2), (2, selected#components_3), (5, selected#components_4)],total_carbon),FlatWeightedSumGeq([(1, selected#components_1), (4, selected#components_2), (2, selected#components_3), (5, selected#components_4)],total_carbon);int(1..)])
+
+dominance relation and([total_cost <= fromSolution(total_cost),total_carbon <= fromSolution(total_carbon),or([total_cost < fromSolution(total_cost),total_carbon < fromSolution(total_carbon);int(1..)]);int(1..)])
 

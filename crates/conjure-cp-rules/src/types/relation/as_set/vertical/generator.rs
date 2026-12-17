@@ -1,4 +1,5 @@
 use super::super::RelationAsSet;
+use conjure_cp::ast::ReprLookup;
 use conjure_cp::ast::{
     Atom, DeclarationPtr, Expression as Expr, Moo, Reference, SymbolTable,
     comprehension::ComprehensionQualifier,
@@ -26,31 +27,10 @@ fn lower_relation_as_set_expression_generator(expr: &Expr, _: &SymbolTable) -> A
         return Err(RuleNotApplicable);
     };
 
-    // Consult the referenced declaration's own stored representation directly, rather than the
-    // `Reference`'s per-instance `repr` cache: this generator source lives inside the
-    // comprehension's qualifiers, which the main rewrite pass treats as an opaque unit (it never
-    // offers this specific `Reference` node to `select_representation`), so that cache can never
-    // get populated here. The declaration's own repr store is updated regardless of which
-    // reference path triggered it, so it is the reliable source of truth. `lower_occurrence_union_
-    // expression_generator` establishes the same pattern for the same reason.
-    let Some((index, old_ptr, set_decl)) =
-        comprehension
-            .qualifiers
-            .iter()
-            .enumerate()
-            .find_map(|(index, qualifier)| {
-                let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                    return None;
-                };
-                let source = (*ptr.as_quantified_expr()?).clone();
-                let Expr::Atomic(_, Atom::Reference(reference)) = source else {
-                    return None;
-                };
-                reference
-                    .ptr()
-                    .get_repr::<RelationAsSet>()
-                    .map(|representation| (index, ptr.clone(), representation.set_decl.clone()))
-            })
+    let Some((index, old_ptr, set_decl)) = comprehension
+        .represented_generator::<RelationAsSet, _>(ReprLookup::SelectedOrStored, |state| {
+            state.set_decl.clone()
+        })
     else {
         return Err(RuleNotApplicable);
     };

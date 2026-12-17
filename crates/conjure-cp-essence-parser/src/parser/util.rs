@@ -8,13 +8,17 @@ use super::traversal::WalkDFS;
 use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::diagnostics::source_map::{HoverInfo, SourceMap, SpanId, span_with_hover};
 use crate::errors::RecoverableParseError;
-use conjure_cp_core::ast::{Name, SymbolTablePtr};
+use conjure_cp_core::ast::{DeclarationPtr, Expression, Name, SymbolTablePtr};
 
 /// Context for parsing, containing shared state passed through parser functions.
 pub struct ParseContext<'a> {
     pub source_code: &'a str,
     pub root: &'a Node<'a>,
     pub symbols: Option<SymbolTablePtr>,
+    /// Projections introduced by generator patterns, including those in domain bounds.
+    pub(crate) pattern_bindings: &'a [(DeclarationPtr, Expression)],
+    /// Integer bounds in a generator domain must be known before solving.
+    pub(crate) in_generator_domain: bool,
     pub errors: &'a mut Vec<RecoverableParseError>,
     pub source_map: &'a mut SourceMap,
     pub decl_spans: &'a mut BTreeMap<Name, SpanId>,
@@ -25,6 +29,7 @@ pub struct ParseContext<'a> {
 }
 
 impl<'a> ParseContext<'a> {
+    /// Start parsing a model with the supplied symbols and diagnostics.
     pub fn new(
         source_code: &'a str,
         root: &'a Node<'a>,
@@ -37,6 +42,8 @@ impl<'a> ParseContext<'a> {
             source_code,
             root,
             symbols,
+            pattern_bindings: &[],
+            in_generator_domain: false,
             errors,
             source_map,
             decl_spans,
@@ -55,6 +62,8 @@ impl<'a> ParseContext<'a> {
             source_code: self.source_code,
             root: self.root,
             symbols,
+            pattern_bindings: self.pattern_bindings,
+            in_generator_domain: self.in_generator_domain,
             errors: self.errors,
             source_map: self.source_map,
             decl_spans: self.decl_spans,
@@ -132,6 +141,22 @@ pub fn get_tree(src: &str) -> Option<(Tree, String)> {
         }
         Some((tree, src.to_string()))
     })
+}
+
+/// Check an external name against the native identifier grammar and reserved words.
+pub fn is_identifier(name: &str) -> bool {
+    if name.is_empty() || super::keyword_checks::is_keyword_identifier(name) {
+        return false;
+    }
+    let prefix = "find ";
+    let Some((tree, _)) = get_tree(&format!("{prefix}{name}: bool")) else {
+        return false;
+    };
+    let root = tree.root_node();
+    !root.has_error()
+        && root
+            .descendant_for_byte_range(prefix.len(), prefix.len() + name.len())
+            .is_some_and(|n| n.kind() == "identifier" && n.byte_range().len() == name.len())
 }
 
 /// Parse an expression fragment, allowing a dummy prefix for error recovery.

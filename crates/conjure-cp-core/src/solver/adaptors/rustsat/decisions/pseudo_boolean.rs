@@ -304,7 +304,7 @@ impl Compiler<'_> {
                     instance: self.instance,
                     variables: self.variables,
                     cache: None,
-                    lettings: std::collections::HashSet::new(),
+                    lettings: HashSet::new(),
                 };
                 one_shot.integer_relation(
                     algorithm,
@@ -600,7 +600,7 @@ impl Compiler<'_> {
                     && terms
                         .iter()
                         .map(|(_, term)| *term)
-                        .collect::<std::collections::HashSet<_>>()
+                        .collect::<HashSet<_>>()
                         .len()
                         == terms.len()
                 {

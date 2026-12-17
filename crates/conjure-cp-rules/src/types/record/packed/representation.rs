@@ -41,7 +41,7 @@ register_representation!(
                     let field = canonical_product_literal(field.clone());
                     let digit = values
                         .iter()
-                        .position(|candidate| candidate.essence_cmp(&field).is_eq())?;
+                        .position(|candidate| candidate.essence_eq(&field))?;
                     packed.checked_add(i32::try_from(digit).ok()?.checked_mul(*place)?)
                 },
             )

@@ -1,3 +1,4 @@
+mod gcc;
 mod lex;
 mod normalise;
 mod set;
@@ -7,12 +8,10 @@ mod short_table;
 /*        Rules for translating to Minion-supported constraints         */
 /************************************************************************/
 
-use std::{
-    collections::{HashMap, HashSet},
-    convert::TryInto,
-};
+use std::convert::TryInto;
 
 use crate::types::matrix::MatrixComponents;
+use conjure_cp::collections::{HashMap, HashMapExt, HashSet, HashSetExt};
 use conjure_cp::representation::ReprRule;
 
 use crate::extra_check;
@@ -26,7 +25,7 @@ use conjure_cp::{
     ast::Metadata,
     ast::{
         AbstractLiteral, Atom, Expression as Expr, Literal as Lit, Name, Range, Reference,
-        ReturnType, SymbolTable, Typeable,
+        ReturnType, SymbolTable, Typeable, WeightedTerm,
     },
     into_matrix_expr, matrix_expr,
     rule_engine::{
@@ -37,10 +36,334 @@ use conjure_cp::{
 
 use ApplicationError::RuleNotApplicable;
 use itertools::Itertools;
+use uniplate::Uniplate;
 
 register_rule_set!("Minion", ("Base"), |f: &SolverFamily| {
     matches!(f, SolverFamily::Minion)
 });
+
+/// Expose named Boolean formulae before Minion treats a reference as a variable.
+/// `letting a be (x = 0); y = a ~~> y = (x = 0)` for Boolean equality.
+/// `letting a be (x = 0); a -> b ~~> (x = 0) -> b`.
+/// `letting a be m[i]; toInt(a) ~~> toInt(m[i])` for a Boolean matrix.
+#[register_rule("Minion", 10050, [Eq, Neq, Iff, Imply, ToInt / Atomic])]
+fn expose_boolean_operands(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let formula = |operand: &Expr| match operand {
+        Expr::Atomic(_, Atom::Reference(reference)) => reference.boolean_formula_letting_body(),
+        _ => None,
+    };
+    if let Expr::ToInt(meta, input) = expr {
+        let body = formula(input).ok_or(RuleNotApplicable)?;
+        return Ok(RuleEffect::pure(Expr::ToInt(meta.clone(), Moo::new(body))));
+    }
+    let (Expr::Eq(_, lhs, rhs)
+    | Expr::Neq(_, lhs, rhs)
+    | Expr::Iff(_, lhs, rhs)
+    | Expr::Imply(_, lhs, rhs)) = expr
+    else {
+        return Err(RuleNotApplicable);
+    };
+    let left = formula(lhs);
+    let right = formula(rhs);
+    if left.is_none() && right.is_none() {
+        return Err(RuleNotApplicable);
+    }
+    Ok(RuleEffect::pure(
+        expr.with_children(
+            [
+                left.unwrap_or_else(|| lhs.as_ref().clone()),
+                right.unwrap_or_else(|| rhs.as_ref().clone()),
+            ]
+            .into(),
+        ),
+    ))
+}
+
+/// Expose formulae before flattening the inputs of a global constraint.
+/// `letting a be (x = 0); allDifferent([a,b]) ~~> allDifferent([x = 0,b])`.
+/// Leave named conjunctions and disjunctions shared in ordinary constraints.
+#[register_rule("Minion", 10050, [AllDifferent, AllDifferentExcept, GlobalCardinality, AtLeast, AtMost, Table, NegativeTable, ShortTable])]
+fn expose_boolean_global_inputs(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let expanded = expr.transform(&|operand| {
+        if let Expr::Atomic(_, Atom::Reference(reference)) = &operand
+            && let Some(body) = reference.boolean_formula_letting_body()
+        {
+            return body;
+        }
+        operand
+    });
+    if expanded == *expr {
+        return Err(RuleNotApplicable);
+    }
+    Ok(RuleEffect::pure(expanded))
+}
+
+/// Expose a decision integer expression so Minion can flatten it at its use site.
+/// `letting c be freq(m,x); n = c ~~> n = freq(m,x)` when the expression is defined.
+#[register_rule("Minion", 10050, [Atomic / Reference])]
+fn inline_decision_integer_letting(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Atomic(_, Atom::Reference(reference)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    reference
+        .with_alias_body(|value| {
+            if matches!(value, Expr::Atomic(..))
+                || value.try_return_type() != Some(ReturnType::Int)
+                || value.category_of() != Category::Decision
+                // A filtered extremum must expand at the point that consumes
+                // its guard. Otherwise the guard can be stranded in the letting.
+                || (!value.is_safe_resolving_lettings() && !matches!(value, Expr::Min(..) | Expr::Max(..)))
+            {
+                return Err(RuleNotApplicable);
+            }
+            Ok(RuleEffect::pure(value.clone()))
+        })
+        .ok_or(RuleNotApplicable)?
+}
+
+/// Expose computed collections behind lettings so their consumers can see the entries.
+/// `letting s be {x+i | i : int(1..2)}; |s| ~~> |{x+i | i : int(1..2)}|`.
+/// `letting ps be parts(p); s in ps ~~> s in parts(p)`.
+/// `letting a be party(x,p); y in a ~~> y in party(x,p)`.
+#[register_rule("Minion", 10050, [Atomic / Reference])]
+fn inline_collection_expression(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Atomic(_, Atom::Reference(reference)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    reference
+        .with_alias_body(|value| match value {
+            Expr::Restrict(..)
+            | Expr::ImageSet(..)
+            | Expr::PreImage(..)
+            | Expr::Parts(..)
+            | Expr::Party(..) => Ok(RuleEffect::pure(value.clone())),
+            Expr::Comprehension(_, c) if !c.kind.is_matrix() => Ok(RuleEffect::pure(value.clone())),
+            // Baseline expansion can already have replaced the comprehension
+            // in the letting when an aggregate reaches the reference.
+            Expr::AbstractLiteral(
+                _,
+                AbstractLiteral::Set(_) | AbstractLiteral::Sequence(_) | AbstractLiteral::MSet(_),
+            ) if value.category_of() == Category::Decision => Ok(RuleEffect::pure(value.clone())),
+            _ => Err(RuleNotApplicable),
+        })
+        .ok_or(RuleNotApplicable)?
+}
+
+/// Expose a computed matrix behind a letting, including a matrix-valued image.
+/// `letting m be f(k); m[i] ~~> f(k)[i]` when the image is a matrix.
+#[register_rule("Minion", 10050, [Atomic / Reference])]
+fn inline_matrix_expression(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Atomic(_, Atom::Reference(reference)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    reference
+        .with_alias_body(|value| {
+            match value {
+                Expr::Image(..) | Expr::SafeIndex(..) => {}
+                Expr::AbstractLiteral(_, AbstractLiteral::Matrix(..))
+                    if value.category_of() == Category::Decision => {}
+                _ => return Err(RuleNotApplicable),
+            }
+            if !matches!(value.return_type(), ReturnType::Matrix(_)) {
+                return Err(RuleNotApplicable);
+            }
+            Ok(RuleEffect::pure(value.clone()))
+        })
+        .ok_or(RuleNotApplicable)?
+}
+
+/// Select one scalar per column when a variable index selects a whole matrix row.
+/// `[[a,b],[c,d]][i] ~~> [[a,c][i],[b,d][i]]` for rows with the same index domain.
+#[register_rule("Minion", 9100, [SafeIndex])]
+fn select_matrix_row(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::SafeIndex(_, subject, indices) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let [index] = indices.as_slice() else {
+        return Err(RuleNotApplicable);
+    };
+    let (rows, outer) = subject
+        .unwrap_matrix_unchecked_ref()
+        .ok_or(RuleNotApplicable)?;
+    let first = rows.first().ok_or(RuleNotApplicable)?;
+    if !matches!(first.return_type(), ReturnType::Matrix(_)) || eval_constant(index).is_some() {
+        return Err(RuleNotApplicable);
+    }
+    let (first_row, inner) = matrix_row_elements(first).ok_or(RuleNotApplicable)?;
+    let mut columns: Vec<_> = first_row.into_iter().map(|item| vec![item]).collect();
+    for row in &rows[1..] {
+        let (items, domain) = matrix_row_elements(row).ok_or(RuleNotApplicable)?;
+        if domain != inner || items.len() != columns.len() {
+            return Err(RuleNotApplicable);
+        }
+        for (column, item) in columns.iter_mut().zip(items) {
+            column.push(item);
+        }
+    }
+    let selected = columns
+        .into_iter()
+        .map(|column| {
+            let values = AbstractLiteral::Matrix(column, outer.clone()).into();
+            Expr::SafeIndex(Metadata::new(), Moo::new(values), indices.clone())
+        })
+        .collect();
+    Ok(RuleEffect::pure(
+        AbstractLiteral::Matrix(selected, inner).into(),
+    ))
+}
+
+/// Select a collection before applying its own operators.
+/// `freq([a,b][i],x) ~~> freq(v,x)` with `i=2 -> v=b` and `i!=2 -> v=a`.
+/// Bounds guards are already separate. Using the first entry for a missing
+/// label keeps the auxiliary deterministic even when its value is ignored.
+#[register_rule("Minion", 9050, [SafeIndex])]
+fn select_collection_entry(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::SafeIndex(_, matrix, indices) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let [index] = indices.as_slice() else {
+        return Err(RuleNotApplicable);
+    };
+    let (entries, axis) = matrix
+        .unwrap_matrix_unchecked_ref()
+        .ok_or(RuleNotApplicable)?;
+    let first = entries.first().ok_or(RuleNotApplicable)?;
+    if !matches!(
+        first.try_return_type(),
+        Some(
+            ReturnType::MSet(_)
+                | ReturnType::Sequence(_)
+                | ReturnType::Function(..)
+                | ReturnType::Relation(_)
+                | ReturnType::Partition(_)
+                | ReturnType::Permutation(_)
+        )
+    ) || matches!(index, Expr::IndexOf(..))
+        || eval_constant(index).is_some()
+        || !index.is_safe_resolving_lettings()
+    {
+        return Err(RuleNotApplicable);
+    }
+    let domain = first.domain_of().ok_or(RuleNotApplicable)?;
+    if !entries.iter().all(|entry| {
+        matches!(entry, Expr::Atomic(_, Atom::Reference(_)))
+            && entry.domain_of().as_ref() == Some(&domain)
+    }) {
+        return Err(RuleNotApplicable);
+    }
+    let labels = if matrix.is_list() {
+        let n = i32::try_from(entries.len()).map_err(|_| RuleNotApplicable)?;
+        (1..=n).map(Lit::Int).collect::<Vec<_>>()
+    } else {
+        axis.values()
+            .map_err(|_| RuleNotApplicable)?
+            .take(entries.len() + 1)
+            .collect::<Vec<_>>()
+    };
+    if labels.len() != entries.len() {
+        return Err(RuleNotApplicable);
+    }
+    let index = index.clone();
+    let entries = entries.to_vec();
+    Ok(RuleEffect::deferred(move |symbols| {
+        use conjure_cp::essence_expr;
+        let mut symbols = symbols.clone();
+        let aux = Expr::from(Reference::new(symbols.gen_find_auxiliary(&domain)));
+        let mut choices = Vec::new();
+        let mut constraints = Vec::new();
+        for (entry, label) in entries.iter().zip(&labels).skip(1) {
+            let label = Expr::from(label.clone());
+            let here = essence_expr!(&index = &label);
+            constraints.push(essence_expr!(&here -> (&aux = &entry)));
+            choices.push(here);
+        }
+        let first = &entries[0];
+        choices.push(essence_expr!(&aux = &first));
+        constraints.push(Expr::Or(
+            Metadata::new(),
+            Moo::new(into_matrix_expr![choices]),
+        ));
+        RuleEffect::new(aux, constraints, symbols)
+    }))
+}
+
+/// Read a literal or component-represented row with its original index labels.
+fn matrix_row_elements(row: &Expr) -> Option<(Vec<Expr>, DomainPtr)> {
+    if let Expr::Atomic(_, Atom::Reference(reference)) = row {
+        let components = reference.ptr().get_repr::<MatrixComponents>()?;
+        let [index] = components.index_domains.as_slice() else {
+            return None;
+        };
+        return Some((
+            components.flat_elem_refs().map(Expr::from).collect(),
+            index.into(),
+        ));
+    }
+    row.clone().unwrap_matrix_unchecked()
+}
+
+/// Map a sparse integer, enum or unnamed label to its one-based position after bubbling.
+/// `[a,b;Colour(Red,Blue)][i] ~~> [a,b][1 + toInt(i = Blue)]`.
+/// `[a,b,c;int(-2,3,7)][i] ~~> [a,b,c][1 + toInt(i >= 3) + toInt(i >= 7)]`.
+/// The position stays in bounds even when a guard masks an invalid label.
+#[register_rule("Minion", 8900, [SafeIndex])]
+fn index_sparse_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::SafeIndex(_, subject, indices) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let [index] = indices.as_slice() else {
+        return Err(RuleNotApplicable);
+    };
+    let (len, domain) = match subject.as_ref() {
+        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(values, domain)) => {
+            (values.len(), domain.as_ground())
+        }
+        Expr::Atomic(
+            _,
+            Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(values, domain))),
+        ) => (values.len(), Some(domain.as_ref())),
+        _ => return Err(RuleNotApplicable),
+    };
+    let domain = domain.ok_or(RuleNotApplicable)?;
+    let nominal = match domain {
+        GroundDomain::Int(ranges, _) if ranges.len() >= 2 => false,
+        GroundDomain::EnumeratedType(..) | GroundDomain::UnnamedType(_) => true,
+        _ => return Err(RuleNotApplicable),
+    };
+    if domain.len_usize().ok() != Some(len) || eval_constant(index).is_some() {
+        return Err(RuleNotApplicable);
+    }
+    let mut terms = vec![Expr::from(1)];
+    let index = Moo::new(index.clone());
+    for (offset, label) in domain
+        .values()
+        .map_err(|_| RuleNotApplicable)?
+        .enumerate()
+        .skip(1)
+    {
+        let label = Moo::new(label.into());
+        if nominal {
+            // A restricted enum axis can skip members of the original type.
+            let same = Expr::Eq(Metadata::new(), index.clone(), label);
+            let offset = i32::try_from(offset).map_err(|_| RuleNotApplicable)?;
+            terms.push(conjure_cp::essence_expr!(&offset * toInt(&same)));
+        } else {
+            let reached = Expr::Geq(Metadata::new(), index.clone(), label);
+            terms.push(Expr::ToInt(Metadata::new(), Moo::new(reached)));
+        }
+    }
+    let position = Expr::Sum(Metadata::new(), Moo::new(into_matrix_expr!(terms)));
+    let (values, _) = subject
+        .as_ref()
+        .clone()
+        .unwrap_matrix_unchecked()
+        .ok_or(RuleNotApplicable)?;
+    Ok(RuleEffect::pure(Expr::SafeIndex(
+        Metadata::new(),
+        Moo::new(into_matrix_expr!(values)),
+        vec![position],
+    )))
+}
 
 /// Inlines constant matrix references just for Minion so Base matrix rules can lower them
 /// without affecting other backends.
@@ -58,9 +381,7 @@ fn inline_constant_matrix_subject_for_minion(expr: &Expr, _: &SymbolTable) -> Ap
     // is still borrowed. The generic matrix rules would otherwise clone the complete matrix and
     // build one SafeIndex per outer element, only to evaluate every one of them independently.
     if let Some(projected) = reference
-        .with_resolved_expression(|resolved| {
-            specialise_literal_matrix_index(resolved, indices.as_slice())
-        })
+        .with_alias_body(|resolved| specialise_literal_matrix_index(resolved, indices.as_slice()))
         .flatten()
     {
         return Ok(RuleEffect::pure(projected));
@@ -141,6 +462,70 @@ fn specialise_literal_matrix_index(resolved: &Expr, indices: &[Expr]) -> Option<
     ))
 }
 
+/// Numeric cells can go directly into a native Minion table.
+fn scalar_table_input(input: &Expr) -> bool {
+    matches!(
+        input.try_return_type(),
+        Some(ReturnType::Int | ReturnType::Bool)
+    )
+}
+
+/// Compare rows by Essence equality when Minion cannot store the cells.
+/// `table([x,y],[[y,1]]) ~~> (x = y) /\ (y = 1)` for total operands.
+/// The negative form negates the whole disjunction, including for empty tables.
+fn table_by_equality(
+    inputs: &[Expr],
+    rows: &[Expr],
+    negative: bool,
+    sparse: bool,
+) -> ApplicationResult {
+    use crate::shared::utils::{checked_short_table_row, table_ordered_entries};
+    if !inputs
+        .iter()
+        .chain(rows)
+        .all(Expr::is_safe_resolving_lettings)
+    {
+        return Err(RuleNotApplicable);
+    }
+    let equal = |i: usize, value: Expr| {
+        Expr::Eq(
+            Metadata::new(),
+            Moo::new(inputs[i].clone()),
+            Moo::new(value),
+        )
+    };
+    let mut matches = Vec::with_capacity(rows.len());
+    for row in rows {
+        let checks: Vec<_> = if sparse {
+            checked_short_table_row(row, inputs.len())
+                .ok_or(RuleNotApplicable)?
+                .into_iter()
+                .map(|(i, v)| equal(i, v))
+                .collect()
+        } else {
+            let cells = table_ordered_entries(row).ok_or(RuleNotApplicable)?;
+            if cells.len() != inputs.len() {
+                return Err(RuleNotApplicable);
+            }
+            cells
+                .into_iter()
+                .enumerate()
+                .map(|(i, v)| equal(i, v))
+                .collect()
+        };
+        matches.push(Expr::And(
+            Metadata::new(),
+            Moo::new(into_matrix_expr![checks]),
+        ));
+    }
+    let any = Expr::Or(Metadata::new(), Moo::new(into_matrix_expr![matches]));
+    Ok(RuleEffect::pure(if negative {
+        Expr::Not(Metadata::new(), Moo::new(any))
+    } else {
+        any
+    }))
+}
+
 /// Lower modelling collections to Minion's scalar table relation.
 #[register_rule("Minion", 4050, [Table, NegativeTable])]
 fn flatten_table(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
@@ -151,7 +536,10 @@ fn flatten_table(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     };
     let inputs = crate::shared::utils::table_ordered_entries(inputs).ok_or(RuleNotApplicable)?;
     let rows = crate::shared::utils::table_rows(rows).ok_or(RuleNotApplicable)?;
-    let rows = rows
+    if !inputs.iter().all(scalar_table_input) {
+        return table_by_equality(&inputs, &rows, negative, false);
+    }
+    let Some(rows) = rows
         .iter()
         .map(|row| {
             let row = crate::shared::utils::table_ordered_entries(row)?;
@@ -167,7 +555,9 @@ fn flatten_table(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
                 .collect::<Option<Vec<_>>>()
         })
         .collect::<Option<Vec<_>>>()
-        .ok_or(RuleNotApplicable)?;
+    else {
+        return table_by_equality(&inputs, &rows, negative, false);
+    };
     let mut symbols = symbols.clone();
     let mut top = vec![];
     let inputs = inputs
@@ -287,65 +677,11 @@ fn introduce_producteq(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult 
     ))
 }
 
-/// Introduces `FlatWeightedSumLeq`, `FlatWeightedSumGeq`, `FlatSumLeq`, FlatSumGeq` constraints.
-///
-/// If the input is a weighted sum, the weighted sum constraints are used, otherwise the standard
-/// sum constraints are used.
-///
-/// # Details
-/// This rule is a bit unusual compared to other introduction rules in that
-/// it does its own flattening.
-///
-/// Weighted sums are expressed as sums of products, which are not
-/// flat. Flattening a weighted sum generically makes it indistinguishable
-/// from a sum:
-///
-///```text
-/// 1*a + 2*b + 3*c + d <= 10
-///   ~~> flatten_vecop
-/// __0 + __1 + __2 + d <= 10
-///
-///
-/// __0 =aux 1*a
-/// __1 =aux 2*b
-/// __2 =aux 3*c
-/// ```
-///
-/// Therefore, introduce_weightedsumleq_sumgeq does its own flattening.
-///
-/// Having custom flattening semantics means that we can make more things
-/// weighted sums.
-///
-/// For example, consider `a + 2*b + 3*c*d + (e / f) + 5*(g/h) <= 18`. This
-/// rule turns this into a single flat_weightedsumleq constraint:
-///
-///```text
-/// a + 2*b + 3*c*d + (e/f) + 5*(g/h) <= 30
-///
-///   ~> introduce_weightedsumleq_sumgeq
-///
-/// flat_weightedsumleq([1,2,3,1,5],[a,b,__0,__1,__2],30)
-///
-/// with new top level constraints
-///
-/// __0 = c*d
-/// __1 = e/f
-/// __2 = g/h
-/// ```
-///
-/// The rules to turn terms into coefficient variable pairs are the following:
-///
-/// 1. Non-weighted atom: `a ~> (1,a)`
-/// 2. Other non-weighted term: `e ~> (1,__0)`, with new constraint `__0 =aux e`
-/// 3. Weighted atom: `c*a ~> (c,a)`
-/// 4. Weighted non-atom: `c*e ~> (c,__0)` with new constraint` __0 =aux e`
-/// 5. Weighted product: `c*e*f ~> (c,__0)` with new constraint `__0 =aux (e*f)`
-/// 6. Negated atom: `-x ~> (-1,x)`
-/// 7. Negated expression: `-e ~> (-1,__0)` with new constraint `__0 = e`
-///
-/// Cases 6 and 7 could potentially be a normalising rule `-e ~> -1*e`. However, I think that we
-/// should only turn negations into a product when they are inside a sum, not all the time.
-#[register_rule("Minion", 4600, [Leq / Sum, Geq / Sum, Eq / Sum, AuxDeclaration / Sum])]
+/// Flatten each summand separately to keep its coefficient.
+/// `a + 2*b + 3*c*d <= 30 ~~> FlatWeightedSumLeq([(1,a), (2,b), (3,__0)],30)`
+/// with `__0 =aux c*d`. Use an ordinary sum if all remaining coefficients are one.
+/// `2*x <= 5 ~~> FlatWeightedSumLeq([(2,x)],5)` for an unbounded integer x.
+#[register_rule("Minion", 4600, [Leq / Sum, Geq / Sum, Eq / Sum, AuxDeclaration / Sum, Leq / Product, Geq / Product, Eq / Product])]
 fn introduce_weighted_sumleq_sumgeq(expr: &Expr, symtab: &SymbolTable) -> ApplicationResult {
     // Keep track of which type of (in)equality was in the input, and use this to decide what
     // constraints to make at the end
@@ -385,6 +721,24 @@ fn introduce_weighted_sumleq_sumgeq(expr: &Expr, symtab: &SymbolTable) -> Applic
         Geq,
     }
 
+    // An unbounded product cannot be put in a finite auxiliary. Keep its
+    // coefficient so Minion can propagate the comparison directly onto x.
+    fn scaled_unbounded(term: &Expr) -> bool {
+        let Expr::Product(_, factors) = term else {
+            return false;
+        };
+        let Some(
+            [
+                Expr::Atomic(_, Atom::Literal(Lit::Int(_))),
+                Expr::Atomic(_, Atom::Reference(x)),
+            ],
+        ) = factors.unwrap_list_ref()
+        else {
+            return false;
+        };
+        x.resolved_domain().is_some_and(|d| !d.is_finite())
+    }
+
     // Given the LHS, RHS, and the type of inequality, return the sum, total, and new inequality.
     //
     // The inequality returned is the one that puts the sum is on the left hand side and the total
@@ -401,6 +755,17 @@ fn introduce_weighted_sumleq_sumgeq(expr: &Expr, symtab: &SymbolTable) -> Applic
             Moo::unwrap_or_clone(b),
             equality_kind,
         ) {
+            (term, Expr::Atomic(_, total), kind) if scaled_unbounded(&term) => {
+                Ok((vec![term], total, kind))
+            }
+            (Expr::Atomic(_, total), term, kind) if scaled_unbounded(&term) => {
+                let reversed = match kind {
+                    EqualityKind::Eq => EqualityKind::Eq,
+                    EqualityKind::Leq => EqualityKind::Geq,
+                    EqualityKind::Geq => EqualityKind::Leq,
+                };
+                Ok((vec![term], total, reversed))
+            }
             (Expr::Sum(_, sum_terms), Expr::Atomic(_, total), EqualityKind::Leq) => {
                 let sum_terms = Moo::unwrap_or_clone(sum_terms)
                     .into_list()
@@ -492,51 +857,40 @@ fn introduce_weighted_sumleq_sumgeq(expr: &Expr, symtab: &SymbolTable) -> Applic
             .or_insert(coeff);
     }
 
-    // the expr should use a regular sum instead if the coefficients are all 1.
-    let use_weighted_sum = !coefficients_and_vars.values().all(|x| *x == 1 || *x == 0);
-
-    // This needs a consistent iteration order so that the output is deterministic. However,
-    // HashMap doesn't provide this. Can't use BTreeMap or Ord to achieve this, as not everything
-    // in the AST implements Ord. Instead, order things by their pretty printed value.
-    let (vars, coefficients): (Vec<Atom>, Vec<Lit>) = coefficients_and_vars
+    let mut terms: Vec<_> = coefficients_and_vars
         .into_iter()
-        .filter(|(_, c)| *c != 0)
-        .sorted_by(|a, b| {
-            let a_atom_str = format!("{}", a.0);
-            let b_atom_str = format!("{}", b.0);
-            a_atom_str.cmp(&b_atom_str)
-        })
-        .map(|(v, c)| (v, Lit::Int(c)))
-        .unzip();
+        .filter(|(_, coefficient)| *coefficient != 0)
+        .map(|(atom, coefficient)| WeightedTerm { coefficient, atom })
+        .collect();
+    // Atoms have no total order. Keep the order in traces and solver input deterministic.
+    terms.sort_by_cached_key(|term| term.atom.to_string());
 
-    let new_expr: Expr = match (equality_kind, use_weighted_sum) {
-        (EqualityKind::Eq, true) => Expr::And(
-            Metadata::new(),
-            Moo::new(matrix_expr![
-                Expr::FlatWeightedSumLeq(
-                    Metadata::new(),
-                    coefficients.clone(),
-                    vars.clone(),
-                    Moo::new(total.clone()),
-                ),
-                Expr::FlatWeightedSumGeq(Metadata::new(), coefficients, vars, Moo::new(total)),
-            ]),
-        ),
-        (EqualityKind::Eq, false) => Expr::And(
-            Metadata::new(),
-            Moo::new(matrix_expr![
-                Expr::FlatSumLeq(Metadata::new(), vars.clone(), total.clone()),
-                Expr::FlatSumGeq(Metadata::new(), vars, total),
-            ]),
-        ),
-        (EqualityKind::Leq, true) => {
-            Expr::FlatWeightedSumLeq(Metadata::new(), coefficients, vars, Moo::new(total))
+    let new_expr = if terms.iter().all(|term| term.coefficient == 1) {
+        let vars: Vec<_> = terms.into_iter().map(|term| term.atom).collect();
+        match equality_kind {
+            EqualityKind::Eq => Expr::And(
+                Metadata::new(),
+                Moo::new(matrix_expr![
+                    Expr::FlatSumLeq(Metadata::new(), vars.clone(), total.clone()),
+                    Expr::FlatSumGeq(Metadata::new(), vars, total),
+                ]),
+            ),
+            EqualityKind::Leq => Expr::FlatSumLeq(Metadata::new(), vars, total),
+            EqualityKind::Geq => Expr::FlatSumGeq(Metadata::new(), vars, total),
         }
-        (EqualityKind::Leq, false) => Expr::FlatSumLeq(Metadata::new(), vars, total),
-        (EqualityKind::Geq, true) => {
-            Expr::FlatWeightedSumGeq(Metadata::new(), coefficients, vars, Moo::new(total))
+    } else {
+        let total = Moo::new(total);
+        match equality_kind {
+            EqualityKind::Eq => Expr::And(
+                Metadata::new(),
+                Moo::new(matrix_expr![
+                    Expr::FlatWeightedSumLeq(Metadata::new(), terms.clone(), total.clone()),
+                    Expr::FlatWeightedSumGeq(Metadata::new(), terms, total),
+                ]),
+            ),
+            EqualityKind::Leq => Expr::FlatWeightedSumLeq(Metadata::new(), terms, total),
+            EqualityKind::Geq => Expr::FlatWeightedSumGeq(Metadata::new(), terms, total),
         }
-        (EqualityKind::Geq, false) => Expr::FlatSumGeq(Metadata::new(), vars, total),
     };
 
     Ok(RuleEffect::new(new_expr, new_top_exprs, symtab))
@@ -604,6 +958,7 @@ fn flatten_weighted_sum_product_factor(
     flatten_expression_to_atom(expr, symtab, top_level_exprs)
 }
 
+/// Post a binary product, treating flattened Boolean factors as zero or one.
 fn flatten_weighted_sum_binary_product(
     a: Expr,
     b: Expr,
@@ -685,6 +1040,7 @@ fn minion_product_aux_domain_from_atoms(a: &Atom, b: &Atom) -> Option<DomainPtr>
     }
 }
 
+/// Extract a scalar coefficient and flatten the remaining factors to a Minion atom.
 fn flatten_weighted_sum_term(
     term: Expr,
     symtab: &mut SymbolTable,
@@ -824,6 +1180,22 @@ fn flatten_expression_to_atom(
         && let Expr::Atomic(_, atom) = inner.as_ref()
     {
         return Ok(atom.clone());
+    }
+
+    // Once toInt has been stripped, a product containing Boolean atoms has
+    // no Essence integer domain. Derive the auxiliary domains one pair at a
+    // time using Minion's zero-or-one interpretation.
+    if let Expr::Product(_, factors) = &expr
+        && let Some(factors) = factors.unwrap_list_cow()
+        && let Some((first, rest)) = factors.split_first()
+        && factors
+            .iter()
+            .any(|factor| factor.try_return_type() == Some(ReturnType::Bool))
+    {
+        let first = flatten_weighted_sum_product_factor(first.clone(), symtab, top_level_exprs)?;
+        return rest.iter().try_fold(first, |acc, factor| {
+            flatten_weighted_sum_binary_product(acc.into(), factor.clone(), symtab, top_level_exprs)
+        });
     }
 
     let (reference, top) = to_aux_var_in(&expr, symtab).ok_or(RuleNotApplicable)?;
@@ -1085,20 +1457,23 @@ fn flatten_lee_diff_to_atom(
         if let (Ok(a), Ok(b)) = (lhs_atom, rhs_atom) {
             let domain = inner.domain_of().ok_or(ApplicationError::DomainError)?;
             let diff = Atom::new_ref(symbols.gen_find_auxiliary(&domain));
-            let coefficients = vec![Lit::Int(1), Lit::Int(-1)];
-            let vars = vec![a.clone(), b.clone()];
+            let terms = vec![
+                WeightedTerm {
+                    coefficient: 1,
+                    atom: a.clone(),
+                },
+                WeightedTerm {
+                    coefficient: -1,
+                    atom: b.clone(),
+                },
+            ];
+            let total = Moo::new(diff.clone());
             top_level_exprs.push(Expr::FlatWeightedSumLeq(
                 Metadata::new(),
-                coefficients.clone(),
-                vars.clone(),
-                Moo::new(diff.clone()),
+                terms.clone(),
+                total.clone(),
             ));
-            top_level_exprs.push(Expr::FlatWeightedSumGeq(
-                Metadata::new(),
-                coefficients,
-                vars,
-                Moo::new(diff.clone()),
-            ));
+            top_level_exprs.push(Expr::FlatWeightedSumGeq(Metadata::new(), terms, total));
             return Ok(diff);
         }
     }
@@ -1318,10 +1693,92 @@ fn introduce_poweq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     )))
 }
 
-/// Introduces a `FlatAlldiff` constraint from an `AllDiff`
-#[register_rule("Minion", 4200, [AllDiff])]
+/// Compare only pairs present in a decision-filtered comprehension.
+/// `allDifferent([x[i] | i : int(1..2), g[i]]) ~~> (g[1] /\ g[2]) -> x[1] != x[2]`.
+/// With `allDifferentExcept`, an equal pair may also share the exempt value.
+#[register_rule("Minion", 1997, [AllDifferent, AllDifferentExcept])]
+fn filtered_all_different(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
+    use crate::passes::comprehensions::expansion::filtered_matrix_items;
+
+    let (matrix, except) = match expr {
+        Expr::AllDifferent(_, matrix) => (matrix, None),
+        Expr::AllDifferentExcept(_, matrix, except) if except.is_safe_resolving_lettings() => {
+            (matrix, Some(except))
+        }
+        _ => return Err(RuleNotApplicable),
+    };
+    let filtered = filtered_matrix_items(matrix, symbols).ok_or(RuleNotApplicable)?;
+    let mut checks = filtered.checks;
+    let symbols = filtered.symbols;
+    let entries = filtered.items;
+    for [[g, x], [h, y]] in entries.iter().array_combinations() {
+        let both = Expr::And(
+            Metadata::new(),
+            Moo::new(matrix_expr![g.clone(), h.clone()]),
+        );
+        let distinct = distinct_pair(x, y, except);
+        checks.push(Expr::Imply(
+            Metadata::new(),
+            Moo::new(both),
+            Moo::new(distinct),
+        ));
+    }
+    Ok(RuleEffect::with_symbols(
+        Expr::And(Metadata::new(), Moo::new(into_matrix_expr![checks])),
+        symbols,
+    ))
+}
+
+/// Minion can use a scalar directly. A compound value needs comparisons
+/// on its representation, even when it is already a reference.
+fn is_compound_value(value: &Expr) -> bool {
+    !matches!(
+        value.try_return_type(),
+        None | Some(
+            ReturnType::Unknown
+                | ReturnType::Int
+                | ReturnType::Bool
+                | ReturnType::EnumeratedType(_)
+                | ReturnType::UnnamedType(_)
+        )
+    )
+}
+
+/// Compare whole values before the matrix or its entries are represented.
+/// `allDifferent([a,b,c]) ~~> and([!(a=b), !(a=c), !(b=c)])` for structured entries.
+#[register_rule("Minion", 8800, [AllDifferent])]
+fn compound_all_diff(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::AllDifferent(_, matrix) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let (entries, _) = matrix
+        .unwrap_matrix_unchecked_ref()
+        .ok_or(RuleNotApplicable)?;
+    let Some(first) = entries.first() else {
+        return Err(RuleNotApplicable);
+    };
+    if !is_compound_value(first) || !entries.iter().all(Expr::is_safe_resolving_lettings) {
+        return Err(RuleNotApplicable);
+    }
+    let comparisons = entries
+        .iter()
+        .array_combinations()
+        .map(|[a, b]| {
+            let eq = Expr::Eq(Metadata::new(), Moo::new(a.clone()), Moo::new(b.clone()));
+            Expr::Not(Metadata::new(), Moo::new(eq))
+        })
+        .collect_vec();
+    Ok(RuleEffect::pure(Expr::And(
+        Metadata::new(),
+        Moo::new(into_matrix_expr![comparisons]),
+    )))
+}
+
+/// Keep nominal values in the same order when passing their ranks to Minion.
+/// `allDifferent([x,Red]) ~~> allDifferent([rank(x),0])` if Red is the first member.
+#[register_rule("Minion", 4200, [AllDifferent])]
 fn introduce_flat_alldiff(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    let Expr::AllDiff(_, es) = expr else {
+    let Expr::AllDifferent(_, es) = expr else {
         return Err(RuleNotApplicable);
     };
 
@@ -1339,6 +1796,31 @@ fn introduce_flat_alldiff(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     }
     .ok_or(RuleNotApplicable)?;
 
+    if let Some(ty @ (ReturnType::EnumeratedType(_) | ReturnType::UnnamedType(_))) =
+        es.first().and_then(Expr::try_return_type)
+    {
+        let last = match &ty {
+            ReturnType::EnumeratedType(t) => {
+                Some(i32::try_from(t.len()).map_err(|_| RuleNotApplicable)? - 1)
+            }
+            _ => None,
+        };
+        let ranks = es
+            .iter()
+            .map(|entry| {
+                if entry.try_return_type().as_ref() != Some(&ty) {
+                    return None;
+                }
+                crate::types::enumerated::nominal_rank(entry, last)
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or(RuleNotApplicable)?;
+        return Ok(RuleEffect::pure(Expr::AllDifferent(
+            Metadata::new(),
+            Moo::new(into_matrix_expr![ranks]),
+        )));
+    }
+
     let atoms = es
         .into_iter()
         .map(|e| match e {
@@ -1347,7 +1829,10 @@ fn introduce_flat_alldiff(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         })
         .process_results(|iter| iter.collect_vec())?;
 
-    Ok(RuleEffect::pure(Expr::FlatAllDiff(Metadata::new(), atoms)))
+    Ok(RuleEffect::pure(Expr::FlatAllDifferent(
+        Metadata::new(),
+        atoms,
+    )))
 }
 
 fn unwrap_flatten_operand(operand: &Moo<Expr>) -> Option<Moo<Expr>> {
@@ -1358,47 +1843,45 @@ fn unwrap_flatten_operand(operand: &Moo<Expr>) -> Option<Moo<Expr>> {
 }
 
 /// Unwraps `flatten(m)` operands in global cardinality constraints.
-#[register_rule("Minion", 4050, [AtMost, AtLeast, Gcc, GccWeak])]
+#[register_rule("Minion", 4050, [AtMost, AtLeast, MinionGcc, MinionGccWeak])]
 fn unwrap_flatten_in_global_cardinality(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     match expr {
-        Expr::AtMost(meta, vars, counts, values) => {
+        Expr::AtMost(meta, vars, bounds) => {
             let Some(vars) = unwrap_flatten_operand(vars) else {
                 return Err(RuleNotApplicable);
             };
             Ok(RuleEffect::pure(Expr::AtMost(
                 meta.clone(),
                 vars,
-                counts.clone(),
-                values.clone(),
+                bounds.clone(),
             )))
         }
-        Expr::AtLeast(meta, vars, counts, values) => {
+        Expr::AtLeast(meta, vars, bounds) => {
             let Some(vars) = unwrap_flatten_operand(vars) else {
                 return Err(RuleNotApplicable);
             };
             Ok(RuleEffect::pure(Expr::AtLeast(
                 meta.clone(),
                 vars,
-                counts.clone(),
-                values.clone(),
+                bounds.clone(),
             )))
         }
-        Expr::Gcc(meta, vars, values, counts) => {
+        Expr::MinionGcc(meta, vars, values, counts) => {
             let Some(vars) = unwrap_flatten_operand(vars) else {
                 return Err(RuleNotApplicable);
             };
-            Ok(RuleEffect::pure(Expr::Gcc(
+            Ok(RuleEffect::pure(Expr::MinionGcc(
                 meta.clone(),
                 vars,
                 values.clone(),
                 counts.clone(),
             )))
         }
-        Expr::GccWeak(meta, vars, values, counts) => {
+        Expr::MinionGccWeak(meta, vars, values, counts) => {
             let Some(vars) = unwrap_flatten_operand(vars) else {
                 return Err(RuleNotApplicable);
             };
-            Ok(RuleEffect::pure(Expr::GccWeak(
+            Ok(RuleEffect::pure(Expr::MinionGccWeak(
                 meta.clone(),
                 vars,
                 values.clone(),
@@ -1409,90 +1892,46 @@ fn unwrap_flatten_in_global_cardinality(expr: &Expr, _: &SymbolTable) -> Applica
     }
 }
 
-/// Lowers `allDifferentExcept` to Minion's `gccweak`, matching Savile Row.
+/// Check the size of the value graph before selecting a matching propagator.
+pub(super) fn matching_too_large(inputs: &[Expr]) -> bool {
+    conjure_cp::solver::adaptors::minion::matching_too_large(
+        inputs
+            .iter()
+            .filter_map(|input| input.with_resolved(Expr::domain_of).flatten()),
+    )
+}
+
+/// `allDifferentExcept(xs, e) ~~> and([v = e \/ count[v] <= 1 | v <- values])`.
+/// A separate gccweak defines each occurrence count, including beneath reification.
 #[register_rule("Minion", 4100, [AllDifferentExcept])]
 fn alldifferent_except_to_gccweak(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::AllDifferentExcept(_, matrix, except) = expr else {
         return Err(RuleNotApplicable);
     };
-
-    let es = (**matrix).clone().into_list().ok_or(RuleNotApplicable)?;
-    if es.is_empty() {
+    let inputs = super::counting::matrix_entries(matrix).ok_or(RuleNotApplicable)?;
+    if !expr.is_safe_resolving_lettings() {
         return Err(RuleNotApplicable);
     }
-
-    let Lit::Int(except_val) = eval_constant(except.as_ref()).ok_or(RuleNotApplicable)? else {
-        return Err(RuleNotApplicable);
-    };
-
-    let domain = es[0]
-        .domain_of()
-        .ok_or(RuleNotApplicable)?
-        .resolve()
-        .map_err(|_| RuleNotApplicable)?;
-    let GroundDomain::Int(_, _) = domain.as_ref() else {
-        return Err(RuleNotApplicable);
-    };
-    let values: Vec<i32> = domain
-        .values()
-        .map_err(|_| RuleNotApplicable)?
-        .filter_map(|v| match v {
-            Lit::Int(i) if i != except_val => Some(i),
-            _ => None,
-        })
-        .collect();
-
-    let mut symbols = symbols.clone();
-    let mut count_exprs = vec![];
-    for _ in &values {
-        let decl = symbols.gen_find_auxiliary(&Domain::bool());
-        count_exprs.push(Expr::Atomic(
-            Metadata::new(),
-            Atom::Reference(Reference::new(decl)),
-        ));
-    }
-
-    let value_exprs = values
-        .iter()
-        .map(|v| Expr::Atomic(Metadata::new(), Atom::Literal(Lit::Int(*v))))
-        .collect_vec();
-
-    Ok(RuleEffect::new(
-        Expr::GccWeak(
-            Metadata::new(),
-            Moo::new(into_matrix_expr![es]),
-            Moo::new(into_matrix_expr![value_exprs]),
-            Moo::new(into_matrix_expr![count_exprs]),
-        ),
-        vec![],
-        symbols,
-    ))
-}
-
-/// A variable exception uses defined occurrence counts, even beneath reification.
-#[register_rule("Minion", 4100, [AllDifferentExcept])]
-fn alldifferent_variable_except(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
-    let Expr::AllDifferentExcept(_, matrix, except) = expr else {
-        return Err(RuleNotApplicable);
-    };
-    if eval_constant(except).is_some() || !except.domain_of().is_some_and(|domain| domain.is_int())
-    {
-        return Err(RuleNotApplicable);
-    }
-    let inputs = matrix.unwrap_list_cow().ok_or(RuleNotApplicable)?;
     if inputs.len() < 2 {
         return Ok(RuleEffect::pure(true.into()));
+    }
+    if !except.domain_of().is_some_and(|domain| domain.is_int()) || matching_too_large(&inputs) {
+        return Ok(RuleEffect::pure(pairwise_except(&inputs, except)));
     }
     let size = i32::try_from(inputs.len()).map_err(|_| RuleNotApplicable)?;
     let mut values = std::collections::BTreeSet::new();
     // Large domains use pairwise comparisons rather than enumerating every value.
     let limit = inputs.len().saturating_mul(inputs.len());
-    for input in inputs.iter() {
-        let domain = input
-            .domain_of()
-            .ok_or(RuleNotApplicable)?
-            .resolve()
-            .map_err(|_| RuleNotApplicable)?;
+    for input in &inputs {
+        // An integer letting may have a symbolic singleton domain such as int(x).
+        // Use the possible values of its definition to choose the counters.
+        let Some(domain) = input
+            .with_resolved(Expr::domain_of)
+            .flatten()
+            .and_then(|d| d.resolve().ok())
+        else {
+            return Ok(RuleEffect::pure(pairwise_except(&inputs, except)));
+        };
         if !matches!(domain.as_ref(), GroundDomain::Int(_, _)) {
             return Err(RuleNotApplicable);
         }
@@ -1502,26 +1941,7 @@ fn alldifferent_variable_except(expr: &Expr, symbols: &SymbolTable) -> Applicati
             };
             values.insert(value);
             if values.len() > limit {
-                let mut pairs = Vec::new();
-                for (index, left) in inputs.iter().enumerate() {
-                    for right in &inputs[index + 1..] {
-                        pairs.push(Expr::Or(
-                            Metadata::new(),
-                            Moo::new(into_matrix_expr![vec![
-                                Expr::Neq(
-                                    Metadata::new(),
-                                    Moo::new(left.clone()),
-                                    Moo::new(right.clone())
-                                ),
-                                Expr::Eq(Metadata::new(), Moo::new(left.clone()), except.clone()),
-                            ]]),
-                        ));
-                    }
-                }
-                return Ok(RuleEffect::pure(Expr::And(
-                    Metadata::new(),
-                    Moo::new(into_matrix_expr![pairs]),
-                )));
+                return Ok(RuleEffect::pure(pairwise_except(&inputs, except)));
             }
         }
     }
@@ -1544,9 +1964,9 @@ fn alldifferent_variable_except(expr: &Expr, symbols: &SymbolTable) -> Applicati
         counts.push(count);
         literals.push(value);
     }
-    let definition = Expr::GccWeak(
+    let definition = Expr::MinionGccWeak(
         Metadata::new(),
-        Moo::new(into_matrix_expr![inputs.into_owned()]),
+        Moo::new(into_matrix_expr![inputs]),
         Moo::new(into_matrix_expr![literals]),
         Moo::new(into_matrix_expr![counts]),
     );
@@ -1555,6 +1975,27 @@ fn alldifferent_variable_except(expr: &Expr, symbols: &SymbolTable) -> Applicati
         vec![definition],
         symbols,
     ))
+}
+
+/// Permit equal entries only when they share the exception.
+fn distinct_pair(left: &Expr, right: &Expr, except: Option<&Moo<Expr>>) -> Expr {
+    let left = Moo::new(left.clone());
+    let different = Expr::Neq(Metadata::new(), left.clone(), Moo::new(right.clone()));
+    let Some(except) = except else {
+        return different;
+    };
+    let exempt = Expr::Eq(Metadata::new(), left, except.clone());
+    Expr::Or(Metadata::new(), Moo::new(matrix_expr![different, exempt]))
+}
+
+/// Compare whole values for non-integer exceptions and large integer domains.
+fn pairwise_except(inputs: &[Expr], except: &Moo<Expr>) -> Expr {
+    let pairs = inputs
+        .iter()
+        .array_combinations()
+        .map(|[left, right]| distinct_pair(left, right, Some(except)))
+        .collect_vec();
+    Expr::And(Metadata::new(), Moo::new(into_matrix_expr![pairs]))
 }
 
 /// Native element requires a valid index; materialise identity entries across the finite bounds.
@@ -1665,9 +2106,7 @@ fn introduce_index_of_from_aux_decl(expr: &Expr, _: &SymbolTable) -> Application
         return Err(RuleNotApplicable);
     };
 
-    let value_expr = (**value).clone();
-    let value_atom: Atom = value_expr.clone().try_into().or(Err(RuleNotApplicable))?;
-
+    let value_expr = value.as_ref();
     let matrix_elems = (**matrix)
         .clone()
         .unwrap_matrix_unchecked()
@@ -1682,36 +2121,34 @@ fn introduce_index_of_from_aux_decl(expr: &Expr, _: &SymbolTable) -> Application
             atom_list.push(elem);
         }
 
-        // Neither Minion's native `element` constraint nor its `table` fallback (both used
-        // below) can take a compound (e.g. tuple) value as a list entry -- both need a plain
-        // int/bool atom per position. When the search list holds compound literals (as
-        // `FunctionAsRelation`/`FunctionExplicit`'s own `image()` rules build for a compound
-        // function domain), fall back to an explicit per-candidate lookup instead: `reference`
-        // (the position) is pinned by a disjunction trying each candidate position, guarded by
-        // `value_expr` equalling that candidate's own literal -- the same "compare against each
-        // candidate" shape `RelationPacked::tuple_membership_expr` and the tuple-literal equality
-        // rules (`types::tuple::horizontal::tuple_literal_eq_literal`) already use for compound
-        // values elsewhere, just built directly here since this list is always fully literal.
-        if let Some(lookup) = compound_index_of_lookup(&atom_list, &value_expr, reference) {
+        // Compound keys need ordinary Essence equalities, even when the argument
+        // itself is a tuple expression rather than a single variable.
+        if let Some(lookup) = compound_index_of_lookup(&atom_list, value_expr, reference) {
             return Ok(RuleEffect::pure(lookup));
         }
+        let Expr::Atomic(_, value_atom) = value_expr else {
+            // The key may itself be an image, as in f(f(x)).
+            // indexOf(keys, a[i]) ~~> indexOf(keys, v), v =aux a[i].
+            let reference = reference.clone();
+            let matrix = matrix.clone();
+            return defer_aux_var(value_expr, move |aux| {
+                let lookup =
+                    Expr::IndexOf(Metadata::new(), matrix.clone(), Moo::new(aux.as_expr()));
+                RuleEffect::new(
+                    Expr::AuxDeclaration(Metadata::new(), reference.clone(), Moo::new(lookup)),
+                    vec![aux.top_level_expr()],
+                    aux.symbols(),
+                )
+            })
+            .ok_or(RuleNotApplicable);
+        };
 
-        // Use table only if the search value can be out of bounds; otherwise element_one.
         if let Some(search_values) = literal_matrix_int_values(&atom_list)
-            && index_of_value_may_be_outside_matrix(&value_expr, &search_values)
+            && index_of_value_may_be_outside_matrix(value_expr, &search_values)
         {
-            if let Ok(atom_list) = indexed_index_of_inverse_lookup(matrix.as_ref(), &value_expr) {
-                return Ok(RuleEffect::pure(Expr::MinionElementOne(
-                    Metadata::new(),
-                    atom_list,
-                    Moo::new(Atom::Reference(reference.clone())),
-                    Moo::new(value_atom),
-                )));
-            }
-
-            let rows = index_of_table_rows(&value_expr, &search_values)?;
+            let rows = index_of_table_rows(value_expr, &search_values)?;
             let tuple = into_matrix_expr![vec![
-                value_expr,
+                value_expr.clone(),
                 Expr::Atomic(Metadata::new(), Atom::Reference(reference.clone()),),
             ]];
 
@@ -1730,34 +2167,26 @@ fn introduce_index_of_from_aux_decl(expr: &Expr, _: &SymbolTable) -> Application
             Metadata::new(),
             atom_list,
             Moo::new(Atom::Reference(reference.clone())),
-            Moo::new(value_atom),
+            Moo::new(value_atom.clone()),
         )));
     }
 
-    let atom_list = indexed_index_of_inverse_lookup(matrix.as_ref(), &value_expr)?;
+    let Expr::Atomic(_, value_atom) = value_expr else {
+        return Err(RuleNotApplicable);
+    };
+    let atom_list = indexed_index_of_inverse_lookup(matrix.as_ref(), value_expr)?;
 
     Ok(RuleEffect::pure(Expr::MinionElementOne(
         Metadata::new(),
         atom_list,
-        Moo::new(value_atom),
+        Moo::new(value_atom.clone()),
         Moo::new(Atom::Reference(reference.clone())),
     )))
 }
 
-/// `indexOf([e1,...,en], value) = reference` where at least one `ei` is a *compound* literal
-/// (a matrix of plain int/bool literals is left to the native `element`/`table` lowering, which
-/// already handles it): `reference` is pinned to the one-based position `i` such that `value`
-/// equals `ei`, expressed directly as a disjunction over positions rather than through any
-/// Minion-specific "list of atoms" primitive, since a compound element has no single atom to put
-/// in such a list. `value`'s own equality against a compound literal is resolved by the ordinary
-/// tuple-literal-equality machinery once this reaches the general rule engine again (this rule
-/// only ever fires after the whole model has already been rewritten down to the `Minion`
-/// ruleset's own passes, but the `Eq`/`In` nodes built here are still plain AST nodes, not
-/// Minion-specific ones, so earlier "Base"/"ReprGeneral" rules such as
-/// `types::tuple::horizontal::tuple_literal_eq_literal` still apply to them on the next pass).
-///
-/// Returns `None` (not an error) when every element is already scalar, so the caller falls
-/// through to the existing, more efficient native-constraint paths unchanged.
+/// Compare compound keys by equality. The image guard tests membership, so position
+/// one can stand for both the first key and an absent argument.
+/// `indexOf([a,b], x) = p ~~> (x = b /\ p = 2) \/ (x != b /\ p = 1)`.
 fn compound_index_of_lookup(
     atom_list: &[Atom],
     value_expr: &Expr,
@@ -1775,27 +2204,36 @@ fn compound_index_of_lookup(
         .collect::<Option<_>>()?;
 
     let reference_expr = Expr::Atomic(Metadata::new(), Atom::Reference(reference.clone()));
-    let choices: Vec<Expr> = literals
-        .into_iter()
-        .enumerate()
-        .map(|(zero_based_index, lit)| {
-            let position = zero_based_index as i32 + 1;
-            let matches_value = Expr::Eq(
-                Metadata::new(),
-                Moo::new(value_expr.clone()),
-                Moo::new(Expr::Atomic(Metadata::new(), Atom::Literal(lit.clone()))),
-            );
-            let pins_position = Expr::Eq(
-                Metadata::new(),
-                Moo::new(reference_expr.clone()),
-                Moo::new(position.into()),
-            );
-            Expr::And(
-                Metadata::new(),
-                Moo::new(matrix_expr![matches_value, pins_position]),
-            )
-        })
-        .collect();
+    let mut choices = Vec::with_capacity(literals.len());
+    let mut matches = Vec::new();
+    for (index, lit) in literals.into_iter().enumerate().skip(1) {
+        let candidate = Expr::Eq(
+            Metadata::new(),
+            Moo::new(value_expr.clone()),
+            Moo::new(Expr::from(lit.clone())),
+        );
+        matches.push(candidate.clone());
+        let position = Expr::Eq(
+            Metadata::new(),
+            Moo::new(reference_expr.clone()),
+            Moo::new(Expr::from(i32::try_from(index + 1).ok()?)),
+        );
+        choices.push(Expr::And(
+            Metadata::new(),
+            Moo::new(matrix_expr![candidate, position]),
+        ));
+    }
+    let first = Expr::Eq(
+        Metadata::new(),
+        Moo::new(reference_expr),
+        Moo::new(Expr::from(1)),
+    );
+    let other = Expr::Or(Metadata::new(), Moo::new(into_matrix_expr![matches]));
+    let absent = Expr::Not(Metadata::new(), Moo::new(other));
+    choices.push(Expr::And(
+        Metadata::new(),
+        Moo::new(matrix_expr![absent, first]),
+    ));
 
     Some(Expr::Or(
         Metadata::new(),
@@ -1993,6 +2431,8 @@ fn index_of_value_may_be_outside_matrix(value_expr: &Expr, search_values: &[i32]
         .any(|value| !search_values.contains(value))
 }
 
+/// Keep the position inside the values matrix for an absent key. The image rule
+/// checks membership independently, so the first position is safe padding.
 fn index_of_table_rows(value_expr: &Expr, search_values: &[i32]) -> Result<Expr, ApplicationError> {
     let value_domain = value_expr
         .domain_of()
@@ -2000,7 +2440,6 @@ fn index_of_table_rows(value_expr: &Expr, search_values: &[i32]) -> Result<Expr,
         .resolve()
         .map_err(|_| RuleNotApplicable)?;
     let value_values = value_domain.values_i32().map_err(|_| RuleNotApplicable)?;
-    let sentinel = i32::try_from(search_values.len()).map_err(|_| RuleNotApplicable)? + 1;
     let value_to_index: HashMap<i32, i32> = search_values
         .iter()
         .enumerate()
@@ -2010,7 +2449,7 @@ fn index_of_table_rows(value_expr: &Expr, search_values: &[i32]) -> Result<Expr,
     let rows = value_values
         .into_iter()
         .map(|value| {
-            let index = value_to_index.get(&value).copied().unwrap_or(sentinel);
+            let index = value_to_index.get(&value).copied().unwrap_or(1);
             into_matrix_expr![vec![
                 Expr::Atomic(Metadata::new(), Lit::Int(value).into()),
                 Expr::Atomic(Metadata::new(), Lit::Int(index).into()),
@@ -2037,6 +2476,7 @@ fn indexed_index_of_parts(matrix_expr: &Expr) -> Option<(Vec<Lit>, Moo<GroundDom
     }
 }
 
+/// Find the index of a constant value using the matrix's own labels.
 fn fold_constant_index_of_to_index(index_of: &Expr) -> Option<Expr> {
     let Expr::IndexOf(_, matrix, value) = index_of else {
         return None;
@@ -2052,7 +2492,7 @@ fn fold_constant_index_of_to_index(index_of: &Expr) -> Option<Expr> {
     }
 
     for (elem, index) in elems.into_iter().zip(index_values) {
-        if elem.essence_cmp(&search_value).is_eq() {
+        if elem.essence_eq(&search_value) {
             return Some(Expr::Atomic(
                 Metadata::new(),
                 Atom::Literal(Lit::Int(index)),
@@ -2073,6 +2513,21 @@ fn fold_constant_index_of_to_index(index_of: &Expr) -> Option<Expr> {
         ));
     }
     None
+}
+
+/// A compound inverse lookup may be exposed by distributing an operation over a matrix.
+/// `indexOf([{1,2},{3}], {2,1}) ~~> 1` for a constant lookup.
+#[register_rule("Minion", 8800, [IndexOf])]
+fn constant_compound_position(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::IndexOf(_, _, target) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if !matches!(eval_constant(target), Some(Lit::AbstractLiteral(_))) {
+        return Err(RuleNotApplicable);
+    }
+    fold_constant_index_of_to_index(expr)
+        .map(RuleEffect::pure)
+        .ok_or(RuleNotApplicable)
 }
 
 /// Introduces an auxiliary variable for `indexOf` used as a matrix index.
@@ -2347,14 +2802,28 @@ fn drop_invalid_constant_index_of_safeindex_aux(expr: &Expr, _: &SymbolTable) ->
     )))
 }
 
-/// Converts `__inDomain(a,domain) to w-inintervalset.
-///
-/// This applies if domain is integer and finite.
+/// Convert integer domain checks to `w-inintervalset` and enum checks to membership.
+/// `__inDomain(x,Colour(Red,Blue)) ~~> x = Red \/ x = Blue`.
 #[register_rule("Minion", 4400, [InDomain])]
 fn introduce_wininterval_set_from_indomain(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::InDomain(_, e, domain) = expr else {
         return Err(RuleNotApplicable);
     };
+
+    let domain = DomainPtr::from(domain.resolve().map_err(|_| RuleNotApplicable)?);
+    if let Some(axis @ (GroundDomain::EnumeratedType(..) | GroundDomain::UnnamedType(_))) =
+        domain.as_ground()
+    {
+        let matches = axis
+            .values()
+            .map_err(|_| RuleNotApplicable)?
+            .map(|label| Expr::Eq(Metadata::new(), e.clone(), Moo::new(label.into())))
+            .collect::<Vec<_>>();
+        return Ok(RuleEffect::pure(Expr::Or(
+            Metadata::new(),
+            Moo::new(into_matrix_expr![matches]),
+        )));
+    }
 
     let Expr::Atomic(_, atom @ Atom::Reference(_)) = e.as_ref() else {
         return Err(RuleNotApplicable);
@@ -2389,10 +2858,32 @@ fn introduce_wininterval_set_from_indomain(expr: &Expr, _: &SymbolTable) -> Appl
     )))
 }
 
+/// A constant matrix lookup can reduce to a represented value after
+/// introducing the auxiliary. Compare the two values via their representations.
+/// For sets, `s =aux t ~~> s = t`.
+#[register_rule("Minion", 4400, [AuxDeclaration / Atomic])]
+fn compound_aux_equality(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::AuxDeclaration(meta, reference, value) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if !matches!(value.as_ref(), Expr::Atomic(..)) || !is_compound_value(value) {
+        return Err(RuleNotApplicable);
+    }
+    Ok(RuleEffect::pure(Expr::Eq(
+        meta.clone(),
+        Moo::new(reference.clone().into()),
+        value.clone(),
+    )))
+}
+
 /// Converts `[....][i]` to `element_one` if:
 ///
 /// 1. the subject is a list literal
 /// 2. the subject is one dimensional
+///
+/// For compound elements use equality on the represented values instead.
+/// `v = [a,b][i] ~~> (i = 1 -> v = a) /\ (i = 2 -> v = b)`
+/// once the index has been mapped into range.
 #[register_rule(
     "Minion",
     4400,
@@ -2465,6 +2956,61 @@ fn introduce_element_from_index(expr: &Expr, symtab: &SymbolTable) -> Applicatio
             }
         }
     };
+
+    // A bare Boolean lookup is already a predicate: element evaluates to false
+    // outside the axis. A value definition must still admit an auxiliary value.
+    let index = if matches!(expr, Expr::SafeIndex(..)) {
+        index
+    } else {
+        // A safe lookup must admit a value even outside the axis. The surrounding
+        // bubble decides whether that value is observed (e.g. under catchUndefined).
+        let last = i32::try_from(list.len()).map_err(|_| RuleNotApplicable)?;
+        if last == 0 {
+            return Err(RuleNotApplicable);
+        }
+        let mut position: Expr = index.into();
+        let domain = position
+            .domain_of()
+            .and_then(|domain| domain.resolve().ok());
+        let (low, high) = match domain.as_deref() {
+            Some(GroundDomain::Int(ranges, _)) => (
+                Range::low_of(ranges).copied(),
+                Range::high_of(ranges).copied(),
+            ),
+            Some(GroundDomain::Bool) => (Some(0), Some(1)),
+            _ => (None, None),
+        };
+        if low.is_none_or(|low| low < 1) {
+            position = Expr::Max(Metadata::new(), Moo::new(matrix_expr![position, 1.into()]));
+        }
+        if high.is_none_or(|high| high > last) {
+            position = Expr::Min(
+                Metadata::new(),
+                Moo::new(matrix_expr![position, last.into()]),
+            );
+        }
+        flatten_expression_to_atom(position, &mut symtab, &mut top_level_exprs)?
+    };
+
+    if is_compound_value(&Expr::from(equalto.clone())) {
+        let result = Moo::new(Expr::from(equalto));
+        let position = Moo::new(Expr::from(index));
+        let mut cases = Vec::with_capacity(list.len());
+        for (i, entry) in (1_i32..).zip(list) {
+            let selected = Expr::Eq(Metadata::new(), position.clone(), Moo::new(i.into()));
+            let value = Expr::Eq(Metadata::new(), result.clone(), Moo::new(entry));
+            cases.push(Expr::Imply(
+                Metadata::new(),
+                Moo::new(selected),
+                Moo::new(value),
+            ));
+        }
+        return Ok(RuleEffect::new(
+            Expr::And(Metadata::new(), Moo::new(into_matrix_expr![cases])),
+            top_level_exprs,
+            symtab,
+        ));
+    }
 
     let mut atom_list = vec![];
 
@@ -2548,23 +3094,29 @@ fn flatten_imply(expr: &Expr, _symbols: &SymbolTable) -> ApplicationResult {
     .ok_or(RuleNotApplicable)
 }
 
-#[register_rule("Minion", 4200, [SafeDiv, Neq, SafeMod, SafePow, Leq, Geq, Abs, Neg, Not, SafeIndex, InDomain, ToInt])]
+/// Name non-atomic operands before lowering. For example, once indexing is safe,
+/// `t[i][field] ~~> v[field]` with `v =aux t[i]`.
+#[register_rule("Minion", 4200, [SafeDiv, Neq, SafeMod, SafePow, Leq, Geq, Abs, Neg, Not, SafeIndex, InDomain, ToInt, RecordField / SafeIndex, Active / SafeIndex])]
 fn flatten_generic(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
-    if !matches!(
-        expr,
-        Expr::SafeDiv(_, _, _)
-            | Expr::Neq(_, _, _)
-            | Expr::SafeMod(_, _, _)
-            | Expr::SafePow(_, _, _)
-            | Expr::Leq(_, _, _)
-            | Expr::Geq(_, _, _)
-            | Expr::Abs(_, _)
-            | Expr::Neg(_, _)
-            | Expr::Not(_, _)
-            | Expr::SafeIndex(_, _, _)
-            | Expr::InDomain(_, _, _)
-            | Expr::ToInt(_, _)
-    ) {
+    let indexed_field = matches!(expr, Expr::RecordField(_, value, _) | Expr::Active(_, value, _)
+        if matches!(value.as_ref(), Expr::SafeIndex(..)));
+    if !indexed_field
+        && !matches!(
+            expr,
+            Expr::SafeDiv(_, _, _)
+                | Expr::Neq(_, _, _)
+                | Expr::SafeMod(_, _, _)
+                | Expr::SafePow(_, _, _)
+                | Expr::Leq(_, _, _)
+                | Expr::Geq(_, _, _)
+                | Expr::Abs(_, _)
+                | Expr::Neg(_, _)
+                | Expr::Not(_, _)
+                | Expr::SafeIndex(_, _, _)
+                | Expr::InDomain(_, _, _)
+                | Expr::ToInt(_, _)
+        )
+    {
         return Err(RuleNotApplicable);
     }
 
@@ -2660,6 +3212,56 @@ fn flatten_product(expr: &Expr, symtab: &SymbolTable) -> ApplicationResult {
     Ok(RuleEffect::new(new_expr, top_level_exprs, symtab))
 }
 
+/// Give Boolean products numeric auxiliaries before deriving the bounds of a matrix
+/// entry. A guard can become a bare Boolean factor when Minion strips `toInt`.
+fn flatten_matrix_products(
+    entry: &mut Expr,
+    symbols: &mut SymbolTable,
+    top_level: &mut Vec<Expr>,
+) -> bool {
+    let terms = match entry {
+        Expr::Sum(_, terms) => {
+            let Expr::AbstractLiteral(_, AbstractLiteral::Matrix(items, _)) = Moo::make_mut(terms)
+            else {
+                return false;
+            };
+            items.as_mut_slice()
+        }
+        _ => std::slice::from_mut(entry),
+    };
+    let mut changed = false;
+    for term in terms {
+        let Expr::Product(_, factors) = term else {
+            continue;
+        };
+        let Some(factors) = factors.unwrap_list_cow() else {
+            continue;
+        };
+        if !factors
+            .iter()
+            .all(|factor| matches!(factor, Expr::Atomic(..)))
+            || !factors
+                .iter()
+                .any(|factor| factor.try_return_type() == Some(ReturnType::Bool))
+            || term.category_of() != Category::Decision
+        {
+            continue;
+        }
+
+        let mut staged = symbols.clone();
+        let mut constraints = Vec::new();
+        let Ok(atom) = flatten_expression_to_atom(term.clone(), &mut staged, &mut constraints)
+        else {
+            continue;
+        };
+        *symbols = staged;
+        top_level.extend(constraints);
+        *term = atom.into();
+        changed = true;
+    }
+    changed
+}
+
 /// Flattens a matrix literal that contains expressions.
 ///
 /// For example,
@@ -2675,11 +3277,11 @@ fn flatten_product(expr: &Expr, symtab: &SymbolTable) -> ApplicationResult {
 // nodes or as `Atomic` literals wrapping a matrix.
 #[register_rule("Minion", 1000, [* / AbstractLiteral, * / Atomic])] // lower than matrix_to_list
 fn flatten_matrix_literal(expr: &Expr, symtab: &SymbolTable) -> ApplicationResult {
-    // do not flatten matrix literals inside sum, or, and, product as these expressions either do
-    // their own flattening, or do not need flat expressions.
+    // Aggregates do their own flattening. A comprehension must first
+    // bind its generators, including those used through local lettings.
     if matches!(
         expr,
-        Expr::And(_, _) | Expr::Or(_, _) | Expr::Sum(_, _) | Expr::Product(_, _)
+        Expr::And(..) | Expr::Or(..) | Expr::Sum(..) | Expr::Product(..) | Expr::Comprehension(..)
     ) {
         return Err(RuleNotApplicable);
     }
@@ -2707,6 +3309,8 @@ fn flatten_matrix_literal(expr: &Expr, symtab: &SymbolTable) -> ApplicationResul
             if let Some((reference, top)) = to_aux_var_in(e, &mut symbols) {
                 *e = Expr::Atomic(Metadata::new(), Atom::Reference(reference));
                 top_level_exprs.push(top);
+                child_changed = true;
+            } else if flatten_matrix_products(e, &mut symbols, &mut top_level_exprs) {
                 child_changed = true;
             } else if let Expr::SafeIndex(_, subject, indices) = e {
                 let index_has_index_of = indices
@@ -2987,6 +3591,12 @@ fn eq_atom_literal_to_wliteral(expr: &Expr, _: &SymbolTable) -> ApplicationResul
         _ => return Err(RuleNotApplicable),
     };
 
+    // A named collection can still be waiting for expansion. A watched
+    // literal only compares a scalar variable with a scalar value.
+    if matches!(lit, Lit::AbstractLiteral(_)) {
+        return Err(RuleNotApplicable);
+    }
+
     Ok(RuleEffect::pure(Expr::FlatWatchedLiteral(
         m.clone(),
         reference.clone(),
@@ -3117,10 +3727,21 @@ mod tests {
         Expr::Atomic(Metadata::new(), Atom::Literal(Lit::Bool(value)))
     }
 
+    /// Both bounds must represent the same signed difference.
     #[test]
     fn introduce_lee_distance_atom_lowers_min_abs_complement() {
         let a = int_atom("a");
         let b = int_atom("b");
+        let expected = [
+            WeightedTerm {
+                coefficient: 1,
+                atom: a.clone().try_into().unwrap(),
+            },
+            WeightedTerm {
+                coefficient: -1,
+                atom: b.clone().try_into().unwrap(),
+            },
+        ];
         let diff = Expr::Minus(Metadata::new(), Moo::new(a), Moo::new(b));
         let abs_arm = Expr::Abs(Metadata::new(), Moo::new(diff.clone()));
         let complement = Expr::Minus(
@@ -3170,14 +3791,13 @@ mod tests {
         );
         assert!(
             result.new_top.iter().any(|c| {
-                matches!(
-                    c,
-                    Expr::FlatWeightedSumLeq(_, coeffs, vars, _)
-                        | Expr::FlatWeightedSumGeq(_, coeffs, vars, _)
-                        if coeffs.len() == 2 && vars.len() == 2
-                )
-            }),
-            "atomic minus should channel through a weighted sum"
+                matches!(c, Expr::FlatWeightedSumLeq(_, terms, _) if terms == &expected)
+            })
+        );
+        assert!(
+            result.new_top.iter().any(|c| {
+                matches!(c, Expr::FlatWeightedSumGeq(_, terms, _) if terms == &expected)
+            })
         );
     }
 

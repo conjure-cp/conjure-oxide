@@ -1,6 +1,6 @@
 //! Collect solver results and reconstruct high-level Essence values.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -9,6 +9,7 @@ use crate::Model;
 use crate::ast::categories::{Category, CategoryOf};
 use crate::ast::{Atom, DeclarationPtr, Expression, GroundDomain, Literal, Metadata, Name};
 use crate::bug_assert;
+use crate::collections::HashMap;
 use crate::representation::util::try_up;
 use crate::settings::{configured_rule_trace_enabled, rule_trace_enabled, set_rule_trace_enabled};
 use crate::solver::{SearchStatus, Solver};
@@ -373,7 +374,7 @@ pub fn get_solutions_with_timings(
             let is_bool = symbols
                 .lookup(name)
                 .and_then(|declaration| declaration.domain())
-                .is_some_and(|domain| matches!(domain.as_ground(), Some(GroundDomain::Bool)));
+                .is_some_and(|domain| domain.is_bool());
             if is_bool {
                 match value {
                     Literal::Int(0) => *value = Literal::Bool(false),
@@ -382,16 +383,6 @@ pub fn get_solutions_with_timings(
                 }
             }
         }
-
-        // Remove auxiliary variables since we've found the value of the
-        // variable they represent
-        *sol = sol
-            .clone()
-            .into_iter()
-            .filter(|(name, _)| {
-                !matches!(name, Name::Represented(_)) && !matches!(name, Name::Machine(_))
-            })
-            .collect();
     }
 
     if let Some(dominance_expression) = dominance_expression.as_ref() {
@@ -409,6 +400,11 @@ pub fn get_solutions_with_timings(
         *sols = pruned;
     }
 
+    // Dominance can compare auxiliary objective values. Discard them only
+    // after pruning, once all comparisons have used the solver's values.
+    for sol in sols.iter_mut() {
+        sol.retain(|name, _| !matches!(name, Name::Represented(_) | Name::Machine(_)));
+    }
     let solutions = sols.clone();
     Ok((
         solutions,

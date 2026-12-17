@@ -7,6 +7,7 @@ use crate::parser::ParseContext;
 use crate::util::TypecheckingContext;
 use crate::{RecoverableParseError, child};
 use conjure_cp_core::ast::Typeable;
+use conjure_cp_core::ast::categories::{Category, CategoryOf};
 use conjure_cp_core::ast::{
     Atom, BinaryAttr, DeclarationPtr, Domain, DomainPtr, EnumVariantVal, Expression, Field,
     FuncAttr, IntVal, JectivityAttr, Literal, MSetAttr, Moo, Name, PartialityAttr, PartitionAttr,
@@ -49,7 +50,9 @@ pub fn parse_domain(
             let type_domain = if is_unnamed {
                 decl.domain()
             } else {
-                decl.as_enumerated_type().map(|ty| ty.to_domain())
+                decl.as_enumerated_type()
+                    .filter(|ty| !ty.is_empty())
+                    .map(|ty| ty.to_domain())
             };
             let Some(dom) = type_domain.or_else(|| Domain::reference(decl)) else {
                 ctx.record_error(crate::errors::RecoverableParseError::new(
@@ -207,7 +210,7 @@ fn get_declaration_ptr_from_identifier(
 }
 
 /// The representation named by a domain's `representation` attribute node, as in
-/// `int(representation order, 1..4)` or `matrix (representation packed) indexed by ...`.
+/// `int(representation order, 1..4)` or `matrix (representation components) indexed by ...`.
 fn representation_field(ctx: &ParseContext, domain: Node) -> Option<String> {
     let value = domain
         .child_by_field_name("representation")?
@@ -236,7 +239,7 @@ fn parse_int_domain(
     int_domain: Node,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
     let representation = representation_field(ctx, int_domain);
-    let Some(domain) = parse_int_domain_ranges(ctx, int_domain, representation.is_some())? else {
+    let Some(domain) = parse_int_domain_ranges(ctx, int_domain)? else {
         return Ok(None);
     };
     Ok(Some(match representation {
@@ -245,17 +248,17 @@ fn parse_int_domain(
     }))
 }
 
+/// Bare `int` is unbounded. An empty list of ranges denotes the empty domain.
 fn parse_int_domain_ranges(
     ctx: &mut ParseContext,
     int_domain: Node,
-    has_representation: bool,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
     let int_keyword_node = child!(int_domain, 0, "int");
 
     let Some(range_list) = int_domain.child_by_field_name("ranges") else {
         ctx.add_span_and_doc_hover(&int_keyword_node, "L_int", SymbolKind::Domain, None, None);
         let int_text = ctx.source_code[int_domain.start_byte()..int_domain.end_byte()].trim();
-        return if int_text == "int" || has_representation {
+        return if int_text == "int" {
             Ok(Some(Domain::int_ground(vec![Range::Unbounded])))
         } else {
             Ok(Some(Domain::int_ground(vec![])))
@@ -326,14 +329,7 @@ fn parse_int_domain_ranges(
                         }
                         ranges_unresolved.push(Range::UnboundedL(upper));
                     }
-                    _ => {
-                        ctx.record_error(RecoverableParseError::new(
-                            "Invalid int range: must have at least a lower or upper bound"
-                                .to_string(),
-                            Some(domain_component.range()),
-                        ));
-                        return Ok(None);
-                    }
+                    (None, None) => ranges_unresolved.push(Range::Unbounded),
                 }
             }
             _ => {
@@ -376,9 +372,30 @@ fn parse_int_domain_ranges(
     }
 }
 
-// Helper function to parse a node into an IntVal
-// Handles constants, references, and arbitrary expressions
+/// Check generator bounds before the domain converts them to ranges or attributes.
 fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, FatalParseError> {
+    let value = parse_integer_bound(ctx, node)?;
+    if ctx.in_generator_domain
+        && match &value {
+            Some(IntVal::Reference(r)) => r.category_of() == Category::Decision,
+            Some(IntVal::Expr(e)) => e.category_of() == Category::Decision,
+            _ => false,
+        }
+    {
+        ctx.record_error(RecoverableParseError::new(
+            "Generator domain depends on a decision variable".to_owned(),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
+    Ok(value)
+}
+
+/// Parse a constant, reference or integer expression in a domain.
+fn parse_integer_bound(
+    ctx: &mut ParseContext,
+    node: Node,
+) -> Result<Option<IntVal>, FatalParseError> {
     if matches!(node.kind(), "atom" | "integer") {
         let text = &ctx.source_code[node.start_byte()..node.end_byte()];
         if let Ok(integer) = text.parse::<i32>() {
@@ -386,7 +403,7 @@ fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, F
         }
     }
 
-    if node.kind() == "identifier" {
+    if node.kind() == "identifier" && ctx.pattern_bindings.is_empty() {
         let Some(decl) = get_declaration_ptr_from_identifier(ctx, node)? else {
             // If identifier isn't defined, it's a semantic error.
             return Ok(None);
@@ -406,6 +423,7 @@ fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, F
         return Ok(None);
     };
 
+    let expr = super::comprehension::substitute_patterns(expr, ctx.pattern_bindings);
     if let Expression::Atomic(_, Atom::Reference(reference)) = &expr
         && let Ok(reference_val) = IntVal::new_ref(reference)
     {
@@ -1082,22 +1100,17 @@ fn parse_collection_valued_expression(
     let Some(expr) = parsed? else {
         return Ok(None);
     };
-    use conjure_cp_core::ast::Typeable;
-
-    // A comprehension's return type is its *element* type, so the variant has to be recognised
-    // directly rather than asked for its type.
-    if matches!(expr, Expression::Comprehension(_, _)) {
-        return Ok(Some(expr));
+    use conjure_cp_core::ast::ReturnType;
+    let Some(element) = expr.return_type().elem_type() else {
+        return Ok(None);
+    };
+    if !matches!(element, ReturnType::Int | ReturnType::Unknown) {
+        ctx.record_error(RecoverableParseError::new(
+            "Expected a collection of integers in int(...)".to_owned(),
+            Some(node.range()),
+        ));
     }
-
-    Ok(matches!(
-        expr.return_type(),
-        conjure_cp_core::ast::ReturnType::Set(_)
-            | conjure_cp_core::ast::ReturnType::MSet(_)
-            | conjure_cp_core::ast::ReturnType::Matrix(_)
-            | conjure_cp_core::ast::ReturnType::Sequence(_)
-    )
-    .then_some(expr))
+    Ok(Some(expr))
 }
 
 fn parse_enum_domain(

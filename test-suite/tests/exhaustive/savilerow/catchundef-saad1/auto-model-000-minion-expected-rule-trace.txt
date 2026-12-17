@@ -9,17 +9,17 @@ such that
 
 and([ and([(i > setSize) <-> (setValues[i] = 0),(i < setSize) -> (setValues[i] < setValues[sum([i,1;int(1..)])]);int(1..)]) | i : int(1..5) ]),
 setSize > 1,
-setWeight = sum([ product([catchUndef(weights[setValues[i]], 0),toInt(i <= setSize);int(1..)]) | i : int(1..5) ])
+setWeight = sum([ product([catchUndefined(weights[setValues[i]], 0),toInt(i <= setSize);int(1..)]) | i : int(1..5) ])
 
 --
 
 and([ and([(i > setSize) <-> (setValues[i] = 0),(i < setSize) -> (setValues[i] < setValues[sum([i,1;int(1..)])]);int(1..)]) | i : int(1..5) ]),
 setSize > 1,
-setWeight = sum([ product([catchUndef(weights[setValues[i]], 0),toInt(i <= setSize);int(1..)]) | i : int(1..5) ])
+setWeight = sum([ product([catchUndefined(weights[setValues[i]], 0),toInt(i <= setSize);int(1..)]) | i : int(1..5) ])
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 and([ and([(i > setSize) <-> (setValues[i] = 0),(i < setSize) -> (setValues[i] < setValues[sum([i,1;int(1..)])]);int(1..)]) | i : int(1..5) ]),
 setSize > 1,
-setWeight = sum([ product([catchUndef(weights[setValues[i]], 0),toInt(i <= setSize);int(1..)]) | i : int(1..5) ])
+setWeight = sum([ product([catchUndefined(weights[setValues[i]], 0),toInt(i <= setSize);int(1..)]) | i : int(1..5) ])
 new variables:
   find setValues#components_1: int(0..5)
   find setValues#components_2: int(0..5)
@@ -31,11 +31,11 @@ new variables:
 
 and([ and([(i > setSize) <-> (setValues[i] = 0),(i < setSize) -> (setValues[i] < setValues[sum([i,1;int(1..)])]);int(1..)]) | i : int(1..5) ]),
 setSize > 1,
-setWeight = sum([ product([catchUndef(weights[setValues[i]], 0),toInt(i <= setSize);int(1..)]) | i : int(1..5) ])
+setWeight = sum([ product([catchUndefined(weights[setValues[i]], 0),toInt(i <= setSize);int(1..)]) | i : int(1..5) ])
    ~~> select_matrix_components ([("ReprMatrixComponents", 8500)])
 and([ and([(i > setSize) <-> (setValues[i] = 0),(i < setSize) -> (setValues[i] < setValues[sum([i,1;int(1..)])]);int(1..)]) | i : int(1..5) ]),
 setSize > 1,
-setWeight = sum([ product([catchUndef(weights[setValues[i]], 0),toInt(i <= setSize);int(1..)]) | i : int(1..5) ])
+setWeight = sum([ product([catchUndefined(weights[setValues[i]], 0),toInt(i <= setSize);int(1..)]) | i : int(1..5) ])
 
 --
 
@@ -161,31 +161,31 @@ setValues#components_5 <= sum([setValues[6],-1;int(1..)])
 
 setValues[6]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(setValues,[6]) @ false}
+{0 @ false}
 
 --
 
-[{SafeIndex(setValues,[6]) @ false},-1;int(1..)]
+[{0 @ false},-1;int(1..)]
    ~~> bubble_up ([("Bubble", 8800)])
-{[SafeIndex(setValues,[6]),-1;int(1..)] @ false}
+{[0,-1;int(1..)] @ false}
 
 --
 
-sum({[SafeIndex(setValues,[6]),-1;int(1..)] @ false})
+sum({[0,-1;int(1..)] @ false})
    ~~> bubble_up ([("Bubble", 8800)])
-{sum([SafeIndex(setValues,[6]),-1;int(1..)]) @ false}
+{sum([0,-1;int(1..)]) @ false}
 
 --
 
-setValues#components_5 <= {sum([SafeIndex(setValues,[6]),-1;int(1..)]) @ false}
+setValues#components_5 <= {-1 @ false}
    ~~> bubble_up ([("Bubble", 8800)])
-{setValues#components_5 <= sum([SafeIndex(setValues,[6]),-1;int(1..)]) @ false}
+{setValues#components_5 <= -1 @ false}
 
 --
 
-{setValues#components_5 <= sum([SafeIndex(setValues,[6]),-1;int(1..)]) @ false}
+{setValues#components_5 <= -1 @ false}
    ~~> expand_bubble ([("Bubble", 8900)])
-and([setValues#components_5 <= sum([SafeIndex(setValues,[6]),-1;int(1..)]),false;int(1..)])
+and([setValues#components_5 <= -1,false;int(1..)])
 
 --
 
@@ -245,31 +245,31 @@ SumGeq([-1, setSize], 5)
 
 (0 >= setSize) <-> (setValues#components_1 = 0)
    ~~> iff_to_eq ([("Minion", 4400)])
-0 >= setSize = setValues#components_1 = 0
+(0 >= setSize) = (setValues#components_1 = 0)
 
 --
 
 (1 >= setSize) <-> (setValues#components_2 = 0)
    ~~> iff_to_eq ([("Minion", 4400)])
-1 >= setSize = setValues#components_2 = 0
+(1 >= setSize) = (setValues#components_2 = 0)
 
 --
 
 (2 >= setSize) <-> (setValues#components_3 = 0)
    ~~> iff_to_eq ([("Minion", 4400)])
-2 >= setSize = setValues#components_3 = 0
+(2 >= setSize) = (setValues#components_3 = 0)
 
 --
 
 (3 >= setSize) <-> (setValues#components_4 = 0)
    ~~> iff_to_eq ([("Minion", 4400)])
-3 >= setSize = setValues#components_4 = 0
+(3 >= setSize) = (setValues#components_4 = 0)
 
 --
 
 (4 >= setSize) <-> (setValues#components_5 = 0)
    ~~> iff_to_eq ([("Minion", 4400)])
-4 >= setSize = setValues#components_5 = 0
+(4 >= setSize) = (setValues#components_5 = 0)
 
 --
 
@@ -363,7 +363,7 @@ ReifyImply(SumGeq([-1, setValues#components_5], setValues#components_4), __2)
 
 --
 
-1 >= setSize = WatchedLiteral(setValues#components_2,0)
+(1 >= setSize) = WatchedLiteral(setValues#components_2,0)
    ~~> flatten_eq ([("Minion", 4200)])
 __3 = __4
 new variables:
@@ -387,7 +387,7 @@ Reify(1 >= setSize, __3)
 
 --
 
-2 >= setSize = WatchedLiteral(setValues#components_3,0)
+(2 >= setSize) = WatchedLiteral(setValues#components_3,0)
    ~~> flatten_eq ([("Minion", 4200)])
 __5 = __6
 new variables:
@@ -411,7 +411,7 @@ Reify(2 >= setSize, __5)
 
 --
 
-3 >= setSize = WatchedLiteral(setValues#components_4,0)
+(3 >= setSize) = WatchedLiteral(setValues#components_4,0)
    ~~> flatten_eq ([("Minion", 4200)])
 __7 = __8
 new variables:
@@ -435,7 +435,7 @@ Reify(3 >= setSize, __7)
 
 --
 
-4 >= setSize = WatchedLiteral(setValues#components_5,0)
+(4 >= setSize) = WatchedLiteral(setValues#components_5,0)
    ~~> flatten_eq ([("Minion", 4200)])
 __9 = __10
 new variables:
@@ -481,7 +481,7 @@ ReifyImply(SumGeq([-1, setValues#components_2], setValues#components_1), __11)
 
 --
 
-0 >= setSize = WatchedLiteral(setValues#components_1,0)
+(0 >= setSize) = WatchedLiteral(setValues#components_1,0)
    ~~> flatten_eq ([("Minion", 4200)])
 __12 = __13
 new variables:
@@ -563,9 +563,9 @@ WatchedLiteral(__0,false)
 
 --
 
-[ product([catchUndef(weights[setValues[i]], 0),toInt(i <= setSize);int(1..)]) | i : int(1..5) ]
+[ product([catchUndefined(weights[setValues[i]], 0),toInt(i <= setSize);int(1..)]) | i : int(1..5) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
-[product([catchUndef([0,1,2,3,4,5;int(0..5)][setValues#components_1], 0),toInt(1 <= setSize);int(1..)]),product([catchUndef([0,1,2,3,4,5;int(0..5)][setValues#components_2], 0),toInt(2 <= setSize);int(1..)]),product([catchUndef([0,1,2,3,4,5;int(0..5)][setValues#components_3], 0),toInt(3 <= setSize);int(1..)]),product([catchUndef([0,1,2,3,4,5;int(0..5)][setValues#components_4], 0),toInt(4 <= setSize);int(1..)]),product([catchUndef([0,1,2,3,4,5;int(0..5)][setValues#components_5], 0),toInt(5 <= setSize);int(1..)]);int(1..)]
+[product([catchUndefined([0,1,2,3,4,5;int(0..5)][setValues#components_1], 0),toInt(1 <= setSize);int(1..)]),product([catchUndefined([0,1,2,3,4,5;int(0..5)][setValues#components_2], 0),toInt(2 <= setSize);int(1..)]),product([catchUndefined([0,1,2,3,4,5;int(0..5)][setValues#components_3], 0),toInt(3 <= setSize);int(1..)]),product([catchUndefined([0,1,2,3,4,5;int(0..5)][setValues#components_4], 0),toInt(4 <= setSize);int(1..)]),product([catchUndefined([0,1,2,3,4,5;int(0..5)][setValues#components_5], 0),toInt(5 <= setSize);int(1..)]);int(1..)]
 
 --
 
@@ -599,32 +599,32 @@ SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_5])
 
 --
 
-catchUndef(SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_1]), 0)
-   ~~> catch_undef_total ([("Base", 8700)])
+catchUndefined(SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_1]), 0)
+   ~~> catch_undefined_total ([("Base", 8700)])
 SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_1])
 
 --
 
-catchUndef(SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_2]), 0)
-   ~~> catch_undef_total ([("Base", 8700)])
+catchUndefined(SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_2]), 0)
+   ~~> catch_undefined_total ([("Base", 8700)])
 SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_2])
 
 --
 
-catchUndef(SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_3]), 0)
-   ~~> catch_undef_total ([("Base", 8700)])
+catchUndefined(SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_3]), 0)
+   ~~> catch_undefined_total ([("Base", 8700)])
 SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_3])
 
 --
 
-catchUndef(SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_4]), 0)
-   ~~> catch_undef_total ([("Base", 8700)])
+catchUndefined(SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_4]), 0)
+   ~~> catch_undefined_total ([("Base", 8700)])
 SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_4])
 
 --
 
-catchUndef(SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_5]), 0)
-   ~~> catch_undef_total ([("Base", 8700)])
+catchUndefined(SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_5]), 0)
+   ~~> catch_undefined_total ([("Base", 8700)])
 SafeIndex([0,1,2,3,4,5;int(0..5)],[setValues#components_5])
 
 --

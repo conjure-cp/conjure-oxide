@@ -19,7 +19,7 @@ fn membership_relation_packed(expr: &Expr, _: &SymbolTable) -> ApplicationResult
     let Expr::Atomic(_, Atom::Reference(reference)) = collection.as_ref() else {
         return Err(RuleNotApplicable);
     };
-    let Some(representation) = reference.ptr().get_repr::<RelationPacked>() else {
+    let Some(representation) = reference.get_repr_as::<RelationPacked>() else {
         return Err(RuleNotApplicable);
     };
 
@@ -42,7 +42,6 @@ fn membership_relation_packed(expr: &Expr, _: &SymbolTable) -> ApplicationResult
 mod tests {
     use super::*;
     use conjure_cp::ast::{AbstractLiteral, Domain, Reference, RelAttr};
-    use conjure_cp::representation::ReprRule;
     use conjure_cp::rule_engine::get_rule_by_name;
     use conjure_cp::{domain_int, range};
     use uniplate::Uniplate;
@@ -67,10 +66,9 @@ mod tests {
             vec![inner_domain, domain_int!(13..17)],
         );
         let mut symbols = SymbolTable::new();
-        let mut declaration = symbols.gen_find(&domain);
-        RelationPacked::init_for(&mut declaration).unwrap();
-
-        let rel_ref = Expr::from(Reference::new(declaration));
+        let mut reference = Reference::new(symbols.gen_find(&domain));
+        drop(reference.select_or_init_repr::<RelationPacked>().unwrap());
+        let rel_ref = Expr::from(reference);
         let y = symbols.gen_find(&domain_int!(13..17));
         let member = Expr::AbstractLiteral(
             Metadata::new(),

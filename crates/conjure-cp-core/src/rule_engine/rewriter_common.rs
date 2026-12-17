@@ -393,6 +393,25 @@ pub(crate) fn try_rewrite_value_letting_once<O: RuleAttemptObserver>(
 /// Represents errors that can occur during the model rewriting process.
 #[derive(Debug, Error)]
 pub enum RewriteError {
+    /// Minion needs a finite scalar domain for a computed search variable.
+    #[error("Cannot determine a finite scalar domain for branching expression `{0}`")]
+    BranchingDomainUnavailable(String),
+    /// The operand is known but its factorial cannot be stored.
+    #[error("{0}! exceeds the 32-bit integer range (largest supported factorial is 12!)")]
+    FactorialOverflow(i32),
+    /// The second argument of globalCardinality must list each value at most once.
+    #[error("globalCardinality has repeated value {0} in its second argument")]
+    RepeatedGlobalCardinalityValue(String),
+    /// The image of an occurrence function must be a count.
+    #[error("Expected a non-negative occurrence count, got {0}")]
+    NegativeOccurrenceBound(i32),
+    #[error(transparent)]
+    AliasCycle(#[from] crate::ast::AliasCycle),
+    /// The Minion adaptor optimises a single variable.
+    #[error("Minion requires a scalar objective. Select a matrix entry or aggregate the entries.")]
+    MatrixObjective,
+    #[error("Could not infer a domain for the optimisation objective: {0}")]
+    ObjectiveDomainUnavailable(String),
     #[error("{0}")]
     UniformRepresentation(String),
     #[error("Error resolving rules {0}")]

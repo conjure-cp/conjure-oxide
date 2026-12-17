@@ -47,6 +47,8 @@ register_representation!(
         /// Whether `partSize` already fixes an exact part size, in which case `regular` is
         /// automatically implied and stating it again would be redundant.
         pub fixed_part_size: bool,
+        /// Whether the size attributes admit any feasible bounds.
+        pub feasible: bool,
         /// Number of packed states, including cardinality/attribute-invalid ones (`maxNumParts ^
         /// |elements|`).
         pub total_size: i32
@@ -102,7 +104,10 @@ register_representation!(
         let max_size = inner_domain
             .length_signed()
             .map_err(|_| domain_err("inner domain must have a known finite size"))?;
-        let (num_parts, part_len, fixed_part_size) = resolve_partition_size_attrs(attr, max_size);
+        let bounds = resolve_partition_size_attrs(attr, max_size);
+        let feasible = bounds.is_some();
+        let (num_parts, part_len) = bounds.unwrap_or((Range::Single(0), Range::Single(0)));
+        let fixed_part_size = matches!(part_len, Range::Single(_));
         let max_num_parts = num_parts.high().copied().unwrap_or(max_size).max(1);
         let max_part_size = part_len.high().copied().unwrap_or(max_size).max(0);
 
@@ -129,11 +134,15 @@ register_representation!(
             max_num_parts,
             part_len,
             is_regular: attr.is_regular,
+            feasible,
             fixed_part_size,
             total_size,
         })
     }
     fn structural(state: &State<DeclarationPtr>) -> Vec<Expression> {
+        if !state.feasible {
+            return vec![Expression::from(false)];
+        }
         let part_sizes_ref: Expression = Reference::new(state.part_sizes_decl.clone()).into();
         let num_parts_ref: Expression = Reference::new(state.num_parts_decl.clone()).into();
         let part_numbers: Vec<Expression> = (0..state.elements.len())
@@ -184,7 +193,7 @@ register_representation!(
         for value in state.elements.iter() {
             let owner = parts
                 .iter()
-                .position(|part| part.iter().any(|v| v.essence_cmp(value).is_eq()))
+                .position(|part| part.iter().any(|v| v.essence_eq(value)))
                 .ok_or_else(|| ReprDownError::BadValue(
                     AbstractLiteral::Partition(parts.clone()).into(),
                     format!("{value} does not appear in any part"),
@@ -226,6 +235,7 @@ register_representation!(
             max_num_parts: state.max_num_parts,
             part_len: state.part_len.clone(),
             is_regular: state.is_regular,
+            feasible: state.feasible,
             fixed_part_size: state.fixed_part_size,
             total_size: state.total_size,
         })

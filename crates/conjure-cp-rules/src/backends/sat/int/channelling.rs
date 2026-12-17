@@ -9,12 +9,13 @@
 //! indicators; Offset adds the domain minimum and Rank maps canonical intervals to their
 //! numeric values. These temporary circuit operands do not create additional representations.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DomainPtr, Expression as Expr, Literal, Metadata, Moo, SATIntEncoding,
     SatEncodingDecision, SymbolTable,
 };
+use conjure_cp::collections::{HashSet, HashSetExt};
 use conjure_cp::into_matrix_expr;
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
@@ -32,7 +33,7 @@ use uniplate::Uniplate;
 /// operation whose operands share an encoding that knows how to encode it is handled there and
 /// never reaches this rule. Remaining operands may have different encodings, use an encoding with
 /// no rule for the operation, or include Boolean indicators needing an actual-value circuit view.
-#[register_rule("SAT", 4000, [Eq, Neq, Lt, Gt, Leq, Geq, AllDiff, AllDifferentExcept, Table, NegativeTable, SatElement, SatObjective, Sum, Product, Min, Max, Abs, Neg, SafeDiv, SafeMod, SafePow])]
+#[register_rule("SAT", 4000, [Eq, Neq, Lt, Gt, Leq, Geq, AllDifferent, AllDifferentExcept, Table, NegativeTable, SatElement, SatObjective, Sum, Product, Min, Max, Abs, Neg, SafeDiv, SafeMod, SafePow])]
 fn unify_sat_int_encodings(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let mut encodings = HashSet::new();
     let mut has_indicator = false;
@@ -69,7 +70,7 @@ fn unify_sat_int_encodings(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     // Sparse rank still needs interval decoding; other numeric views are native.
     let retains_views = matches!(
         expr,
-        Expr::AllDiff(..)
+        Expr::AllDifferent(..)
             | Expr::AllDifferentExcept(..)
             | Expr::Table(..)
             | Expr::NegativeTable(..)

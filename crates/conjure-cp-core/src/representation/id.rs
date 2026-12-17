@@ -7,9 +7,8 @@ use super::registry::get_repr_by_name;
 /// The identity of a representation rule.
 ///
 /// Identity is the rule's [`NAME`](super::ReprRule::NAME) -- its Rust type name, which is unique
-/// across the registry. A representation's *short* name is not unique: nine representations are
-/// called `packed`, four `components`, four `occurrence`. Wrapping the identity in its own type
-/// keeps a short name from being used as one by accident, which has silently broken rules before.
+/// across the registry. Several rules share a short name such as `packed` or `components`.
+/// A separate type keeps a short name from being used as an identity by accident.
 ///
 /// The short name travels along for display, so rendering a represented name costs no lookup.
 #[derive(Clone, Copy, Debug)]

@@ -4,8 +4,8 @@ use super::categories::{Category, CategoryOf};
 use super::name::Name;
 use super::serde::{DefaultWithId, HasId, IdPtr, ObjId, PtrAsInner};
 use super::{
-    DecisionVariable, DomainPtr, Expression, GroundDomain, HasDomain, Moo, Reference, ReturnType,
-    Typeable,
+    DecisionVariable, DomainPtr, Expression, GroundDomain, HasDomain, IntVal, Moo, Reference,
+    ReturnType, Typeable,
 };
 use crate::representation::{ReprRule, ReprStore};
 use parking_lot::{
@@ -280,10 +280,7 @@ impl DeclarationPtr {
     pub fn new_quantified(name: Name, domain: DomainPtr) -> DeclarationPtr {
         DeclarationPtr::new(
             name,
-            DeclarationKind::Quantified(Quantified {
-                domain,
-                generator: None,
-            }),
+            DeclarationKind::Quantified(Quantified::new(domain, None)),
         )
     }
 
@@ -291,10 +288,7 @@ impl DeclarationPtr {
     ///
     /// This is used in comprehensions to refer to a quantified variable that is already defined using a generator.
     pub fn new_quantified_from_generator(decl: &DeclarationPtr) -> Option<DeclarationPtr> {
-        let kind = DeclarationKind::Quantified(Quantified {
-            domain: decl.domain()?,
-            generator: Some(decl.clone()),
-        });
+        let kind = DeclarationKind::Quantified(Quantified::new(decl.domain()?, Some(decl.clone())));
         Some(DeclarationPtr::new(decl.name().clone(), kind))
     }
 
@@ -380,8 +374,8 @@ impl DeclarationPtr {
 
     /// Creates a new unnamed type declaration
     /// TODO: Example
-    pub fn new_unnamed(name: Name, size: u32) -> DeclarationPtr {
-        let kind = DeclarationKind::UnnamedType(size);
+    pub fn new_unnamed(name: Name, size: impl Into<IntVal>) -> DeclarationPtr {
+        let kind = DeclarationKind::UnnamedType(size.into());
         DeclarationPtr::new(name, kind)
     }
 
@@ -421,15 +415,23 @@ impl DeclarationPtr {
             DeclarationKind::Quantified(inner) => Some(inner.domain.clone()),
             DeclarationKind::QuantifiedExpr(expr) => expr.domain_of_uncached()?.element_domain(),
             DeclarationKind::EnumeratedType(et) => Some(et.to_domain()),
-            DeclarationKind::UnnamedType(size) => Some(
-                Moo::new(crate::ast::GroundDomain::UnnamedType(Moo::new(
-                    crate::ast::unnamed::UnnamedType {
-                        name: declaration.name.clone(),
-                        size: *size,
-                    },
-                )))
-                .into(),
-            ),
+            DeclarationKind::UnnamedType(size) => {
+                if let Ok(size) = size.unnamed_size() {
+                    Some(
+                        Moo::new(GroundDomain::UnnamedType(Moo::new(
+                            crate::ast::unnamed::UnnamedType {
+                                name: declaration.name.clone(),
+                                size,
+                            },
+                        )))
+                        .into(),
+                    )
+                } else {
+                    Some(Moo::new(super::Domain::Unresolved(Moo::new(
+                        super::UnresolvedDomain::UnnamedType(Reference::new(self.clone())),
+                    ))))
+                }
+            }
         }
     }
 
@@ -637,7 +639,7 @@ impl DeclarationPtr {
     }
 
     /// This declaration as an unnamed type, if it is one.
-    pub fn as_unnamed_type(&self) -> Option<MappedRwLockReadGuard<'_, u32>> {
+    pub fn as_unnamed_type(&self) -> Option<MappedRwLockReadGuard<'_, IntVal>> {
         RwLockReadGuard::try_map(self.read(), |x| {
             if let DeclarationKind::UnnamedType(e) = &x.kind {
                 Some(e)
@@ -649,7 +651,7 @@ impl DeclarationPtr {
     }
 
     /// This declaration as a mutable unnamed type, if it is one.
-    pub fn as_unnamed_type_mut(&mut self) -> Option<DeclarationMutGuard<'_, u32>> {
+    pub fn as_unnamed_type_mut(&mut self) -> Option<DeclarationMutGuard<'_, IntVal>> {
         RwLockWriteGuard::try_map(self.write(), |x| {
             if let DeclarationKind::UnnamedType(e) = &mut x.kind {
                 Some(e)
@@ -866,9 +868,12 @@ impl Typeable for DeclarationPtr {
             DeclarationKind::QuantifiedExpr(expr) => expr.return_type(),
             DeclarationKind::EnumeratedType(ty) => ReturnType::EnumeratedType(ty.clone()),
             DeclarationKind::UnnamedType(size) => {
+                // Before instantiation only the nominal identity is known. Zero is reserved
+                // for the type descriptor and cannot become a ground carrier size.
+                let size = size.unnamed_size().unwrap_or(0);
                 ReturnType::UnnamedType(Moo::new(crate::ast::unnamed::UnnamedType {
                     name: declaration.name.clone(),
-                    size: *size,
+                    size,
                 }))
             }
         }
@@ -1161,7 +1166,7 @@ pub enum DeclarationKind {
     /// An enumerated type.
     EnumeratedType(Moo<EnumeratedType>),
     /// An unnamed type.
-    UnnamedType(u32),
+    UnnamedType(IntVal),
 }
 
 impl DeclarationKind {
@@ -1219,6 +1224,11 @@ pub struct Quantified {
 }
 
 impl Quantified {
+    /// A quantified variable with its domain and optional backing generator.
+    pub fn new(domain: DomainPtr, generator: Option<DeclarationPtr>) -> Self {
+        Self { domain, generator }
+    }
+
     pub fn domain(&self) -> &DomainPtr {
         &self.domain
     }

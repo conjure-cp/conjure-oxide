@@ -8,6 +8,7 @@ use crate::ast::{Domain, DomainPtr, Moo, Name, Range};
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Quine)]
 pub struct EnumeratedType {
     pub name: Name,
+    /// Declaration order. An empty list denotes an unbound `given T new type enum`.
     pub variants: Vec<Name>,
 }
 

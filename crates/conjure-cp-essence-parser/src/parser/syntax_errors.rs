@@ -1,7 +1,7 @@
 use crate::errors::RecoverableParseError;
 use crate::parser::traversal::WalkDFS;
 use capitalize::Capitalize;
-use std::collections::HashSet;
+use conjure_cp_core::collections::{HashSet, HashSetExt};
 use tree_sitter::Node;
 
 /// Returns the absolute byte offset of the start of `row` in `source`.
@@ -429,21 +429,21 @@ mod test {
 
     #[test]
     fn malformed_find_message() {
-        let source = "find >=lex,b,c: int(1..3)";
+        let source = "find >=,b,c: int(1..3)";
         let message = super::generate_malformed_line_message(0, source);
         assert_eq!(
             message,
-            "Expected a find declaration statement, but got 'find >=lex,b,c: int(1..3)'"
+            "Expected a find declaration statement, but got 'find >=,b,c: int(1..3)'"
         );
     }
 
     #[test]
     fn malformed_top_level_message() {
-        let source = "a >=lex,b,c: int(1..3)";
+        let source = "a >=,b,c: int(1..3)";
         let message = super::generate_malformed_line_message(0, source);
         assert_eq!(
             message,
-            "Expected a valid top-level statement, but got 'a >=lex,b,c: int(1..3)'"
+            "Expected a valid top-level statement, but got 'a >=,b,c: int(1..3)'"
         );
     }
 

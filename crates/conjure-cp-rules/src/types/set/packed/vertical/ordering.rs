@@ -14,7 +14,7 @@ fn singleton_reference(expr: &Expr) -> Option<Reference> {
 /// Compare packed-set values through their integer ranks.
 ///
 /// Outer explicit-set structural constraints compare adjacent inner values as singleton
-/// matrices. Once those values are packed, `<lex` / `<=lex` over the singleton lowers to
+/// matrices. Once those values are packed, `<` / `<=` over the singleton lowers to
 /// ordinary integer comparison of the packed ranks.
 ///
 /// Rank order is only comparable when both sides share the same inner-domain ordering

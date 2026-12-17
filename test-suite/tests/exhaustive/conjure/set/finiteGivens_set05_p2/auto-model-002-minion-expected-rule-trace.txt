@@ -9,8 +9,15 @@ or([ x in innerSet | innerSet <- s ])
 
 --
 
-or([ x in innerSet | innerSet <- s ])
+[ x in innerSet | innerSet <- s ]
+   ~~> lower_set_expression_generator ([("Base", 8600)])
+[ x in innerSet | innerSet : set of int(3..5), innerSet in s ]
+
+--
+
+or([ x in innerSet | innerSet : set of int(3..5), innerSet in s ])
    ~~> exists_quantified_to_finds ([("Base", 2003)])
+__0 in s,
 x in __0
 new variables:
   findAux __0: set of int(3..5)
@@ -27,9 +34,33 @@ new constraints:
 
 --
 
+__0
+   ~~> select_representation ([("ReprGeneral", 10000)])
+__0
+
+--
+
 x in __0
    ~~> membership_packed ([("ReprGeneral", 9500)])
 or([and([x = 3,(__0#packed_1 / 1) % 2 = 1;int(1..)]),and([x = 4,(__0#packed_1 / 2) % 2 = 1;int(1..)]),and([x = 5,(__0#packed_1 / 4) % 2 = 1;int(1..)]);int(1..)])
+
+--
+
+__0 in {{3,5},{3,4,5}}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([__0 = {3,5},__0 = {3,4,5};int(1..)])
+
+--
+
+__0 = {3,5}
+   ~~> eq_packed_literal ([("ReprGeneral", 9500)])
+__0#packed_1 = 5
+
+--
+
+__0 = {3,4,5}
+   ~~> eq_packed_literal ([("ReprGeneral", 9500)])
+__0#packed_1 = 7
 
 --
 
@@ -166,6 +197,18 @@ new constraints:
   __4 =aux SafeMod(SafeDiv(__0#packed_1, 1),2)
   __5 =aux SafeMod(SafeDiv(__0#packed_1, 2),2)
   __6 =aux SafeMod(SafeDiv(__0#packed_1, 4),2)
+
+--
+
+__0#packed_1 = 7
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(__0#packed_1,7)
+
+--
+
+__0#packed_1 = 5
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(__0#packed_1,5)
 
 --
 
@@ -319,19 +362,19 @@ DivEq(__0#packed_1, 2, __12)
 
 --
 
-SafeMod(SafeDiv(__0#packed_1, 2),2)
+SafeMod(SafeDiv(__0#packed_1, 1),2)
    ~~> flatten_generic ([("Minion", 4200)])
 SafeMod(__13,2)
 new variables:
-  findAux __13: int(0..3)
+  findAux __13: int(0..7)
 new constraints:
-  __13 =aux SafeDiv(__0#packed_1, 2)
+  __13 =aux SafeDiv(__0#packed_1, 1)
 
 --
 
-__13 =aux SafeDiv(__0#packed_1, 2)
+__13 =aux SafeDiv(__0#packed_1, 1)
    ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(__0#packed_1, 2, __13)
+DivEq(__0#packed_1, 1, __13)
 
 --
 
@@ -341,19 +384,19 @@ ModEq(__13, 2, 1)
 
 --
 
-SafeMod(SafeDiv(__0#packed_1, 4),2)
+SafeMod(SafeDiv(__0#packed_1, 2),2)
    ~~> flatten_generic ([("Minion", 4200)])
 SafeMod(__14,2)
 new variables:
-  findAux __14: int(0..1)
+  findAux __14: int(0..3)
 new constraints:
-  __14 =aux SafeDiv(__0#packed_1, 4)
+  __14 =aux SafeDiv(__0#packed_1, 2)
 
 --
 
-__14 =aux SafeDiv(__0#packed_1, 4)
+__14 =aux SafeDiv(__0#packed_1, 2)
    ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(__0#packed_1, 4, __14)
+DivEq(__0#packed_1, 2, __14)
 
 --
 
@@ -363,19 +406,19 @@ ModEq(__14, 2, 1)
 
 --
 
-SafeMod(SafeDiv(__0#packed_1, 1),2)
+SafeMod(SafeDiv(__0#packed_1, 4),2)
    ~~> flatten_generic ([("Minion", 4200)])
 SafeMod(__15,2)
 new variables:
-  findAux __15: int(0..7)
+  findAux __15: int(0..1)
 new constraints:
-  __15 =aux SafeDiv(__0#packed_1, 1)
+  __15 =aux SafeDiv(__0#packed_1, 4)
 
 --
 
-__15 =aux SafeDiv(__0#packed_1, 1)
+__15 =aux SafeDiv(__0#packed_1, 4)
    ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(__0#packed_1, 1, __15)
+DivEq(__0#packed_1, 4, __15)
 
 --
 
@@ -403,13 +446,14 @@ findAux __9: int(0..3)
 findAux __10: int(0..1)
 findAux __11: int(0..7)
 findAux __12: int(0..3)
-findAux __13: int(0..3)
-findAux __14: int(0..1)
-findAux __15: int(0..7)
+findAux __13: int(0..7)
+findAux __14: int(0..3)
+findAux __15: int(0..1)
 
 such that
 
-or([and([WatchedLiteral(x,3),ModEq(__15, 2, 1);int(1..)]),and([WatchedLiteral(x,4),ModEq(__13, 2, 1);int(1..)]),and([WatchedLiteral(x,5),ModEq(__14, 2, 1);int(1..)]);int(1..)]),
+or([WatchedLiteral(__0#packed_1,5),WatchedLiteral(__0#packed_1,7);int(1..)]),
+or([and([WatchedLiteral(x,3),ModEq(__13, 2, 1);int(1..)]),and([WatchedLiteral(x,4),ModEq(__14, 2, 1);int(1..)]),and([WatchedLiteral(x,5),ModEq(__15, 2, 1);int(1..)]);int(1..)]),
 and([SumGeq([__1, __2, __3], 0),SumLeq([__4, __5, __6], 3);int(1..)]),
 ModEq(__11, 2, __1),
 ModEq(__12, 2, __2),
@@ -423,7 +467,7 @@ DivEq(__0#packed_1, 2, __9),
 DivEq(__0#packed_1, 4, __10),
 DivEq(__0#packed_1, 1, __11),
 DivEq(__0#packed_1, 2, __12),
-DivEq(__0#packed_1, 2, __13),
-DivEq(__0#packed_1, 4, __14),
-DivEq(__0#packed_1, 1, __15)
+DivEq(__0#packed_1, 1, __13),
+DivEq(__0#packed_1, 2, __14),
+DivEq(__0#packed_1, 4, __15)
 

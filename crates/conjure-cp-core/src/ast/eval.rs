@@ -1,19 +1,146 @@
 #![allow(dead_code)]
+use crate::ast::EssenceValueMap;
+use crate::ast::categories::{Category, CategoryOf};
 use crate::ast::enumerated::EnumVariant;
 use crate::ast::{
     AbstractLiteral, Atom, DeclarationKind, Expression as Expr, Field, Literal as Lit, Metadata,
     Moo,
+    ac_operators::ACOperatorKind,
     comprehension::{Comprehension, ComprehensionQualifier},
     matrix,
 };
+use crate::ast::{EssenceValue, EssenceValueSet, ReturnType};
 use crate::bug_assert;
-use crate::into_matrix;
-use itertools::{Itertools as _, izip};
+use crate::rule_engine::RewriteError;
+use itertools::Itertools as _;
 use std::cmp::Ordering as CmpOrdering;
-use std::collections::HashSet;
 
 use super::partial_eval::{run_partial_evaluator, run_partial_evaluator_local};
 
+/// List a constant graph, numbering sequence positions from one.
+fn constant_graph(expr: &Expr) -> Option<Vec<(Lit, Lit)>> {
+    match eval_constant(expr)? {
+        Lit::AbstractLiteral(AbstractLiteral::Function(entries)) => Some(entries),
+        Lit::AbstractLiteral(AbstractLiteral::Sequence(values)) => values
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| Some((Lit::Int(i32::try_from(i + 1).ok()?), v)))
+            .collect(),
+        _ => None,
+    }
+}
+
+/// Read the mappings through aliases. The images need not be constant.
+pub fn function_mappings(function: &Expr) -> Option<Vec<(Expr, Expr)>> {
+    function.with_resolved(|body| match body {
+        Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) => {
+            function_mappings(inner)
+        }
+        Expr::AbstractLiteral(_, AbstractLiteral::Function(entries)) => Some(entries.clone()),
+        Expr::Atomic(
+            _,
+            Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Function(entries))),
+        ) => Some(
+            entries
+                .iter()
+                .map(|(k, v)| (k.clone().into(), v.clone().into()))
+                .collect(),
+        ),
+        _ => None,
+    })?
+}
+
+/// Check distinctness before using the listed values to bound the sum of counts.
+pub fn global_cardinality_values(
+    pairs: &[(Expr, Expr)],
+) -> Result<Option<EssenceValueSet<'static>>, RewriteError> {
+    let mut seen = EssenceValueSet::new();
+    let mut known = true;
+    for (key, _) in pairs {
+        let Some(value) = eval_constant(key) else {
+            known = false;
+            continue;
+        };
+        let value = EssenceValue::from(value);
+        if seen.contains(&value) {
+            return Err(RewriteError::RepeatedGlobalCardinalityValue(
+                value.as_ref().to_string(),
+            ));
+        }
+        seen.insert(value);
+    }
+    Ok(known.then_some(seen))
+}
+
+/// Counts must be non-negative even when a lower bound would otherwise be vacuous.
+pub fn negative_occurrence_bound(entries: &[(Expr, Expr)]) -> Option<i32> {
+    entries
+        .iter()
+        .find_map(|(_, image)| match eval_constant(image) {
+            Some(Lit::Int(n)) if n < 0 => Some(n),
+            _ => None,
+        })
+}
+
+/// Check operands that may become constant after parameter binding or comprehension expansion.
+pub(crate) fn check_constant_operands(expr: &Expr) -> Result<(), RewriteError> {
+    let mut result = Ok(());
+    expr.any_expression(|node| {
+        result = match node {
+            Expr::Factorial(_, arg)
+                if let Some(Lit::Int(n)) = eval_constant(arg)
+                    && n >= 0
+                    && factorial_i32(n).is_none() =>
+            {
+                Err(RewriteError::FactorialOverflow(n))
+            }
+            Expr::GlobalCardinality(_, _, f) | Expr::AtLeast(_, _, f) | Expr::AtMost(_, _, f)
+                if let Some(entries) = function_mappings(f) =>
+            {
+                if let Some(n) = negative_occurrence_bound(&entries) {
+                    Err(RewriteError::NegativeOccurrenceBound(n))
+                } else if matches!(node, Expr::GlobalCardinality(..)) {
+                    global_cardinality_values(&entries).map(|_| ())
+                } else {
+                    Ok(())
+                }
+            }
+            _ => Ok(()),
+        };
+        result.is_err()
+    });
+    result
+}
+
+/// Compare the occurrence of each listed value with its bound, also in `where` clauses.
+fn compare_occurrences(
+    inputs: &Expr,
+    function: &Expr,
+    compare: fn(i32, i32) -> bool,
+) -> Option<Lit> {
+    let inputs = eval_list_items::<Lit>(inputs)?;
+    let Lit::AbstractLiteral(AbstractLiteral::Function(entries)) = eval_constant(function)? else {
+        return None;
+    };
+    let mut occurrences = EssenceValueMap::new();
+    for input in &inputs {
+        let count = occurrences.entry(input.into()).or_insert(0_i32);
+        *count = count.checked_add(1)?;
+    }
+    for (value, bound) in &entries {
+        let Lit::Int(bound) = bound else { return None };
+        let actual = occurrences
+            .get(&EssenceValue::from(value))
+            .copied()
+            .unwrap_or(0);
+        if *bound < 0 || !compare(actual, *bound) {
+            return Some(Lit::Bool(false));
+        }
+    }
+    Some(Lit::Bool(true))
+}
+
+/// Compute a factorial if defined and representable.
 pub(crate) fn factorial_i32(n: i32) -> Option<i32> {
     if n < 0 {
         return None;
@@ -22,6 +149,26 @@ pub(crate) fn factorial_i32(n: i32) -> Option<i32> {
     (1..=n).try_fold(1_i32, i32::checked_mul)
 }
 
+/// Compare fully evaluated arguments by Essence value. An unknown argument
+/// may still be undefined, even if two earlier arguments are equal.
+fn all_different<'a>(values: impl Iterator<Item = Option<&'a Lit>>) -> Option<bool> {
+    let mut seen = EssenceValueSet::new();
+    let mut distinct = true;
+    for value in values {
+        distinct &= seen.insert(value?.into());
+    }
+    Some(distinct)
+}
+
+/// Share constant allDifferent semantics between full and partial evaluation.
+pub(super) fn all_different_literals(values: &[Expr]) -> Option<bool> {
+    all_different(values.iter().map(|expr| match expr {
+        Expr::Atomic(_, Atom::Literal(value)) => Some(value),
+        _ => None,
+    }))
+}
+
+/// Evaluate a constant set and return its members.
 fn eval_constant_set(expr: &Expr) -> Option<Vec<Lit>> {
     let Lit::AbstractLiteral(AbstractLiteral::Set(values)) = eval_constant(expr)? else {
         return None;
@@ -40,27 +187,21 @@ fn equal_constant_literals(lhs: &Lit, rhs: &Lit) -> Option<bool> {
             Some(lhs.variant == rhs.variant)
         }
         (Lit::Unnamed(lhs), Lit::Unnamed(rhs)) if lhs.ty == rhs.ty => Some(lhs.value == rhs.value),
-        (Lit::Int(_), Lit::Int(_)) | (Lit::Bool(_), Lit::Bool(_)) => {
-            Some(lhs.essence_cmp(rhs) == CmpOrdering::Equal)
-        }
+        (Lit::Int(_), Lit::Int(_)) | (Lit::Bool(_), Lit::Bool(_)) => Some(lhs.essence_eq(rhs)),
         (Lit::AbstractLiteral(lhs_abstract), Lit::AbstractLiteral(rhs_abstract))
             if std::mem::discriminant(lhs_abstract) == std::mem::discriminant(rhs_abstract) =>
         {
-            Some(lhs.essence_cmp(rhs) == CmpOrdering::Equal)
+            Some(lhs.essence_eq(rhs))
         }
         _ => None,
     }
 }
 
-/// Preserve already-distinct literal order; constant duplicates denote the same set member.
-fn normalise_constant_set(mut literal: Lit) -> Lit {
-    if let Lit::AbstractLiteral(AbstractLiteral::Set(items)) = &mut literal
-        && super::literals::distinct_literal_count(items) != items.len()
-    {
-        items.sort_by(Lit::essence_cmp);
-        items.dedup_by(|a, b| a.essence_cmp(b).is_eq());
-    }
-    literal
+/// Check inclusion of the distinct members, including the strict size condition.
+fn constant_set_is_subset(lhs: &[Lit], rhs: &[Lit], strict: bool) -> bool {
+    let lhs: EssenceValueSet = lhs.iter().map(EssenceValue::from).collect();
+    let rhs: EssenceValueSet = rhs.iter().map(EssenceValue::from).collect();
+    (!strict || lhs.len() < rhs.len()) && lhs.is_subset(&rhs)
 }
 
 /// Simplify an expression to a constant using only constants already present at this node.
@@ -222,12 +363,12 @@ fn constraint_skips_deep_root_normalisation(expr: &Expr) -> bool {
         | Expr::FlatIneq(_, _, _, _)
         | Expr::FlatMinusEq(_, _, _)
         | Expr::FlatAbsEq(_, _, _)
-        | Expr::FlatAllDiff(_, _)
+        | Expr::FlatAllDifferent(_, _)
         | Expr::FlatTable(..)
         | Expr::FlatShortTable(..)
         | Expr::SmtDistinct(_, _)
-        | Expr::FlatWeightedSumLeq(_, _, _, _)
-        | Expr::FlatWeightedSumGeq(_, _, _, _)
+        | Expr::FlatWeightedSumLeq(_, _, _)
+        | Expr::FlatWeightedSumGeq(_, _, _)
         | Expr::FlatWatchedLiteral(_, _, _)
         | Expr::MinionDivEqUndefZero(_, _, _, _)
         | Expr::MinionModuloEqUndefZero(_, _, _, _)
@@ -283,12 +424,27 @@ fn fold_constant_expression_local(expr: &Expr) -> Option<Expr> {
     let constant = match expr {
         // Comprehensions are atomic in arena traversal; evaluate them in one step here rather than
         // via operand checks that would repeat the same work for every parent.
-        Expr::Comprehension(_, _) => eval_constant(expr)?,
+        Expr::Comprehension(_, comp) => {
+            // Leave existential matrix generators for exists_quantified_to_finds.
+            // Folding here would enumerate every matrix before Minion can search.
+            if matches!(comp.skip_operator, Some(ACOperatorKind::Or))
+                && comp.qualifiers.iter().any(|q| match q {
+                    ComprehensionQualifier::Generator { ptr } => {
+                        ptr.domain().is_some_and(|d| d.as_matrix().is_some())
+                    }
+                    _ => false,
+                })
+            {
+                return None;
+            }
+            eval_constant(expr)?
+        }
         _ => eval_constant_local(expr)?,
     };
     fold_constant_expression(expr, constant).filter(|folded| folded != expr)
 }
 
+/// Keep the domain when a folded matrix has no entries to witness its shape.
 fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
     if let Expr::Atomic(_, Atom::Literal(existing)) = expr
         && existing == &constant
@@ -297,7 +453,7 @@ fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
     }
 
     if matches!(
-        (expr, constant.clone()),
+        (expr, &constant),
         (
             Expr::Atomic(_, Atom::Reference(_)),
             Lit::AbstractLiteral(AbstractLiteral::Matrix(_, _))
@@ -306,51 +462,56 @@ fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
         return None;
     }
 
+    // Let the source comprehension supply its hidden axes before
+    // replacing a slice of it by an empty literal.
+    if matches!(expr, Expr::UnsafeSlice(..) | Expr::SafeSlice(..))
+        && constant.has_empty_matrix_axis()
+        && matrix::bound_index_domains_of_expr(expr).is_none()
+    {
+        return None;
+    }
+
+    Some(materialise_constant(expr, constant))
+}
+
+/// Keep the element type and any axes hidden by an empty matrix when
+/// substituting a constant, including a parameter in a comprehension.
+pub fn materialise_constant(expr: &Expr, constant: Lit) -> Expr {
+    let empty = constant.has_empty_matrix_axis();
     let folded = Expr::Atomic(Metadata::new(), Atom::Literal(constant));
-    if let Expr::TypeAnnotation(_, _, domain) = expr
-        && let Expr::Atomic(
-            _,
-            Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, _))),
-        ) = &folded
-        && elems.is_empty()
-    {
-        return Some(Expr::TypeAnnotation(
-            Metadata::new(),
-            Moo::new(folded),
-            domain.clone(),
-        ));
+    if empty {
+        let domain = match expr {
+            Expr::TypeAnnotation(_, _, domain) => {
+                return Expr::TypeAnnotation(Metadata::new(), Moo::new(folded), domain.clone());
+            }
+            Expr::DomainAnnotation(_, _, domain) => Some(domain.clone()),
+            Expr::Comprehension(_, comprehension) if folded.is_empty_matrix_literal() => {
+                matrix::empty_comprehension_domain(comprehension)
+            }
+            Expr::Comprehension(_, comprehension) => comprehension.domain_of(),
+            // Folding a list of empty rows removes the annotations on
+            // individual rows. Keep both their labels and their cell type.
+            Expr::AbstractLiteral(_, AbstractLiteral::Matrix(..)) => {
+                matrix::bound_index_domains_of_expr(expr).and_then(|axes| {
+                    let (cell, _) = expr.domain_of()?.as_matrix()?;
+                    Some(super::Domain::matrix(
+                        cell,
+                        axes.into_iter().map(Into::into).collect(),
+                    ))
+                })
+            }
+            Expr::Atomic(_, Atom::Reference(_))
+            | Expr::UnsafeSlice(..)
+            | Expr::SafeSlice(..)
+            | Expr::Flatten(_, Some(_), _) => expr.domain_of(),
+            _ => None,
+        };
+        if let Some(domain) = domain {
+            return Expr::DomainAnnotation(Metadata::new(), Moo::new(folded), domain);
+        }
     }
 
-    if let Expr::DomainAnnotation(_, _, domain) = expr
-        && let Expr::Atomic(
-            _,
-            Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, _))),
-        ) = &folded
-        && elems.is_empty()
-    {
-        return Some(Expr::DomainAnnotation(
-            Metadata::new(),
-            Moo::new(folded),
-            domain.clone(),
-        ));
-    }
-
-    if let Expr::Comprehension(_, comprehension) = expr
-        && let Expr::Atomic(
-            _,
-            Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Matrix(elems, _))),
-        ) = &folded
-        && elems.is_empty()
-        && let Some(domain) = comprehension.domain_of()
-    {
-        return Some(Expr::DomainAnnotation(
-            Metadata::new(),
-            Moo::new(folded),
-            domain,
-        ));
-    }
-
-    Some(folded)
+    folded
 }
 
 fn has_only_locally_evaluable_operands(expr: &Expr) -> bool {
@@ -416,144 +577,343 @@ fn abstract_literal_children_are_locally_evaluable(lit: &AbstractLiteral<Expr>) 
     }
 }
 
-/// Simplify an expression to a constant if possible
-/// Returns:
-/// `None` if the expression cannot be simplified to a constant (e.g. if it contains a variable)
-/// `Some(Const)` if the expression can be simplified to a constant
+/// Multiply integer factors, allowing a zero after an overflowing intermediate product.
+pub(super) fn checked_integer_product(factors: impl IntoIterator<Item = i32>) -> Option<i32> {
+    let mut product = Some(1_i128);
+    for factor in factors {
+        if factor == 0 {
+            return Some(0);
+        }
+        product = product.and_then(|product| product.checked_mul(i128::from(factor)));
+    }
+    i32::try_from(product?).ok()
+}
+
+/// Evaluate a mapping once both its key and image are known.
+fn constant_mapping((key, image): &(Expr, Expr)) -> Option<(Lit, Lit)> {
+    Some((eval_constant(key)?, eval_constant(image)?))
+}
+
+/// Equal keys must have equal images whenever both mappings are present.
+pub fn mapping_agreement(
+    (key, image): &(Expr, Expr),
+    (other_key, other_image): &(Expr, Expr),
+) -> Option<Expr> {
+    if image == other_image
+        || eval_constant(key)
+            .zip(eval_constant(other_key))
+            .is_some_and(|(a, b)| !a.essence_eq(&b))
+    {
+        return None;
+    }
+    let equal =
+        |a: &Expr, b: &Expr| Expr::Eq(Metadata::new(), Moo::new(a.clone()), Moo::new(b.clone()));
+    Some(Expr::Imply(
+        Metadata::new(),
+        Moo::new(equal(key, other_key)),
+        Moo::new(equal(image, other_image)),
+    ))
+}
+
+/// Conditions under which mappings with possibly equal keys agree on their image.
+pub fn function_literal_guards(entries: &[(Expr, Expr)]) -> impl Iterator<Item = Expr> {
+    entries.iter().enumerate().flat_map(move |(i, mapping)| {
+        entries[..i]
+            .iter()
+            .filter_map(move |other| mapping_agreement(mapping, other))
+    })
+}
+
+/// Check that each known point occurs at most once across all permutation cycles.
+pub fn validate_permutation_literal(cycles: &[Vec<Expr>]) -> anyhow::Result<()> {
+    validate_points(cycles.iter().flatten().filter_map(eval_constant).collect())
+}
+
+/// Compare known points across all cycles in Essence order.
+fn validate_points(mut points: Vec<Lit>) -> anyhow::Result<()> {
+    points.sort_unstable_by(Lit::essence_cmp);
+    for pair in points.windows(2) {
+        if pair[0].essence_eq(&pair[1]) {
+            anyhow::bail!("permutation literal repeats point `{}`", pair[0]);
+        }
+    }
+    Ok(())
+}
+
+/// Parts are sets. A repeated part is harmless, but distinct parts must be disjoint.
+pub fn validate_partition_literal(parts: &[Vec<Expr>]) -> anyhow::Result<()> {
+    validate_parts(
+        parts
+            .iter()
+            .filter_map(|part| part.iter().map(eval_constant).collect())
+            .collect(),
+    )
+}
+
+/// Normalise before looking for a participant shared by two different parts.
+fn validate_parts(parts: Vec<Vec<Lit>>) -> anyhow::Result<()> {
+    let Lit::AbstractLiteral(AbstractLiteral::Partition(parts)) =
+        Lit::AbstractLiteral(AbstractLiteral::Partition(parts)).normalise_collection()
+    else {
+        unreachable!()
+    };
+    if parts.iter().any(Vec::is_empty) {
+        anyhow::bail!("partition literal contains an empty part");
+    }
+    let mut participants: Vec<_> = parts.into_iter().flatten().collect();
+    participants.sort_unstable_by(Lit::essence_cmp);
+    for pair in participants.windows(2) {
+        if pair[0].essence_eq(&pair[1]) {
+            anyhow::bail!("partition literal contains `{}` in distinct parts", pair[0]);
+        }
+    }
+    Ok(())
+}
+
+/// Check that constant mappings with equal keys have equal images.
+pub fn validate_function_literal(entries: &[(Expr, Expr)]) -> anyhow::Result<()> {
+    if entries.len() < 2 {
+        return Ok(());
+    }
+    validate_mappings(entries.iter().filter_map(constant_mapping).collect())
+}
+
+/// The same mapping may occur more than once.
+fn validate_mappings(mut known: Vec<(Lit, Lit)>) -> anyhow::Result<()> {
+    known.sort_unstable_by(|a, b| a.0.essence_cmp(&b.0));
+    for pair in known.windows(2) {
+        let (key, image) = &pair[0];
+        let (other_key, other_image) = &pair[1];
+        if key.essence_eq(other_key) && !image.essence_eq(other_image) {
+            anyhow::bail!("function literal maps key `{key}` to different images");
+        }
+    }
+    Ok(())
+}
+
+/// Evaluate a constant expression when its result can be represented as a literal.
 pub fn eval_constant(expr: &Expr) -> Option<Lit> {
+    // Generators may consume the result directly, without an intervening reference.
+    eval_constant_inner(expr)
+        .map(Lit::normalise_collection)
+        .or_else(|| match expr {
+            // Rechecking a decision-valued index for failure here would recursively
+            // evaluate each nested lookup twice. Its guard belongs to the rewriter.
+            Expr::UnsafeIndex(..) | Expr::Image(..)
+                if expr.any_expression(|node| {
+                    matches!(node,
+                        Expr::Atomic(_, Atom::Reference(r)) if r.category_of() == Category::Decision
+                    )
+                }) =>
+            {
+                None
+            }
+            Expr::UnsafeIndex(..) | Expr::Image(..) | Expr::Bubble(..)
+                if constant_failure(expr) && expr.try_return_type() == Some(ReturnType::Bool) =>
+            {
+                Some(Lit::Bool(false))
+            }
+            Expr::Eq(_, a, b)
+            | Expr::Neq(_, a, b)
+            | Expr::Lt(_, a, b)
+            | Expr::Gt(_, a, b)
+            | Expr::Leq(_, a, b)
+            | Expr::Geq(_, a, b)
+                if constant_undefined(a) || constant_undefined(b) =>
+            {
+                Some(Lit::Bool(false))
+            }
+            _ => None,
+        })
+}
+
+/// A failed evaluation can also mean an unassigned decision or an unsupported operator.
+/// Only use a fallback when the operands establish that the operation is undefined.
+fn constant_undefined(expr: &Expr) -> bool {
+    constant_failure(expr) && expr.try_return_type() != Some(ReturnType::Bool)
+}
+
+/// Check the operation itself, before applying relational semantics to its result.
+fn constant_failure(expr: &Expr) -> bool {
+    match expr {
+        Expr::Atomic(_, Atom::Reference(reference)) => reference
+            .with_alias_body(constant_undefined)
+            .unwrap_or(false),
+        Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) => {
+            constant_undefined(inner)
+        }
+        Expr::Bubble(_, _, guard) => matches!(eval_constant(guard), Some(Lit::Bool(false))),
+        Expr::CatchUndefined(_, value, default) => {
+            constant_undefined(value) && constant_undefined(default)
+        }
+        Expr::Neg(_, operand) | Expr::Abs(_, operand) => constant_undefined(operand),
+        Expr::Minus(_, a, b) => constant_undefined(a) || constant_undefined(b),
+        Expr::Sum(_, terms)
+        | Expr::Product(_, terms)
+        | Expr::Min(_, terms)
+        | Expr::Max(_, terms) => {
+            (matches!(expr, Expr::Min(..) | Expr::Max(..)) && terms.list_len() == Some(0))
+                || terms
+                    .unwrap_matrix_unchecked_ref()
+                    .is_some_and(|(items, _)| items.iter().any(constant_undefined))
+        }
+        Expr::UnsafeDiv(_, dividend, divisor) | Expr::UnsafeMod(_, dividend, divisor) => {
+            matches!(eval_constant(divisor), Some(Lit::Int(0)))
+                || constant_undefined(dividend)
+                || constant_undefined(divisor)
+        }
+        Expr::UnsafePow(_, base, exponent) => {
+            constant_undefined(base)
+                || constant_undefined(exponent)
+                || match eval_constant(exponent) {
+                    Some(Lit::Int(0)) => matches!(eval_constant(base), Some(Lit::Int(0))),
+                    Some(Lit::Int(n)) => n < 0,
+                    _ => false,
+                }
+        }
+        Expr::Factorial(_, operand) => {
+            matches!(eval_constant(operand), Some(Lit::Int(n)) if n < 0)
+                || constant_undefined(operand)
+        }
+        Expr::Pred(_, operand) => {
+            unwrap_expr::<EnumVariant>(operand).is_some_and(|v| v.pred().is_none())
+        }
+        Expr::Succ(_, operand) => {
+            unwrap_expr::<EnumVariant>(operand).is_some_and(|v| v.succ().is_none())
+        }
+        Expr::UnsafeIndex(_, subject, indices) => {
+            if constant_undefined(subject) || indices.iter().any(constant_undefined) {
+                return true;
+            }
+            let Some(Lit::AbstractLiteral(matrix @ AbstractLiteral::Matrix(..))) =
+                eval_constant(subject)
+            else {
+                return false;
+            };
+            matrix::literal_index_domains(&matrix).is_some_and(|axes| {
+                axes.len() == indices.len()
+                    && axes.iter().zip(indices).any(|(axis, index)| {
+                        eval_constant(index).is_some_and(|value| axis.contains(&value) == Ok(false))
+                    })
+            })
+        }
+        Expr::Image(_, subject, argument) => {
+            if constant_undefined(subject) || constant_undefined(argument) {
+                return true;
+            }
+            match (eval_constant(subject), eval_constant(argument)) {
+                (Some(Lit::AbstractLiteral(AbstractLiteral::Function(entries))), Some(key)) => {
+                    !entries
+                        .iter()
+                        .any(|(candidate, _)| candidate.essence_eq(&key))
+                }
+                (
+                    Some(Lit::AbstractLiteral(AbstractLiteral::Sequence(entries))),
+                    Some(Lit::Int(i)),
+                ) => i < 1 || i as usize > entries.len(),
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Evaluate one node. All children go through the same collection normalisation as the root.
+fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
     match expr {
         Expr::TypeAnnotation(_, expr, _) | Expr::DomainAnnotation(_, expr, _) => {
             eval_constant(expr)
         }
-        Expr::Supset(_, a, b) => {
-            let (
-                Lit::AbstractLiteral(AbstractLiteral::Set(a)),
-                Lit::AbstractLiteral(AbstractLiteral::Set(b)),
-            ) = (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?)
-            else {
-                return None;
-            };
-
-            let a_set: HashSet<Lit> = a.iter().cloned().collect();
-            let b_set: HashSet<Lit> = b.iter().cloned().collect();
-
-            if a_set.difference(&b_set).count() > 0 {
-                Some(Lit::Bool(a_set.is_superset(&b_set)))
-            } else {
-                Some(Lit::Bool(false))
-            }
+        Expr::Subset(_, a, b)
+        | Expr::SubsetEq(_, a, b)
+        | Expr::Supset(_, b, a)
+        | Expr::SupsetEq(_, b, a) => {
+            let strict = matches!(expr, Expr::Subset(..) | Expr::Supset(..));
+            Some(Lit::Bool(constant_set_is_subset(
+                &eval_constant_set(a)?,
+                &eval_constant_set(b)?,
+                strict,
+            )))
         }
-        Expr::SupsetEq(_, a, b) => {
-            let (
-                Lit::AbstractLiteral(AbstractLiteral::Set(a)),
-                Lit::AbstractLiteral(AbstractLiteral::Set(b)),
-            ) = (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?)
-            else {
+        Expr::Intersect(_, a, b) | Expr::Difference(_, a, b) | Expr::Union(_, a, b) => {
+            let Lit::AbstractLiteral(left) = eval_constant(a)? else {
                 return None;
             };
-
-            Some(Lit::Bool(
-                a.iter()
-                    .cloned()
-                    .collect::<HashSet<Lit>>()
-                    .is_superset(&b.iter().cloned().collect::<HashSet<Lit>>()),
-            ))
-        }
-        Expr::Subset(_, a, b) => {
-            let (
-                Lit::AbstractLiteral(AbstractLiteral::Set(a)),
-                Lit::AbstractLiteral(AbstractLiteral::Set(b)),
-            ) = (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?)
-            else {
+            let Lit::AbstractLiteral(right) = eval_constant(b)? else {
                 return None;
             };
-
-            let a_set: HashSet<Lit> = a.iter().cloned().collect();
-            let b_set: HashSet<Lit> = b.iter().cloned().collect();
-
-            if b_set.difference(&a_set).count() > 0 {
-                Some(Lit::Bool(a_set.is_subset(&b_set)))
-            } else {
-                Some(Lit::Bool(false))
-            }
-        }
-        Expr::SubsetEq(_, a, b) => {
-            let (
-                Lit::AbstractLiteral(AbstractLiteral::Set(a)),
-                Lit::AbstractLiteral(AbstractLiteral::Set(b)),
-            ) = (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?)
-            else {
-                return None;
-            };
-
-            Some(Lit::Bool(
-                a.iter()
-                    .cloned()
-                    .collect::<HashSet<Lit>>()
-                    .is_subset(&b.iter().cloned().collect::<HashSet<Lit>>()),
-            ))
-        }
-        Expr::Intersect(_, a, b) => {
-            let (
-                Lit::AbstractLiteral(AbstractLiteral::Set(a)),
-                Lit::AbstractLiteral(AbstractLiteral::Set(b)),
-            ) = (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?)
-            else {
-                return None;
-            };
-
-            let mut res: Vec<Lit> = Vec::new();
-            for lit in a {
-                if b.contains(&lit) && !res.contains(&lit) {
-                    res.push(lit);
+            let union = matches!(expr, Expr::Union(..));
+            let intersect = matches!(expr, Expr::Intersect(..));
+            match (left, right) {
+                (AbstractLiteral::MSet(mut values), AbstractLiteral::MSet(extra)) => {
+                    if union {
+                        values.extend(extra);
+                    } else {
+                        // Consume at most one matching occurrence per element of the left operand.
+                        let mut counts = super::EssenceValueMap::new();
+                        for value in &extra {
+                            let n = counts
+                                .entry(EssenceValue::from(value))
+                                .or_insert(std::cell::Cell::new(0usize));
+                            n.set(n.get() + 1);
+                        }
+                        values.retain(|value| {
+                            let matched = counts.get(&EssenceValue::from(value)).is_some_and(|n| {
+                                let Some(remaining) = n.get().checked_sub(1) else {
+                                    return false;
+                                };
+                                n.set(remaining);
+                                true
+                            });
+                            matched == intersect
+                        });
+                    }
+                    Some(AbstractLiteral::MSet(values).into())
                 }
-            }
-            Some(Lit::AbstractLiteral(AbstractLiteral::Set(res)))
-        }
-        Expr::Difference(_, a, b) => {
-            let (
-                Lit::AbstractLiteral(AbstractLiteral::Set(a)),
-                Lit::AbstractLiteral(AbstractLiteral::Set(b)),
-            ) = (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?)
-            else {
-                return None;
-            };
-
-            let mut res: Vec<Lit> = Vec::new();
-            for lit in a {
-                if !b.contains(&lit) && !res.contains(&lit) {
-                    res.push(lit);
+                (AbstractLiteral::Relation(mut rows), AbstractLiteral::Relation(extra)) => {
+                    if union {
+                        rows.extend(extra);
+                    } else {
+                        rows.retain(|row| {
+                            extra
+                                .iter()
+                                .any(|other| super::literals::literal_slice_cmp(row, other).is_eq())
+                                == intersect
+                        });
+                    }
+                    Some(Lit::from(AbstractLiteral::Relation(rows)).normalise_collection())
                 }
-            }
-            Some(Lit::AbstractLiteral(AbstractLiteral::Set(res)))
-        }
-        Expr::Union(_, a, b) => {
-            let (
-                Lit::AbstractLiteral(AbstractLiteral::Set(a)),
-                Lit::AbstractLiteral(AbstractLiteral::Set(b)),
-            ) = (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?)
-            else {
-                return None;
-            };
-
-            let mut res: Vec<Lit> = Vec::new();
-            for lit in a {
-                res.push(lit);
-            }
-            for lit in b {
-                if !res.contains(&lit) {
-                    res.push(lit);
+                (AbstractLiteral::Set(mut values), AbstractLiteral::Set(extra)) => {
+                    if union {
+                        values.extend(extra);
+                    } else {
+                        let members: EssenceValueSet =
+                            extra.iter().map(EssenceValue::from).collect();
+                        values.retain(|value| {
+                            members.contains(&EssenceValue::from(value)) == intersect
+                        });
+                    }
+                    Some(AbstractLiteral::Set(values).into())
                 }
+                _ => None,
             }
-            Some(Lit::AbstractLiteral(AbstractLiteral::Set(res)))
         }
         Expr::In(_, a, b) => {
             let member = eval_constant(a)?;
             let collection = eval_constant(b)?;
-            let values = generator_values_from_constant_collection(&collection)?;
-            Some(Lit::Bool(values.iter().any(|value| {
-                value.essence_cmp(&member) == CmpOrdering::Equal
-            })))
+            if let Lit::AbstractLiteral(AbstractLiteral::Relation(rows)) = &collection {
+                let Lit::AbstractLiteral(AbstractLiteral::Tuple(items)) = &member else {
+                    return None;
+                };
+                return Some(Lit::Bool(
+                    rows.iter()
+                        .any(|row| super::literals::literal_slice_cmp(row, items).is_eq()),
+                ));
+            }
+            let values = constant_collection_items(collection)?;
+            Some(Lit::Bool(
+                values.iter().any(|value| value.essence_eq(&member)),
+            ))
         }
         Expr::FromSolution(_, _) => None,
         Expr::DominanceRelation(_, _) => None,
@@ -564,13 +924,13 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
 
             domain.contains(lit).ok().map(Into::into)
         }
-        Expr::Atomic(_, Atom::Literal(c)) => Some(normalise_constant_set(c.clone())),
-        Expr::Atomic(_, Atom::Reference(reference)) => {
-            reference.resolve_constant().map(normalise_constant_set)
-        }
-        Expr::AbstractLiteral(_, a) => Some(normalise_constant_set(Lit::AbstractLiteral(
-            a.clone().into_literals()?,
-        ))),
+        Expr::Atomic(_, Atom::Literal(c)) => Some(c.clone()),
+        Expr::Atomic(_, Atom::Reference(reference)) => reference.resolve_constant(),
+        Expr::AbstractLiteral(_, literal) => Some(Lit::AbstractLiteral(
+            literal
+                .clone()
+                .into_literals_with(|expr| eval_constant(&expr))?,
+        )),
         Expr::Comprehension(_, comprehension) => {
             eval_constant_comprehension(comprehension.as_ref())
         }
@@ -598,7 +958,7 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             match subject {
                 Lit::AbstractLiteral(subject @ AbstractLiteral::Matrix(_, _)) => {
                     matrix::flatten_enumerate(subject)
-                        .find(|(i, _)| i == &indices)
+                        .find(|(i, _)| Lit::slice_essence_eq(i, &indices))
                         .map(|(_, x)| x)
                 }
                 Lit::AbstractLiteral(subject @ AbstractLiteral::Tuple(_)) => {
@@ -643,54 +1003,37 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
                 _ => None,
             }
         }
-        Expr::UnsafeSlice(_, subject, indices) | Expr::SafeSlice(_, subject, indices) => {
-            let subject: Lit = eval_constant(subject.as_ref())?;
-            let Lit::AbstractLiteral(subject @ AbstractLiteral::Matrix(_, _)) = subject else {
-                return None;
-            };
-
-            let hole_dim = indices
-                .iter()
-                .cloned()
-                .position(|x| x.is_none())
-                .expect("slice expression should have a hole dimension");
-
-            let missing_domain = matrix::index_domains(&subject)[hole_dim].clone();
-
-            let indices: Vec<Option<Lit>> = indices
-                .iter()
-                .cloned()
-                .map(|x| {
-                    // the outer option represents success of this iterator, the inner the index
-                    // slice.
-                    match x {
-                        Some(x) => eval_constant(&x).map(Some),
-                        None => Some(None),
+        Expr::UnsafeSlice(_, subject, indices) => {
+            let source = eval_constant(subject)?;
+            // No row visits the fixed column in [][..,j]. Check the
+            // labels in the original domain before folding the empty slice.
+            if source.has_empty_matrix_axis()
+                && indices.iter().any(|selector| selector.index().is_some())
+            {
+                let axes = matrix::bound_index_domains_of_expr(subject)?;
+                for (i, selector) in indices.iter().enumerate() {
+                    if let Some(index) = selector.index()
+                        && !axes.get(i)?.contains(&eval_constant(index)?).ok()?
+                    {
+                        return None;
                     }
-                })
-                .collect::<Option<Vec<Option<Lit>>>>()?;
-
-            let indices_in_slice: Vec<Vec<Lit>> = missing_domain
-                .values()
-                .ok()?
-                .map(|i| {
-                    let mut indices = indices.clone();
-                    indices[hole_dim] = Some(i);
-                    // These unwraps will only fail if we have multiple holes.
-                    // As this is invalid, panicking is fine.
-                    indices.into_iter().map(|x| x.unwrap()).collect_vec()
-                })
+                }
+            }
+            let selectors = indices.iter().map(|idx| idx.index().cloned()).collect_vec();
+            let selected = matrix::slice_literal(&source, &selectors)?;
+            if !indices.iter().any(super::SliceIndex::is_limited) {
+                return Some(selected);
+            }
+            let retained = indices
+                .iter()
+                .filter(|idx| idx.index().is_none())
                 .collect_vec();
-
-            // Note: indices_in_slice is not necessarily sorted, so this is the best way.
-            let elems = matrix::flatten_enumerate(subject)
-                .filter(|(i, _)| indices_in_slice.contains(i))
-                .map(|(_, elem)| elem)
-                .collect();
-
-            Some(Lit::AbstractLiteral(into_matrix![elems]))
+            matrix::restrict_literal(&selected, &retained)
         }
-        Expr::Abs(_, e) => un_op::<i32, i32>(|a| a.abs(), e).map(Lit::Int),
+        Expr::SafeSlice(_, subject, indices) => {
+            matrix::slice_literal(&eval_constant(subject)?, indices)
+        }
+        Expr::Abs(_, e) => unwrap_expr::<i32>(e)?.checked_abs().map(Lit::Int),
         Expr::Eq(_, a, b) => Some(Lit::Bool(equal_constant_literals(
             &eval_constant(a)?,
             &eval_constant(b)?,
@@ -699,19 +1042,30 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             &eval_constant(a)?,
             &eval_constant(b)?,
         )?)),
-        Expr::Lt(_, a, b) => bin_op::<i32, bool>(|a, b| a < b, a, b).map(Lit::Bool),
-        Expr::Gt(_, a, b) => bin_op::<i32, bool>(|a, b| a > b, a, b).map(Lit::Bool),
-        Expr::Leq(_, a, b) => bin_op::<i32, bool>(|a, b| a <= b, a, b).map(Lit::Bool),
-        Expr::Geq(_, a, b) => bin_op::<i32, bool>(|a, b| a >= b, a, b).map(Lit::Bool),
+        Expr::Lt(_, a, b) | Expr::LexLt(_, a, b) => {
+            Some(Lit::Bool(compare_constants(a, b)?.is_lt()))
+        }
+        Expr::Gt(_, a, b) | Expr::LexGt(_, a, b) => {
+            Some(Lit::Bool(compare_constants(a, b)?.is_gt()))
+        }
+        Expr::Leq(_, a, b) | Expr::LexLeq(_, a, b) => {
+            Some(Lit::Bool(compare_constants(a, b)?.is_le()))
+        }
+        Expr::Geq(_, a, b) | Expr::LexGeq(_, a, b) => {
+            Some(Lit::Bool(compare_constants(a, b)?.is_ge()))
+        }
         Expr::Not(_, expr) => un_op::<bool, bool>(|e| !e, expr).map(Lit::Bool),
         Expr::And(_, e) => {
             vec_lit_op::<bool, bool>(|e| e.iter().all(|&e| e), e.as_ref()).map(Lit::Bool)
         }
         Expr::Table(_, _, _) | Expr::FlatTable(..) | Expr::FlatShortTable(..) => None,
         Expr::NegativeTable(_, _, _) | Expr::ShortTable(_, _, _) => None,
-        Expr::AtLeast(_, _, _, _) => None,
-        Expr::AtMost(_, _, _, _) => None,
-        Expr::Gcc(_, _, _, _) | Expr::GccWeak(_, _, _, _) => None,
+        Expr::AtLeast(_, xs, function) => compare_occurrences(xs, function, |a, b| a >= b),
+        Expr::AtMost(_, xs, function) => compare_occurrences(xs, function, |a, b| a <= b),
+        Expr::GlobalCardinality(_, xs, function) => {
+            compare_occurrences(xs, function, |a, b| a == b)
+        }
+        Expr::MinionGcc(..) | Expr::MinionGccWeak(..) => None,
         Expr::Root(_, _) => None,
         Expr::Or(_, es) => {
             // possibly cheating; definitely should be in partial eval instead
@@ -723,39 +1077,45 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
 
             vec_lit_op::<bool, bool>(|e| e.iter().any(|&e| e), es.as_ref()).map(Lit::Bool)
         }
-        // A `catchUndef` still standing at constant-folding time has no bubble to consult, so the
-        // inner expression is total here and the default is unreachable.
-        Expr::CatchUndef(_, a, _) => eval_constant(a),
+        Expr::CatchUndefined(_, value, default) => {
+            if constant_undefined(value) {
+                eval_constant(default)
+            } else {
+                eval_constant(value)
+            }
+        }
         Expr::Imply(_, a, b) => bin_op::<bool, bool>(|a, b| !a || b, a, b).map(Lit::Bool),
         Expr::Iff(_, a, b) => bin_op::<bool, bool>(|a, b| a == b, a, b).map(Lit::Bool),
-        Expr::Sum(_, exprs) => vec_lit_op::<i32, i32>(|e| e.iter().sum(), exprs).map(Lit::Int),
+        Expr::Sum(_, exprs) => opt_vec_lit_op::<i32, i32>(
+            |values| i32::try_from(values.into_iter().map(i128::from).sum::<i128>()).ok(),
+            exprs,
+        )
+        .map(Lit::Int),
         Expr::Product(_, exprs) => {
-            vec_lit_op::<i32, i32>(|e| e.iter().product(), exprs).map(Lit::Int)
+            opt_vec_lit_op::<i32, i32>(checked_integer_product, exprs).map(Lit::Int)
         }
         Expr::FlatIneq(_, a, b, c) => {
             let a: i32 = a.try_into().ok()?;
             let b: i32 = b.try_into().ok()?;
             let c: i32 = c.try_into().ok()?;
 
-            Some(Lit::Bool(a <= b + c))
+            Some(Lit::Bool(i64::from(a) <= i64::from(b) + i64::from(c)))
         }
         Expr::FlatSumGeq(_, exprs, a) => {
-            let sum = exprs.iter().try_fold(0, |acc, atom: &Atom| {
-                let n: i32 = atom.try_into().ok()?;
-                let acc = acc + n;
-                Some(acc)
+            let sum = exprs.iter().try_fold(0_i128, |acc, atom: &Atom| {
+                let n = i32::try_from(atom).ok()?;
+                Some(acc + i128::from(n))
             })?;
 
-            Some(Lit::Bool(sum >= a.try_into().ok()?))
+            Some(Lit::Bool(sum >= i128::from(i32::try_from(a).ok()?)))
         }
         Expr::FlatSumLeq(_, exprs, a) => {
-            let sum = exprs.iter().try_fold(0, |acc, atom: &Atom| {
-                let n: i32 = atom.try_into().ok()?;
-                let acc = acc + n;
-                Some(acc)
+            let sum = exprs.iter().try_fold(0_i128, |acc, atom: &Atom| {
+                let n = i32::try_from(atom).ok()?;
+                Some(acc + i128::from(n))
             })?;
 
-            Some(Lit::Bool(sum >= a.try_into().ok()?))
+            Some(Lit::Bool(sum <= i128::from(i32::try_from(a).ok()?)))
         }
         Expr::FlatMinEq(_, vars, result) => {
             let min = vars
@@ -784,11 +1144,16 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
                 Expr::Atomic(_, Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Sequence(s)))),
                 Expr::Atomic(_, Atom::Literal(Lit::AbstractLiteral(AbstractLiteral::Sequence(t)))),
             ) => {
+                if s.is_empty() {
+                    return Some(Lit::Bool(true));
+                }
                 if s.len() > t.len() {
                     return Some(Lit::Bool(false));
                 }
 
-                let found = t.windows(s.len()).any(|window| window == s.as_slice());
+                let found = t
+                    .windows(s.len())
+                    .any(|window| super::literals::literal_slice_cmp(window, s).is_eq());
                 Some(Lit::Bool(found))
             }
             _ => None,
@@ -802,7 +1167,7 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
                 let mut j = 0;
 
                 while i < s.len() && j < t.len() {
-                    if s[i] == t[j] {
+                    if s[i].essence_eq(&t[j]) {
                         i += 1;
                     }
                     j += 1;
@@ -818,13 +1183,7 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             let b: i32 = b.try_into().ok()?;
             let c: i32 = c.try_into().ok()?;
 
-            if b == 0 {
-                return None;
-            }
-
-            let a = a as f32;
-            let b = b as f32;
-            let div: i32 = (a / b).floor() as i32;
+            let div = super::floor_div(a, b)?;
             Some(Lit::Bool(div == c))
         }
         Expr::Bubble(_, a, b) => bin_op::<bool, bool>(|a, b| a && b, a, b).map(Lit::Bool),
@@ -886,7 +1245,7 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
                 return None;
             }
 
-            Some(Lit::Bool(a ^ b == c))
+            a.checked_pow(b as u32).map(|power| Lit::Bool(power == c))
         }
         Expr::MinionWInSet(_, _, _) => None,
         Expr::MinionWInIntervalSet(_, x, intervals) => {
@@ -911,118 +1270,83 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
 
             Some(Lit::Bool(false))
         }
-        Expr::Flatten(_, _, _) => {
-            // TODO
-            None
+        Expr::Flatten(_, depth, source) => {
+            let Lit::AbstractLiteral(matrix @ AbstractLiteral::Matrix(..)) = eval_constant(source)?
+            else {
+                return None;
+            };
+            let result = if let Some(depth) = depth {
+                let Lit::Int(n) = eval_constant(depth)? else {
+                    return None;
+                };
+                matrix::try_partial_flatten(usize::try_from(n).ok()?, matrix)?
+            } else {
+                AbstractLiteral::matrix_implied_indices(matrix::flatten_owned(matrix).collect())
+            };
+            Some(Lit::AbstractLiteral(result))
         }
         // Constant folding treats the SMT-native form exactly like the one it came from.
-        Expr::AllDiff(_, e) | Expr::SmtDistinct(_, e) => {
-            let es = e.unwrap_list_cow()?;
-            let mut lits: HashSet<Lit> = HashSet::new();
-            for expr in es.iter() {
-                let Expr::Atomic(_, Atom::Literal(x)) = expr else {
-                    return None;
-                };
-                match x {
-                    Lit::Int(_) | Lit::Bool(_) | Lit::EnumVariant(_) | Lit::Unnamed(_) => {
-                        if lits.contains(x) {
-                            return Some(Lit::Bool(false));
-                        } else {
-                            lits.insert(x.clone());
-                        }
-                    }
-                    Lit::AbstractLiteral(_) => return None, // Reject AbstractLiteral cases
-                }
-            }
-            Some(Lit::Bool(true))
+        Expr::AllDifferent(_, e) | Expr::SmtDistinct(_, e) => {
+            let values = eval_list_items::<Lit>(e)?;
+            all_different(values.iter().map(Some)).map(Lit::Bool)
         }
-        Expr::FlatAllDiff(_, es) => {
-            let mut lits: HashSet<Lit> = HashSet::new();
-            for atom in es {
-                let Atom::Literal(x) = atom else {
-                    return None;
-                };
-
-                match x {
-                    Lit::Int(_) | Lit::Bool(_) | Lit::EnumVariant(_) | Lit::Unnamed(_) => {
-                        if lits.contains(x) {
-                            return Some(Lit::Bool(false));
-                        } else {
-                            lits.insert(x.clone());
-                        }
-                    }
-                    Lit::AbstractLiteral(_) => return None, // Reject AbstractLiteral cases
-                }
-            }
-            Some(Lit::Bool(true))
+        Expr::AllDifferentExcept(_, entries, except) => {
+            let values = eval_list_items::<Lit>(entries)?;
+            let except = eval_constant(except)?;
+            all_different(values.iter().filter(|v| !v.essence_eq(&except)).map(Some)).map(Lit::Bool)
         }
+        Expr::FlatAllDifferent(_, es) => all_different(es.iter().map(|atom| match atom {
+            Atom::Literal(value) => Some(value),
+            _ => None,
+        }))
+        .map(Lit::Bool),
         Expr::FlatWatchedLiteral(_, _, _) => None,
         Expr::AuxDeclaration(_, _, _) => None,
         Expr::Neg(_, a) => match eval_constant(a.as_ref())? {
-            Lit::Int(a) => Some(Lit::Int(-a)),
+            Lit::Int(a) => a.checked_neg().map(Lit::Int),
             _ => None,
         },
         Expr::Factorial(_, a) => match eval_constant(a.as_ref())? {
             Lit::Int(a) => factorial_i32(a).map(Lit::Int),
             _ => None,
         },
-        Expr::Minus(_, a, b) => bin_op::<i32, i32>(|a, b| a - b, a, b).map(Lit::Int),
+        Expr::Minus(_, a, b) => unwrap_expr::<i32>(a)?
+            .checked_sub(unwrap_expr::<i32>(b)?)
+            .map(Lit::Int),
         Expr::FlatMinusEq(_, a, b) => {
             let a: i32 = a.try_into().ok()?;
             let b: i32 = b.try_into().ok()?;
-            Some(Lit::Bool(a == -b))
+            Some(Lit::Bool(i64::from(a) == -i64::from(b)))
         }
         Expr::FlatProductEq(_, a, b, c) => {
             let a: i32 = a.try_into().ok()?;
             let b: i32 = b.try_into().ok()?;
             let c: i32 = c.try_into().ok()?;
-            Some(Lit::Bool(a * b == c))
+            Some(Lit::Bool(i64::from(a) * i64::from(b) == i64::from(c)))
         }
-        Expr::FlatWeightedSumLeq(_, cs, vs, total) => {
-            let cs: Vec<i32> = cs
-                .iter()
-                .map(|x| TryInto::<i32>::try_into(x).ok())
-                .collect::<Option<Vec<i32>>>()?;
-            let vs: Vec<i32> = vs
-                .iter()
-                .map(|x| TryInto::<i32>::try_into(x).ok())
-                .collect::<Option<Vec<i32>>>()?;
+        Expr::FlatWeightedSumLeq(_, terms, total) | Expr::FlatWeightedSumGeq(_, terms, total) => {
             let total: i32 = total.try_into().ok()?;
-
-            let sum: i32 = izip!(cs, vs).fold(0, |acc, (c, v)| acc + (c * v));
-
-            Some(Lit::Bool(sum <= total))
-        }
-        Expr::FlatWeightedSumGeq(_, cs, vs, total) => {
-            let cs: Vec<i32> = cs
-                .iter()
-                .map(|x| TryInto::<i32>::try_into(x).ok())
-                .collect::<Option<Vec<i32>>>()?;
-            let vs: Vec<i32> = vs
-                .iter()
-                .map(|x| TryInto::<i32>::try_into(x).ok())
-                .collect::<Option<Vec<i32>>>()?;
-            let total: i32 = total.try_into().ok()?;
-
-            let sum: i32 = izip!(cs, vs).fold(0, |acc, (c, v)| acc + (c * v));
-
-            Some(Lit::Bool(sum >= total))
+            let sum = terms.iter().try_fold(0_i128, |sum, term| {
+                let value = i32::try_from(&term.atom).ok()?;
+                Some(sum + i128::from(term.coefficient) * i128::from(value))
+            })?;
+            Some(Lit::Bool(if matches!(expr, Expr::FlatWeightedSumLeq(..)) {
+                sum <= i128::from(total)
+            } else {
+                sum >= i128::from(total)
+            }))
         }
         Expr::FlatAbsEq(_, x, y) => {
             let x: i32 = x.try_into().ok()?;
             let y: i32 = y.try_into().ok()?;
 
-            Some(Lit::Bool(x == y.abs()))
+            Some(Lit::Bool(i64::from(x) == i64::from(y).abs()))
         }
         Expr::UnsafePow(_, a, b) | Expr::SafePow(_, a, b) => {
-            let a: &Atom = a.try_into().ok()?;
-            let a: i32 = a.try_into().ok()?;
-
-            let b: &Atom = b.try_into().ok()?;
-            let b: i32 = b.try_into().ok()?;
-
+            let a = unwrap_expr::<i32>(a)?;
+            let b = unwrap_expr::<i32>(b)?;
             if (a != 0 || b != 0) && b >= 0 {
-                Some(Lit::Int(a.pow(b as u32)))
+                a.checked_pow(b as u32).map(Lit::Int)
             } else {
                 None
             }
@@ -1051,42 +1375,32 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
         }
         Expr::PairwiseSum(_, a, b) => {
             match (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?) {
-                (Lit::Int(a_int), Lit::Int(b_int)) => Some(Lit::Int(a_int + b_int)),
+                (Lit::Int(a_int), Lit::Int(b_int)) => a_int.checked_add(b_int).map(Lit::Int),
                 _ => None,
             }
         }
         Expr::PairwiseProduct(_, a, b) => {
             match (eval_constant(a.as_ref())?, eval_constant(b.as_ref())?) {
-                (Lit::Int(a_int), Lit::Int(b_int)) => Some(Lit::Int(a_int * b_int)),
+                (Lit::Int(a_int), Lit::Int(b_int)) => a_int.checked_mul(b_int).map(Lit::Int),
                 _ => None,
             }
         }
         Expr::Defined(_, f) => {
-            let Lit::AbstractLiteral(AbstractLiteral::Function(pairs)) = eval_constant(f)? else {
-                return None;
-            };
+            let pairs = constant_graph(f)?;
             Some(Lit::AbstractLiteral(AbstractLiteral::Set(
                 pairs.into_iter().map(|(key, _)| key).collect(),
             )))
         }
         Expr::Range(_, f) => {
-            let Lit::AbstractLiteral(AbstractLiteral::Function(pairs)) = eval_constant(f)? else {
-                return None;
-            };
-            let mut values = Vec::new();
-            for (_, value) in pairs {
-                if !values.contains(&value) {
-                    values.push(value);
-                }
-            }
-            Some(Lit::AbstractLiteral(AbstractLiteral::Set(values)))
+            let pairs = constant_graph(f)?;
+            Some(AbstractLiteral::Set(pairs.into_iter().map(|(_, image)| image).collect()).into())
         }
         Expr::Image(_, f, arg) => {
             let arg = eval_constant(arg)?;
             match eval_constant(f)? {
                 Lit::AbstractLiteral(AbstractLiteral::Function(pairs)) => pairs
                     .into_iter()
-                    .find(|(key, _)| *key == arg)
+                    .find(|(key, _)| key.essence_eq(&arg))
                     .map(|(_, value)| value),
                 // A sequence is a function from int(1..n), so applying it reads the entry at
                 // that one-based position. Out of range is undefined, so unevaluable.
@@ -1104,7 +1418,7 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
                 // implicit fixed point, mapping to itself.
                 Lit::AbstractLiteral(AbstractLiteral::Permutation(cycles)) => {
                     for cycle in &cycles {
-                        if let Some(pos) = cycle.iter().position(|x| *x == arg) {
+                        if let Some(pos) = cycle.iter().position(|x| x.essence_eq(&arg)) {
                             return Some(cycle[(pos + 1) % cycle.len()].clone());
                         }
                     }
@@ -1114,28 +1428,81 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             }
         }
         Expr::PreImage(_, f, img) => {
-            let Lit::AbstractLiteral(AbstractLiteral::Function(pairs)) = eval_constant(f)? else {
+            let pairs = constant_graph(f)?;
+            let img = eval_constant(img)?;
+            let keys = pairs
+                .into_iter()
+                .filter_map(|(key, value)| value.essence_eq(&img).then_some(key))
+                .collect();
+            Some(AbstractLiteral::Set(keys).into())
+        }
+        Expr::ImageSet(_, f, argument) => {
+            let pairs = constant_graph(f)?;
+            let argument = eval_constant(argument)?;
+            let image = pairs.into_iter().find(|(key, _)| key.essence_eq(&argument));
+            Some(AbstractLiteral::Set(image.into_iter().map(|(_, value)| value).collect()).into())
+        }
+        Expr::Inverse(_, _, _) => None,
+        Expr::PermInverse(_, operand) => {
+            let Lit::AbstractLiteral(AbstractLiteral::Permutation(mut cycles)) =
+                eval_constant(operand)?
+            else {
                 return None;
             };
-            let img = eval_constant(img)?;
-            let mut keys = Vec::new();
-            for (key, value) in pairs {
-                if value == img && !keys.contains(&key) {
-                    keys.push(key);
-                }
+            for cycle in &mut cycles {
+                cycle.reverse();
             }
-            Some(Lit::AbstractLiteral(AbstractLiteral::Set(keys)))
+            Some(Lit::AbstractLiteral(AbstractLiteral::Permutation(cycles)))
         }
-        // Not yet needed by any in-scope function case; the partial evaluator already refuses
-        // these gracefully (Err(RuleNotApplicable)) rather than panicking.
-        Expr::ImageSet(_, _, _) => None,
-        Expr::Inverse(_, _, _) => None,
-        Expr::PermInverse(_, _) => None,
         Expr::Compose(_, _, _) => None,
         Expr::Restrict(_, _, _) => None,
-        Expr::ToSet(_, _) => None,
-        Expr::ToMSet(_, _) => None,
-        Expr::ToRelation(_, _) => None,
+        Expr::ToSet(_, source) => {
+            let literal = eval_constant(source)?;
+            match &literal {
+                Lit::AbstractLiteral(AbstractLiteral::Matrix(items, _))
+                    if items.iter().any(|item| {
+                        matches!(item, Lit::AbstractLiteral(AbstractLiteral::Matrix(..)))
+                    }) =>
+                {
+                    return None;
+                }
+                Lit::AbstractLiteral(
+                    AbstractLiteral::Matrix(..)
+                    | AbstractLiteral::MSet(_)
+                    | AbstractLiteral::Relation(_)
+                    | AbstractLiteral::Function(_),
+                ) => {}
+                _ => return None,
+            }
+            let values = generator_values_from_literal(literal)?;
+            Some(AbstractLiteral::Set(values).into())
+        }
+        Expr::ToMSet(_, source) => {
+            let literal = eval_constant(source)?;
+            if !matches!(
+                literal,
+                Lit::AbstractLiteral(
+                    AbstractLiteral::Set(_)
+                        | AbstractLiteral::Function(_)
+                        | AbstractLiteral::Relation(_)
+                )
+            ) {
+                return None;
+            }
+            Some(AbstractLiteral::MSet(generator_values_from_literal(literal)?).into())
+        }
+        Expr::ToRelation(_, source) => {
+            let Lit::AbstractLiteral(AbstractLiteral::Function(entries)) = eval_constant(source)?
+            else {
+                return None;
+            };
+            let rows = super::distinct_mappings(entries)
+                .ok()?
+                .into_iter()
+                .map(|(key, image)| vec![key, image])
+                .collect();
+            Some(AbstractLiteral::Relation(rows).into())
+        }
         Expr::Active(_, variant, alternative) => {
             let Lit::AbstractLiteral(AbstractLiteral::Variant(field)) =
                 eval_constant(variant.as_ref())?
@@ -1144,7 +1511,40 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             };
             Some(Lit::Bool(field.name == *alternative))
         }
-        Expr::RelationProj(_, _, _) => todo!(),
+        Expr::RelationProj(_, relation, projections) => {
+            let Lit::AbstractLiteral(AbstractLiteral::Relation(rows)) = eval_constant(relation)?
+            else {
+                return None;
+            };
+            let pattern = projections
+                .iter()
+                .map(|arg| match arg {
+                    Some(arg) => Some(Some(eval_constant(arg)?)),
+                    None => Some(None),
+                })
+                .collect::<Option<Vec<_>>>()?;
+            if rows.iter().any(|row| row.len() != pattern.len()) {
+                return None;
+            }
+            let mut matching = rows.into_iter().filter(|row| {
+                row.iter()
+                    .zip(&pattern)
+                    .all(|(field, arg)| arg.as_ref().is_none_or(|value| field.essence_eq(value)))
+            });
+            if pattern.iter().all(Option::is_some) {
+                return Some(Lit::Bool(matching.next().is_some()));
+            }
+            let mut projected: Vec<Vec<Lit>> = matching
+                .map(|row| {
+                    row.into_iter()
+                        .zip(&pattern)
+                        .filter_map(|(field, arg)| arg.is_none().then_some(field))
+                        .collect()
+                })
+                .collect();
+            super::literals::canonical_rows(&mut projected);
+            Some(AbstractLiteral::Relation(projected).into())
+        }
         // Not yet needed by any in-scope partition case; the partial evaluator already refuses
         // these gracefully (Err(RuleNotApplicable)) rather than panicking. Constant partition
         // literal equality/membership already works via the generic Literal equality path above,
@@ -1154,56 +1554,30 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
         Expr::Participants(_, _) => None,
         Expr::Party(_, _, _) => None,
         Expr::Parts(_, _) => None,
+        Expr::Freq(_, multiset, member) => {
+            let Lit::AbstractLiteral(AbstractLiteral::MSet(values)) = eval_constant(multiset)?
+            else {
+                return None;
+            };
+            let member = eval_constant(member)?;
+            let count = values.iter().filter(|v| v.essence_eq(&member)).count();
+            i32::try_from(count).ok().map(Lit::Int)
+        }
         Expr::Card(_, collection) => {
             let Lit::AbstractLiteral(collection) = eval_constant(collection)? else {
                 return None;
             };
             let length = match collection {
-                AbstractLiteral::Set(values) => super::literals::distinct_literal_count(&values),
-                AbstractLiteral::MSet(values)
+                AbstractLiteral::Set(values)
+                | AbstractLiteral::MSet(values)
                 | AbstractLiteral::Sequence(values)
                 | AbstractLiteral::Matrix(values, _) => values.len(),
-                AbstractLiteral::Function(entries) => entries.len(),
-                AbstractLiteral::Relation(entries) => entries.len(),
-                // A permutation's cardinality is its numMoved count -- how many elements are
-                // mentioned in some cycle -- not the number of cycles, matching the same
-                // "unmentioned = fixed point" convention used everywhere else for permutations
-                // (contains()'s size check, PermutationAsFunction's own numMoved structural
-                // constraint).
-                AbstractLiteral::Permutation(cycles) => cycles.iter().flatten().count(),
+                AbstractLiteral::Function(entries) => super::literals::mapping_count(&entries)?,
+                AbstractLiteral::Relation(rows) => super::literals::relation_count(&rows),
+                AbstractLiteral::Permutation(cycles) => super::literals::moved_point_count(&cycles),
                 _ => return None,
             };
             i32::try_from(length).ok().map(Lit::Int)
-        }
-        Expr::LexLt(_, a, b) => {
-            let lt = vec_expr_pairs_op::<i32, _>(a, b, |pairs, (a_len, b_len)| {
-                pairs
-                    .iter()
-                    .find_map(|(a, b)| match a.cmp(b) {
-                        CmpOrdering::Less => Some(true),     // First difference is <
-                        CmpOrdering::Greater => Some(false), // First difference is >
-                        CmpOrdering::Equal => None,          // No difference
-                    })
-                    .unwrap_or(a_len < b_len) // [1,1] <lex [1,1,x]
-            })?;
-            Some(lt.into())
-        }
-        Expr::LexLeq(_, a, b) => {
-            let lt = vec_expr_pairs_op::<i32, _>(a, b, |pairs, (a_len, b_len)| {
-                pairs
-                    .iter()
-                    .find_map(|(a, b)| match a.cmp(b) {
-                        CmpOrdering::Less => Some(true),
-                        CmpOrdering::Greater => Some(false),
-                        CmpOrdering::Equal => None,
-                    })
-                    .unwrap_or(a_len <= b_len) // [1,1] <=lex [1,1,x]
-            })?;
-            Some(lt.into())
-        }
-        Expr::LexGt(_, a, b) => eval_constant(&Expr::LexLt(Metadata::new(), b.clone(), a.clone())),
-        Expr::LexGeq(_, a, b) => {
-            eval_constant(&Expr::LexLeq(Metadata::new(), b.clone(), a.clone()))
         }
         Expr::FlatLexLt(_, a, b) => {
             let lt = atoms_pairs_op::<i32, _>(a, b, |pairs, (a_len, b_len)| {
@@ -1239,12 +1613,10 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             let ev = unwrap_expr::<EnumVariant>(expr)?;
             ev.succ().map(Lit::EnumVariant)
         }
-        Expr::AllDifferentExcept(_, _, _) | Expr::ElementId(_, _, _) | Expr::IndexOf(_, _, _) => {
-            None
-        }
+        Expr::ElementId(_, _, _) | Expr::IndexOf(_, _, _) => None,
         // Needs the target's domain to expand, which this function has no access to; the
         // fallback rewrite rule (passes::attribute_as_constraint) handles expansion instead.
-        Expr::AttributeAsConstraint(_, _, _, _)
+        Expr::AttributeAsConstraint(..)
         | Expr::SatElement(_, _, _, _)
         | Expr::SatAllDifferentComparisons(_, _) => None,
     }
@@ -1295,23 +1667,21 @@ where
 
 type PairsCallback<T, A> = fn(Vec<(T, T)>, (usize, usize)) -> A;
 
-/// Calls the given function on each consecutive pair of elements in the list expressions.
-/// Also passes the length of the two lists.
-fn vec_expr_pairs_op<T, A>(a: &Expr, b: &Expr, f: PairsCallback<T, A>) -> Option<A>
-where
-    T: TryFrom<Lit>,
-{
-    let a_exprs = a.clone().unwrap_matrix_unchecked()?.0;
-    let b_exprs = b.clone().unwrap_matrix_unchecked()?.0;
-    let lens = (a_exprs.len(), b_exprs.len());
-
-    let lit_pairs = std::iter::zip(a_exprs, b_exprs)
-        .map(|(a, b)| Some((unwrap_expr(&a)?, unwrap_expr(&b)?)))
-        .collect::<Option<Vec<(T, T)>>>()?;
-    Some(f(lit_pairs, lens))
+/// Compare matrix entries in index order, including in `where` clauses evaluated
+/// before the rewriter has introduced the lexicographic comparison operators.
+fn compare_constants(a: &Expr, b: &Expr) -> Option<CmpOrdering> {
+    match (eval_constant(a)?, eval_constant(b)?) {
+        (Lit::Int(a), Lit::Int(b)) => Some(a.cmp(&b)),
+        (Lit::Bool(a), Lit::Bool(b)) => Some(a.cmp(&b)),
+        (
+            Lit::AbstractLiteral(AbstractLiteral::Matrix(a, _)),
+            Lit::AbstractLiteral(AbstractLiteral::Matrix(b, _)),
+        ) => Some(super::literals::matrix_order(&a, &b)),
+        _ => None,
+    }
 }
 
-/// Same as [`vec_expr_pairs_op`], but over slices of atoms.
+/// Apply a comparison to pairs of atoms and the lengths of both lists.
 fn atoms_pairs_op<T, A>(a: &[Atom], b: &[Atom], f: PairsCallback<T, A>) -> Option<A>
 where
     T: TryFrom<Atom>,
@@ -1352,6 +1722,7 @@ pub fn unwrap_expr<T: TryFrom<Lit>>(expr: &Expr) -> Option<T> {
     TryInto::<T>::try_into(c).ok()
 }
 
+/// Evaluate the elements of a constant aggregate operand.
 fn eval_list_items<T>(expr: &Expr) -> Option<Vec<T>>
 where
     T: TryFrom<Lit>,
@@ -1361,31 +1732,63 @@ where
     }
 
     let collection = eval_constant(expr)?;
-    generator_values_from_constant_collection(&collection)?
+    constant_collection_items(collection)?
         .into_iter()
         .map(TryInto::try_into)
         .collect::<Result<Vec<_>, _>>()
         .ok()
 }
 
+/// Collect constant results in the same form as the selected expander.
 fn eval_constant_comprehension(comprehension: &Comprehension) -> Option<Lit> {
-    let mut values = Vec::new();
-    eval_comprehension_qualifiers(comprehension, 0, &mut values)?;
-    Some(Lit::AbstractLiteral(
-        AbstractLiteral::matrix_implied_indices(values),
-    ))
+    checked_comprehension(comprehension).ok().flatten()
 }
 
-fn eval_comprehension_qualifiers(
+/// Check constant mappings, parts and cycles before normalisation can hide a conflict.
+/// A decision-valued result has to wait for rewriting.
+pub(crate) fn checked_comprehension(comprehension: &Comprehension) -> anyhow::Result<Option<Lit>> {
+    let mut values = Vec::new();
+    if visit_comprehension_bindings(comprehension, 0, false, &mut |entry| {
+        values.push(eval_constant(entry)?);
+        Some(())
+    })
+    .is_none()
+    {
+        return Ok(None);
+    }
+    let Some(collection) = comprehension.kind.collect_literals(values) else {
+        return Ok(None);
+    };
+    match &collection {
+        AbstractLiteral::Function(entries) => validate_mappings(entries.clone())?,
+        AbstractLiteral::Partition(parts) => validate_parts(parts.clone())?,
+        AbstractLiteral::Permutation(cycles) => {
+            validate_points(cycles.iter().flatten().cloned().collect())?
+        }
+        _ => {}
+    }
+    Ok(Some(Lit::AbstractLiteral(collection)))
+}
+
+/// Visit qualifiers in order with the current generator values in scope.
+pub(super) fn visit_comprehension_bindings(
     comprehension: &Comprehension,
     qualifier_index: usize,
-    values: &mut Vec<Lit>,
+    include_possible_rows: bool,
+    visit: &mut impl FnMut(&Expr) -> Option<()>,
 ) -> Option<()> {
     if qualifier_index == comprehension.qualifiers.len() {
-        values.push(eval_constant(&comprehension.return_expression)?);
-        return Some(());
+        return visit(&comprehension.return_expression);
     }
 
+    let mut next = || {
+        visit_comprehension_bindings(
+            comprehension,
+            qualifier_index + 1,
+            include_possible_rows,
+            visit,
+        )
+    };
     match &comprehension.qualifiers[qualifier_index] {
         ComprehensionQualifier::Generator { ptr } => {
             let domain = ptr.domain()?;
@@ -1396,9 +1799,7 @@ fn eval_comprehension_qualifiers(
                 .collect_vec();
 
             for value in generator_values {
-                with_temporary_quantified_binding(ptr, &value, || {
-                    eval_comprehension_qualifiers(comprehension, qualifier_index + 1, values)
-                })?;
+                with_temporary_quantified_binding(ptr, &value, &mut next)?;
             }
         }
         ComprehensionQualifier::ExpressionGenerator { ptr } => {
@@ -1407,16 +1808,15 @@ fn eval_comprehension_qualifiers(
             let generator_values = generator_values_from_expr(&expr)?;
 
             for value in generator_values {
-                with_temporary_quantified_binding(ptr, &value, || {
-                    eval_comprehension_qualifiers(comprehension, qualifier_index + 1, values)
-                })?;
+                with_temporary_quantified_binding(ptr, &value, &mut next)?;
             }
         }
-        ComprehensionQualifier::Condition(condition) => match eval_constant(condition)? {
-            Lit::Bool(true) => {
-                eval_comprehension_qualifiers(comprehension, qualifier_index + 1, values)?
-            }
-            Lit::Bool(false) => {}
+        // References evaluate the local declaration lazily under the current bindings.
+        ComprehensionQualifier::Letting { .. } => next()?,
+        ComprehensionQualifier::Condition(condition) => match eval_constant(condition) {
+            Some(Lit::Bool(false)) => {}
+            None if !include_possible_rows => return None,
+            Some(Lit::Bool(true)) | None => next()?,
             _ => return None,
         },
     }
@@ -1429,16 +1829,51 @@ fn eval_comprehension_qualifiers(
 /// This does not enumerate decision-variable domains; quantification over decisions is not
 /// unrolled here.
 pub fn generator_values_from_expr(expr: &Expr) -> Option<Vec<Lit>> {
-    generator_values_from_constant_collection(&eval_constant(expr)?)
+    generator_values_from_literal(eval_constant(expr)?)
 }
 
-pub(crate) fn generator_values_from_constant_collection(lit: &Lit) -> Option<Vec<Lit>> {
+/// Use the same elements for constant generators and collection conversions.
+fn generator_values_from_literal(literal: Lit) -> Option<Vec<Lit>> {
+    match literal {
+        Lit::AbstractLiteral(AbstractLiteral::Sequence(values)) => values
+            .into_iter()
+            .enumerate()
+            .map(|(index, value)| {
+                let position = i32::try_from(index.checked_add(1)?).ok()?;
+                Some(Lit::AbstractLiteral(AbstractLiteral::Tuple(vec![
+                    position.into(),
+                    value,
+                ])))
+            })
+            .collect(),
+        Lit::AbstractLiteral(AbstractLiteral::Function(entries)) => Some(
+            super::distinct_mappings(entries)
+                .ok()?
+                .into_iter()
+                .map(|(key, value)| Lit::AbstractLiteral(AbstractLiteral::Tuple(vec![key, value])))
+                .collect(),
+        ),
+        Lit::AbstractLiteral(AbstractLiteral::Relation(rows)) => {
+            let mut values: Vec<_> = rows
+                .into_iter()
+                .map(|row| Lit::AbstractLiteral(AbstractLiteral::Tuple(row)))
+                .collect();
+            values.sort_by(Lit::essence_cmp);
+            Some(values)
+        }
+        other => constant_collection_items(other),
+    }
+}
+
+/// Take the elements of a set, multiset, tuple or matrix literal.
+fn constant_collection_items(lit: Lit) -> Option<Vec<Lit>> {
     match lit {
-        Lit::AbstractLiteral(AbstractLiteral::Set(values))
-        | Lit::AbstractLiteral(AbstractLiteral::MSet(values))
-        | Lit::AbstractLiteral(AbstractLiteral::Tuple(values)) => Some(values.clone()),
-        Lit::AbstractLiteral(AbstractLiteral::Matrix(values, _)) => Some(values.clone()),
-        Lit::AbstractLiteral(list) => list.unwrap_list().cloned(),
+        Lit::AbstractLiteral(
+            AbstractLiteral::Set(values)
+            | AbstractLiteral::MSet(values)
+            | AbstractLiteral::Tuple(values)
+            | AbstractLiteral::Matrix(values, _),
+        ) => Some(values),
         _ => None,
     }
 }
@@ -1498,6 +1933,74 @@ mod tests {
 
     fn root(exprs: Vec<Expr>) -> Expr {
         Expr::Root(Metadata::new(), exprs)
+    }
+
+    #[test]
+    fn integer_aggregates_fold_only_representable_results() {
+        let sum = |values| Expr::Sum(Metadata::new(), Moo::new(values));
+        assert_eq!(
+            eval_constant(&sum(matrix_expr![int_lit(i32::MAX), int_lit(1)])),
+            None
+        );
+        assert_eq!(
+            eval_constant(&sum(matrix_expr![
+                int_lit(i32::MAX),
+                int_lit(1),
+                int_lit(-1)
+            ])),
+            Some(Lit::Int(i32::MAX))
+        );
+        assert_eq!(checked_integer_product([65536, 65536]), None);
+        assert_eq!(
+            checked_integer_product([i32::MAX; 6].into_iter().chain([0])),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn flattened_integer_constraints_use_mathematical_arithmetic() {
+        let atom = |value| Atom::Literal(Lit::Int(value));
+        let leq = Expr::FlatSumLeq(
+            Metadata::new(),
+            vec![atom(i32::MAX), atom(1)],
+            atom(i32::MAX),
+        );
+        assert_eq!(eval_constant(&leq), Some(Lit::Bool(false)));
+        let pow = Expr::MinionPow(
+            Metadata::new(),
+            atom(2).into(),
+            atom(3).into(),
+            atom(8).into(),
+        );
+        assert_eq!(eval_constant(&pow), Some(Lit::Bool(true)));
+    }
+
+    /// Traversal must see the atoms in order and evaluation must keep their weights.
+    #[test]
+    fn weighted_sums_keep_coefficients_with_their_atoms() {
+        use crate::ast::WeightedTerm;
+        use uniplate::Biplate;
+
+        let atom = |value| Atom::Literal(Lit::Int(value));
+        let terms = vec![
+            WeightedTerm {
+                coefficient: i32::MAX,
+                atom: atom(3),
+            },
+            WeightedTerm {
+                coefficient: -2,
+                atom: atom(-5),
+            },
+        ];
+        let total = Moo::new(atom(0));
+        let leq = Expr::FlatWeightedSumLeq(Metadata::new(), terms.clone(), total.clone());
+        let geq = Expr::FlatWeightedSumGeq(Metadata::new(), terms, total);
+        assert_eq!(
+            Biplate::<Atom>::children_bi(&leq),
+            [atom(3), atom(-5), atom(0)]
+        );
+        assert_eq!(eval_constant(&leq), Some(Lit::Bool(false)));
+        assert_eq!(eval_constant(&geq), Some(Lit::Bool(true)));
     }
 
     #[test]
@@ -1658,6 +2161,47 @@ mod tests {
         );
 
         assert_eq!(eval_constant(&membership), Some(Lit::Bool(true)));
+    }
+
+    /// A key with two different images has no constant function to iterate over.
+    #[test]
+    fn conflicting_function_generator_entries() {
+        let function = Lit::AbstractLiteral(AbstractLiteral::Function(vec![
+            (1.into(), 2.into()),
+            (1.into(), 3.into()),
+        ]));
+        assert_eq!(generator_values_from_expr(&Expr::from(function)), None);
+    }
+
+    #[test]
+    fn function_equality_and_relation_membership_ignore_mapping_order() {
+        let function = |pairs: &[(i32, i32)]| {
+            Lit::AbstractLiteral(AbstractLiteral::Function(
+                pairs.iter().map(|&(k, v)| (k.into(), v.into())).collect(),
+            ))
+        };
+        let original = function(&[(1, 2), (3, 4)]);
+        let relation =
+            Lit::AbstractLiteral(AbstractLiteral::Relation(vec![vec![original.clone()]]));
+        for (candidate, expected) in [
+            (function(&[(3, 4), (1, 2)]), true),
+            (function(&[(3, 2), (1, 4)]), false),
+            (function(&[(1, 2)]), false),
+        ] {
+            let eq = Expr::Eq(
+                Metadata::new(),
+                Moo::new(original.clone().into()),
+                Moo::new(candidate.clone().into()),
+            );
+            let tuple = Lit::AbstractLiteral(AbstractLiteral::Tuple(vec![candidate]));
+            let membership = Expr::In(
+                Metadata::new(),
+                Moo::new(tuple.into()),
+                Moo::new(relation.clone().into()),
+            );
+            assert_eq!(eval_constant(&eq), Some(Lit::Bool(expected)));
+            assert_eq!(eval_constant(&membership), Some(Lit::Bool(expected)));
+        }
     }
 
     #[test]

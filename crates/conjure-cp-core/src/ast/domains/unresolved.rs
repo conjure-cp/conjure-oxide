@@ -1,8 +1,7 @@
+use crate::ast::Literal;
 use crate::ast::enumerated::{EnumVariant, EnumeratedType};
-use crate::ast::{DeclarationKind, Literal, eval_constant};
 use std::fmt::{Display, Formatter};
 use std::iter::zip;
-use std::ops::Deref;
 
 use crate::ast::domains::attrs::MSetAttr;
 use crate::ast::domains::attrs::PartitionAttr;
@@ -26,49 +25,19 @@ use polyquine::Quine;
 use serde::{Deserialize, Serialize};
 use uniplate::Uniplate;
 
-fn eval_expr_to_enum_variant(expr: &Expression, expected: &Moo<EnumeratedType>) -> Option<u32> {
-    let Literal::EnumVariant(EnumVariant { ty, variant }) = eval_constant(expr)? else {
-        bug!("Expected enum variant expression, got: {expr}");
-    };
-
-    if ty != *expected {
-        bug!("Expected variant of enum {expected}, got {ty}:");
-    }
-
-    Some(variant)
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Uniplate)]
 #[biplate(to=Expression)]
 #[biplate(to=Reference)]
 pub struct EnumVariantVal(pub Reference);
 
 impl EnumVariantVal {
+    /// Read the current value of an enum bound. A generator source is a
+    /// collection, so wait for its element to be bound before evaluating it.
     fn resolve(&self, expected: &Moo<EnumeratedType>) -> Option<u32> {
-        let re = &self.0;
-        match re.ptr.kind().deref() {
-            DeclarationKind::ValueLetting(expr, _)
-            | DeclarationKind::TemporaryValueLetting(expr)
-            | DeclarationKind::QuantifiedExpr(expr) => eval_expr_to_enum_variant(expr, expected),
-            // If this is an int given we will be able to resolve it eventually, but not yet
-            DeclarationKind::Given(_) => None,
-            DeclarationKind::Quantified(inner) => {
-                if let Some(generator) = inner.generator()
-                    && let Some(expr) = generator.as_value_letting()
-                {
-                    eval_expr_to_enum_variant(&expr, expected)
-                } else {
-                    None
-                }
-            }
-            // Decision variables inside domains are unresolved until solving.
-            DeclarationKind::Find(_) | DeclarationKind::FindAuxiliary(_) => None,
-            DeclarationKind::DomainLetting(_)
-            | DeclarationKind::EnumeratedType(_)
-            | DeclarationKind::UnnamedType(_) => {
-                bug!("Expected integer expression, given, or letting inside enum domain; Got: {re}")
-            }
-        }
+        let Literal::EnumVariant(EnumVariant { ty, variant }) = self.0.resolve_constant()? else {
+            return None;
+        };
+        (ty == *expected).then_some(variant)
     }
 }
 
@@ -243,6 +212,7 @@ impl UnresolvedDomain {
         }
     }
 
+    /// Evaluate symbolic bounds and resolve references to produce a ground domain.
     pub fn resolve(&self) -> Result<GroundDomain, DomainOpError> {
         match self {
             UnresolvedDomain::IntFromValues(expr) => {
@@ -264,9 +234,7 @@ impl UnresolvedDomain {
                 .map(|ranges| {
                     let ranges = ranges
                         .into_iter()
-                        .filter(
-                            |range| !matches!(range, Range::Bounded(lower, upper) if lower > upper),
-                        )
+                        .filter(|range| !range.is_empty())
                         .collect::<Vec<_>>();
                     GroundDomain::Int(Range::squeeze(&ranges), representation.clone())
                 }),
@@ -331,14 +299,19 @@ impl UnresolvedDomain {
             UnresolvedDomain::Permutation(attr, inner) => {
                 Ok(GroundDomain::Permutation(attr.resolve()?, inner.resolve()?))
             }
-            UnresolvedDomain::Reference(re) => re
-                .ptr
-                .as_domain_letting()
-                .unwrap_or_else(|| {
-                    bug!("Reference domain should point to domain letting, but got {re}")
-                })
-                .resolve()
-                .map(Moo::unwrap_or_clone),
+            UnresolvedDomain::Reference(re) => {
+                if re
+                    .ptr()
+                    .as_enumerated_type()
+                    .is_some_and(|ty| ty.is_empty())
+                {
+                    return Err(DomainOpError::NotGround);
+                }
+                re.domain()
+                    .ok_or(DomainOpError::NotGround)?
+                    .resolve()
+                    .map(Moo::unwrap_or_clone)
+            }
             UnresolvedDomain::EnumeratedType(et, ranges) => {
                 let ranges: Vec<_> = ranges
                     .clone()
@@ -349,12 +322,12 @@ impl UnresolvedDomain {
                 Ok(GroundDomain::EnumeratedType(et.clone(), ranges))
             }
             UnresolvedDomain::UnnamedType(decl) => {
-                let ut = *decl
+                let ut = decl
                     .ptr
                     .as_unnamed_type()
                     .unwrap_or_else(|| {
                         bug!("Unnamed type domain should point to an unnamed type declaration, but got {decl}")
-                    });
+                    }).unnamed_size()?;
 
                 Ok(GroundDomain::UnnamedType(Moo::new(
                     crate::ast::unnamed::UnnamedType {
@@ -366,6 +339,7 @@ impl UnresolvedDomain {
         }
     }
 
+    /// Combine compatible domains while preserving symbolic bounds.
     pub(super) fn union_unresolved(
         &self,
         other: &UnresolvedDomain,
@@ -419,7 +393,25 @@ impl UnresolvedDomain {
             (UnresolvedDomain::MSet(_, _), _) | (_, UnresolvedDomain::MSet(_, _)) => {
                 Err(DomainOpError::WrongType)
             }
+            (
+                UnresolvedDomain::Function(_, from1, to1),
+                UnresolvedDomain::Function(_, from2, to2),
+            ) => Ok(UnresolvedDomain::Function(
+                FuncAttr::default(),
+                from1.union(from2)?,
+                to1.union(to2)?,
+            )),
+            (UnresolvedDomain::Function(_, _, _), _) | (_, UnresolvedDomain::Function(_, _, _)) => {
+                Err(DomainOpError::WrongType)
+            }
             (UnresolvedDomain::Relation(_, in1s), UnresolvedDomain::Relation(_, in2s)) => {
+                if in1s.is_empty() || in2s.is_empty() {
+                    let columns = if in1s.is_empty() { in2s } else { in1s };
+                    return Ok(Self::Relation(RelAttr::default(), columns.clone()));
+                }
+                if in1s.len() != in2s.len() {
+                    return Err(DomainOpError::WrongType);
+                }
                 let mut inners = Vec::new();
                 for (in1, in2) in in1s.iter().zip(in2s.iter()) {
                     inners.push(in1.union(in2)?)
@@ -461,9 +453,6 @@ impl UnresolvedDomain {
             (UnresolvedDomain::UnnamedType(_), _) | (_, UnresolvedDomain::UnnamedType(_)) => {
                 Err(DomainOpError::WrongType)
             }
-            (UnresolvedDomain::Function(_, _, _), _) | (_, UnresolvedDomain::Function(_, _, _)) => {
-                Err(DomainOpError::WrongType)
-            }
             #[allow(unreachable_patterns)]
             (UnresolvedDomain::Partition(_, _), _) | (_, UnresolvedDomain::Partition(_, _)) => {
                 Err(DomainOpError::WrongType)
@@ -480,27 +469,37 @@ impl UnresolvedDomain {
         }
     }
 
+    /// Return the domain of a generator element before parameters are resolved.
     pub fn element_domain(&self) -> Option<DomainPtr> {
         match self {
+            UnresolvedDomain::Matrix(inner, indices, _) if indices.len() > 1 => Some(
+                crate::ast::Domain::matrix(inner.clone(), indices[1..].to_vec()),
+            ),
             UnresolvedDomain::Matrix(inner, _, _) => Some(inner.clone()),
+            UnresolvedDomain::Function(_, from, to) => {
+                Some(crate::ast::Domain::tuple(vec![from.clone(), to.clone()]))
+            }
             // A sequence is a function from int(1..|s|), and iterating a function yields its
             // pairs, so iterating a sequence yields (position, value). Mirrors
             // `GroundDomain::element_domain`.
             UnresolvedDomain::Sequence(attr, inner_dom) => {
-                let max = match &attr.size {
-                    Range::Single(max) | Range::UnboundedL(max) | Range::Bounded(_, max) => {
-                        max.clone()
-                    }
-                    Range::UnboundedR(_) | Range::Unbounded => return None,
-                };
-                let positions = Moo::new(crate::ast::Domain::Unresolved(Moo::new(
-                    UnresolvedDomain::Int(vec![Range::Bounded(IntVal::new_const(1), max)], None),
-                )));
-                Some(Moo::new(crate::ast::Domain::Unresolved(Moo::new(
-                    UnresolvedDomain::Tuple(vec![positions, inner_dom.clone()], None),
-                ))))
+                let positions =
+                    crate::ast::Domain::int(vec![attr.position_range(inner_dom.length().ok())]);
+                Some(crate::ast::Domain::tuple(vec![
+                    positions,
+                    inner_dom.clone(),
+                ]))
             }
-            UnresolvedDomain::Set(_, inner_dom) => Some(inner_dom.clone()),
+            UnresolvedDomain::Set(_, inner) | UnresolvedDomain::MSet(_, inner) => {
+                Some(inner.clone())
+            }
+            UnresolvedDomain::Partition(attr, inner) => Some(crate::ast::Domain::set(
+                SetAttr::new(attr.part_len.clone()),
+                inner.clone(),
+            )),
+            UnresolvedDomain::Relation(_, fields) => {
+                Some(crate::ast::Domain::tuple(fields.clone()))
+            }
             _ => None,
         }
     }

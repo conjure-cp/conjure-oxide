@@ -1,0 +1,88 @@
+Model before rewriting:
+
+letting open be [1,2;int(3..)]
+letting bounded be [1,2;int(3..4)]
+letting shifted be [1,2;int(4..5)]
+find differenceEmpty: bool
+find emptyEqual: bool
+find equal: bool
+find gapped: bool
+find key: bool
+find member: bool
+find nested: bool
+find part: bool
+find relationRow: bool
+find shiftedApart: bool
+
+such that
+
+equal = (open = bounded),
+shiftedApart = (open != shifted),
+emptyEqual = ([;int(3..)] = [;int()]),
+gapped = ([5,6,7;int(6.., 2)] = [5,6,7;int(2, 6..7)]),
+nested = ([open;int(2..)] = [bounded;int(2)]),
+member = ({open} subsetEq {bounded}),
+differenceEmpty = (|({open} - {bounded})| = 0),
+key = (function(open --> 1) = function(bounded --> 1)),
+relationRow = (relation((open,1)) = relation((bounded,1))),
+part = (partition({open}, {shifted}) = partition({shifted}, {bounded}))
+
+--
+
+equal,
+shiftedApart,
+emptyEqual,
+gapped,
+nested,
+member,
+differenceEmpty,
+key,
+relationRow,
+part
+   ~~> select_matrix_components ([("ReprMatrixComponents", 8500)])
+equal,
+shiftedApart,
+emptyEqual,
+gapped,
+nested,
+member,
+differenceEmpty,
+key,
+relationRow,
+part
+
+--
+
+Final model:
+
+letting open be [1,2;int(3..)]
+letting bounded be [1,2;int(3..4)]
+letting shifted be [1,2;int(4..5)]
+find differenceEmpty: bool
+find emptyEqual: bool
+find equal: bool
+find gapped: bool
+find key: bool
+find member: bool
+find nested: bool
+find part: bool
+find relationRow: bool
+find shiftedApart: bool
+letting bounded#components_1 be 1
+letting bounded#components_2 be 2
+letting shifted#components_1 be 1
+letting shifted#components_2 be 2
+
+such that
+
+equal,
+shiftedApart,
+emptyEqual,
+gapped,
+nested,
+member,
+differenceEmpty,
+key,
+relationRow,
+part
+

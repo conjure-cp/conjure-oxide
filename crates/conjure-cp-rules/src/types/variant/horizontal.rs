@@ -21,3 +21,51 @@ fn variant_literal_active(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     };
     Ok(Reduction::pure(Expr::from(active_name == name)))
 }
+
+/// Different domains can assign different padding or ranks to the same value.
+/// `x = y ~~> or([active(x,f) /\ active(y,f) /\ x[f] = y[f] | f <- commonFields])`.
+#[register_rule("ReprGeneral", 9750, [Eq, Neq])]
+fn compare_variant_domains(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    use conjure_cp::{
+        ast::{Metadata, Moo, ReturnType},
+        into_matrix_expr, matrix_expr,
+    };
+    let (a, b, negate) = crate::shared::utils::as_eq_or_neq(expr)?;
+    if !matches!(a, Expr::Atomic(_, Atom::Reference(_)))
+        || !matches!(b, Expr::Atomic(_, Atom::Reference(_)))
+        || !matches!(a.try_return_type(), Some(ReturnType::Variant(_)))
+    {
+        return Err(RuleNotApplicable);
+    }
+    let fields = |x: &Expr| {
+        x.domain_of()
+            .and_then(|d| d.as_variant())
+            .ok_or(RuleNotApplicable)
+    };
+    let left = fields(a)?;
+    let right = fields(b)?;
+    if left == right {
+        return Err(RuleNotApplicable);
+    }
+    let mut terms = Vec::new();
+    for field in left {
+        if !right.iter().any(|r| r.name == field.name) {
+            continue;
+        }
+        let active =
+            |x: &Expr| Expr::Active(Metadata::new(), Moo::new(x.clone()), field.name.clone());
+        let value =
+            |x: &Expr| Expr::RecordField(Metadata::new(), Moo::new(x.clone()), field.name.clone());
+        let same = Expr::Eq(Metadata::new(), Moo::new(value(a)), Moo::new(value(b)));
+        terms.push(Expr::And(
+            Metadata::new(),
+            Moo::new(matrix_expr![active(a), active(b), same]),
+        ));
+    }
+    let equal = Expr::Or(Metadata::new(), Moo::new(into_matrix_expr![terms]));
+    Ok(Reduction::pure(if negate {
+        Expr::Not(Metadata::new(), Moo::new(equal))
+    } else {
+        equal
+    }))
+}
