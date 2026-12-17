@@ -7,7 +7,7 @@ An instantiation of a domain is known as a **literal**. A literal is a represent
 | Type                              | Domain                            | Literal                          |
 | --------------------------------- | --------------------------------- | -------------------------------- |
 | [Boolean](primitives.md#booleans) | `bool`                            | `true` or `false`                |
-| [Integer](primitives.md#booleans) | `int` or `int(0..5)`              | `-5` or `0` or `3`               |
+| [Integer](primitives.md#integers) | `int` or `int(0..5)`              | `-5` or `0` or `3`               |
 | [Tuple](tuples.md)                | `(int, bool, bool)`               | `(1, false, true)`               |
 | [Set](sets.md)                    | `set of int`                      | `{ 1, 2, 3 }`                    |
 | [Multi-set](multisets.md)         | `mset of int`                     | `mset(3, 1, 2, 2, 3, 3)`         |
@@ -33,7 +33,7 @@ An instantiation of a domain is known as a **literal**. A literal is a represent
            | <RecordDomain>
            | <VariantDomain>
            | <SetDomain>
-           | <MsetDomain>
+           | <MultiSetDomain>
            | <SequenceDomain>
            | <FunctionDomain>
            | <RelationDomain>

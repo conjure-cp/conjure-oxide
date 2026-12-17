@@ -1,12 +1,5 @@
 # Collections
 
-## Collection Operations
-
-```bnf
-<SequenceComparison> ::= <Expression.Sequence> ("substring"
-                                              | "subsequence") <Expression.Sequence>
-```
-
 ## Indexing
 
 Matrices, tuples, records and variants support indexing.
@@ -19,7 +12,7 @@ letting b be a[2]
 $ b = true
 ```
 
-# Collection Operations
+## Collection Operations
 
 ### `min`
 

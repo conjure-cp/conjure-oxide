@@ -40,16 +40,16 @@ A range of sizes may be specified using `minSize x, maxSize y`. Using contradict
 Instead of being defined programmatically (e.g. `f(x) = x + 1`), functions are defined by providing a list of mappings from inputs to outputs.
 
 ```essence
-letting factors be function(1 --> {1}, 2 --> {1, 2}, 3 --> {1, 3}, 4 --> {1, 2, 4})
+letting factors be function (1 --> {1}, 2 --> {1, 2}, 3 --> {1, 3}, 4 --> {1, 2, 4})
 
 letting months be new type enum { ... }
-letting daysInMonth be function (January -> 31, February -> 28, March -> 31, ...)
+letting daysInMonth be function (January --> 31, February --> 28, March --> 31, ...)
 ```
 
 Functions may not supply more than one output per input. To get around this, we can define a function which returns a set of possible outputs for any given input.
 
 ```essence
-letting sqrt be function(1 --> {1, -1}, 4 --> {2, -2})
+letting sqrt be function (1 --> {1, -1}, 4 --> {2, -2})
 ```
 
 ## Function Operations
@@ -95,7 +95,7 @@ find b: int(1..10) such that b = myFunc(3)
 ### `preImage`
 
 > ```essence
-> preImage(f: Function T --> V, x: V): set of T
+> preImage(f: function T --> V, x: V): set of T
 > ```
 >
 > Applies the function `f` in reverse.
@@ -118,7 +118,7 @@ find b: int(1..10) such that b = myFunc(3)
 >
 > ```essence
 > letting addOne be function (1 --> 2, 2 --> 3, 3 --> 4)
-> letting subtractOne be function(4 --> 3, 3 --> 2, 2 --> 1)
+> letting subtractOne be function (4 --> 3, 3 --> 2, 2 --> 1)
 > letting a be inverse(addOne, subtractOne)
 > $ a = true
 > ```

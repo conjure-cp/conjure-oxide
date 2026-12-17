@@ -42,7 +42,7 @@ letting a be partition({1, 2}, {3}, {4, 5, 6}, {})
 
 ### `together`
 
-> ```rs
+> ```essence
 > together(s: set of T, p: partition from T): bool
 > ```
 >
@@ -56,7 +56,7 @@ letting a be partition({1, 2}, {3}, {4, 5, 6}, {})
 
 ### `apart`
 
-> ```rs
+> ```essence
 > apart(s: set of T, p: partition from T): bool
 > ```
 >
@@ -70,8 +70,8 @@ letting a be partition({1, 2}, {3}, {4, 5, 6}, {})
 
 ### `party`
 
-> ```rs
-> party(e: T, p: partition of T): set of T
+> ```essence
+> party(e: T, p: partition from T): set of T
 > ```
 >
 > Returns the part of partition (as a set) that contains the specified element.
@@ -84,7 +84,7 @@ letting a be partition({1, 2}, {3}, {4, 5, 6}, {})
 
 ### `parts`
 
-> ```rs
+> ```essence
 > parts(p: partition from T): set of (set of T)
 > ```
 >
@@ -98,7 +98,7 @@ letting a be partition({1, 2}, {3}, {4, 5, 6}, {})
 
 ### `participants`
 
-> ```rs
+> ```essence
 > participants(p: partition from T): set of T
 > ```
 >

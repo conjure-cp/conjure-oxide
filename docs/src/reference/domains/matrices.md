@@ -57,7 +57,7 @@ letting y be [[1, 2; int(1..2)], [3, 4; int(1..2)]; int(1..2)]
 ### `flatten`
 
 > ```essence
-> flatten(m: matrix of T): list of T
+> flatten(m: matrix of T): matrix of T
 > ```
 >
 > Returns a list containing the entries of a matrix with any number of dimensions.
@@ -72,7 +72,7 @@ letting y be [[1, 2; int(1..2)], [3, 4; int(1..2)]; int(1..2)]
 >
 > _A depth-bounded version is also available:_
 >
-> ```rs
+> ```essence
 > flatten(n: int, m: matrix of T): matrix of T
 > ```
 >

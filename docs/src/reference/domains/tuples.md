@@ -39,7 +39,7 @@ letting a be (true, 4, false)
 letting b be (10, (true, true))
 ```
 
-## Tuple Operators
+## Tuple Operations
 
 TODO
 

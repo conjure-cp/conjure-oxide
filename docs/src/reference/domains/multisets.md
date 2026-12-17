@@ -21,7 +21,7 @@ given c: mset (maxSize 20, minOccur 2) of int(10..20)
 | `maxSize` | `int(0..)` | The maximum number of elements contained by the multiset. |
 
 > [!NOTE]
-> A range of sizes may be specified using `minSize x maxSize y`.
+> A range of sizes may be specified using `minSize x, maxSize y`.
 
 | Attribute  | Domain     | Description                            |
 | ---------- | ---------- | -------------------------------------- |

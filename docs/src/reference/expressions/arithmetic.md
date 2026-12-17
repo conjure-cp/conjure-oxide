@@ -1,18 +1,19 @@
 # Arithmetic Expressions
 
-| Syntax   | Operation        |
-| -------- | ---------------- |
-| `a + b`  | Addition         |
-| `a - b`  | Subtraction      |
-| `a * b`  | Multiplication   |
-| `a / b`  | Integer Division |
-| `a ** b` | Exponent         |
-| `-a`     | Negation         |
-| `\|a\|`  | Absolute         |
-| `a!`     | Factorial        |
+| Syntax                   | Operation          |
+| ------------------------ | ------------------ |
+| `a + b`                  | Addition           |
+| `a - b`                  | Subtraction        |
+| `a * b`                  | Multiplication     |
+| `a / b`                  | Integer division   |
+| `a ** b`                 | Exponent           |
+| `a % b`                  | Modulo (remainder) |
+| `-a`                     | Negation           |
+| `\|a\|`                  | Absolute           |
+| `a!` (or `factorial(a)`) | Factorial          |
 
 > [!NOTE]
-> If `a` is not divisible by `b`, the result is rounded down to the nearest integer. |
+> If `a` is not divisible by `b`, the result is rounded down to the nearest integer.
 >
 > The value of `x / 0` is undefined for all `x`.
 >

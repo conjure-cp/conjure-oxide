@@ -29,7 +29,7 @@ letting b be South
 ### `pred`
 
 > ```essence
-> pred(m: member of enum E) -> member of enum E
+> pred(m: member of enum E): member of enum E
 > ```
 >
 > Returns the member of enum `E` immediately preceding `m`.
@@ -43,7 +43,7 @@ letting b be South
 ### `succ`
 
 > ```essence
-> succ(m: member of enum E) -> member of enum E
+> succ(m: member of enum E): member of enum E
 > ```
 >
 > Returns the member of enum `E` immediately succeeding `m`.

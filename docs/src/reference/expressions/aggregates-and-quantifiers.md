@@ -58,7 +58,7 @@ $ e = 36, f = -1, g = 9
 ```bnf
 <AggregateExpr> ::= <AggregateType> list(<identifier>
                                        | <tuple>) ("in" <Expression.Collection>
-                                                 | ":" <Domain>) "." <Expression.Boolean>
+                                                 | ":" <Domain>) "." <Expression>
 
 <AggregateType> ::= "forAll" | "exists" | "sum" | "min" | "max"
 ```

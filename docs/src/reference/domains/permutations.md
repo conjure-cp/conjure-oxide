@@ -10,7 +10,7 @@ TODO what is a permutation?
 Permutations are declared using the `permutation` specifier.
 
 ```essence
-given a: permutation of int(1..3)
+given a: permutation of int(1..5)
 given b: permutation (minNumMoved 1, maxNumMoved 3) of int(1..3)
 ```
 
@@ -47,7 +47,7 @@ TODO these are not well-defined.
 ### `compose`
 
 > ```essence
-> compose(p1: permutation of T, p2: permutation of T) -> permutation of T
+> compose(p1: permutation of T, p2: permutation of T): permutation of T
 > ```
 >
 > Returns the composition of permutations `p1` and `p2`.

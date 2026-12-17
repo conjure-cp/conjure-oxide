@@ -12,7 +12,7 @@ Relations are declared using the `relation` specifier.
 ```essence
 $ binary relations
 given a: relation of (int * bool)
-given b: relation (partialOrder) of (int(1..2) * int(1..2))"
+given b: relation (partialOrder) of (int(1..2) * int(1..2))
 
 $ n-ary relation
 given c: relation of (int * int * int)
@@ -31,7 +31,7 @@ given c: relation of (int * int * int)
 | `minSize` | `int(0..)` | The minimum number of tuples in the relation. |
 | `maxSize` | `int(0..)` | The maximum number of tuples in the relation. |
 
-A range of sizes may be specified using `maxSize x minSize y`.
+A range of sizes may be specified using `minSize x, maxSize y`.
 
 #### Reflexivity
 
@@ -60,22 +60,25 @@ TODO binary and categorisation
 | Attribute      | Domain | Description                                                                           |
 | -------------- | ------ | ------------------------------------------------------------------------------------- |
 | `transitive`   | `bool` | If `a ~ b` and `b ~ c`, then `a ~ c`.                                                 |
-| `euclidean`    | `bool` | If `a ~ b` and `a ~ c`, then `b ~ c`.                                                 |
+| `Euclidean`    | `bool` | If `a ~ b` and `a ~ c`, then `b ~ c`.                                                 |
 | `total`        | `bool` | For every pair `a` and `b`, `a ~ b` or `b ~ a`.                                       |
 | `connex`       | `bool` | For every pair `a` and `b` where `a != b`, `a ~ b` or `b ~ a`.                        |
 | `serial`       | `bool` | Every element of the first domain must be related to an element of the second domain. |
 | `equivalence`  | `bool` | Equivalent to `reflexive, symmetric`.                                                 |
-| `partialOrder` | `bool` | Equivalent to `reflective, antiSymmetric`.                                            |
+| `partialOrder` | `bool` | Equivalent to `reflexive, antiSymmetric`.                                             |
 
 ## Relation Literals
 
 A relation literal is written as a list of tuples, which relates elements in the same tuple together.
 
 ```essence
-$ binary relation domains
-letting a be relation ((1, 1, 0), (1, 0, 1), (0, 1, 1))
-letting b be relation ((true, false), (false, true))
-letting c be relation ((true, 3), (false, 5))
+$ binary relation literals
+letting a be relation ((true, false), (false, true))
+letting b be relation ((true, 3), (false, 5))
+
+$ n-ary relation literals
+letting c be relation ((1, 1, 0), (1, 0, 1), (0, 1, 1))
+
 ```
 
 ## BNF

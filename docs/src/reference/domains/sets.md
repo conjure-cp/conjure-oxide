@@ -10,7 +10,7 @@ A set is an unordered collection of distinct values.
 A set is declared using the `set` specifier.
 
 ```essence
-letting a be set of int
+given a: set of int
 ```
 
 ### Set Attributes
@@ -62,8 +62,8 @@ letting a be {1, 2, 3}
 
 <InExpression> ::= <Expression> "in" <Expression.Set>
 
-<SetComparisonExpression> ::= <Expression.Set> "subset"
-                                             | "subsetEq"
-                                             | "supset"
-                                             | "supsetEq") <Expression.Set>
+<SetComparison> ::= <Expression.Set> ("subset"
+                                    | "subsetEq"
+                                    | "supset"
+                                    | "supsetEq") <Expression.Set>
 ```
