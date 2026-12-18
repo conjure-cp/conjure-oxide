@@ -5,6 +5,7 @@ pub mod categories;
 mod collection_domains;
 pub mod comprehension;
 pub mod declaration;
+mod definedness;
 mod domains;
 pub mod enumerated;
 pub mod eval;
@@ -36,6 +37,7 @@ mod partial_eval;
 
 pub use atom::Atom;
 pub use declaration::{DeclarationKind, DeclarationPtr};
+pub use definedness::Definedness;
 pub use domains::domain_has_int_from_values;
 pub use domains::{
     BinaryAttr, Domain, DomainOpError, DomainPtr, EnumVariantVal, FuncAttr, GroundDomain,
@@ -49,10 +51,12 @@ pub use eval::{
     normalise_root_constraints_local, normalise_root_selective_deep_expr,
 };
 pub use expression_arena::{ExpressionArena, ExpressionNodeId};
-pub use expressions::{Expression, discriminant_from_value, print_hash_stats};
+pub use expressions::{
+    Expression, SliceIndex, WeightedTerm, discriminant_from_value, print_hash_stats,
+};
 pub use integer_arithmetic::{floor_div, floor_mod};
 pub use literals::AbstractLiteral;
-pub use literals::Literal;
+pub use literals::{EssenceValue, EssenceValueMap, EssenceValueSet, Literal, distinct_mappings};
 pub use metadata::Metadata;
 pub use model::*;
 pub use moo::Moo;
@@ -62,7 +66,7 @@ pub use partial_eval::{
     run_partial_evaluator, run_partial_evaluator_local, try_lower_bool_atom_eq_true,
 };
 pub use records::Field;
-pub use reference::Reference;
+pub use reference::{AliasCycle, Reference, ReprLookup, ResolvedReference};
 pub use sat_decision::SatEncodingDecision;
 pub use sat_encoding::SATIntEncoding;
 pub use symbol_table::{SymbolTable, SymbolTablePtr};

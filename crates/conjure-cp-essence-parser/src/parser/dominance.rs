@@ -3,10 +3,9 @@ use crate::expression::parse_expression;
 use crate::field;
 use crate::parser::ParseContext;
 use crate::util::{TypecheckingContext, named_children};
-use conjure_cp_core::ast::{
-    Atom, DeclarationKind, Expression, Metadata, Moo, ReturnType, Typeable,
-};
+use conjure_cp_core::ast::{Expression, Metadata, Moo, ReturnType, Typeable};
 use conjure_cp_core::into_matrix_expr;
+use conjure_cp_core::objective::{expand_value_lettings, lift_to_previous_solution};
 use tree_sitter::Node;
 use uniplate::Uniplate;
 
@@ -16,13 +15,7 @@ enum ParetoDirection {
     Maximising,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ReferenceRewriteAction {
-    LeaveAsIs,
-    ExpandValueLetting,
-    WrapInFromSolution,
-}
-
+/// Parse a dominance relation in its own expression context.
 pub fn parse_dominance_relation(
     ctx: &mut ParseContext,
     node: &Node,
@@ -44,6 +37,8 @@ pub fn parse_dominance_relation(
         source_code: ctx.source_code,
         root: node,
         symbols: ctx.symbols.clone(),
+        pattern_bindings: ctx.pattern_bindings,
+        in_generator_domain: ctx.in_generator_domain,
         errors: ctx.errors,
         source_map: &mut *ctx.source_map,
         decl_spans: ctx.decl_spans,
@@ -214,63 +209,6 @@ fn build_pareto_constraints(
             ));
             None
         }
-    }
-}
-
-fn expand_value_lettings(expr: &Expression) -> Expression {
-    rewrite_references(expr, false)
-}
-
-fn lift_to_previous_solution(expr: &Expression) -> Expression {
-    rewrite_references(expr, true)
-}
-
-fn rewrite_references(expr: &Expression, to_previous_solution: bool) -> Expression {
-    let mut lifted = expr.clone();
-
-    loop {
-        let next = lifted.rewrite(&|subexpr| match subexpr {
-            Expression::Atomic(_, Atom::Reference(ref reference)) => {
-                let action = {
-                    let kind = reference.ptr.kind();
-                    match &*kind {
-                        DeclarationKind::Find(_) | DeclarationKind::FindAuxiliary(_)
-                            if to_previous_solution =>
-                        {
-                            ReferenceRewriteAction::WrapInFromSolution
-                        }
-                        DeclarationKind::Find(_) | DeclarationKind::FindAuxiliary(_) => {
-                            ReferenceRewriteAction::LeaveAsIs
-                        }
-                        DeclarationKind::ValueLetting(_, _)
-                        | DeclarationKind::TemporaryValueLetting(_) => {
-                            ReferenceRewriteAction::ExpandValueLetting
-                        }
-                        DeclarationKind::Given(_)
-                        | DeclarationKind::Quantified(_)
-                        | DeclarationKind::QuantifiedExpr(_)
-                        | DeclarationKind::DomainLetting(_)
-                        | _ => ReferenceRewriteAction::LeaveAsIs,
-                    }
-                };
-
-                match action {
-                    ReferenceRewriteAction::LeaveAsIs => Some(subexpr),
-                    ReferenceRewriteAction::ExpandValueLetting => reference.resolve_expression(),
-                    ReferenceRewriteAction::WrapInFromSolution => Some(Expression::FromSolution(
-                        Metadata::new(),
-                        Moo::new(Atom::Reference(reference.clone())),
-                    )),
-                }
-            }
-            _ => Some(subexpr),
-        });
-
-        if next == lifted {
-            return lifted;
-        }
-
-        lifted = next;
     }
 }
 

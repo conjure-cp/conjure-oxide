@@ -11,10 +11,9 @@ use crate::ast::{
 };
 use crate::bug_assert;
 use crate::range;
-use crate::utils::{
-    count_combinations, count_permutations, derangements, restricted_partition_count,
-    stirling_second_kind,
-};
+#[cfg(test)]
+use crate::utils::stirling_second_kind;
+use crate::utils::{count_combinations, derangements, restricted_partition_count};
 use conjure_cp_core::ast::ReturnType;
 use funcmap::FuncMap;
 use itertools::{Itertools, izip};
@@ -28,8 +27,68 @@ use uniplate::Uniplate;
 
 pub(super) type FieldGround = Field<Moo<GroundDomain>>;
 
-/// Writes an integer domain, e.g. `int(1..4)`, `int(representation order, 1..4)`, or just `int`
-/// when it has unbounded ranges and no representation preference.
+/// Compare a finite collection's size with the number of values in a domain.
+fn covers_domain(count: usize, domain: &GroundDomain) -> Result<bool, DomainOpError> {
+    match domain.length() {
+        Ok(size) => Ok(count as u64 == size),
+        Err(DomainOpError::Unbounded | DomainOpError::TooLarge) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Check injectivity and surjectivity after checking that every image belongs to the codomain.
+fn satisfies_jectivity<'a>(
+    attr: &JectivityAttr,
+    images: impl Iterator<Item = &'a Literal>,
+    size: usize,
+    codomain: &GroundDomain,
+) -> Result<bool, DomainOpError> {
+    if *attr == JectivityAttr::None {
+        return Ok(true);
+    }
+    let distinct = crate::ast::literals::distinct_literal_count(images);
+    match attr {
+        JectivityAttr::Injective => Ok(distinct == size),
+        JectivityAttr::Surjective => covers_domain(distinct, codomain),
+        JectivityAttr::Bijective => Ok(distinct == size && covers_domain(distinct, codomain)?),
+        JectivityAttr::None => unreachable!(),
+    }
+}
+
+/// Sorts and merges non-empty inclusive intervals.
+fn merge_intervals(mut intervals: Vec<(i32, i32)>) -> Vec<(i32, i32)> {
+    intervals.sort_unstable();
+    let mut merged: Vec<(i32, i32)> = Vec::new();
+    for (lo, hi) in intervals {
+        if let Some(last) = merged.last_mut()
+            && i64::from(lo) <= i64::from(last.1) + 1
+        {
+            last.1 = last.1.max(hi);
+        } else {
+            merged.push((lo, hi));
+        }
+    }
+    merged
+}
+
+/// Enumerates the union of finite ranges once per value, in numeric order.
+fn integer_values(
+    ranges: &[Range<i32>],
+) -> Result<impl Iterator<Item = i32> + use<>, DomainOpError> {
+    let mut intervals = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        let lo = *range.low().ok_or(DomainOpError::Unbounded)?;
+        let hi = *range.high().ok_or(DomainOpError::Unbounded)?;
+        if lo <= hi {
+            intervals.push((lo, hi));
+        }
+    }
+    Ok(merge_intervals(intervals)
+        .into_iter()
+        .flat_map(|(lo, hi)| lo..=hi))
+}
+
+/// Print an integer domain with its representation preference, preserving empty ranges.
 pub(super) fn write_int_domain<A>(
     f: &mut Formatter<'_>,
     ranges: &[Range<A>],
@@ -38,20 +97,15 @@ pub(super) fn write_int_domain<A>(
 where
     Range<A>: Display,
 {
+    if ranges.iter().any(Range::is_unbounded) {
+        return f.write_str(&int_type_string(representation));
+    }
     let mut args = Vec::new();
     if let Some(representation) = representation {
         args.push(format!("representation {representation}"));
     }
-    let bounded = ranges.iter().all(Range::is_lower_or_upper_bounded);
-    if bounded {
-        args.extend(ranges.iter().map(|r| r.to_string()));
-    }
-    // An int with unbounded ranges and nothing to say is just `int`; an empty one is `int()`.
-    if !bounded && args.is_empty() {
-        write!(f, "int")
-    } else {
-        write!(f, "int({})", args.join(", "))
-    }
+    args.extend(ranges.iter().map(ToString::to_string));
+    write!(f, "int({})", args.join(", "))
 }
 
 /// ` (representation X)`, for domains whose attribute list holds nothing else; empty without a
@@ -63,10 +117,10 @@ pub(super) fn representation_attribute(representation: &Option<String>) -> Strin
     }
 }
 
-/// The Essence type-style spelling of an integer domain: `int` or `int(representation order)`.
+/// Print the unrestricted integer type with its representation preference.
 pub(super) fn int_type_string(representation: Option<&str>) -> String {
     match representation {
-        Some(representation) => format!("int(representation {representation})"),
+        Some(representation) => format!("int(representation {representation}, ..)"),
         None => "int".to_string(),
     }
 }
@@ -174,7 +228,7 @@ fn restricted_partitions(
 
             let remaining: Vec<Literal> = rest
                 .iter()
-                .filter(|elem| !combo.contains(elem))
+                .filter(|elem| !combo.iter().any(|member| member.essence_eq(elem)))
                 .cloned()
                 .collect();
 
@@ -204,38 +258,6 @@ fn restricted_permutations(
             moved >= moved_min && moved <= moved_max
         })
         .map(move |perm| perm.into_iter().map(|i| elements[i].clone()).collect())
-}
-
-/// Converts a full position-to-position permutation mapping (`elements[i]` maps to `mapped[i]`)
-/// into cycle notation, omitting fixed points -- mirrors
-/// `PermutationAsFunction`'s own `up()` (`crates/conjure-cp-rules/src/types/permutation/
-/// as_function/representation.rs`), duplicated here since domain-level enumeration lives in a
-/// lower crate that representation can't depend on.
-fn permutation_mapping_to_cycles(elements: &[Literal], mapped: &[Literal]) -> Vec<Vec<Literal>> {
-    let forward: std::collections::HashMap<&Literal, &Literal> =
-        elements.iter().zip(mapped.iter()).collect();
-    let mut visited: std::collections::HashSet<&Literal> = std::collections::HashSet::new();
-    let mut cycles = vec![];
-    for start in elements {
-        if visited.contains(start) {
-            continue;
-        }
-        let image = forward[start];
-        if image == start {
-            visited.insert(start);
-            continue;
-        }
-        let mut cycle = vec![start.clone()];
-        visited.insert(start);
-        let mut current = image;
-        while current != start {
-            visited.insert(current);
-            cycle.push(current.clone());
-            current = forward[current];
-        }
-        cycles.push(cycle);
-    }
-    cycles
 }
 
 /// The size attribute covering both sizes, for a union of two sequence domains.
@@ -268,12 +290,33 @@ fn union_sequence_sizes(left: &Range<i32>, right: &Range<i32>) -> Range<i32> {
     }
 }
 
+/// A union needs the same labels on every axis, even after an empty one.
+/// In particular, int(1) and int(1..1) describe the same axis.
+fn same_matrix_axes(lhs: &[Moo<GroundDomain>], rhs: &[Moo<GroundDomain>]) -> bool {
+    lhs.len() == rhs.len()
+        && lhs
+            .iter()
+            .zip(rhs)
+            .all(|(a, b)| crate::ast::literals::matrix_index::compare(a, b).is_eq())
+}
+
 impl GroundDomain {
+    /// Combine two compatible ground domains.
     pub fn union(&self, other: &GroundDomain) -> Result<GroundDomain, DomainOpError> {
-        // Keep implemented variants before `todo!` variants so mixed-domain unions report a type
-        // error instead of entering an unsupported implementation. Each group uses declaration
-        // order.
         match (self, other) {
+            (GroundDomain::EnumeratedType(lhs, r1), GroundDomain::EnumeratedType(rhs, r2))
+                if lhs == rhs =>
+            {
+                // An empty range list denotes the full enum domain.
+                let ranges = if r1.is_empty() || r2.is_empty() {
+                    Vec::new()
+                } else {
+                    let mut ranges = r1.clone();
+                    ranges.extend_from_slice(r2);
+                    Range::squeeze(&ranges)
+                };
+                Ok(GroundDomain::EnumeratedType(lhs.clone(), ranges))
+            }
             (GroundDomain::UnnamedType(lhs), GroundDomain::UnnamedType(rhs)) if lhs == rhs => {
                 Ok(self.clone())
             }
@@ -291,8 +334,12 @@ impl GroundDomain {
             (GroundDomain::Bool, GroundDomain::Bool) => Ok(GroundDomain::Bool),
             (GroundDomain::Bool, _) | (_, GroundDomain::Bool) => Err(DomainOpError::WrongType),
             (GroundDomain::Int(r1, _), GroundDomain::Int(r2, _)) => {
-                let mut rngs = r1.clone();
-                rngs.extend(r2.clone());
+                let rngs = r1
+                    .iter()
+                    .chain(r2.iter())
+                    .filter(|range| !range.is_empty())
+                    .cloned()
+                    .collect::<Vec<_>>();
                 Ok(GroundDomain::Int(Range::squeeze(&rngs), None))
             }
             (GroundDomain::Int(_, _), _) | (_, GroundDomain::Int(_, _)) => {
@@ -332,7 +379,7 @@ impl GroundDomain {
                 Err(DomainOpError::WrongType)
             }
             (GroundDomain::Matrix(in1, idx1, _), GroundDomain::Matrix(in2, idx2, _))
-                if idx1 == idx2 =>
+                if same_matrix_axes(idx1, idx2) =>
             {
                 Ok(GroundDomain::Matrix(
                     Moo::new(in1.union(in2)?),
@@ -366,7 +413,27 @@ impl GroundDomain {
             (GroundDomain::Sequence(_, _), _) | (_, GroundDomain::Sequence(_, _)) => {
                 Err(DomainOpError::WrongType)
             }
+            (GroundDomain::Function(_, from1, to1), GroundDomain::Function(_, from2, to2)) => {
+                // Totality and other attributes may not hold on the combined domains.
+                Ok(GroundDomain::Function(
+                    FuncAttr::default(),
+                    Moo::new(from1.union(from2)?),
+                    Moo::new(to1.union(to2)?),
+                ))
+            }
+            (GroundDomain::Function(..), _) | (_, GroundDomain::Function(..)) => {
+                Err(DomainOpError::WrongType)
+            }
             (GroundDomain::Relation(_, in1s), GroundDomain::Relation(_, in2s)) => {
+                // The empty literal relation() has no columns to infer. Use the
+                // other operand's arity instead of silently truncating both.
+                if in1s.is_empty() || in2s.is_empty() {
+                    let columns = if in1s.is_empty() { in2s } else { in1s };
+                    return Ok(Self::Relation(RelAttr::default(), columns.clone()));
+                }
+                if in1s.len() != in2s.len() {
+                    return Err(DomainOpError::WrongType);
+                }
                 let mut inners = Vec::new();
                 for (in1, in2) in zip(in1s, in2s) {
                     inners.push(Moo::new(in1.union(in2)?));
@@ -376,39 +443,42 @@ impl GroundDomain {
             (GroundDomain::Relation(..), _) | (_, GroundDomain::Relation(..)) => {
                 Err(DomainOpError::WrongType)
             }
-            #[allow(unreachable_patterns)]
-            (GroundDomain::Variant(_, _), _) | (_, GroundDomain::Variant(_, _)) => {
-                todo!("union variant domains")
+            // Literal images can share a domain even when their parts or cycles
+            // are written in different orders. No widening is needed in that case.
+            _ if self == other => Ok(self.clone()),
+            (Self::Variant(left, _), Self::Variant(right, _)) => {
+                let mut fields = left.clone();
+                for field in right {
+                    if let Some(existing) = fields.iter_mut().find(|f| f.name == field.name) {
+                        existing.value = Moo::new(existing.value.union(&field.value)?);
+                    } else {
+                        fields.push(field.clone());
+                    }
+                }
+                Ok(Self::Variant(fields, None))
             }
-            #[allow(unreachable_patterns)]
-            (GroundDomain::Function(..), _) | (_, GroundDomain::Function(..)) => {
-                todo!("union function domains")
+            // A partition covers exactly its universe. Widening the universe
+            // would exclude the partitions of the smaller domain.
+            (Self::Partition(_, a), Self::Partition(_, b)) if a == b => {
+                Ok(Self::Partition(PartitionAttr::default(), a.clone()))
             }
-            #[allow(unreachable_patterns)]
-            (GroundDomain::Partition(..), _) | (_, GroundDomain::Partition(..)) => {
-                todo!("union partition domains")
-            }
-            #[allow(unreachable_patterns)]
-            (GroundDomain::Permutation(..), _) | (_, GroundDomain::Permutation(..)) => {
-                todo!("union permutation domains")
-            }
+            // Additional points in a permutation are implicit fixed points.
+            (Self::Permutation(_, a), Self::Permutation(_, b)) => Ok(Self::Permutation(
+                PermutationAttr::default(),
+                Moo::new(a.union(b)?),
+            )),
+            _ => Err(DomainOpError::WrongType),
         }
     }
 
-    /// Calculates the intersection of two domains.
+    /// Intersect two ground domains. Equal domains need no type-specific rule.
     ///
     /// # Errors
     ///
-    ///  - [`DomainOpError::Unbounded`] if either of the input domains are unbounded.
-    ///  - [`DomainOpError::WrongType`] if the input domains are different types, or are not integer or set domains.
+    ///  - [`DomainOpError::Unbounded`] when intersecting unbounded integer ranges.
+    ///  - [`DomainOpError::WrongType`] for incompatible or unsupported domains.
     pub fn intersect(&self, other: &GroundDomain) -> Result<GroundDomain, DomainOpError> {
-        // TODO: does not consider unbounded domains yet
-        // needs to be tested once comprehension rules are written
-
         match (self, other) {
-            (GroundDomain::UnnamedType(lhs), GroundDomain::UnnamedType(rhs)) if lhs == rhs => {
-                Ok(self.clone())
-            }
             // one or more arguments is an empty int domain
             (d @ GroundDomain::Empty(ReturnType::Int), GroundDomain::Int(_, _)) => Ok(d.clone()),
             (GroundDomain::Int(_, _), d @ GroundDomain::Empty(ReturnType::Int)) => Ok(d.clone()),
@@ -441,7 +511,7 @@ impl GroundDomain {
                 Ok(d.clone())
             }
 
-            // both arguments are non-empy
+            // both arguments are non-empty
             (GroundDomain::Set(_, x), GroundDomain::Set(_, y)) => Ok(GroundDomain::Set(
                 SetAttr::default(),
                 Moo::new((*x).intersect(y)?),
@@ -469,17 +539,7 @@ impl GroundDomain {
                         }
                     }
                 }
-                intersections.sort_unstable();
-                let mut merged: Vec<(i32, i32)> = Vec::new();
-                for (lo, hi) in intersections {
-                    if let Some(last) = merged.last_mut()
-                        && i64::from(lo) <= i64::from(last.1) + 1
-                    {
-                        last.1 = last.1.max(hi);
-                    } else {
-                        merged.push((lo, hi));
-                    }
-                }
+                let merged = merge_intervals(intersections);
                 if merged.is_empty() {
                     Ok(GroundDomain::Empty(ReturnType::Int))
                 } else {
@@ -492,14 +552,46 @@ impl GroundDomain {
                     ))
                 }
             }
-            (GroundDomain::Relation(_, _), GroundDomain::Relation(_, _)) => {
-                todo!("Relation union not yet supported")
-            }
+            (left, right) if left == right => Ok(left.clone()),
             _ => Err(DomainOpError::WrongType),
         }
     }
 
+    /// A zero size bound can determine a collection without enumerating its component domains.
+    fn sole_empty_collection(&self) -> Option<AbstractLiteral<Literal>> {
+        let (size, empty) = match self {
+            Self::Set(attrs, _) => (&attrs.size, AbstractLiteral::Set(vec![])),
+            Self::MSet(attrs, _) => (&attrs.size, AbstractLiteral::MSet(vec![])),
+            Self::Relation(attrs, _) if attrs.binary.is_empty() => {
+                (&attrs.size, AbstractLiteral::Relation(vec![]))
+            }
+            Self::Sequence(attrs, _)
+                if matches!(
+                    attrs.jectivity,
+                    JectivityAttr::None | JectivityAttr::Injective
+                ) =>
+            {
+                (&attrs.size, AbstractLiteral::Sequence(vec![]))
+            }
+            Self::Function(attrs, _, _)
+                if attrs.partiality == PartialityAttr::Partial
+                    && matches!(
+                        attrs.jectivity,
+                        JectivityAttr::None | JectivityAttr::Injective
+                    ) =>
+            {
+                (&attrs.size, AbstractLiteral::Function(vec![]))
+            }
+            _ => return None,
+        };
+        (size.high() == Some(&0) && size.contains(&0)).then_some(empty)
+    }
+
+    /// Enumerates values when component domains are finite and required size bounds are available.
     pub fn values(&self) -> Result<Box<dyn Iterator<Item = Literal>>, DomainOpError> {
+        if let Some(empty) = self.sole_empty_collection() {
+            return Ok(Box::new(std::iter::once(Literal::AbstractLiteral(empty))));
+        }
         match self {
             GroundDomain::Empty(_) => Ok(Box::new(vec![].into_iter())),
             GroundDomain::EnumeratedType(ty, ranges) => {
@@ -525,31 +617,13 @@ impl GroundDomain {
             GroundDomain::Bool => Ok(Box::new(
                 vec![Literal::from(false), Literal::from(true)].into_iter(),
             )),
-            GroundDomain::Int(rngs, _) => {
-                let rng_iters = rngs
-                    .iter()
-                    .map(Range::iter)
-                    .collect::<Option<Vec<_>>>()
-                    .ok_or(DomainOpError::Unbounded)?;
-                Ok(Box::new(
-                    rng_iters.into_iter().flat_map(|ri| ri.map(Literal::from)),
-                ))
+            GroundDomain::Int(ranges, _) => {
+                Ok(Box::new(integer_values(ranges)?.map(Literal::from)))
             }
-            GroundDomain::Tuple(elem_doms, _) => {
-                // Collect the possible values for each element
-                let elem_value_pools: Vec<Vec<Literal>> = elem_doms
-                    .iter()
-                    .map(|d| d.values().map(|it| it.collect()))
-                    .collect::<Result<_, _>>()?;
-
-                // Generate all combinations in lexicographic order
-                let iter = elem_value_pools
-                    .into_iter()
-                    .multi_cartesian_product()
-                    .map(|elems| Literal::AbstractLiteral(AbstractLiteral::Tuple(elems)));
-
-                Ok(Box::new(iter))
-            }
+            GroundDomain::Tuple(elem_doms, _) => Ok(Box::new(
+                super::enumeration::product(elem_doms.clone())?
+                    .map(|elems| Literal::AbstractLiteral(AbstractLiteral::Tuple(elems))),
+            )),
             GroundDomain::Record(entries, _) => {
                 // Sort entries by name
                 let mut sorted: Vec<&_> = entries.iter().collect();
@@ -613,47 +687,14 @@ impl GroundDomain {
                 Ok(Box::new(iter))
             }
             GroundDomain::Sequence(attrs, inner_dom) => {
-                if attrs.jectivity != JectivityAttr::None {
-                    // Injective/surjective/bijective sequence enumeration is not yet needed by any
-                    // in-scope case (the two exhaustive tests using it are deferred pending enum
-                    // support), so it is left unimplemented rather than guessed at untested.
-                    todo!("Enumerating jective sequence domains is not yet supported")
-                }
-
-                let min_sz = attrs.size.low().copied().unwrap_or(0).max(0);
-                let max_sz = attrs.size.high().copied().ok_or(DomainOpError::Unbounded)?;
-
-                let pool = inner_dom.values()?.collect_vec();
-
-                let iter = (min_sz..=max_sz)
-                    .flat_map(move |sz| {
-                        std::iter::repeat_n(pool.clone(), sz.max(0) as usize)
-                            .multi_cartesian_product()
-                    })
-                    .map(|elems| Literal::AbstractLiteral(AbstractLiteral::Sequence(elems)));
-
-                Ok(Box::new(iter))
+                super::enumeration::sequences(attrs, inner_dom)
             }
-            GroundDomain::Set(attrs, inner_dom) => {
-                let n: Int = inner_dom.len_usize()?.try_into()?;
-                let min_sz = attrs.size.low().copied().unwrap_or(0);
-                let max_sz = attrs.size.high().copied().unwrap_or(n);
-
-                let pool = inner_dom.values()?.collect_vec();
-
-                Ok(Box::new(
-                    (min_sz..=max_sz)
-                        .flat_map(move |sz| pool.clone().into_iter().combinations(sz as usize))
-                        .map(|elems| Literal::AbstractLiteral(AbstractLiteral::Set(elems))),
-                ))
+            GroundDomain::Set(attrs, inner_dom) => super::enumeration::sets(attrs, inner_dom),
+            GroundDomain::MSet(attrs, inner) => super::enumeration::multisets(attrs, inner),
+            GroundDomain::Function(attrs, domain, codomain) => {
+                super::enumeration::functions(attrs, domain, codomain)
             }
-            GroundDomain::MSet(..) => todo!("Enumerating multi-set domains is not yet supported"),
-            GroundDomain::Function(..) => {
-                todo!("Enumerating function domains is not yet supported")
-            }
-            GroundDomain::Relation(..) => {
-                todo!("Enumerating relation domains is not yet supported")
-            }
+            GroundDomain::Relation(attrs, domains) => super::enumeration::relations(attrs, domains),
             GroundDomain::Partition(attr, inner_dom) => {
                 let elements: Vec<Literal> = inner_dom.values()?.collect();
                 let n = elements.len();
@@ -674,7 +715,7 @@ impl GroundDomain {
                     .unwrap_or(n);
                 let is_regular = attr.is_regular;
 
-                let partitions = if block_lo > block_hi {
+                let partitions = if n > 0 && block_lo > block_hi {
                     vec![]
                 } else {
                     restricted_partitions(&elements, block_lo, block_hi)
@@ -711,38 +752,31 @@ impl GroundDomain {
                 let mappings: Vec<Vec<Literal>> =
                     restricted_permutations(&elements, moved_lo, moved_hi).collect();
                 let values = mappings.into_iter().map(move |mapped| {
-                    let cycles = permutation_mapping_to_cycles(&elements, &mapped);
-                    Literal::AbstractLiteral(AbstractLiteral::Permutation(cycles))
+                    Literal::permutation_from_mapping(&elements, elements.iter().zip(&mapped))
+                        .expect("permutation enumeration produces a bijection")
                 });
                 Ok(Box::new(values.collect_vec().into_iter()))
             }
         }
     }
 
-    /// Gets the length of this domain.
+    /// Counts this domain exactly when the result can be established within the work limits.
     ///
     /// # Errors
     ///
     /// - [`DomainOpError::Unbounded`] if the input domain is of infinite size.
+    /// - [`DomainOpError::TooLarge`] if the calculation exceeds the supported integer bounds.
+    /// - [`DomainOpError::CardinalityUnavailable`] if exact counting needs excessive work.
     pub fn length(&self) -> Result<u64, DomainOpError> {
+        if self.sole_empty_collection().is_some() {
+            return Ok(1);
+        }
         match self {
             GroundDomain::Empty(_) => Ok(0),
             GroundDomain::Bool => Ok(2),
-            GroundDomain::Int(ranges, _) => {
-                if ranges.is_empty() {
-                    return Ok(0);
-                }
-
-                let mut length = 0u64;
-                for range in ranges {
-                    if let Some(range_length) = range.length() {
-                        length += range_length as u64;
-                    } else {
-                        return Err(DomainOpError::Unbounded);
-                    }
-                }
-                Ok(length)
-            }
+            GroundDomain::Int(_, _) => crate::ast::collection_domains::ground_capacity(self)
+                .map(|count| count as u64)
+                .ok_or(DomainOpError::Unbounded),
             GroundDomain::Tuple(domains, _) => {
                 let mut ans = 1u64;
                 for domain in domains {
@@ -773,49 +807,47 @@ impl GroundDomain {
             GroundDomain::Matrix(inner_domain, idx_domains, _) => {
                 let inner_sz = inner_domain.length()?;
                 let exp = idx_domains.iter().try_fold(1u32, |acc, val| {
-                    let len = val.length()? as u32;
+                    let len = u32::try_from(val.length()?).map_err(|_| DomainOpError::TooLarge)?;
                     acc.checked_mul(len).ok_or(DomainOpError::TooLarge)
                 })?;
                 inner_sz.checked_pow(exp).ok_or(DomainOpError::TooLarge)
             }
-            GroundDomain::Sequence(seq_attr, inner_domain) => {
-                if seq_attr.jectivity != JectivityAttr::None {
-                    // See the matching note on `values()` above: not yet needed by any in-scope case.
-                    todo!("Length bound of jective sequences is not yet supported");
+            GroundDomain::Sequence(attrs, inner) => {
+                let inner_len = inner.length()?;
+                if inner_len == 0 {
+                    return Ok(u64::from(attrs.size.contains(&0)));
                 }
-
-                let inner_len = inner_domain.length()?;
-                let min_sz = seq_attr.size.low().copied().unwrap_or(0).max(0) as u64;
-                let max_sz = seq_attr
-                    .size
-                    .high()
-                    .copied()
-                    .ok_or(DomainOpError::Unbounded)? as u64;
-
-                if min_sz > max_sz {
-                    return Ok(0);
+                let injective = matches!(
+                    attrs.jectivity,
+                    JectivityAttr::Injective | JectivityAttr::Bijective
+                );
+                let (mut minimum, mut maximum) = super::enumeration::cardinality_bounds(
+                    &attrs.size,
+                    injective.then_some(inner_len),
+                )?;
+                if matches!(
+                    attrs.jectivity,
+                    JectivityAttr::Surjective | JectivityAttr::Bijective
+                ) {
+                    minimum = minimum.max(inner_len);
                 }
-
-                let mut ans = 0u64;
-                for sz in min_sz..=max_sz {
-                    let sz: u32 = sz.try_into().map_err(|_| DomainOpError::TooLarge)?;
-                    let c = inner_len.checked_pow(sz).ok_or(DomainOpError::TooLarge)?;
-                    ans = ans.checked_add(c).ok_or(DomainOpError::TooLarge)?;
+                if matches!(attrs.jectivity, JectivityAttr::Bijective) {
+                    maximum = maximum.min(inner_len);
                 }
-                Ok(ans)
+                (minimum..=maximum).try_fold(0u64, |total, size| {
+                    total
+                        .checked_add(super::enumeration::assignment_count(
+                            size,
+                            inner_len,
+                            &attrs.jectivity,
+                        )?)
+                        .ok_or(DomainOpError::TooLarge)
+                })
             }
             GroundDomain::Set(set_attr, inner_domain) => {
                 let inner_len = inner_domain.length()?;
-                let (min_sz, max_sz) = match set_attr.size {
-                    Range::Unbounded => (0, inner_len),
-                    Range::Single(n) => (n as u64, n as u64),
-                    Range::UnboundedR(n) => (n as u64, inner_len),
-                    Range::UnboundedL(n) => (0, n as u64),
-                    Range::Bounded(min, max) => (min as u64, max as u64),
-                };
-                // Attributes may overshoot the inner domain (e.g. maxSize 3 of int(1..2));
-                // only cardinalities that fit can contribute members.
-                let max_sz = max_sz.min(inner_len);
+                let (min_sz, max_sz) =
+                    super::enumeration::cardinality_bounds(&set_attr.size, Some(inner_len))?;
                 if min_sz > max_sz {
                     return Ok(0);
                 }
@@ -826,131 +858,56 @@ impl GroundDomain {
                 }
                 Ok(ans)
             }
-            GroundDomain::MSet(mset_attr, inner_domain) => {
-                let inner_len = inner_domain.length()?;
-                let (min_sz, max_sz) = match mset_attr.size {
-                    Range::Unbounded => (0, inner_len),
-                    Range::Single(n) => (n as u64, n as u64),
-                    Range::UnboundedR(n) => (n as u64, inner_len),
-                    Range::UnboundedL(n) => (0, n as u64),
-                    Range::Bounded(min, max) => (min as u64, max as u64),
-                };
-                let mut ans = 0u64;
-                for sz in min_sz..=max_sz {
-                    // need  "multichoose", ((n  k)) == (n+k-1  k)
-                    // Where n=inner_len and k=sz
-                    let c = count_combinations(inner_len + sz - 1, sz)?;
-                    ans = ans.checked_add(c).ok_or(DomainOpError::TooLarge)?;
-                }
-                Ok(ans)
-            }
-            GroundDomain::Function(attr, domain, codomain) => {
+            GroundDomain::MSet(attrs, inner) => super::enumeration::multiset_length(attrs, inner),
+            GroundDomain::Function(attrs, domain, codomain) => {
                 let domain_len = domain.length()?;
                 let codomain_len = codomain.length()?;
-
-                match (attr.partiality.clone(), attr.jectivity.clone()) {
-                    (PartialityAttr::Total, JectivityAttr::None) => {
-                        let exp: u32 = domain_len.try_into()?;
-                        codomain_len.checked_pow(exp).ok_or(DomainOpError::TooLarge)
-                    }
-                    (PartialityAttr::Total, JectivityAttr::Injective) => {
-                        if domain_len > codomain_len {
-                            return Ok(0);
-                        }
-                        Ok(count_permutations(codomain_len, domain_len)?)
-                    }
-                    (PartialityAttr::Total, JectivityAttr::Bijective) => {
-                        if domain_len != codomain_len {
-                            return Ok(0);
-                        }
-                        Ok(count_permutations(domain_len, domain_len)?)
-                    }
-                    (PartialityAttr::Total, JectivityAttr::Surjective) => {
-                        let partitions = stirling_second_kind(domain_len, codomain_len)?;
-                        let arrangements = count_permutations(codomain_len, codomain_len)?;
-                        partitions
-                            .checked_mul(arrangements)
-                            .ok_or(DomainOpError::TooLarge)
-                    }
-                    (PartialityAttr::Partial, jectivity) => {
-                        let (min_sz, max_sz) = match attr.size {
-                            Range::Unbounded => (0, domain_len),
-                            Range::Single(n) => (n as u64, n as u64),
-                            Range::UnboundedR(n) => (n as u64, domain_len),
-                            Range::UnboundedL(n) => (0, n as u64),
-                            Range::Bounded(min, max) => (min as u64, max as u64),
-                        };
-                        let max_sz = max_sz.min(domain_len);
-                        if min_sz > max_sz {
-                            return Ok(0);
-                        }
-
-                        let mut ans = 0u64;
-                        for sz in min_sz..=max_sz {
-                            // Choose which `sz` domain elements are defined, then count the ways
-                            // to map exactly those `sz` elements per the jectivity requirement.
-                            let choose = count_combinations(domain_len, sz)?;
-                            let assign = match jectivity {
-                                JectivityAttr::None => codomain_len
-                                    .checked_pow(sz.try_into()?)
-                                    .ok_or(DomainOpError::TooLarge)?,
-                                JectivityAttr::Injective => {
-                                    if sz > codomain_len {
-                                        0
-                                    } else {
-                                        count_permutations(codomain_len, sz)?
-                                    }
-                                }
-                                JectivityAttr::Bijective => {
-                                    if sz != codomain_len {
-                                        0
-                                    } else {
-                                        count_permutations(codomain_len, codomain_len)?
-                                    }
-                                }
-                                JectivityAttr::Surjective => {
-                                    let partitions = stirling_second_kind(sz, codomain_len)?;
-                                    let arrangements =
-                                        count_permutations(codomain_len, codomain_len)?;
-                                    partitions
-                                        .checked_mul(arrangements)
-                                        .ok_or(DomainOpError::TooLarge)?
-                                }
-                            };
-                            let term = choose.checked_mul(assign).ok_or(DomainOpError::TooLarge)?;
-                            ans = ans.checked_add(term).ok_or(DomainOpError::TooLarge)?;
-                        }
-                        Ok(ans)
-                    }
+                let (mut minimum, mut maximum) =
+                    super::enumeration::cardinality_bounds(&attrs.size, Some(domain_len))?;
+                if attrs.partiality == PartialityAttr::Total {
+                    return if domain_len < minimum || domain_len > maximum {
+                        Ok(0)
+                    } else {
+                        super::enumeration::assignment_count(
+                            domain_len,
+                            codomain_len,
+                            &attrs.jectivity,
+                        )
+                    };
                 }
+                if codomain_len == 0 {
+                    maximum = 0;
+                }
+                if matches!(
+                    attrs.jectivity,
+                    JectivityAttr::Injective | JectivityAttr::Bijective
+                ) {
+                    maximum = maximum.min(codomain_len);
+                }
+                if matches!(
+                    attrs.jectivity,
+                    JectivityAttr::Surjective | JectivityAttr::Bijective
+                ) {
+                    minimum = minimum.max(codomain_len);
+                }
+                (minimum..=maximum).try_fold(0u64, |total, size| {
+                    let choose = count_combinations(domain_len, size)?;
+                    let assign =
+                        super::enumeration::assignment_count(size, codomain_len, &attrs.jectivity)?;
+                    choose
+                        .checked_mul(assign)
+                        .and_then(|count| total.checked_add(count))
+                        .ok_or(DomainOpError::TooLarge)
+                })
             }
-            GroundDomain::Relation(attr, domains) => {
-                let dom_sizes_result: Result<Vec<u64>, DomainOpError> =
-                    domains.iter().map(|x| x.length()).collect();
-                let dom_sizes = dom_sizes_result?;
-                let inner_len: u64 = dom_sizes.iter().product();
-
-                let (min_sz, max_sz) = match attr.size {
-                    Range::Unbounded => (0, inner_len),
-                    Range::Single(n) => (n as u64, n as u64),
-                    Range::UnboundedR(n) => (n as u64, inner_len),
-                    Range::UnboundedL(n) => (0, n as u64),
-                    Range::Bounded(min, max) => (min as u64, max as u64),
-                };
-                let max_sz = max_sz.min(inner_len);
-                if min_sz > max_sz {
-                    return Ok(0);
-                }
-
-                let mut ans = 0u64;
-                for sz in min_sz..=max_sz {
-                    let c = count_combinations(inner_len, sz)?;
-                    ans = ans.checked_add(c).ok_or(DomainOpError::TooLarge)?;
-                }
-                Ok(ans)
+            GroundDomain::Relation(attrs, domains) => {
+                super::enumeration::relation_length(attrs, domains)
             }
             GroundDomain::Partition(attr, inner_domain) => {
                 let n = inner_domain.length()?;
+                if n == 0 {
+                    return Ok(u64::from(attr.num_parts.contains(&0)));
+                }
                 let block_lo = attr.part_len.low().copied().unwrap_or(1).max(1) as u64;
                 let block_hi = attr
                     .part_len
@@ -1026,6 +983,7 @@ impl GroundDomain {
             .map_err(|_| DomainOpError::TooLarge)
     }
 
+    /// Whether the literal belongs to this domain.
     pub fn contains(&self, lit: &Literal) -> Result<bool, DomainOpError> {
         // not adding a generic wildcard condition for all domains, so that this gives a compile
         // error when a domain is added.
@@ -1120,7 +1078,14 @@ impl GroundDomain {
                             panic!("a matrix should have at least one index domain");
                         };
 
-                        if *current_index_domain != *idx_domain {
+                        let realised =
+                            matrix::bound_index_domain_from_length(idx_domain.clone(), elems.len());
+                        if !crate::ast::literals::matrix_index::compare(
+                            current_index_domain,
+                            &realised,
+                        )
+                        .is_eq()
+                        {
                             return Ok(false);
                         };
 
@@ -1160,7 +1125,7 @@ impl GroundDomain {
                             return Ok(false);
                         }
                     }
-                    Ok(true)
+                    satisfies_jectivity(&seq_attr.jectivity, elems.iter(), elems.len(), inner_dom)
                 }
                 _ => Ok(false),
             },
@@ -1196,14 +1161,30 @@ impl GroundDomain {
                             return Ok(false);
                         }
                     }
+                    if mset_attr.occurrence != Range::Unbounded {
+                        let elements = lit_elems.iter().sorted_unstable_by(|a, b| a.essence_cmp(b));
+                        for group in elements.as_slice().chunk_by(|a, b| a.essence_eq(b)) {
+                            if !mset_attr.occurrence.contains(&Int::try_from(group.len())?) {
+                                return Ok(false);
+                            }
+                        }
+                    }
                     Ok(true)
                 }
                 _ => Ok(false),
             },
             GroundDomain::Function(func_attr, domain, codomain) => match lit {
                 Literal::AbstractLiteral(AbstractLiteral::Function(lit_elems)) => {
-                    let sz = Int::try_from(lit_elems.len()).expect("Should convert");
+                    let Some(size) = crate::ast::literals::mapping_count(lit_elems) else {
+                        return Ok(false);
+                    };
+                    let sz = Int::try_from(size)?;
                     if !func_attr.size.contains(&sz) {
+                        return Ok(false);
+                    }
+                    if func_attr.partiality == PartialityAttr::Total
+                        && !covers_domain(size, domain)?
+                    {
                         return Ok(false);
                     }
                     for lit in lit_elems {
@@ -1216,14 +1197,21 @@ impl GroundDomain {
                             return Ok(false);
                         }
                     }
-                    Ok(true)
+                    satisfies_jectivity(
+                        &func_attr.jectivity,
+                        lit_elems.iter().map(|(_, image)| image),
+                        size,
+                        codomain,
+                    )
                 }
                 _ => Ok(false),
             },
             GroundDomain::Relation(rel_attr, inner_domains) => match lit {
                 Literal::AbstractLiteral(AbstractLiteral::Relation(lit_elems)) => {
                     // check if the literal's size is allowed by the attributes
-                    let sz = lit_elems.len().to_i32().ok_or(DomainOpError::TooLarge)?;
+                    let sz = crate::ast::literals::relation_count(lit_elems)
+                        .to_i32()
+                        .ok_or(DomainOpError::TooLarge)?;
                     if !rel_attr.size.contains(&sz) {
                         return Ok(false);
                     }
@@ -1239,41 +1227,52 @@ impl GroundDomain {
                             return Ok(false);
                         }
                     }
-                    Ok(true)
+                    if rel_attr.binary.is_empty() {
+                        return Ok(true);
+                    }
+                    let [lhs, rhs] = inner_domains.as_slice() else {
+                        return Ok(false);
+                    };
+                    Ok(lhs == rhs
+                        && rel_attr
+                            .binary
+                            .iter()
+                            .all(|attr| super::enumeration::binary_relation(attr, lit_elems, lhs)))
                 }
                 _ => Ok(false),
             },
             GroundDomain::Partition(attr, dom) => match lit {
                 Literal::AbstractLiteral(AbstractLiteral::Partition(lit_elems)) => {
-                    // let sz = lit_elems.len().to_i32().ok_or(DomainOpError::TooLarge)?;
-                    let sz: i32 = lit_elems
-                        .iter()
-                        .flatten()
-                        .count()
-                        .to_i32()
-                        .ok_or(DomainOpError::TooLarge)?;
-
-                    let min: Option<i32> = match (attr.num_parts.low(), attr.part_len.low()) {
-                        (Some(x), Some(y)) => Some(x * y),
-                        _ => None,
+                    use crate::ast::literals::{
+                        distinct_literal_count, set_essence_cmp, sorted_distinct,
                     };
 
-                    let max: Option<i32> = match (attr.num_parts.high(), attr.part_len.high()) {
-                        (Some(x), Some(y)) => Some(x * y),
-                        _ => None,
-                    };
-
-                    let rng = Range::new(min, max);
-                    if !rng.contains(&sz) {
+                    let parts = sorted_distinct(lit_elems, |a, b| set_essence_cmp(a, b));
+                    if !attr.num_parts.contains(&Int::try_from(parts.len())?) {
                         return Ok(false);
                     }
-
-                    for elem in lit_elems.iter().flatten() {
-                        if !dom.contains(elem)? {
+                    let mut participants = Vec::new();
+                    let mut first_size = None;
+                    for part in parts {
+                        let members = sorted_distinct(part, Literal::essence_cmp);
+                        let size = Int::try_from(members.len())?;
+                        if size == 0
+                            || !attr.part_len.contains(&size)
+                            || (attr.is_regular && *first_size.get_or_insert(size) != size)
+                        {
                             return Ok(false);
                         }
+                        for member in members {
+                            if !dom.contains(member)? {
+                                return Ok(false);
+                            }
+                            participants.push(member);
+                        }
                     }
-                    Ok(true)
+                    Ok(
+                        distinct_literal_count(participants.iter().copied()) == participants.len()
+                            && covers_domain(participants.len(), dom)?,
+                    )
                 }
                 _ => Ok(false),
             },
@@ -1286,19 +1285,18 @@ impl GroundDomain {
             ),
             GroundDomain::Permutation(attr, dom) => match lit {
                 Literal::AbstractLiteral(AbstractLiteral::Permutation(cycles)) => {
-                    // numMoved is the count of moved points (elements mentioned in some cycle),
-                    // matching cycle notation's "unmentioned = fixed point" semantics -- not the
-                    // inner domain's own size.
-                    let sz: i32 = cycles
-                        .iter()
-                        .flatten()
-                        .count()
+                    let sz = crate::ast::literals::moved_point_count(cycles)
                         .to_i32()
                         .ok_or(DomainOpError::TooLarge)?;
                     if !attr.num_moved.contains(&sz) {
                         return Ok(false);
                     }
 
+                    if crate::ast::literals::distinct_literal_count(cycles.iter().flatten())
+                        != cycles.iter().map(Vec::len).sum::<usize>()
+                    {
+                        return Ok(false);
+                    }
                     for elem in cycles.iter().flatten() {
                         if !dom.contains(elem)? {
                             return Ok(false);
@@ -1325,26 +1323,7 @@ impl GroundDomain {
             return Err(DomainOpError::NotInteger(self.return_type()));
         };
 
-        if ranges.is_empty() {
-            return Ok(vec![]);
-        }
-
-        let mut values = vec![];
-        for range in ranges {
-            match range {
-                Range::Single(i) => {
-                    values.push(*i);
-                }
-                Range::Bounded(i, j) => {
-                    values.extend(*i..=*j);
-                }
-                Range::UnboundedR(_) | Range::UnboundedL(_) | Range::Unbounded => {
-                    return Err(DomainOpError::Unbounded);
-                }
-            }
-        }
-
-        Ok(values)
+        Ok(integer_values(ranges)?.collect())
     }
 
     /// Creates an [`Domain::Int`] containing the given integers.
@@ -1658,10 +1637,34 @@ impl GroundDomain {
                 ))
             }
             Literal::AbstractLiteral(AbstractLiteral::Partition(_)) => {
-                todo!("Need to figure out how this is going to work")
+                let mut participants = Vec::new();
+                for literal in literals {
+                    let Literal::AbstractLiteral(AbstractLiteral::Partition(parts)) = literal
+                    else {
+                        return Err(DomainOpError::WrongType);
+                    };
+                    participants.extend(parts.iter().flatten().cloned());
+                }
+                let inner = GroundDomain::from_literal_vec(&participants)?;
+                Ok(GroundDomain::Partition(
+                    PartitionAttr::default(),
+                    Moo::new(inner),
+                ))
             }
             Literal::AbstractLiteral(AbstractLiteral::Permutation(_)) => {
-                todo!("Need to figure out how this is going to work")
+                let mut elements = Vec::new();
+                for literal in literals {
+                    let Literal::AbstractLiteral(AbstractLiteral::Permutation(cycles)) = literal
+                    else {
+                        return Err(DomainOpError::WrongType);
+                    };
+                    elements.extend(cycles.iter().flatten().cloned());
+                }
+                let inner = GroundDomain::from_literal_vec(&elements)?;
+                Ok(GroundDomain::Permutation(
+                    PermutationAttr::default(),
+                    Moo::new(inner),
+                ))
             }
             l @ Literal::AbstractLiteral(AbstractLiteral::Matrix(_, _)) => {
                 let mut first_index_domain = vec![];
@@ -1910,29 +1913,38 @@ impl GroundDomain {
         }
     }
 
+    /// Return the domain of a value bound by a collection generator.
     pub fn element_domain(&self) -> Option<Moo<GroundDomain>> {
         match self {
+            GroundDomain::Matrix(inner, indices, _) if indices.len() > 1 => Some(Moo::new(
+                GroundDomain::Matrix(inner.clone(), indices[1..].to_vec(), None),
+            )),
             GroundDomain::Matrix(inner, _, _) => Some(inner.clone()),
             GroundDomain::Set(_, inner) => Some(inner.clone()),
             GroundDomain::MSet(_, inner) => Some(inner.clone()),
+            GroundDomain::Partition(attr, inner) => Some(Moo::new(GroundDomain::Set(
+                SetAttr::new(attr.part_len.clone()),
+                inner.clone(),
+            ))),
             GroundDomain::Relation(_, inner_doms) => {
                 Some(Moo::new(GroundDomain::Tuple(inner_doms.clone(), None)))
             }
+            GroundDomain::Function(_, from, to) => Some(Moo::new(GroundDomain::Tuple(
+                vec![from.clone(), to.clone()],
+                None,
+            ))),
             // A sequence is a function from int(1..|s|), and iterating a function yields its
             // pairs, so iterating a sequence yields (position, value).
-            GroundDomain::Sequence(attr, inner) => {
-                let max = match attr.size {
-                    Range::Single(max) | Range::UnboundedL(max) | Range::Bounded(_, max) => max,
-                    Range::UnboundedR(_) | Range::Unbounded => return None,
-                };
-                Some(Moo::new(GroundDomain::Tuple(
-                    vec![
-                        Moo::new(GroundDomain::Int(vec![Range::Bounded(1, max)], None)),
-                        inner.clone(),
-                    ],
-                    None,
-                )))
-            }
+            GroundDomain::Sequence(attr, inner) => Some(Moo::new(GroundDomain::Tuple(
+                vec![
+                    Moo::new(GroundDomain::Int(
+                        vec![attr.position_range(inner.length().ok())],
+                        None,
+                    )),
+                    inner.clone(),
+                ],
+                None,
+            ))),
             _ => None,
         }
     }
@@ -2260,6 +2272,20 @@ mod tests {
     use crate::ast::Name;
     use crate::{domain_int_ground, matrix_lit};
 
+    /// Equal relation domains intersect even when there is no rule for unequal ones.
+    #[test]
+    fn intersect_relation_domains() {
+        let relation =
+            GroundDomain::Relation(RelAttr::default(), vec![Moo::new(GroundDomain::Bool)]);
+        let other =
+            GroundDomain::Relation(RelAttr::default(), vec![Moo::new(domain_int_ground!(1, 2))]);
+        assert_eq!(relation.intersect(&relation).unwrap(), relation);
+        assert!(matches!(
+            relation.intersect(&other),
+            Err(DomainOpError::WrongType)
+        ));
+    }
+
     #[test]
     fn integer_intersection_matches_all_small_sparse_sets() {
         for a_mask in 0..128 {
@@ -2291,6 +2317,25 @@ mod tests {
                 assert_eq!(actual, expected);
             }
         }
+    }
+
+    #[test]
+    fn integer_enumeration_handles_overlaps_and_machine_endpoints() {
+        let domain = GroundDomain::Int(
+            vec![
+                Range::Bounded(i32::MAX - 1, i32::MAX),
+                Range::Single(i32::MIN),
+                Range::Bounded(2, 1),
+                Range::Bounded(i32::MAX - 2, i32::MAX - 1),
+            ],
+            None,
+        );
+        let expected = [i32::MIN, i32::MAX - 2, i32::MAX - 1, i32::MAX];
+        assert_eq!(domain.values_i32().unwrap(), expected);
+        assert_eq!(
+            domain.values().unwrap().collect::<Vec<_>>(),
+            expected.map(Literal::Int)
+        );
     }
 
     #[test]
@@ -2781,7 +2826,7 @@ mod tests {
         // num_parts=2, part_len=2 => exactly 4 covered elements is valid.
         let dom = GroundDomain::Partition(
             partition_attr(Range::Single(2), Range::Single(2)),
-            domain_int_ground!(1..6),
+            domain_int_ground!(1..4),
         );
         let lit = partition_lit(vec![vec![1, 2], vec![3, 4]]);
         assert!(

@@ -107,10 +107,10 @@ such that x = {1, 2, @}";
 }
 
 #[test]
-fn unexpected_x_in_all_diff() {
+fn unexpected_x_in_all_different() {
     let source = "\
 find a : bool
-such that a = allDiff([1,2,4,1]x)";
+such that a = allDifferent([1,2,4,1]x)";
     let (cst, _) = get_tree(&source).unwrap();
 
     let diagnostics = get_diagnostics(&source, &cst);
@@ -120,10 +120,10 @@ such that a = allDiff([1,2,4,1]x)";
     check_diagnostic(
         diag,
         1,
-        31,
+        36,
         1,
-        32,
-        "Unexpected x inside an All Diff Comparison",
+        37,
+        "Unexpected x inside an All Different Comparison",
     );
 }
 
@@ -131,13 +131,13 @@ such that a = allDiff([1,2,4,1]x)";
 fn unexpected_int_at_the_end() {
     let source = "\
 find a : bool
-such that a = allDiff([1,2,4,1])8";
+such that a = allDifferent([1,2,4,1])8";
     let (cst, _) = get_tree(&source).unwrap();
 
     let diagnostics = get_diagnostics(&source, &cst);
     assert_eq!(diagnostics.len(), 1, "Expected exactly one diagnostic");
     let diag = &diagnostics[0];
-    check_diagnostic(diag, 1, 32, 1, 33, "Unexpected 8");
+    check_diagnostic(diag, 1, 37, 1, 38, "Unexpected 8");
 }
 
 #[test]

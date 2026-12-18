@@ -32,8 +32,36 @@ fn sequence_expr_entries(expr: &Expr) -> Option<Vec<Expr>> {
     }
 }
 
+/// A sequence literal has one position per entry, including repetitions.
+/// `image(sequence(a,b),i) ~~> [a,b;int(1..2)][i]`.
+#[register_rule("Base", 8400, [Image])]
+fn image_sequence_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    use conjure_cp::ast::{Domain, Range};
+    let Expr::Image(_, sequence, index) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let entries = sequence
+        .with_resolved(sequence_expr_entries)
+        .flatten()
+        .ok_or(RuleNotApplicable)?;
+    let n = i32::try_from(entries.len()).map_err(|_| RuleNotApplicable)?;
+    if n == 0 {
+        return Err(RuleNotApplicable);
+    }
+    let axis = Domain::int(vec![Range::Bounded(1, n)]);
+    Ok(Reduction::pure(Expr::UnsafeIndex(
+        Metadata::new(),
+        Moo::new(into_matrix_expr![entries;axis]),
+        vec![index.as_ref().clone()],
+    )))
+}
+
+/// Expose the active length and slots of a represented sequence or a defined literal.
 fn sequence_side(expr: &Expr) -> Option<SeqSide> {
-    if let Some(elems) = sequence_expr_entries(expr) {
+    if let Some(elems) = expr.with_resolved(sequence_expr_entries)? {
+        if !elems.iter().all(Expr::is_safe_resolving_lettings) {
+            return None;
+        }
         let max_size = elems.len() as i32;
         return Some(SeqSide {
             max_size,
@@ -95,7 +123,48 @@ fn is_reference(expr: &Expr) -> bool {
     matches!(expr, Expr::Atomic(_, Atom::Reference(_)))
 }
 
-/// Equality between two sequences (at least one represented by a variable).
+/// Compare the first differing active position, then the lengths for a shared prefix.
+/// `x < y ~~> (|x| < |y|)` when either sequence is a prefix of the other.
+#[register_rule("Minion", 9500, [Lt, Leq, Gt, Geq])]
+fn sequence_order(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    use conjure_cp::essence_expr;
+    let (left, right) = match expr {
+        Expr::Lt(_, x, y) | Expr::Leq(_, x, y) => (x, y),
+        Expr::Gt(_, x, y) | Expr::Geq(_, x, y) => (y, x),
+        _ => return Err(RuleNotApplicable),
+    };
+    let x = sequence_side(left).ok_or(RuleNotApplicable)?;
+    let y = sequence_side(right).ok_or(RuleNotApplicable)?;
+    let (m, n) = (x.length_expr, y.length_expr);
+    let mut suffix = if matches!(expr, Expr::Lt(..) | Expr::Gt(..)) {
+        essence_expr!(&m < &n)
+    } else {
+        essence_expr!(&m <= &n)
+    };
+    for (index, (a, b)) in x.slot.iter().zip(&y.slot).enumerate().rev() {
+        let i = i32::try_from(index + 1).map_err(|_| RuleNotApplicable)?;
+        let and = |a: Expr, b: Expr| Expr::And(Metadata::new(), Moo::new(matrix_expr![a, b]));
+        let or = |a: Expr, b: Expr| Expr::Or(Metadata::new(), Moo::new(matrix_expr![a, b]));
+        let active = and(essence_expr!(&i <= &m), essence_expr!(&i <= &n));
+        let less = and(active.clone(), essence_expr!(&a < &b));
+        let skip = or(essence_expr!(!&active), essence_expr!(&a = &b));
+        suffix = or(less, and(skip, suffix));
+    }
+    Ok(Reduction::pure(suffix))
+}
+
+/// Leave constant comparisons to the evaluator.
+fn needs_sequence_comparison(lhs: &Expr, rhs: &Expr) -> bool {
+    !matches!(
+        (lhs, rhs),
+        (
+            Expr::Atomic(_, Atom::Literal(_)),
+            Expr::Atomic(_, Atom::Literal(_))
+        )
+    )
+}
+
+/// Equality between two sequences, including literals containing decision expressions.
 ///
 /// Positions beyond the shorter side's own maximum size are unreachable once the lengths are
 /// forced equal, so only the common prefix needs comparing.
@@ -111,7 +180,7 @@ fn sequence_side_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
         let Some(lhs_side) = sequence_side(lhs) &&
         let Some(rhs_side) = sequence_side(rhs) &&
-        (is_reference(lhs) || is_reference(rhs))
+        needs_sequence_comparison(lhs, rhs)
         else {
             return Err(RuleNotApplicable);
         }
@@ -155,23 +224,15 @@ fn sequence_eq_expr(lhs: &SeqSide, rhs: &SeqSide) -> Expr {
 
 /// `a substring b`: does `a` occur as a contiguous run inside `b`?
 ///
-/// Both sides have a statically known maximum size, so every candidate start offset and every
-/// active position of `a` can be unrolled directly; a candidate offset that would run past `b`'s
-/// own maximum size simply never matches.
-/// ```plain
-/// a substring b
-/// ~>
-/// or([ and([ idx > |a| \/ a[idx] = b[i + idx] | idx : int(1..aMaxSize) ])
-///    | i : int(0..max(aMaxSize, bMaxSize) - 1)
-///    ])
-/// ```
+/// `a substring b ~~> or([i + |a| <= |b| /\ prefixMatches(i) | i : int(0..bMax)])`,
+/// where the prefix comparison checks the active positions of `a`.
 #[register_rule("ReprGeneral", 9500, [Substring])]
 fn sequence_substring(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
         let Expr::Substring(_, a, b) = expr &&
         let Some(a_side) = sequence_side(a) &&
         let Some(b_side) = sequence_side(b) &&
-        (is_reference(a) || is_reference(b))
+        needs_sequence_comparison(a, b)
         else {
             return Err(RuleNotApplicable);
         }
@@ -180,11 +241,20 @@ fn sequence_substring(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     Ok(Reduction::pure(sequence_substring_expr(&a_side, &b_side)))
 }
 
+/// Match a contiguous run entirely within the active prefix of the target.
 fn sequence_substring_expr(a: &SeqSide, b: &SeqSide) -> Expr {
-    let max_offset = a.max_size.max(b.max_size) - 1;
+    let last_start = Moo::new(Expr::Minus(
+        Metadata::new(),
+        Moo::new(b.length_expr.clone()),
+        Moo::new(a.length_expr.clone()),
+    ));
     let mut disjuncts = Vec::new();
-    for i in 0..=max_offset {
-        let mut and_terms = Vec::new();
+    for i in 0..=b.max_size.saturating_sub(1).max(0) {
+        let mut and_terms = vec![Expr::Leq(
+            Metadata::new(),
+            Moo::new(i.into()),
+            last_start.clone(),
+        )];
         for idx in 1..=a.max_size {
             let inactive_guard = Expr::Gt(
                 Metadata::new(),
@@ -236,7 +306,7 @@ fn sequence_subsequence(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         let Expr::Subsequence(_, a, b) = expr &&
         let Some(a_side) = sequence_side(a) &&
         let Some(b_side) = sequence_side(b) &&
-        (is_reference(a) || is_reference(b))
+        needs_sequence_comparison(a, b)
         else {
             return Err(RuleNotApplicable);
         }

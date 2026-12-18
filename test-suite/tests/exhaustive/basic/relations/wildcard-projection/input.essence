@@ -1,0 +1,21 @@
+language Essence 1.3
+letting r be relation((1,1),(1,2),(3,2))
+letting t be relation((1,1,false),(1,2,true),(2,2,false))
+letting sets be relation(({1,2},3),({2,1},3),({1},4))
+find whole, compound : bool
+find distinctCount : int(0..3)
+find present, absent : bool
+find row : relation of (int(1..3))
+find column : relation of (int(1..3))
+find pair : relation of (int(1..2) * bool)
+find emptyCount : int(0..3)
+such that
+    whole = (r(_,_) = r),
+    compound = (sets({2,1},_) = relation((3))),
+    distinctCount = |sets({1,2},_)|,
+    present = r(1,1),
+    absent = r(2,1),
+    row = r(1,_),
+    column = r(_,2),
+    pair = t(1,_,_),
+    emptyCount = |r(2,_)|

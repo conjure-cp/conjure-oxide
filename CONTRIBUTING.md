@@ -68,10 +68,20 @@ These project conventions are more specific than the general guidance above.
 ### Rust Code
 
 - Document all top-level public functions, structs, enums, and type aliases with brief rustdocs.
+- For each new rewrite rule, include a pseudo-Essence `input ~~> output` example in its rustdoc and state any conditions needed for the rewrite.
 - Document public fields and enum variants when their meaning is not completely obvious.
 - Do not clone a value just to ask it a question. Prefer borrowed views and iterators for checks
   such as lengths, predicates, lookups, and traversal; clone only data that must escape.
 - Put representation-dependent rules under `types/<type>/<representation>/vertical`; reserve `types/<type>/horizontal` for representation-independent rules.
+- See the [Implementation Guidelines] for alias resolution and Essence value equality.
+
+### Adding Tests
+
+Prefer tests in `test-suite` over Rust `#[test]` functions.
+
+- Use an exhaustive test when an Essence model and its expected solutions capture the behaviour.
+- Use a roundtrip test to check parsing and pretty-printing, including whether the printed model parses again.
+- Use a custom test when you need to run a particular command and check its output or error message.
 
 ### Test Runs
 
@@ -108,3 +118,5 @@ Any contributions you make will be under the Mozilla Public License. When you su
 
 ## References
 This document was adapted from [this template](https://gist.github.com/briandk/3d2e8b3ec8daf5a27a62) and then significantly edited with project specific information.
+
+[Implementation Guidelines]: docs/src/developers-guide/implementation-guidelines.md

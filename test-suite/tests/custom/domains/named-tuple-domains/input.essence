@@ -1,0 +1,15 @@
+language Essence 1.3
+given n : int(1..3)
+letting I be domain int(1..n)
+letting Pair be domain tuple(I,I)
+letting Alias be domain Pair
+letting Mixed be domain tuple(I,bool)
+letting MixedAlias be domain Mixed
+letting Nested be domain tuple(Alias,I)
+letting NestedAlias be domain Nested
+find pair_sum, mixed_sum : int(0..100)
+find nested_sum : int(0..200)
+such that
+    pair_sum = sum([a+b | (a,b) : Alias]),
+    mixed_sum = sum([a+toInt(flag) | (a,flag) : MixedAlias]),
+    nested_sum = sum([p[1]+p[2]+c | (p,c) : NestedAlias])

@@ -1,29 +1,44 @@
 use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::errors::{FatalParseError, RecoverableParseError};
 use crate::parser::ParseContext;
-use crate::parser::atom::{parse_atom, parse_table_operand};
+use crate::parser::atom::{matrix_operand_type, parse_atom, parse_table_operand, type_accepts};
 use crate::parser::comprehension::parse_quantifier_or_aggregate_expr;
 use crate::parser::domain::parse_domain;
 use crate::parser::global_constraints::{
     ALL_DIFFERENT, ALL_DIFFERENT_EXCEPT, AT_LEAST, AT_MOST, GLOBAL_CARDINALITY,
-    is_all_different_except_operator, is_all_different_operator, is_at_least_operator,
-    is_at_most_operator, is_global_cardinality_operator,
 };
 use crate::util::TypecheckingContext;
 use crate::{child, field, named_child};
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
+use conjure_cp_core::ast::categories::{Category, CategoryOf};
 use conjure_cp_core::ast::{
     Atom, Expression, GroundDomain, Literal, Metadata, Moo, ReturnType, Typeable,
 };
 use conjure_cp_core::{domain_int, matrix_expr, range};
 use tree_sitter::Node;
 
+/// Parses an expression in the expected type context.
 pub fn parse_expression(
+    ctx: &mut ParseContext,
+    node: Node,
+) -> Result<Option<Expression>, FatalParseError> {
+    let outer = ctx.typechecking_context;
+    let inner = ctx.inner_typechecking_context;
+    let result = parse_expression_in_context(ctx, node);
+    ctx.typechecking_context = outer;
+    ctx.inner_typechecking_context = inner;
+    result
+}
+
+/// Operand expectations belong to this expression. For instance, a sum in a
+/// function key expects a collection, but its image need not be a collection.
+fn parse_expression_in_context(
     ctx: &mut ParseContext,
     node: Node,
 ) -> Result<Option<Expression>, FatalParseError> {
     match node.kind() {
         "atom"
+        | "sub_atom_expr"
         | "primary_atom"
         | "constant"
         | "identifier"
@@ -38,14 +53,19 @@ pub fn parse_expression(
         | "function_literal"
         | "relation_literal"
         | "partition_literal"
+        | "permutation_literal"
         | "comprehension"
         | "index_or_slice"
         | "flatten"
+        | "catch_undefined_expr"
         | "element_id"
         | "table"
         | "negative_table"
         | "short_table"
         | "enum_operator"
+        | "perm_inverse_expr"
+        | "compose_expr"
+        | "from_solution"
         | "apply_expr"
         | "image_expr"
         | "image_set_expr"
@@ -106,7 +126,7 @@ pub fn parse_expression(
             }
             parse_comparison_expression(ctx, &node)
         }
-        "all_diff_comparison" => {
+        "all_different_comparison" => {
             if ctx.typechecking_context == TypecheckingContext::Arithmetic {
                 ctx.record_error(RecoverableParseError::new(
                     format!("Type error: {}\n\tExpected: arithmetic expression\n\tGot: comparison expression", &ctx.source_code[node.start_byte()..node.end_byte()]),
@@ -115,7 +135,7 @@ pub fn parse_expression(
                 return Ok(None);
             }
             ctx.typechecking_context = TypecheckingContext::Matrix;
-            parse_all_diff_comparison(ctx, &node)
+            parse_all_different_comparison(ctx, &node)
         }
         "all_different_except_comparison" => {
             if ctx.typechecking_context == TypecheckingContext::Arithmetic {
@@ -151,6 +171,60 @@ pub fn parse_expression(
     }
 }
 
+/// Parse a multiset and a member of its element type, irrespective of the integer result.
+fn parse_frequency(
+    ctx: &mut ParseContext,
+    node: &Node,
+) -> Result<Option<Expression>, FatalParseError> {
+    let Some(source) = field!(recover, ctx, node, "multiset") else {
+        return Ok(None);
+    };
+    let Some(member) = field!(recover, ctx, node, "member") else {
+        return Ok(None);
+    };
+    let mut operand = |node| {
+        ctx.typechecking_context = TypecheckingContext::Unknown;
+        ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+        let result = parse_expression(ctx, node);
+        ctx.typechecking_context = TypecheckingContext::Arithmetic;
+        ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+        result
+    };
+    let Some(m) = operand(source)? else {
+        return Ok(None);
+    };
+    let Some(x) = operand(member)? else {
+        return Ok(None);
+    };
+    match m.try_return_type() {
+        Some(ReturnType::MSet(inner)) => {
+            if let Some(actual) = x.try_return_type()
+                && !type_accepts(&inner, &actual)
+            {
+                ctx.record_error(RecoverableParseError::new(
+                    format!("freq expects an element of type {inner}, got {actual}"),
+                    Some(member.range()),
+                ));
+                return Ok(None);
+            }
+        }
+        Some(ReturnType::Unknown) | None => {}
+        Some(actual) => {
+            ctx.record_error(RecoverableParseError::new(
+                format!("freq expects a multiset, got {actual}"),
+                Some(source.range()),
+            ));
+            return Ok(None);
+        }
+    }
+    Ok(Some(Expression::Freq(
+        Metadata::new(),
+        Moo::new(m),
+        Moo::new(x),
+    )))
+}
+
+/// Parse an integer expression and set the expected types of its operands.
 fn parse_arithmetic_expression(
     ctx: &mut ParseContext,
     node: &Node,
@@ -165,12 +239,12 @@ fn parse_arithmetic_expression(
         "negative_expr" | "abs_value" | "sub_arith_expr" | "factorial_expr" => {
             parse_unary_expression(ctx, &inner)
         }
+        "freq_expr" => parse_frequency(ctx, &inner),
         "toInt_expr" => {
             // add special handling for toInt, as it is arithmetic but takes a non-arithmetic operand
             ctx.typechecking_context = TypecheckingContext::Unknown;
             parse_unary_expression(ctx, &inner)
         }
-        "catch_undef_expr" => parse_catch_undef_expression(ctx, &inner),
         "exponent" | "product_expr" | "sum_expr" => parse_binary_expression(ctx, &inner),
         "list_combining_expr_arith" => {
             // list-combining arithmetic operators accept either set or matrix operands
@@ -194,6 +268,7 @@ fn parse_arithmetic_expression(
     }
 }
 
+/// Choose the operand context for a comparison.
 fn parse_comparison_expression(
     ctx: &mut ParseContext,
     node: &Node,
@@ -209,20 +284,14 @@ fn parse_comparison_expression(
             ctx.typechecking_context = TypecheckingContext::Unknown;
             parse_binary_expression(ctx, &inner)
         }
-        "lex_comparison" => {
-            // <lex, <=lex, >lex, >=lex are specialised to matrices; other types use the plain
-            // ordering operators above instead.
-            ctx.typechecking_context = TypecheckingContext::Matrix;
-            parse_binary_expression(ctx, &inner)
-        }
         "equality_comparison" => {
             // Equality works on any type, typechecking of operands will be handled within parse_binary_expression
             ctx.typechecking_context = TypecheckingContext::Unknown;
             parse_binary_expression(ctx, &inner)
         }
         "set_comparison" => {
-            // Set comparisons require set operands (except 'in', which is hadled later)
-            ctx.typechecking_context = TypecheckingContext::Set;
+            // Membership and containment both admit several collection types.
+            ctx.typechecking_context = TypecheckingContext::Unknown;
             parse_binary_expression(ctx, &inner)
         }
         "sequence_comparison" => {
@@ -230,9 +299,9 @@ fn parse_comparison_expression(
             ctx.typechecking_context = TypecheckingContext::Sequence;
             parse_binary_expression(ctx, &inner)
         }
-        "all_diff_comparison" => {
+        "all_different_comparison" => {
             ctx.typechecking_context = TypecheckingContext::Matrix;
-            parse_all_diff_comparison(ctx, &inner)
+            parse_all_different_comparison(ctx, &inner)
         }
         "all_different_except_comparison" => {
             ctx.typechecking_context = TypecheckingContext::Matrix;
@@ -262,7 +331,8 @@ fn parse_boolean_expression(
         "atom" | "table" | "negative_table" | "short_table" => parse_atom(ctx, &inner),
         "active_expr" => parse_active_expression(ctx, &inner),
         "not_expr" | "sub_bool_expr" => parse_unary_expression(ctx, &inner),
-        "and_expr" | "or_expr" | "implication" | "iff_expr" => parse_binary_expression(ctx, &inner),
+        "and_expr" | "or_expr" => parse_boolean_chain(ctx, inner),
+        "implication" | "iff_expr" => parse_binary_expression(ctx, &inner),
         "list_combining_expr_bool" => {
             // list-combining boolean operators accept either set or matrix operands
             ctx.typechecking_context = TypecheckingContext::SetOrMatrix;
@@ -282,6 +352,58 @@ fn parse_boolean_expression(
     }
 }
 
+/// Read a left-associated chain as one conjunction or disjunction. Recursing on each
+/// operator also builds a deeply nested matrix for subsequent traversals of the model.
+fn parse_boolean_chain(
+    ctx: &mut ParseContext,
+    mut node: Node,
+) -> Result<Option<Expression>, FatalParseError> {
+    let conjunction = node.kind() == "and_expr";
+    let name = if conjunction { "and" } else { "or" };
+    let mut operands = Vec::new();
+    loop {
+        let Some(op) = field!(recover, ctx, node, "operator") else {
+            return Ok(None);
+        };
+        ctx.add_span_and_doc_hover(&op, name, SymbolKind::Function, None, None);
+        let Some(right) = field!(recover, ctx, node, "right") else {
+            return Ok(None);
+        };
+        operands.push(right);
+        let Some(left) = field!(recover, ctx, node, "left") else {
+            return Ok(None);
+        };
+        if left.kind() == "bool_expr"
+            && let Some(inner) = left.named_child(0)
+            && inner.kind() == node.kind()
+        {
+            node = inner;
+        } else {
+            operands.push(left);
+            break;
+        }
+    }
+
+    let mut terms = Vec::with_capacity(operands.len());
+    for operand in operands.into_iter().rev() {
+        ctx.typechecking_context = TypecheckingContext::Boolean;
+        ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+        let Some(term) = parse_expression(ctx, operand)? else {
+            return Ok(None);
+        };
+        terms.push(term);
+    }
+    ctx.typechecking_context = TypecheckingContext::Boolean;
+    let args = Moo::new(conjure_cp_core::into_matrix_expr![terms; domain_int!(1..)]);
+    let operator = if conjunction {
+        Expression::And
+    } else {
+        Expression::Or
+    };
+    Ok(Some(operator(Metadata::new(), args)))
+}
+
+/// Parse a test for the active alternative of a variant.
 fn parse_active_expression(
     ctx: &mut ParseContext,
     node: &Node,
@@ -323,6 +445,7 @@ fn parse_active_expression(
     )))
 }
 
+/// Parse a scalar aggregate, checking the rank even if its argument is named.
 fn parse_list_combining_expression(
     ctx: &mut ParseContext,
     node: &Node,
@@ -340,6 +463,21 @@ fn parse_list_combining_expression(
     let Some(inner) = parse_expression(ctx, arg_node)? else {
         return Ok(None);
     };
+
+    let invalid = match matrix_operand_type(&inner) {
+        Some(ReturnType::Matrix(element)) if matches!(*element, ReturnType::Matrix(_)) => {
+            Some("a matrix of rows")
+        }
+        Some(ReturnType::Int | ReturnType::Bool) => Some("a scalar"),
+        _ => None,
+    };
+    if let Some(actual) = invalid {
+        ctx.record_error(RecoverableParseError::new(
+            format!("{operator_str} expects a one-dimensional matrix or collection, got {actual}"),
+            Some(arg_node.range()),
+        ));
+        return Ok(None);
+    }
 
     let skip_operator = list_combining_skip_operator(operator_str);
     let inner = set_comprehension_skip_operator(inner, skip_operator);
@@ -373,7 +511,8 @@ fn parse_list_combining_expression(
     expr
 }
 
-fn parse_all_diff_comparison(
+/// Parse the argument of `allDifferent`.
+fn parse_all_different_comparison(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<Expression>, FatalParseError> {
@@ -387,15 +526,6 @@ fn parse_all_diff_comparison(
     let operator_node = node
         .child_by_field_name("operator")
         .unwrap_or_else(|| node.child(0).unwrap());
-    let operator_str =
-        ctx.source_code[operator_node.start_byte()..operator_node.end_byte()].to_string();
-    if !is_all_different_operator(&operator_str) {
-        ctx.record_error(RecoverableParseError::new(
-            format!("Invalid operator: '{operator_str}'"),
-            Some(operator_node.range()),
-        ));
-        return Ok(None);
-    }
 
     ctx.add_span_and_doc_hover(
         &operator_node,
@@ -404,9 +534,13 @@ fn parse_all_diff_comparison(
         None,
         None,
     );
-    Ok(Some(Expression::AllDiff(Metadata::new(), Moo::new(inner))))
+    Ok(Some(Expression::AllDifferent(
+        Metadata::new(),
+        Moo::new(inner),
+    )))
 }
 
+/// Parse the matrix and the exempt value of `allDifferentExcept`.
 fn parse_all_different_except_comparison(
     ctx: &mut ParseContext,
     node: &Node,
@@ -414,15 +548,6 @@ fn parse_all_different_except_comparison(
     let operator_node = node
         .child_by_field_name("operator")
         .unwrap_or_else(|| node.child(0).unwrap());
-    let operator_str =
-        ctx.source_code[operator_node.start_byte()..operator_node.end_byte()].to_string();
-    if !is_all_different_except_operator(&operator_str) {
-        ctx.record_error(RecoverableParseError::new(
-            format!("Invalid operator: '{operator_str}'"),
-            Some(operator_node.range()),
-        ));
-        return Ok(None);
-    }
 
     let Some(matrix_node) = field!(recover, ctx, node, "matrix") else {
         return Ok(None);
@@ -457,6 +582,7 @@ fn parse_all_different_except_comparison(
     )))
 }
 
+/// Parse occurrence bounds indexed by the input element type.
 fn parse_global_cardinality_comparison(
     ctx: &mut ParseContext,
     node: &Node,
@@ -464,76 +590,118 @@ fn parse_global_cardinality_comparison(
     let Some(operator_node) = field!(recover, ctx, node, "operator") else {
         return Ok(None);
     };
-    let operator_str =
-        ctx.source_code[operator_node.start_byte()..operator_node.end_byte()].to_string();
-
+    let operator = &ctx.source_code[operator_node.byte_range()];
     let Some(variables_node) = field!(recover, ctx, node, "variables") else {
         return Ok(None);
     };
-    let Some(arg2_node) = field!(recover, ctx, node, "arg2") else {
+    let Some(counts_node) = field!(recover, ctx, node, "arg2") else {
         return Ok(None);
     };
-    let Some(arg3_node) = field!(recover, ctx, node, "arg3") else {
+    if node.child_by_field_name("arg3").is_some() {
+        ctx.record_error(RecoverableParseError::new(
+            format!(
+                "Use {operator}(xs, function(value --> count, ...)) instead of separate lists."
+            ),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
+    let mut operand = |node| {
+        let saved = (ctx.typechecking_context, ctx.inner_typechecking_context);
+        ctx.typechecking_context = TypecheckingContext::Unknown;
+        ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+        let before = ctx.errors.len();
+        let result = parse_expression(ctx, node);
+        (ctx.typechecking_context, ctx.inner_typechecking_context) = saved;
+        for error in &mut ctx.errors[before..] {
+            error.msg = format!("Invalid argument to {operator}. {}", error.msg);
+        }
+        result
+    };
+    let Some(variables) = operand(variables_node)? else {
         return Ok(None);
     };
-
-    let saved_context = ctx.typechecking_context;
-    ctx.typechecking_context = TypecheckingContext::Unknown;
-    let Some(variables) = parse_expression(ctx, variables_node)? else {
-        ctx.typechecking_context = saved_context;
+    let Some(counts) = operand(counts_node)? else {
         return Ok(None);
     };
-    let Some(arg2) = parse_expression(ctx, arg2_node)? else {
-        ctx.typechecking_context = saved_context;
-        return Ok(None);
-    };
-    let Some(arg3) = parse_expression(ctx, arg3_node)? else {
-        ctx.typechecking_context = saved_context;
-        return Ok(None);
-    };
-    ctx.typechecking_context = saved_context;
-
-    ctx.add_span_and_doc_hover(
-        &operator_node,
-        match operator_str.as_str() {
-            op if is_at_least_operator(op) => AT_LEAST,
-            op if is_at_most_operator(op) => AT_MOST,
-            _ => GLOBAL_CARDINALITY,
-        },
-        SymbolKind::Function,
-        None,
-        None,
-    );
-
-    match operator_str.as_str() {
-        op if is_at_least_operator(op) => Ok(Some(Expression::AtLeast(
-            Metadata::new(),
-            Moo::new(variables),
-            Moo::new(arg2),
-            Moo::new(arg3),
-        ))),
-        op if is_at_most_operator(op) => Ok(Some(Expression::AtMost(
-            Metadata::new(),
-            Moo::new(variables),
-            Moo::new(arg2),
-            Moo::new(arg3),
-        ))),
-        op if is_global_cardinality_operator(op) => Ok(Some(Expression::Gcc(
-            Metadata::new(),
-            Moo::new(variables),
-            Moo::new(arg2),
-            Moo::new(arg3),
-        ))),
+    let element = match variables.try_return_type() {
+        Some(ReturnType::Matrix(element)) => *element,
+        None | Some(ReturnType::Unknown) => ReturnType::Unknown,
         _ => {
             ctx.record_error(RecoverableParseError::new(
-                format!("Invalid operator: '{operator_str}'"),
-                Some(operator_node.range()),
+                format!("{operator} expects a matrix as its first argument"),
+                Some(variables_node.range()),
             ));
-            Ok(None)
+            return Ok(None);
         }
+    };
+    let expected = ReturnType::Function(Box::new(element.clone()), Box::new(ReturnType::Int));
+    let entries = conjure_cp_core::ast::eval::function_mappings(&counts);
+    let valid = counts
+        .try_return_type()
+        .is_none_or(|ty| type_accepts(&expected, &ty))
+        && entries.as_ref().is_none_or(|entries| {
+            entries.iter().all(|(key, image)| {
+                key.try_return_type()
+                    .is_none_or(|ty| type_accepts(&element, &ty))
+                    && image
+                        .try_return_type()
+                        .is_none_or(|ty| type_accepts(&ReturnType::Int, &ty))
+            })
+        });
+    if !valid {
+        ctx.record_error(RecoverableParseError::new(
+            format!("{operator} expects a function from the element type of its first argument to non-negative integers. Use {operator}(xs, function(value --> count, ...))."),
+            Some(counts_node.range()),
+        ));
+        return Ok(None);
     }
+    if let Some(n) = entries
+        .as_deref()
+        .and_then(conjure_cp_core::ast::eval::negative_occurrence_bound)
+    {
+        ctx.record_error(RecoverableParseError::new(
+            format!("{operator} expects non-negative counts, got {n}"),
+            Some(counts_node.range()),
+        ));
+        return Ok(None);
+    }
+    ctx.add_span_and_doc_hover(&operator_node, operator, SymbolKind::Function, None, None);
+    let make = match operator {
+        AT_LEAST => Expression::AtLeast,
+        AT_MOST => Expression::AtMost,
+        GLOBAL_CARDINALITY => Expression::GlobalCardinality,
+        _ => unreachable!("grammar restricts occurrence operators"),
+    };
+    Ok(Some(make(
+        Metadata::new(),
+        Moo::new(variables),
+        Moo::new(counts),
+    )))
 }
 
+/// Check a membership test against the type of a collection entry.
+/// A function contains pairs and a partition contains sets.
+fn accepts_member(source: &ReturnType, member: &ReturnType) -> bool {
+    use ReturnType::{Function, MSet, Partition, Relation, Set, Tuple, Unknown};
+    let item = match source {
+        Set(t) | MSet(t) => *t.clone(),
+        Function(k, v) => Tuple(vec![*k.clone(), *v.clone()]),
+        Relation(fields) if fields.is_empty() || fields == &[Unknown] => {
+            return matches!(member, Tuple(_) | Unknown);
+        }
+        Relation(fields) => Tuple(fields.clone()),
+        Partition(t) => Set(t.clone()),
+        ReturnType::Int
+        | ReturnType::Bool
+        | ReturnType::EnumeratedType(_)
+        | ReturnType::UnnamedType(_) => return false,
+        _ => return true,
+    };
+    item.merge_literal_type(member.clone()).is_some()
+}
+
+/// Parse a unary operator, folding signed integer literals within the supported range.
 fn parse_unary_expression(
     ctx: &mut ParseContext,
     node: &Node,
@@ -547,6 +715,12 @@ fn parse_unary_expression(
         ctx.typechecking_context = saved_context;
         return Ok(None);
     };
+    if node.kind() == "negative_expr" {
+        let operand = &ctx.source_code[expr_node.byte_range()];
+        if operand.parse::<u32>() == Ok(i32::MIN.unsigned_abs()) {
+            return Ok(Some(i32::MIN.into()));
+        }
+    }
     let Some(inner) = parse_expression(ctx, expr_node)? else {
         ctx.typechecking_context = saved_context;
         return Ok(None);
@@ -556,16 +730,21 @@ fn parse_unary_expression(
     match node.kind() {
         "negative_expr" => {
             if let Expression::Atomic(_, Atom::Literal(Literal::Int(value))) = inner {
-                Ok(Some(Expression::Atomic(
-                    Metadata::new(),
-                    Atom::Literal(Literal::Int(-value)),
-                )))
+                if let Some(negated) = value.checked_neg() {
+                    Ok(Some(negated.into()))
+                } else {
+                    ctx.record_error(RecoverableParseError::new(
+                        "Integer negation is outside the supported range".to_owned(),
+                        Some(node.range()),
+                    ));
+                    Ok(None)
+                }
             } else {
                 Ok(Some(Expression::Neg(Metadata::new(), Moo::new(inner))))
             }
         }
         "abs_value" => {
-            let constructor = match inner.return_type() {
+            let constructor = match inner.try_return_type().unwrap_or(ReturnType::Unknown) {
                 ReturnType::Matrix(_)
                 | ReturnType::Set(_)
                 | ReturnType::MSet(_)
@@ -574,12 +753,28 @@ fn parse_unary_expression(
                 | ReturnType::Relation(_)
                 | ReturnType::Partition(_)
                 | ReturnType::Permutation(_) => Expression::Card,
-                _ => Expression::Abs,
+                ReturnType::Int | ReturnType::Unknown => Expression::Abs,
+                other => {
+                    ctx.record_error(RecoverableParseError::new(
+                        format!("Expected an integer or collection between bars, got {other}"),
+                        Some(expr_node.range()),
+                    ));
+                    return Ok(None);
+                }
             };
             Ok(Some(constructor(Metadata::new(), Moo::new(inner))))
         }
         "not_expr" => Ok(Some(Expression::Not(Metadata::new(), Moo::new(inner)))),
         "toInt_expr" => {
+            if let Some(ty) = inner.try_return_type()
+                && !type_accepts(&ReturnType::Bool, &ty)
+            {
+                ctx.record_error(RecoverableParseError::new(
+                    format!("toInt expects a Boolean, got {ty}"),
+                    Some(expr_node.range()),
+                ));
+                return Ok(None);
+            }
             let to_int_keyword_node = child!(node, 0, "toInt");
             ctx.add_span_and_doc_hover(
                 &to_int_keyword_node,
@@ -605,6 +800,16 @@ fn parse_unary_expression(
                 );
             }
 
+            if !require_int_operand(ctx, &expr_node, &inner) {
+                return Ok(None);
+            }
+            if inner.category_of() == Category::Decision {
+                ctx.record_error(RecoverableParseError::new(
+                    "factorial requires a known integer argument".to_owned(),
+                    Some(expr_node.range()),
+                ));
+                return Ok(None);
+            }
             Ok(Some(Expression::Factorial(
                 Metadata::new(),
                 Moo::new(inner),
@@ -621,6 +826,21 @@ fn parse_unary_expression(
     }
 }
 
+/// A declared matrix can carry several indices in one domain. A literal has one
+/// matrix constructor per axis. Compare both using one type layer per axis.
+fn matrix_comparison_type(expr: &Expression, inferred: ReturnType) -> ReturnType {
+    if !matches!(inferred, ReturnType::Matrix(_)) || expr.is_matrix_literal() {
+        return inferred;
+    }
+    let Some((element, indices)) = expr.domain_of().and_then(|domain| domain.as_matrix()) else {
+        return inferred;
+    };
+    indices.iter().fold(element.return_type(), |ty, _| {
+        ReturnType::Matrix(Box::new(ty))
+    })
+}
+
+/// Parse the operands in the type context of their operator.
 pub fn parse_binary_expression(
     ctx: &mut ParseContext,
     node: &Node,
@@ -631,11 +851,6 @@ pub fn parse_binary_expression(
     let op_str = &ctx.source_code[op_node.start_byte()..op_node.end_byte()];
 
     let saved_ctx = ctx.typechecking_context;
-
-    // Special handling for 'in' operator, as the left operand doesn't have to be a set
-    if op_str == "in" {
-        ctx.typechecking_context = TypecheckingContext::Unknown
-    }
 
     // Minus spells both arithmetic subtraction and set difference, so neither operand can be held
     // to the arithmetic context until the operand types say which one this is.
@@ -661,13 +876,6 @@ pub fn parse_binary_expression(
         ctx.typechecking_context = inferred_context_from_expression(&left);
     }
 
-    // 'in's right operand is the container, which need not be a set (mset/sequence-via-toSet/
-    // relation/etc all support membership too); the grammar's "set_comparison" node kind sets
-    // `saved_ctx` to `Set` unconditionally, which only the left operand's override above escapes.
-    if op_str == "in" {
-        ctx.typechecking_context = TypecheckingContext::Unknown;
-    }
-
     if op_str == "-" {
         ctx.typechecking_context = TypecheckingContext::Unknown;
     }
@@ -688,23 +896,59 @@ pub fn parse_binary_expression(
         // that can already be inferred, without requiring their domains to resolve.
         let left_type = left.try_return_type().unwrap_or(ReturnType::Unknown);
         let right_type = right.try_return_type().unwrap_or(ReturnType::Unknown);
-        if matches!(left_type, ReturnType::UnnamedType(_))
-            || matches!(right_type, ReturnType::UnnamedType(_))
+        let unnamed = matches!(left_type, ReturnType::UnnamedType(_))
+            || matches!(right_type, ReturnType::UnnamedType(_));
+        let ordering = matches!(op_str, "<" | "<=" | ">" | ">=");
+        if unnamed && ordering {
+            ctx.record_error(RecoverableParseError::new(
+                "Unnamed types do not support ordering".to_string(),
+                Some(node.range()),
+            ));
+            return Ok(None);
+        }
+        let enumerated = matches!(left_type, ReturnType::EnumeratedType(_))
+            || matches!(right_type, ReturnType::EnumeratedType(_));
+        let matrix = matches!(left_type, ReturnType::Matrix(_))
+            || matches!(right_type, ReturnType::Matrix(_));
+        let (left_type, right_type) = if matrix {
+            (
+                matrix_comparison_type(&left, left_type),
+                matrix_comparison_type(&right, right_type),
+            )
+        } else {
+            (left_type, right_type)
+        };
+        if ((unnamed || enumerated || (ordering && matrix))
+            && !type_accepts(&left_type, &right_type))
+            || (!ordering
+                && left_type
+                    .clone()
+                    .merge_literal_type(right_type.clone())
+                    .is_none())
         {
-            if matches!(op_str, "<" | "<=" | ">" | ">=") {
-                ctx.record_error(RecoverableParseError::new(
-                    "Unnamed types do not support ordering".to_string(),
-                    Some(node.range()),
-                ));
-                return Ok(None);
-            }
-            if matches!(op_str, "=" | "!=") && left_type != right_type {
-                ctx.record_error(RecoverableParseError::new(
-                    format!("Cannot compare different types: {left_type} and {right_type}"),
-                    Some(node.range()),
-                ));
-                return Ok(None);
-            }
+            ctx.record_error(RecoverableParseError::new(
+                format!("Cannot compare different types: {left_type} and {right_type}"),
+                Some(node.range()),
+            ));
+            return Ok(None);
+        }
+    }
+
+    if matches!(op_str, "subset" | "subsetEq" | "supset" | "supsetEq") {
+        use ReturnType::{Function, MSet, Relation, Set, Unknown};
+        let lhs = left.try_return_type().unwrap_or(Unknown);
+        let rhs = right.try_return_type().unwrap_or(Unknown);
+        let collection =
+            |ty: &ReturnType| matches!(ty, Set(_) | MSet(_) | Function(..) | Relation(_) | Unknown);
+        if !collection(&lhs)
+            || !collection(&rhs)
+            || !(type_accepts(&lhs, &rhs) || type_accepts(&rhs, &lhs))
+        {
+            ctx.record_error(RecoverableParseError::new(
+                format!("{op_str} expects two compatible sets, multisets, functions or relations, got {lhs} and {rhs}"),
+                Some(node.range()),
+            ));
+            return Ok(None);
         }
     }
 
@@ -723,7 +967,28 @@ pub fn parse_binary_expression(
         }
         "-" => {
             doc_name = "L_Minus";
-            if is_set_valued(&left) || is_set_valued(&right) {
+            let collection = |e: &Expression| {
+                matches!(
+                    e.try_return_type(),
+                    Some(ReturnType::MSet(_) | ReturnType::Relation(_))
+                )
+            };
+            if collection(&left) || collection(&right) {
+                let lhs = left.try_return_type().unwrap_or(ReturnType::Unknown);
+                let rhs = right.try_return_type().unwrap_or(ReturnType::Unknown);
+                if !(type_accepts(&lhs, &rhs) || type_accepts(&rhs, &lhs)) {
+                    ctx.record_error(RecoverableParseError::new(
+                        format!("Expected compatible multisets or relations, got {lhs} and {rhs}"),
+                        Some(node.range()),
+                    ));
+                    return Ok(None);
+                }
+                Ok(Some(Expression::Difference(
+                    Metadata::new(),
+                    Moo::new(left),
+                    Moo::new(right),
+                )))
+            } else if is_set_valued(&left) || is_set_valued(&right) {
                 Ok(Some(Expression::Difference(
                     Metadata::new(),
                     Moo::new(left),
@@ -748,21 +1013,6 @@ pub fn parse_binary_expression(
         "*" => {
             doc_name = "L_Times";
             Ok(Some(Expression::Product(
-                Metadata::new(),
-                Moo::new(matrix_expr![left, right; domain_int!(1..)]),
-            )))
-        }
-        "/\\" => {
-            doc_name = "and";
-            Ok(Some(Expression::And(
-                Metadata::new(),
-                Moo::new(matrix_expr![left, right; domain_int!(1..)]),
-            )))
-        }
-        "\\/" => {
-            // No documentation for or in Bits yet
-            doc_name = "or";
-            Ok(Some(Expression::Or(
                 Metadata::new(),
                 Moo::new(matrix_expr![left, right; domain_int!(1..)]),
             )))
@@ -859,39 +1109,16 @@ pub fn parse_binary_expression(
                 Moo::new(right),
             )))
         }
-        "<lex" => {
-            doc_name = "L_LexLt"; //no docs yet
-            Ok(Some(Expression::LexLt(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        ">lex" => {
-            doc_name = "L_LexGt"; //no docs yet
-            Ok(Some(Expression::LexGt(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        "<=lex" => {
-            doc_name = "L_LexLeq"; //no docs yet
-            Ok(Some(Expression::LexLeq(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
-        ">=lex" => {
-            doc_name = "L_LexGeq"; //no docs yet
-            Ok(Some(Expression::LexGeq(
-                Metadata::new(),
-                Moo::new(left),
-                Moo::new(right),
-            )))
-        }
         "in" => {
+            let member = left.try_return_type().unwrap_or(ReturnType::Unknown);
+            let source = right.try_return_type().unwrap_or(ReturnType::Unknown);
+            if !accepts_member(&source, &member) {
+                ctx.record_error(RecoverableParseError::new(
+                    format!("Cannot test membership of {member} in {source}"),
+                    Some(node.range()),
+                ));
+                return Ok(None);
+            }
             doc_name = "L_in";
             Ok(Some(Expression::In(
                 Metadata::new(),
@@ -1136,6 +1363,8 @@ fn list_combining_skip_operator(operator_str: &str) -> Option<ACOperatorKind> {
     }
 }
 
+/// Only a matrix can pass its entries directly to an aggregate. A set must
+/// remove duplicates first, including duplicates introduced by substitution.
 fn set_comprehension_skip_operator(
     inner: Expression,
     skip_operator: Option<ACOperatorKind>,
@@ -1143,44 +1372,15 @@ fn set_comprehension_skip_operator(
     let Expression::Comprehension(meta, comprehension) = inner else {
         return inner;
     };
-    if let Some(skip_operator) = skip_operator {
+    if let Some(skip_operator) = skip_operator
+        && comprehension.kind.is_matrix()
+    {
         let mut comprehension = Moo::unwrap_or_clone(comprehension);
         comprehension.skip_operator = Some(skip_operator);
         Expression::Comprehension(meta, Moo::new(comprehension))
     } else {
         Expression::Comprehension(meta, comprehension)
     }
-}
-
-/// Parses `catchUndef(expression, default)`.
-fn parse_catch_undef_expression(
-    ctx: &mut ParseContext,
-    node: &Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    let saved_context = ctx.typechecking_context;
-    ctx.typechecking_context = TypecheckingContext::Unknown;
-
-    let Some(expression_node) = field!(recover, ctx, node, "expression") else {
-        return Ok(None);
-    };
-    let Some(default_node) = field!(recover, ctx, node, "default") else {
-        return Ok(None);
-    };
-
-    let Some(expression) = parse_expression(ctx, expression_node)? else {
-        return Ok(None);
-    };
-    ctx.typechecking_context = TypecheckingContext::Unknown;
-    let Some(default) = parse_expression(ctx, default_node)? else {
-        return Ok(None);
-    };
-
-    ctx.typechecking_context = saved_context;
-    Ok(Some(Expression::CatchUndef(
-        Metadata::new(),
-        Moo::new(expression),
-        Moo::new(default),
-    )))
 }
 
 /// Whether `expr` is known to be set-valued, used to read `-` as set difference.

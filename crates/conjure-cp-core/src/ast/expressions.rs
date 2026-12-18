@@ -1,5 +1,6 @@
+use crate::collections::{HashSet, HashSetExt};
 use std::borrow::Cow;
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::fmt::{Display, Formatter};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,15 +41,18 @@ use super::eval::eval_constant;
 use super::expression_domains::{
     absolute_integer_domain, binary_integer_domain,
     bounded_i32_domain_for_matrix_literal_monotonic, division_domain,
-    empty_matrix_integer_element_domain, factorial_domain, get_function_codomain,
-    matrix_element_domain, modulo_domain, mset_union_result_domain, power_integer_domain,
-    sum_domain_of_child,
+    empty_matrix_integer_element_domain, expression_size, factorial_domain, get_function_codomain,
+    matrix_aggregate_domain, matrix_element_domain, modulo_domain, mset_union_result_domain,
+    power_integer_domain, sum_domain_of_child,
 };
 use super::function_domains::{
     defined_domain, function_size, image_set_domain, pre_image_domain, range_domain,
     restricted_domain,
 };
-use super::pretty::{pretty_expression_domain_annotation, pretty_expression_type_annotation};
+use super::pretty::{
+    Fixity, Operand, Precedence, pretty_expression_domain_annotation,
+    pretty_expression_type_annotation,
+};
 use super::pretty::{pretty_expressions_as_top_level, pretty_vec};
 use super::records::Field;
 use super::sat_encoding::SATIntEncoding;
@@ -82,6 +86,125 @@ use super::{
 // Metadata's mutex makes the exact layout platform-dependent, so enforce only the intended
 // upper bound. The largest known layout is 152 bytes.
 static_assertions::const_assert!(std::mem::size_of::<Expression>() <= 152);
+
+/// One term of a flat weighted sum, written as `(coefficient, atom)`.
+#[derive(Clone, Debug, Hash, PartialEq, Eq, Serialize, Deserialize, Uniplate, Quine)]
+#[biplate(to=Atom)]
+#[biplate(to=Literal)]
+#[biplate(to=AbstractLiteral<Literal>)]
+#[biplate(to=Field<Literal>)]
+#[biplate(to=DeclarationPtr)]
+#[biplate(to=Name)]
+#[biplate(to=Reference)]
+#[biplate(to=Expression)]
+#[path_prefix(conjure_cp::ast)]
+pub struct WeightedTerm {
+    pub coefficient: i32,
+    pub atom: Atom,
+}
+
+impl Display for WeightedTerm {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "({}, {})", self.coefficient, self.atom)
+    }
+}
+
+/// A matrix selector either consumes an axis or retains its labels in an inclusive range.
+#[derive(Clone, Debug, Hash, PartialEq, Eq, Serialize, Deserialize, Uniplate, Quine)]
+#[biplate(to=AbstractLiteral<Expression>)]
+#[biplate(to=AbstractLiteral<Literal>)]
+#[biplate(to=Atom)]
+#[biplate(to=Comprehension)]
+#[biplate(to=DeclarationPtr)]
+#[biplate(to=DomainPtr)]
+#[biplate(to=Literal)]
+#[biplate(to=Metadata)]
+#[biplate(to=Name)]
+#[biplate(to=Option<Expression>)]
+#[biplate(to=Field<Expression>)]
+#[biplate(to=Field<Literal>)]
+#[biplate(to=Reference)]
+#[biplate(to=Model)]
+#[biplate(to=SymbolTable)]
+#[biplate(to=SymbolTablePtr)]
+#[biplate(to=Vec<Expression>)]
+#[path_prefix(conjure_cp::ast)]
+#[biplate(to=Expression)]
+pub enum SliceIndex {
+    /// A single coordinate, as in `m[i,..]`.
+    At(Expression),
+    /// Either endpoint may be omitted. Two omitted endpoints give the whole axis.
+    Range(Option<Moo<Expression>>, Option<Moo<Expression>>),
+}
+
+impl SliceIndex {
+    /// The coordinate if this selector removes an axis.
+    pub fn index(&self) -> Option<&Expression> {
+        match self {
+            Self::At(value) => Some(value),
+            Self::Range(..) => None,
+        }
+    }
+
+    /// Whether this selector changes the labels on a retained axis.
+    pub fn is_limited(&self) -> bool {
+        matches!(self, Self::Range(Some(_), _) | Self::Range(_, Some(_)))
+    }
+
+    /// Intersect the bounds with the existing integer labels, preserving gaps.
+    pub fn restrict(&self, axis: &Moo<GroundDomain>) -> Option<Moo<GroundDomain>> {
+        let Self::Range(lower, upper) = self else {
+            return Some(axis.clone());
+        };
+        if !self.is_limited() {
+            return Some(axis.clone());
+        }
+        let bound = |value: &Option<Moo<Expression>>, default| match value {
+            None => Some(default),
+            Some(expr) => match eval_constant(expr)? {
+                Literal::Int(n) => Some(n),
+                _ => None,
+            },
+        };
+        let lo = bound(lower, i32::MIN)?;
+        let hi = bound(upper, i32::MAX)?;
+        let GroundDomain::Int(ranges, _) = axis.as_ref() else {
+            return None;
+        };
+        // A comprehension may still have a provisional int(1..) axis.
+        // Wait for its expansion before deciding which labels exist.
+        if !ranges.iter().all(Range::is_finite) {
+            return None;
+        }
+        let clipped = ranges
+            .iter()
+            .filter_map(|range| {
+                let start = lo.max(*range.low()?);
+                let end = hi.min(*range.high()?);
+                (start <= end).then(|| Range::new(Some(start), Some(end)))
+            })
+            .collect();
+        Some(Moo::new(GroundDomain::Int(clipped, None)))
+    }
+}
+
+impl Display for SliceIndex {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::At(value) => write!(f, "{value}"),
+            Self::Range(lower, upper) => {
+                if let Some(lo) = lower {
+                    write!(f, "{lo}")?;
+                }
+                write!(f, "..")?;
+                if let Some(hi) = upper {
+                    write!(f, "{hi}")?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
 
 /// Represents different types of expressions used to define rules and constraints in the model.
 ///
@@ -174,17 +297,10 @@ pub enum Expression {
     /// Whole-value distinctness after constructing representation-independent comparisons.
     SatAllDifferentComparisons(Metadata, Moo<Expression>),
 
-    /// A matrix slice: `a[indices]`.
-    ///
-    /// One of the indicies may be `None`, representing the dimension of the matrix we want to take
-    /// a slice of. For example, for some 3d matrix a, `a[1,..,2]` has the indices
-    /// `Some(1),None,Some(2)`.
-    ///
-    /// It is assumed that the slice only has one "wild-card" dimension and thus is 1 dimensional.
-    ///
-    /// Defined iff the defined indices are within their respective index domains.
+    /// A matrix slice such as `m[i,..,2..5]`. Only the scalar coordinates
+    /// must belong to their axes. Ranges retain the labels in the intersection.
     #[compatible(JsonInput)]
-    UnsafeSlice(Metadata, Moo<Expression>, Vec<Option<Expression>>),
+    UnsafeSlice(Metadata, Moo<Expression>, Vec<SliceIndex>),
 
     /// A safe matrix slice: `a[indices]`.
     ///
@@ -255,7 +371,7 @@ pub enum Expression {
     #[compatible(JsonInput)]
     Intersect(Metadata, Moo<Expression>, Moo<Expression>),
 
-    /// Set difference, `a - b`.
+    /// Difference of sets, multisets or relations, `a - b`.
     ///
     /// Spelled with minus in Essence, but kept apart from [`Expression::Minus`]: the two share a
     /// symbol and nothing else, and overloading one node for both made every arithmetic rule have
@@ -309,12 +425,10 @@ pub enum Expression {
     #[compatible(JsonInput)]
     Substring(Metadata, Moo<Expression>, Moo<Expression>),
 
-    /// `catchUndef(e, d)`: `e` where `e` is defined, `d` where it is not.
-    ///
-    /// Definedness is only known once the bubble rules have run, so this survives until then and
-    /// is lowered against the bubble condition the inner expression produces.
+    /// `catchUndefined(e, d)` returns `e` when defined and `d` otherwise.
+    /// For Boolean `e` the result is always `e`, since a failed guard gives false.
     #[compatible(JsonInput)]
-    CatchUndef(Metadata, Moo<Expression>, Moo<Expression>),
+    CatchUndefined(Metadata, Moo<Expression>, Moo<Expression>),
 
     /// Division after preventing division by zero, usually with a bubble
     #[compatible(SMT)]
@@ -374,11 +488,19 @@ pub enum Expression {
     /// An attribute predicate used as a constraint, e.g. `reflexive(r)` or `size(s, 3)`.
     /// Lifted into the target's declaration domain attributes when possible (see
     /// `passes::attribute_as_constraint`); expanded in place to the equivalent formula otherwise.
-    AttributeAsConstraint(Metadata, Moo<Expression>, Ustr, Option<Moo<Expression>>),
+    /// The last field preserves the domain of a given before instantiation narrows it.
+    /// For example, reflexivity quantifies over the declared universe of the relation.
+    AttributeAsConstraint(
+        Metadata,
+        Moo<Expression>,
+        Ustr,
+        Option<Moo<Expression>>,
+        Option<DomainPtr>,
+    ),
 
     /// `allDifferent(<vec_expr>)`
     #[compatible(JsonInput)]
-    AllDiff(Metadata, Moo<Expression>),
+    AllDifferent(Metadata, Moo<Expression>),
 
     /// Z3's native `distinct` over the elements of `<vec_expr>`.
     ///
@@ -427,32 +549,29 @@ pub enum Expression {
     #[polyquine_skip]
     FlatShortTable(Metadata, Vec<Atom>, Vec<Vec<(usize, i32)>>),
 
-    /// `atleast(vars, counts, values)`
-    ///
-    /// For each `values[i]`, requires at least `counts[i]` occurrences in `vars`.
+    /// `atLeast(xs, function(v --> n, ...))` requires at least `n` occurrences of each `v` in `xs`.
     #[compatible(JsonInput)]
-    AtLeast(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
+    AtLeast(Metadata, Moo<Expression>, Moo<Expression>),
 
-    /// `atmost(vars, counts, values)`
-    ///
-    /// For each `values[i]`, requires at most `counts[i]` occurrences in `vars`.
+    /// `atMost(xs, function(v --> n, ...))` requires at most `n` occurrences of each `v` in `xs`.
     #[compatible(JsonInput)]
-    AtMost(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
+    AtMost(Metadata, Moo<Expression>, Moo<Expression>),
 
-    /// `gcc(vars, values, counts)`
-    ///
-    /// Global cardinality constraint. For each `values[i]`, requires exactly `counts[i]`
-    /// occurrences in `vars`.
+    /// `globalCardinality(xs, function(v --> n, ...))` requires exactly `n` occurrences of each `v` in `xs`.
     #[compatible(JsonInput)]
-    Gcc(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
+    GlobalCardinality(Metadata, Moo<Expression>, Moo<Expression>),
+
+    /// Minion `gcc(vars, values, counts)` for a lowered global cardinality constraint.
+    #[compatible(Minion)]
+    MinionGcc(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
 
     /// Minion `gccweak(vars, values, counts)` — weaker propagation variant of `gcc`.
     #[compatible(Minion)]
-    GccWeak(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
+    MinionGccWeak(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
 
     /// Binary subtraction operator
     ///
-    /// This is a parser-level construct, and is immediately normalised to `Sum([a,-b])`.
+    /// Normalised to `Sum([a,-b])`.
     /// TODO: make this compatible with Set Difference calculations - need to change return type and domain for this expression and write a set comprehension rule.
     /// have already edited minus_to_sum to prevent this from applying to sets
     #[compatible(JsonInput)]
@@ -504,7 +623,7 @@ pub enum Expression {
     ///
     /// + [Minion documentation](https://minion-solver.readthedocs.io/en/stable/usage/constraints.html#alldiff)
     #[compatible(Minion)]
-    FlatAllDiff(Metadata, Vec<Atom>),
+    FlatAllDifferent(Metadata, Vec<Atom>),
 
     /// Ensures that `result = min(vars)`.
     ///
@@ -563,31 +682,11 @@ pub enum Expression {
     #[polyquine_skip]
     FlatWatchedLiteral(Metadata, Reference, Literal),
 
-    /// `weightedsumleq(cs,xs,total)` ensures that cs.xs <= total, where cs.xs is the scalar dot
-    /// product of cs and xs.
-    ///
-    /// Low-level Minion constraint.
-    ///
-    /// Represents a weighted sum of the form `ax + by + cz + ...`
-    ///
-    /// # See also
-    ///
-    /// + [Minion
-    /// documentation](https://minion-solver.readthedocs.io/en/stable/usage/constraints.html#weightedsumleq)
-    FlatWeightedSumLeq(Metadata, Vec<Literal>, Vec<Atom>, Moo<Atom>),
+    /// Minion's `weightedsumleq` enforces `sum(c*x | (c,x) in terms) <= total`.
+    FlatWeightedSumLeq(Metadata, Vec<WeightedTerm>, Moo<Atom>),
 
-    /// `weightedsumgeq(cs,xs,total)` ensures that cs.xs >= total, where cs.xs is the scalar dot
-    /// product of cs and xs.
-    ///
-    /// Low-level Minion constraint.
-    ///
-    /// Represents a weighted sum of the form `ax + by + cz + ...`
-    ///
-    /// # See also
-    ///
-    /// + [Minion
-    /// documentation](https://minion-solver.readthedocs.io/en/stable/usage/constraints.html#weightedsumleq)
-    FlatWeightedSumGeq(Metadata, Vec<Literal>, Vec<Atom>, Moo<Atom>),
+    /// Minion's `weightedsumgeq` enforces `sum(c*x | (c,x) in terms) >= total`.
+    FlatWeightedSumGeq(Metadata, Vec<WeightedTerm>, Moo<Atom>),
 
     /// Ensures that x =-y, where x and y are atoms.
     ///
@@ -750,27 +849,21 @@ pub enum Expression {
     Compose(Metadata, Moo<Expression>, Moo<Expression>),
 
     #[compatible(JsonInput)]
-    Restrict(Metadata, Moo<Expression>, Moo<Expression>),
+    Restrict(Metadata, Moo<Expression>, DomainPtr),
 
-    /// Lexicographical < between two matrices.
-    ///
-    /// A <lex B iff: A[i] < B[i] for some i /\ (A[j] > B[j] for some j -> i < j)
-    /// I.e. A must be less than B at some index i, and if it is greater than B at another index j,
-    /// then j comes after i.
-    /// I.e. A must be greater than B at the first index where they differ.
-    ///
-    /// E.g. [1, 1] <lex [2, 1] and [1, 1] <lex [1, 2]
+    /// Compare matrices lexicographically. The first unequal entries decide the order.
+    /// A proper prefix comes first, e.g. `[1] < [1, 0] < [1, 1]`.
     LexLt(Metadata, Moo<Expression>, Moo<Expression>),
 
     /// Lexicographical <= between two matrices
     LexLeq(Metadata, Moo<Expression>, Moo<Expression>),
 
     /// Lexicographical > between two matrices
-    /// This is a parser-level construct, and is immediately normalised to LexLt(b, a)
+    /// Normalised to LexLt(b, a)
     LexGt(Metadata, Moo<Expression>, Moo<Expression>),
 
     /// Lexicographical >= between two matrices
-    /// This is a parser-level construct, and is immediately normalised to LexLeq(b, a)
+    /// Normalised to LexLeq(b, a)
     LexGeq(Metadata, Moo<Expression>, Moo<Expression>),
 
     /// Low-level minion constraint. See Expression::LexLt
@@ -783,12 +876,32 @@ pub enum Expression {
     #[compatible(JsonInput)]
     RelationProj(Metadata, Moo<Expression>, Vec<Option<Expression>>),
 
+    /// Number of occurrences of a value in a multiset.
+    #[compatible(JsonInput)]
+    Freq(Metadata, Moo<Expression>, Moo<Expression>),
+
     /// Cardinality of a collection type
     #[compatible(JsonInput)]
     Card(Metadata, Moo<Expression>),
 }
 
 impl Expression {
+    /// Inspect the head of an expression through any chain of value lettings.
+    /// A decision variable stays a reference. Only a cyclic chain has no result.
+    pub fn with_resolved<T>(&self, inspect: impl FnOnce(&Self) -> T) -> Option<T> {
+        let Expression::Atomic(_, Atom::Reference(reference)) = self else {
+            return Some(inspect(self));
+        };
+        match reference.resolve().ok()? {
+            super::ResolvedReference::Value(target) => target.with_one_binding(inspect),
+            super::ResolvedReference::Decision(std::borrow::Cow::Borrowed(_))
+            | super::ResolvedReference::Unbound(std::borrow::Cow::Borrowed(_)) => {
+                Some(inspect(self))
+            }
+            resolved => Some(inspect(&resolved.into_expression())),
+        }
+    }
+
     /// Returns the possible values of the expression, recursing to leaf expressions.
     ///
     /// Cached in this node's own `Metadata`: `domain_of_uncached` recomputes recursively from
@@ -814,9 +927,22 @@ impl Expression {
                     .or_else(|| mset_union_result_domain(a, b))
                     .or_else(|| lhs.union(&rhs).ok())
             }
+            // Filtering rows preserves their column domains. It need not
+            // preserve a minimum size or any of the binary attributes.
+            Expression::Intersect(_, a, b) | Expression::Difference(_, a, b)
+                if matches!(a.try_return_type(), Some(ReturnType::Relation(_))) =>
+            {
+                let (_, mut columns) = a.domain_of()?.as_relation()?;
+                if columns.is_empty() {
+                    columns = b.domain_of()?.as_relation()?.1;
+                }
+                Some(Domain::relation(RelAttr::<IntVal>::default(), columns))
+            }
             Expression::Intersect(_, a, b) => set_operation_domain(a, b, SetOperation::Intersect)
+                .or_else(|| super::expression_domains::reduced_mset_domain(a))
                 .or_else(|| a.domain_of()?.intersect(&b.domain_of()?).ok()),
-            Expression::Difference(_, a, b) => set_operation_domain(a, b, SetOperation::Difference),
+            Expression::Difference(_, a, b) => set_operation_domain(a, b, SetOperation::Difference)
+                .or_else(|| super::expression_domains::reduced_mset_domain(a)),
             Expression::In(_, _, _) => Some(Domain::bool()),
             Expression::Supset(_, _, _) => Some(Domain::bool()),
             Expression::SupsetEq(_, _, _) => Some(Domain::bool()),
@@ -828,7 +954,8 @@ impl Expression {
             Expression::Metavar(_, _) => None,
             Expression::Comprehension(_, comprehension) => comprehension.domain_of(),
             Expression::RecordField(_, rec, field_name) => {
-                let rec_ents = rec.domain_of()?.as_record()?;
+                let domain = rec.domain_of()?;
+                let rec_ents = domain.as_record().or_else(|| domain.as_variant())?;
                 for ent in rec_ents {
                     if ent.name.eq(field_name) {
                         return Some(ent.value);
@@ -838,6 +965,19 @@ impl Expression {
             }
             Expression::UnsafeIndex(_, matrix, index) | Expression::SafeIndex(_, matrix, index) => {
                 let dom = matrix.domain_of()?;
+                // Indexing a tuple picks one component, so the domain is that component's --
+                // known only when the position is a literal, as tuple components need not share
+                // a domain.
+                if let Some(components) = dom.as_tuple() {
+                    let Expression::Atomic(_, Atom::Literal(Literal::Int(index))) =
+                        index.first()?
+                    else {
+                        return None;
+                    };
+                    let index: usize = index.checked_sub(1)?.try_into().ok()?;
+                    return components.get(index).cloned();
+                }
+
                 let resolved_dom = dom.resolve().ok().map(Domain::Ground);
                 if dom.as_matrix().is_some()
                     || resolved_dom
@@ -872,21 +1012,6 @@ impl Expression {
                     return Some(current);
                 }
 
-                // Indexing a tuple picks one component, so the domain is that component's --
-                // known only when the position is a literal, as tuple components need not share
-                // a domain.
-                if let Some(components) =
-                    dom.as_tuple().or_else(|| resolved_dom.as_ref()?.as_tuple())
-                {
-                    let Expression::Atomic(_, Atom::Literal(Literal::Int(index))) =
-                        index.first()?
-                    else {
-                        return None;
-                    };
-                    let index: usize = (*index - 1).try_into().ok()?;
-                    return components.get(index).cloned();
-                }
-
                 if let Some(doms) = dom.as_variant().or(dom.as_record()).or_else(|| {
                     let resolved_dom = resolved_dom.as_ref()?;
                     resolved_dom.as_variant().or(resolved_dom.as_record())
@@ -913,37 +1038,71 @@ impl Expression {
                     "subject of an index operation should support indexing, but got {matrix}: {dom}"
                 )
             }
-            Expression::UnsafeSlice(_, matrix, indices)
-            | Expression::SafeSlice(_, matrix, indices) => {
-                let sliced_dimension = indices.iter().position(Option::is_none);
-
-                let dom = matrix.domain_of()?;
-                let Some((elem_domain, index_domains)) = dom.as_matrix() else {
-                    bug!("subject of an index operation should be a matrix");
-                };
-
-                match sliced_dimension {
-                    Some(dimension) => Some(Domain::matrix(
-                        elem_domain,
-                        vec![index_domains[dimension].clone()],
-                    )),
-
-                    // same as index
-                    None => Some(elem_domain),
+            Expression::UnsafeSlice(_, matrix, indices) => {
+                let (element, domains) = matrix.domain_of()?.as_matrix()?;
+                if domains.len() != indices.len() {
+                    return None;
+                }
+                let axes = indices
+                    .iter()
+                    .any(SliceIndex::is_limited)
+                    .then(|| matrix::bound_index_domains_of_expr(matrix))
+                    .flatten();
+                let mut retained = Vec::new();
+                for (i, (axis, selector)) in domains.into_iter().zip(indices).enumerate() {
+                    if selector.is_limited() {
+                        // An open outer axis does not prevent clipping a known
+                        // inner axis. Leave the open axis provisional until we
+                        // know which of its positions actually exist.
+                        let resolved;
+                        let labels = if let Some(axes) = &axes {
+                            axes.get(i)
+                        } else {
+                            resolved = axis.resolve().ok();
+                            resolved.as_ref()
+                        };
+                        // A given can determine either the axis or the slice limit.
+                        // Keep the rank so that |row| parses as cardinality before
+                        // we know the labels. Only limited integer slices reach here.
+                        let clipped = match labels {
+                            Some(labels) if labels.length().is_err() => axis,
+                            _ => labels
+                                .and_then(|labels| selector.restrict(labels))
+                                .map(DomainPtr::from)
+                                .unwrap_or_else(|| Domain::int_ground(vec![Range::Unbounded])),
+                        };
+                        retained.push(clipped);
+                    } else if selector.index().is_none() {
+                        retained.push(axis);
+                    }
+                }
+                Some(Domain::matrix(element, retained))
+            }
+            Expression::SafeSlice(_, matrix, indices) => {
+                let (element, index_domains) = matrix.domain_of()?.as_matrix()?;
+                let retained = super::matrix::retained_domains(index_domains, indices)?;
+                if retained.is_empty() {
+                    Some(element)
+                } else {
+                    Some(Domain::matrix(element, retained))
                 }
             }
             Expression::InDomain(_, _, _) => Some(Domain::bool()),
-            Expression::Atomic(_, atom) => Some(atom.domain_of()),
+            Expression::Atomic(_, Atom::Reference(reference)) => reference.try_domain_of(),
+            Expression::Atomic(_, Atom::Literal(literal)) => literal.try_domain_of(),
             Expression::TypeAnnotation(_, expr, _) => expr.domain_of(),
             Expression::DomainAnnotation(_, _, domain) => Some(domain.clone()),
-            Expression::Sum(_, e) => sum_domain_of_child(e).or_else(|| {
-                // Fall back when corner products of bounds overflow i32.
-                bounded_i32_domain_for_matrix_literal_monotonic(e, i32::checked_add)
-            }),
+            Expression::Sum(_, e) => sum_domain_of_child(e)
+                .or_else(|| {
+                    // Fall back when corner products of bounds overflow i32.
+                    bounded_i32_domain_for_matrix_literal_monotonic(e, i32::checked_add)
+                })
+                .or_else(|| matrix_aggregate_domain(e, 0, i32::checked_add)),
             Expression::Product(_, e) => {
                 // Grocery-style products (e.g. four int(0..711) factors) overflow i32;
                 // return None so callers can omit a precise product domain rather than panic.
                 bounded_i32_domain_for_matrix_literal_monotonic(e, i32::checked_mul)
+                    .or_else(|| matrix_aggregate_domain(e, 1, i32::checked_mul))
             }
             Expression::Min(_, e) => {
                 if empty_matrix_integer_element_domain(e).is_some() {
@@ -993,7 +1152,7 @@ impl Expression {
             }
             Expression::UnsafeDiv(_, a, b) => division_domain(a, b, false),
             // Either operand's value can survive, so the domain must cover both.
-            Expression::CatchUndef(_, a, b) => {
+            Expression::CatchUndefined(_, a, b) => {
                 let inner = a.domain_of()?;
                 let default = b.domain_of()?;
                 inner.union(&default).ok()
@@ -1026,30 +1185,50 @@ impl Expression {
             Expression::MinionDivEqUndefZero(_, _, _, _) => Some(Domain::bool()),
             Expression::MinionModuloEqUndefZero(_, _, _, _) => Some(Domain::bool()),
             Expression::FlatIneq(_, _, _, _) => Some(Domain::bool()),
-            Expression::Flatten(_, n, m) => {
-                if let Some(expr) = n {
-                    if expr.return_type() == ReturnType::Int {
-                        // TODO: handle flatten with depth argument
-                        return None;
-                    }
-                } else {
-                    // TODO: currently only works for matrices
-                    let dom = m.domain_of()?.resolve().ok()?;
-                    let (val_dom, idx_doms) = match dom.as_ref() {
-                        GroundDomain::Matrix(val, idx, _) => (val, idx),
+            Expression::Flatten(_, depth, m) => {
+                let domain = m.domain_of()?;
+                let (element, axes) = domain.as_matrix()?;
+                let merged = match depth {
+                    None => axes.len(),
+                    Some(n) => match eval_constant(n)? {
+                        Literal::Int(0) => return Some(domain),
+                        Literal::Int(n) => usize::try_from(n).ok()?.checked_add(1)?,
                         _ => return None,
-                    };
-                    let num_elems = matrix::num_elements(idx_doms).ok()? as i32;
-
-                    let new_index_domain = Domain::int(vec![Range::Bounded(1, num_elems)]);
-                    return Some(Domain::matrix(
-                        val_dom.clone().into(),
-                        vec![new_index_domain],
-                    ));
-                }
-                None
+                    },
+                };
+                // Only the merged prefix gets new labels. The tail can still contain
+                // a parameterised index domain.
+                let prefix = axes.get(..merged)?;
+                let count = if m.is_empty_matrix_literal() {
+                    // A folded comprehension can still carry an open outer axis.
+                    Some(0)
+                } else {
+                    prefix
+                        .iter()
+                        .try_fold(1_u64, |size, axis| {
+                            size.checked_mul(axis.resolve().ok()?.length().ok()?)
+                        })
+                        .or_else(|| {
+                            // Nested lists can still be labelled int(1..) after
+                            // expansion. Count the realised labels on each axis.
+                            let labels = matrix::bound_index_domains_of_expr(m)?;
+                            labels
+                                .get(..merged)?
+                                .iter()
+                                .try_fold(1_u64, |size, axis| size.checked_mul(axis.length().ok()?))
+                        })
+                };
+                // A filtered matrix can have a known rank before its length
+                // is known. Keep the same open first axis as a comprehension.
+                let first = match count {
+                    Some(n) => Range::Bounded(1, i32::try_from(n).ok()?),
+                    None => Range::UnboundedR(1),
+                };
+                let mut indices = vec![Domain::int(vec![first])];
+                indices.extend_from_slice(&axes[merged..]);
+                Some(Domain::matrix(element, indices))
             }
-            Expression::AllDiff(_, _) => Some(Domain::bool()),
+            Expression::AllDifferent(_, _) => Some(Domain::bool()),
             Expression::SmtDistinct(_, _) => Some(Domain::bool()),
             Expression::AllDifferentExcept(_, _, _) => Some(Domain::bool()),
             Expression::ElementId(_, matrix, index) => {
@@ -1120,9 +1299,11 @@ impl Expression {
             | Expression::FlatShortTable(..)
             | Expression::NegativeTable(_, _, _)
             | Expression::ShortTable(_, _, _) => Some(Domain::bool()),
-            Expression::AtLeast(_, _, _, _) => Some(Domain::bool()),
-            Expression::AtMost(_, _, _, _) => Some(Domain::bool()),
-            Expression::Gcc(_, _, _, _) | Expression::GccWeak(_, _, _, _) => Some(Domain::bool()),
+            Expression::AtLeast(_, _, _) => Some(Domain::bool()),
+            Expression::AtMost(_, _, _) => Some(Domain::bool()),
+            Expression::GlobalCardinality(_, _, _)
+            | Expression::MinionGcc(_, _, _, _)
+            | Expression::MinionGccWeak(_, _, _, _) => Some(Domain::bool()),
             Expression::FlatWatchedLiteral(_, _, _) => Some(Domain::bool()),
             Expression::MinionReify(_, _, _) => Some(Domain::bool()),
             Expression::MinionReifyImply(_, _, _) => Some(Domain::bool()),
@@ -1165,11 +1346,11 @@ impl Expression {
                     None
                 }
             }
-            Expression::FlatAllDiff(_, _) => Some(Domain::bool()),
+            Expression::FlatAllDifferent(_, _) => Some(Domain::bool()),
             Expression::FlatMinusEq(_, _, _) => Some(Domain::bool()),
             Expression::FlatProductEq(_, _, _, _) => Some(Domain::bool()),
-            Expression::FlatWeightedSumLeq(_, _, _, _) => Some(Domain::bool()),
-            Expression::FlatWeightedSumGeq(_, _, _, _) => Some(Domain::bool()),
+            Expression::FlatWeightedSumLeq(_, _, _) => Some(Domain::bool()),
+            Expression::FlatWeightedSumGeq(_, _, _) => Some(Domain::bool()),
             Expression::Abs(_, a) => absolute_integer_domain(a),
             Expression::MinionPow(_, _, _, _) => Some(Domain::bool()),
             Expression::ToInt(_, _) => Some(Domain::int(vec![Range::Bounded(0, 1)])),
@@ -1183,7 +1364,13 @@ impl Expression {
             Expression::Range(_, function) => range_domain(function),
             Expression::Image(_, function, _) => get_function_codomain(function),
             Expression::PermInverse(_, perm) => perm.domain_of(),
-            Expression::Compose(_, g, _h) => g.domain_of(),
+            // Outside its base each permutation fixes the point. The product
+            // can move points from either base, even if the bases are disjoint.
+            Expression::Compose(_, g, h) => match (g.domain_of(), h.domain_of()) {
+                (Some(left), Some(right)) => left.union(&right).ok(),
+                // The empty cycle list has no inferred base.
+                (left, right) => left.or(right),
+            },
             Expression::ImageSet(_, function, argument) => image_set_domain(function, argument)
                 .or_else(|| {
                     get_function_codomain(function)
@@ -1195,7 +1382,7 @@ impl Expression {
             }
             Expression::Subsequence(_, _, _) => Some(Domain::bool()),
             Expression::Substring(_, _, _) => Some(Domain::bool()),
-            Expression::AttributeAsConstraint(_, _, _, _) => Some(Domain::bool()),
+            Expression::AttributeAsConstraint(..) => Some(Domain::bool()),
             Expression::Inverse(..) => Some(Domain::bool()),
             Expression::LexLt(..) => Some(Domain::bool()),
             Expression::LexLeq(..) => Some(Domain::bool()),
@@ -1292,50 +1479,21 @@ impl Expression {
             Expression::Apart(_, _, _) => Some(Domain::bool()),
             Expression::Together(_, _, _) => Some(Domain::bool()),
             Expression::Participants(_, p) => {
-                // Every single element of the domain _must_ be in the set, so fixed size on that.
+                // Every partition covers its universe, regardless of the grouping.
                 let (attr, inner) = p.domain_of()?.as_partition()?;
+                let attr = attr.resolve().ok()?;
                 let len = inner.length_signed().ok()?;
-
-                let p_parts = attr.resolve().ok()?.num_parts;
-                let p_card = attr.resolve().ok()?.part_len;
-
-                // if
-                match (p_parts.low(), p_parts.high(), p_card.low(), p_card.high()) {
-                    (Some(p), Some(q), Some(r), Some(s)) => {
-                        let lo = p * r;
-                        let hi = q * s;
-                        if len < lo || len > hi {
-                            return Some(Domain::empty(ReturnType::Set(Box::new(
-                                inner.return_type(),
-                            ))));
-                        }
-                    }
-
-                    (None, Some(q), None, Some(s)) => {
-                        let hi = q * s;
-                        if len > hi {
-                            return Some(Domain::empty(ReturnType::Set(Box::new(
-                                inner.return_type(),
-                            ))));
-                        }
-                    }
-
-                    (Some(p), None, Some(r), None) => {
-                        let lo = p * r;
-                        if len < lo {
-                            return Some(Domain::empty(ReturnType::Set(Box::new(
-                                inner.return_type(),
-                            ))));
-                        }
-                    }
-
-                    _ => {}
+                let product = |(x, y): (&i32, &i32)| i64::from(*x) * i64::from(*y);
+                let min = attr.num_parts.low().zip(attr.part_len.low()).map(product);
+                let max = attr.num_parts.high().zip(attr.part_len.high()).map(product);
+                if min.is_some_and(|n| n > i64::from(len))
+                    || max.is_some_and(|n| n < i64::from(len))
+                {
+                    return Some(Domain::empty(ReturnType::Set(Box::new(
+                        inner.return_type(),
+                    ))));
                 }
-
-                Some(Domain::set(
-                    SetAttr::new_size(len),
-                    Domain::int(inner.as_int()?),
-                ))
+                Some(Domain::set(SetAttr::new_size(len), inner))
             }
             Expression::Party(_, _, p) => {
                 // Will pick a part, so set will share same attrs
@@ -1351,11 +1509,22 @@ impl Expression {
                     Domain::set(SetAttr::new(attr.part_len), inner),
                 ))
             }
+            Expression::Freq(_, multiset, _) => {
+                let (attrs, inner) = multiset.domain_of()?.as_mset()?;
+                let size = mset_size(&attrs, &inner);
+                // minOccur only bounds elements that occur. An absent element has count zero.
+                let max_occurrence = SizeBounds::from_size(&attrs.occurrence).high;
+                let bounds = SizeBounds::new(0, size.high).cap(max_occurrence);
+                Some(match bounds.range() {
+                    Some(range) => Domain::int(vec![range]),
+                    None => Domain::empty(ReturnType::Int),
+                })
+            }
             Expression::Card(_, collection) => {
                 let domain = collection.domain_of()?;
                 if matches!(domain.as_ground(), Some(GroundDomain::Empty(_))) {
                     Some(Domain::empty(ReturnType::Int))
-                } else if let Some(bounds) = collection_size(&domain) {
+                } else if let Some(bounds) = expression_size(collection, &domain) {
                     Some(match bounds.range() {
                         Some(size) => Domain::int(vec![size]),
                         None => Domain::empty(ReturnType::Int),
@@ -1436,7 +1605,7 @@ impl Expression {
             Leq,
             Gt,
             Lt,
-            CatchUndef,
+            CatchUndefined,
             SafeDiv,
             UnsafeDiv,
             SafeMod,
@@ -1453,7 +1622,7 @@ impl Expression {
             SafePow,
             Flatten,
             AttributeAsConstraint,
-            AllDiff,
+            AllDifferent,
             SmtDistinct,
             AllDifferentExcept,
             ElementId,
@@ -1461,7 +1630,7 @@ impl Expression {
             Minus,
             Factorial,
             FlatAbsEq,
-            FlatAllDiff,
+            FlatAllDifferent,
             FlatTable,
             FlatShortTable,
             FlatMinEq,
@@ -1504,8 +1673,9 @@ impl Expression {
             Table,
             AtLeast,
             AtMost,
-            Gcc,
-            GccWeak,
+            GlobalCardinality,
+            MinionGcc,
+            MinionGccWeak,
             Active,
             ToSet,
             ToMSet,
@@ -1513,6 +1683,7 @@ impl Expression {
             RelationProj,
             Pred,
             Succ,
+            Freq,
             Card,
             Subsequence,
             Substring,
@@ -1535,26 +1706,73 @@ impl Expression {
     /// Unsafe expressions are (typically) prefixed with Unsafe in our AST, and can be made
     /// safe through the use of bubble rules.
     pub fn is_safe(&self) -> bool {
-        // TODO: memoise in Metadata
-        !self.any_expression(|expr| {
-            matches!(
-                expr,
-                Expression::UnsafeDiv(_, _, _)
-                    | Expression::UnsafeMod(_, _, _)
-                    | Expression::UnsafePow(_, _, _)
-                    | Expression::UnsafeIndex(_, _, _)
-                    | Expression::Bubble(_, _, _)
-                    | Expression::UnsafeSlice(_, _, _)
-                    | Expression::Pred(_, _)
-                    | Expression::Succ(_, _)
-            ) || matches!(expr, Expression::Image(_, subject, argument)
-                if image_can_be_undefined(subject, argument))
-        })
+        !self.any_expression(Self::is_partial_operation)
+    }
+
+    /// Whether this operation can be undefined even with defined operands.
+    /// Callers walking the tree can check each node once.
+    pub fn is_partial_operation(&self) -> bool {
+        let expr = self;
+        matches!(
+            expr,
+            Expression::UnsafeDiv(_, _, _)
+                | Expression::UnsafeMod(_, _, _)
+                | Expression::UnsafePow(_, _, _)
+                | Expression::UnsafeIndex(_, _, _)
+                | Expression::Bubble(_, _, _)
+                | Expression::UnsafeSlice(_, _, _)
+                | Expression::Pred(_, _)
+                | Expression::Succ(_, _)
+        ) || matches!(expr, Expression::RecordField(_, subject, _)
+                if matches!(subject.try_return_type(), Some(ReturnType::Variant(_))))
+            || matches!(expr, Expression::Min(_, elements) | Expression::Max(_, elements)
+                if elements.list_len().is_none_or(|length| length == 0))
+            || matches!(expr, Expression::Image(_, subject, argument)
+                    if image_can_be_undefined(subject, argument))
+            || self.has_collection_literal_guard()
+    }
+
+    /// Check syntactic safety through value lettings, including chains of aliases.
+    pub fn is_safe_resolving_lettings(&self) -> bool {
+        fn inspect(expr: &Expression, resolving: &mut HashSet<super::serde::ObjId>) -> bool {
+            expr.is_safe()
+                && !expr.any_expression(|child| {
+                    let Expression::Atomic(_, Atom::Reference(reference)) = child else {
+                        return false;
+                    };
+                    let id = reference.id();
+                    if !resolving.insert(id.clone()) {
+                        return true;
+                    }
+                    let total = reference
+                        .with_one_binding(|body| inspect(body, resolving))
+                        .unwrap_or(true);
+                    resolving.remove(&id);
+                    !total
+                })
+        }
+        inspect(self, &mut HashSet::new())
     }
 
     /// True if the expression is an associative and commutative operator
     pub fn is_associative_commutative_operator(&self) -> bool {
         TryInto::<ACOperatorKind>::try_into(self).is_ok()
+    }
+
+    /// Recognise an empty matrix before its index domain is normalised to a list.
+    /// An empty slice can carry `int()`, even under a domain annotation.
+    pub fn is_empty_matrix_literal(&self) -> bool {
+        match self {
+            Expression::TypeAnnotation(_, inner, _) | Expression::DomainAnnotation(_, inner, _) => {
+                inner.is_empty_matrix_literal()
+            }
+            Expression::AbstractLiteral(_, AbstractLiteral::Matrix(elems, _)) => elems.is_empty(),
+            Expression::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Matrix(elems, _))),
+            ) => elems.is_empty(),
+            _ => false,
+        }
     }
 
     /// True if the expression is a matrix literal.
@@ -1722,6 +1940,18 @@ impl Expression {
         }
     }
 
+    /// Read tuple fields through value lettings without expanding the fields themselves.
+    pub fn tuple_entries(&self) -> Option<Vec<Expression>> {
+        self.with_resolved(|value| match value {
+            Expression::AbstractLiteral(_, AbstractLiteral::Tuple(elems)) => Some(elems.clone()),
+            Expression::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Tuple(elems))),
+            ) => Some(elems.iter().cloned().map(Expression::from).collect()),
+            _ => None,
+        })?
+    }
+
     /// If the expression is an expression-valued matrix, borrows its elements and index domain.
     ///
     /// As with [`Expression::unwrap_matrix_unchecked`], callers must preserve the relationship
@@ -1746,8 +1976,24 @@ impl Expression {
     /// It is generally undefined to edit the length of a matrix unless it is a list (as defined by
     /// [`Expression::unwrap_list`]). Users of this function should ensure that, if the matrix is
     /// reconstructed, the index domain and the number of elements in the matrix remain the same.
+    /// Value-letting aliases are followed without changing their declarations.
     pub fn unwrap_matrix_unchecked(self) -> Option<(Vec<Expression>, DomainPtr)> {
+        fn from_borrowed(expr: &Expression) -> Option<(Vec<Expression>, DomainPtr)> {
+            match expr {
+                Expression::Atomic(_, Atom::Reference(reference)) => {
+                    reference.with_alias_body(from_borrowed).flatten()
+                }
+                Expression::TypeAnnotation(_, inner, _)
+                | Expression::DomainAnnotation(_, inner, _) => from_borrowed(inner),
+                // Only copy a matrix that escapes the declaration's read lock.
+                _ if expr.is_matrix_literal() => expr.clone().unwrap_matrix_unchecked(),
+                _ => None,
+            }
+        }
         match self {
+            Expression::Atomic(_, Atom::Reference(reference)) => {
+                reference.with_alias_body(from_borrowed).flatten()
+            }
             Expression::TypeAnnotation(_, expr, _) | Expression::DomainAnnotation(_, expr, _) => {
                 Moo::unwrap_or_clone(expr).unwrap_matrix_unchecked()
             }
@@ -1809,13 +2055,18 @@ impl Expression {
 
     /// [`Typeable::return_type`], where the type can be worked out.
     ///
-    /// `return_type` panics for a reference whose declaration has no domain yet -- a value letting
-    /// whose body is not yet a constant, say. Parsers cannot rule those out while building the
-    /// model, so they ask this instead and read `None` as "unknown".
+    /// A reference can have a known type before its domain has been inferred.
+    /// A compound expression can use that type too. For example, an empty
+    /// permutation has no inferred base, but its composition is a permutation.
     pub fn try_return_type(&self) -> Option<ReturnType> {
+        if matches!(self, Expression::Atomic(_, Atom::Reference(_))) {
+            let ty = self.return_type();
+            return (ty != ReturnType::Unknown).then_some(ty);
+        }
+
         let has_untyped_reference = self.any_expression(|expr| {
             matches!(expr, Expression::Atomic(_, Atom::Reference(reference))
-                if reference.domain().is_none())
+                if reference.domain().is_none() && expr.return_type() == ReturnType::Unknown)
         });
 
         (!has_untyped_reference).then(|| self.return_type())
@@ -2002,49 +2253,57 @@ impl CategoryOf for Expression {
 
 impl Display for Expression {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        match &self {
-            Expression::Union(_, box1, box2) => {
-                write!(f, "({} union {})", box1.clone(), box2.clone())
-            }
-            Expression::Difference(_, box1, box2) => {
-                write!(f, "({} - {})", box1.clone(), box2.clone())
-            }
-            Expression::In(_, e1, e2) => {
-                write!(f, "{e1} in {e2}")
-            }
-            Expression::Intersect(_, box1, box2) => {
-                write!(f, "({} intersect {})", box1.clone(), box2.clone())
-            }
-            Expression::Supset(_, box1, box2) => {
-                write!(f, "({} supset {})", box1.clone(), box2.clone())
-            }
-            Expression::SupsetEq(_, box1, box2) => {
-                write!(f, "({} supsetEq {})", box1.clone(), box2.clone())
-            }
-            Expression::Subset(_, box1, box2) => {
-                write!(f, "({} subset {})", box1.clone(), box2.clone())
-            }
-            Expression::SubsetEq(_, box1, box2) => {
-                write!(f, "({} subsetEq {})", box1.clone(), box2.clone())
-            }
+        self.fmt_operand(f, Operand::AtLeast(Precedence::Top))
+    }
+}
 
+impl Expression {
+    /// Print an operand with the parentheses required by its context.
+    pub(super) fn fmt_operand(&self, f: &mut Formatter<'_>, parent: Operand) -> std::fmt::Result {
+        use Operand::Parenthesised;
+        use Precedence::{Annotation, Postfix, Unary};
+        match &self {
+            Expression::Union(_, left, right) => {
+                Fixity::SET.write(f, Parenthesised, left, "union", right)
+            }
+            Expression::Difference(_, left, right) => {
+                Fixity::ADDITIVE.write(f, Parenthesised, left, "-", right)
+            }
+            Expression::In(_, left, right) => {
+                Fixity::COLLECTION_COMPARISON.write(f, parent, left, "in", right)
+            }
+            Expression::Intersect(_, left, right) => {
+                Fixity::SET.write(f, Parenthesised, left, "intersect", right)
+            }
+            Expression::Supset(_, left, right) => {
+                Fixity::COLLECTION_COMPARISON.write(f, Parenthesised, left, "supset", right)
+            }
+            Expression::SupsetEq(_, left, right) => {
+                Fixity::COLLECTION_COMPARISON.write(f, Parenthesised, left, "supsetEq", right)
+            }
+            Expression::Subset(_, left, right) => {
+                Fixity::COLLECTION_COMPARISON.write(f, Parenthesised, left, "subset", right)
+            }
+            Expression::SubsetEq(_, left, right) => {
+                Fixity::COLLECTION_COMPARISON.write(f, Parenthesised, left, "subsetEq", right)
+            }
             Expression::AbstractLiteral(_, l) => l.fmt(f),
             Expression::Comprehension(_, c) => c.fmt(f),
-            Expression::UnsafeIndex(_, e1, e2) => write!(f, "{e1}{}", pretty_vec(e2)),
+            Expression::UnsafeIndex(_, e1, e2) => {
+                write!(
+                    f,
+                    "{}{}",
+                    Operand::AtLeast(Postfix).display(e1),
+                    pretty_vec(e2)
+                )
+            }
             Expression::RecordField(_, r, fld) => {
-                write!(f, "{r}[{fld}]")
+                write!(f, "{}[{fld}]", Operand::AtLeast(Postfix).display(r))
             }
             Expression::SafeIndex(_, e1, e2) => write!(f, "SafeIndex({e1},{})", pretty_vec(e2)),
             Expression::UnsafeSlice(_, e1, es) => {
-                let args = es
-                    .iter()
-                    .map(|x| match x {
-                        Some(x) => format!("{x}"),
-                        None => "..".into(),
-                    })
-                    .join(",");
-
-                write!(f, "{e1}[{args}]")
+                let args = es.iter().join(",");
+                write!(f, "{}[{args}]", Operand::AtLeast(Postfix).display(e1))
             }
             Expression::SafeSlice(_, e1, es) => {
                 let args = es
@@ -2063,20 +2322,24 @@ impl Display for Expression {
             Expression::Root(_, exprs) => {
                 write!(f, "{}", pretty_expressions_as_top_level(exprs))
             }
-            Expression::DominanceRelation(_, expr) => write!(f, "DominanceRelation({expr})"),
-            Expression::FromSolution(_, expr) => write!(f, "FromSolution({expr})"),
+            Expression::DominanceRelation(_, expr) => write!(f, "dominance relation {expr}"),
+            Expression::FromSolution(_, expr) => write!(f, "fromSolution({expr})"),
             Expression::Metavar(_, name) => write!(f, "&{name}"),
+            Expression::Atomic(_, atom @ Atom::Literal(Literal::Int(i))) if *i < 0 => {
+                parent.write(f, Unary, atom)
+            }
             Expression::Atomic(_, atom) => atom.fmt(f),
-            Expression::TypeAnnotation(_, expr, domain) => {
-                write!(
-                    f,
-                    "{}",
-                    pretty_expression_type_annotation(expr, domain.as_type_string())
-                )
-            }
-            Expression::DomainAnnotation(_, expr, domain) => {
-                write!(f, "{}", pretty_expression_domain_annotation(expr, domain))
-            }
+            Expression::TypeAnnotation(_, expr, domain) => parent.write(
+                f,
+                Annotation,
+                pretty_expression_type_annotation(expr, domain.as_type_string()),
+            ),
+            Expression::DomainAnnotation(_, expr, domain) => parent.write(
+                f,
+                Annotation,
+                pretty_expression_domain_annotation(expr, domain),
+            ),
+            Expression::Freq(_, m, x) => write!(f, "freq({m},{x})"),
             Expression::Abs(_, a) | Expression::Card(_, a) => write!(f, "|{a}|"),
             Expression::Sum(_, e) => {
                 write!(f, "sum({e})")
@@ -2099,30 +2362,24 @@ impl Display for Expression {
             Expression::And(_, e) => {
                 write!(f, "and({e})")
             }
-            Expression::Imply(_, box1, box2) => {
-                write!(f, "({box1}) -> ({box2})")
+            Expression::Imply(_, left, right) => {
+                Fixity::IMPLICATION.write(f, parent, left, "->", right)
             }
-            Expression::Iff(_, box1, box2) => {
-                write!(f, "({box1}) <-> ({box2})")
+            Expression::Iff(_, left, right) => {
+                Fixity::IMPLICATION.write(f, parent, left, "<->", right)
             }
-            Expression::Eq(_, box1, box2) => {
-                write!(f, "{box1} = {box2}")
+            Expression::Eq(_, left, right) => Fixity::COMPARISON.write(f, parent, left, "=", right),
+            Expression::Neq(_, left, right) => {
+                Fixity::COMPARISON.write(f, parent, left, "!=", right)
             }
-            Expression::Neq(_, box1, box2) => {
-                write!(f, "{box1} != {box2}")
+            Expression::Geq(_, left, right) => {
+                Fixity::COMPARISON.write(f, parent, left, ">=", right)
             }
-            Expression::Geq(_, box1, box2) => {
-                write!(f, "{box1} >= {box2}")
+            Expression::Leq(_, left, right) => {
+                Fixity::COMPARISON.write(f, parent, left, "<=", right)
             }
-            Expression::Leq(_, box1, box2) => {
-                write!(f, "{box1} <= {box2}")
-            }
-            Expression::Gt(_, box1, box2) => {
-                write!(f, "{box1} > {box2}")
-            }
-            Expression::Lt(_, box1, box2) => {
-                write!(f, "{box1} < {box2}")
-            }
+            Expression::Gt(_, left, right) => Fixity::COMPARISON.write(f, parent, left, ">", right),
+            Expression::Lt(_, left, right) => Fixity::COMPARISON.write(f, parent, left, "<", right),
             Expression::Apart(_, list, partition) => {
                 write!(f, "apart({list}, {partition})")
             }
@@ -2161,14 +2418,14 @@ impl Display for Expression {
                     write!(f, "flatten({m})")
                 }
             }
-            Expression::AttributeAsConstraint(_, target, attr, val) => {
+            Expression::AttributeAsConstraint(_, target, attr, val, _) => {
                 if let Some(val) = val {
                     write!(f, "{attr}({target}, {val})")
                 } else {
                     write!(f, "{attr}({target})")
                 }
             }
-            Expression::AllDiff(_, e) => {
+            Expression::AllDifferent(_, e) => {
                 write!(f, "allDifferent({e})")
             }
             Expression::SmtDistinct(_, e) => {
@@ -2202,41 +2459,44 @@ impl Display for Expression {
             Expression::NegativeTable(_, tuple_expr, rows_expr) => {
                 write!(f, "negativeTable({tuple_expr}, {rows_expr})")
             }
-            Expression::AtLeast(_, vars, counts, values) => {
-                write!(f, "atLeast({vars}, {counts}, {values})")
+            Expression::AtLeast(_, vars, counts) => {
+                write!(f, "atLeast({vars}, {counts})")
             }
-            Expression::AtMost(_, vars, counts, values) => {
-                write!(f, "atMost({vars}, {counts}, {values})")
+            Expression::AtMost(_, vars, counts) => {
+                write!(f, "atMost({vars}, {counts})")
             }
-            Expression::Gcc(_, vars, values, counts) => {
-                write!(f, "globalCardinality({vars}, {values}, {counts})")
+            Expression::GlobalCardinality(_, vars, counts) => {
+                write!(f, "globalCardinality({vars}, {counts})")
             }
-            Expression::GccWeak(_, vars, values, counts) => {
+            Expression::MinionGcc(_, vars, values, counts) => {
+                write!(f, "gcc({vars}, {values}, {counts})")
+            }
+            Expression::MinionGccWeak(_, vars, values, counts) => {
                 write!(f, "gccweak({vars}, {values}, {counts})")
             }
             Expression::Bubble(_, box1, box2) => {
                 write!(f, "{{{} @ {}}}", box1.clone(), box2.clone())
             }
-            Expression::CatchUndef(_, box1, box2) => {
-                write!(f, "catchUndef({box1}, {box2})")
+            Expression::CatchUndefined(_, box1, box2) => {
+                write!(f, "catchUndefined({box1}, {box2})")
             }
             Expression::SafeDiv(_, box1, box2) => {
                 write!(f, "SafeDiv({}, {})", box1.clone(), box2.clone())
             }
-            Expression::UnsafeDiv(_, box1, box2) => {
-                write!(f, "({} / {})", box1.clone(), box2.clone())
+            Expression::UnsafeDiv(_, left, right) => {
+                Fixity::MULTIPLICATIVE.write(f, Parenthesised, left, "/", right)
             }
-            Expression::UnsafePow(_, box1, box2) => {
-                write!(f, "({} ** {})", box1.clone(), box2.clone())
+            Expression::UnsafePow(_, left, right) => {
+                Fixity::POWER.write(f, Parenthesised, left, "**", right)
             }
             Expression::SafePow(_, box1, box2) => {
                 write!(f, "SafePow({}, {})", box1.clone(), box2.clone())
             }
-            Expression::Subsequence(_, s, t) => {
-                write!(f, "{} subsequence {}", s.clone(), t.clone())
+            Expression::Subsequence(_, left, right) => {
+                Fixity::COLLECTION_COMPARISON.write(f, parent, left, "subsequence", right)
             }
-            Expression::Substring(_, s, t) => {
-                write!(f, "{} substring {}", s.clone(), t.clone())
+            Expression::Substring(_, left, right) => {
+                Fixity::COLLECTION_COMPARISON.write(f, parent, left, "substring", right)
             }
             Expression::MinionDivEqUndefZero(_, box1, box2, box3) => {
                 write!(
@@ -2276,22 +2536,18 @@ impl Display for Expression {
             Expression::AuxDeclaration(_, reference, e) => {
                 write!(f, "{} =aux {}", reference, e.clone())
             }
-            Expression::UnsafeMod(_, a, b) => {
-                write!(f, "{} % {}", a.clone(), b.clone())
+            Expression::UnsafeMod(_, left, right) => {
+                Fixity::MULTIPLICATIVE.write(f, parent, left, "%", right)
             }
             Expression::SafeMod(_, a, b) => {
                 write!(f, "SafeMod({},{})", a.clone(), b.clone())
             }
-            Expression::Neg(_, a) => {
-                write!(f, "-({})", a.clone())
+            Expression::Neg(_, a) => parent.write(f, Unary, format_args!("-({a})")),
+            Expression::Factorial(_, a) => parent.write(f, Postfix, format_args!("({a})!")),
+            Expression::Minus(_, left, right) => {
+                Fixity::ADDITIVE.write(f, Parenthesised, left, "-", right)
             }
-            Expression::Factorial(_, a) => {
-                write!(f, "({})!", a.clone())
-            }
-            Expression::Minus(_, a, b) => {
-                write!(f, "({} - {})", a.clone(), b.clone())
-            }
-            Expression::FlatAllDiff(_, es) => {
+            Expression::FlatAllDifferent(_, es) => {
                 write!(f, "__flat_alldiff({})", pretty_vec(es))
             }
             Expression::FlatAbsEq(_, a, b) => {
@@ -2309,23 +2565,11 @@ impl Display for Expression {
                     c.clone()
                 )
             }
-            Expression::FlatWeightedSumLeq(_, cs, vs, total) => {
-                write!(
-                    f,
-                    "FlatWeightedSumLeq({},{},{})",
-                    pretty_vec(cs),
-                    pretty_vec(vs),
-                    total.clone()
-                )
+            Expression::FlatWeightedSumLeq(_, terms, total) => {
+                write!(f, "FlatWeightedSumLeq({},{total})", pretty_vec(terms))
             }
-            Expression::FlatWeightedSumGeq(_, cs, vs, total) => {
-                write!(
-                    f,
-                    "FlatWeightedSumGeq({},{},{})",
-                    pretty_vec(cs),
-                    pretty_vec(vs),
-                    total.clone()
-                )
+            Expression::FlatWeightedSumGeq(_, terms, total) => {
+                write!(f, "FlatWeightedSumGeq({},{total})", pretty_vec(terms))
             }
             Expression::MinionPow(_, atom, atom1, atom2) => {
                 write!(f, "MinionPow({atom},{atom1},{atom2})")
@@ -2358,11 +2602,18 @@ impl Display for Expression {
             Expression::PermInverse(_, p) => write!(f, "permInverse({p})"),
             Expression::Compose(_, g, h) => write!(f, "compose({g},{h})"),
             Expression::Restrict(_, function, domain) => write!(f, "restrict({function},{domain})"),
-
-            Expression::LexLt(_, a, b) => write!(f, "({a} <lex {b})"),
-            Expression::LexLeq(_, a, b) => write!(f, "({a} <=lex {b})"),
-            Expression::LexGt(_, a, b) => write!(f, "({a} >lex {b})"),
-            Expression::LexGeq(_, a, b) => write!(f, "({a} >=lex {b})"),
+            Expression::LexLt(_, left, right) => {
+                Fixity::LEX.write(f, Parenthesised, left, "<", right)
+            }
+            Expression::LexLeq(_, left, right) => {
+                Fixity::LEX.write(f, Parenthesised, left, "<=", right)
+            }
+            Expression::LexGt(_, left, right) => {
+                Fixity::LEX.write(f, Parenthesised, left, ">", right)
+            }
+            Expression::LexGeq(_, left, right) => {
+                Fixity::LEX.write(f, Parenthesised, left, ">=", right)
+            }
             Expression::FlatLexLt(_, a, b) => {
                 write!(f, "FlatLexLt({}, {})", pretty_vec(a), pretty_vec(b))
             }
@@ -2388,12 +2639,14 @@ impl Display for Expression {
                     .join(", ");
                 write!(f, "{relation}({projections_str})")
             }
-            Expression::Pred(_, ev) => write!(f, "Pred({})", ev),
-            Expression::Succ(_, ev) => write!(f, "Succ({})", ev),
+            Expression::Pred(_, ev) => write!(f, "pred({})", ev),
+            Expression::Succ(_, ev) => write!(f, "succ({})", ev),
         }
     }
 }
 
+/// Infer the operand type even for references without a domain. An
+/// expression generator binds one element of its source collection.
 fn minus_operand_return_type(expr: &Expression) -> ReturnType {
     match expr {
         Expression::Atomic(_, Atom::Reference(reference)) => {
@@ -2407,8 +2660,8 @@ fn minus_operand_return_type(expr: &Expression) -> ReturnType {
                 DeclarationKind::Given(domain)
                 | DeclarationKind::DomainLetting(domain) => domain.return_type(),
                 DeclarationKind::Quantified(inner) => inner.domain().return_type(),
-                DeclarationKind::QuantifiedExpr(inner)
-                | DeclarationKind::TemporaryValueLetting(inner)
+                DeclarationKind::QuantifiedExpr(_) => expr.return_type(),
+                DeclarationKind::TemporaryValueLetting(inner)
                 // not sure if i should ever be looking at the domain ptr but seems to work
                 | DeclarationKind::ValueLetting(inner, _) => inner.return_type(),
             }
@@ -2418,6 +2671,7 @@ fn minus_operand_return_type(expr: &Expression) -> ReturnType {
 }
 
 impl Typeable for Expression {
+    /// Infer the result type from the operator and its operands.
     fn return_type(&self) -> ReturnType {
         match self {
             Expression::Union(_, subject, _)
@@ -2430,7 +2684,7 @@ impl Typeable for Expression {
             Expression::SubsetEq(_, _, _) => ReturnType::Bool,
             Expression::AbstractLiteral(_, lit) => lit.return_type(),
             Expression::RecordField(_, rec, field_name) => {
-                if let ReturnType::Record(ents) = rec.return_type() {
+                if let ReturnType::Record(ents) | ReturnType::Variant(ents) = rec.return_type() {
                     for Field { name, value } in ents {
                         if name.eq(field_name) {
                             return value;
@@ -2494,7 +2748,12 @@ impl Typeable for Expression {
             Expression::DominanceRelation(_, _) => ReturnType::Bool,
             Expression::FromSolution(_, expr) => expr.return_type(),
             Expression::Metavar(_, _) => ReturnType::Unknown,
-            Expression::Atomic(_, atom) => atom.return_type(),
+            Expression::Atomic(_, Atom::Reference(reference)) => reference
+                .try_domain_of()
+                .map(|domain| domain.return_type())
+                .or_else(|| reference.with_one_binding(|body| body.return_type()))
+                .unwrap_or(ReturnType::Unknown),
+            Expression::Atomic(_, Atom::Literal(literal)) => literal.return_type(),
             Expression::TypeAnnotation(_, _, domain) => domain.return_type(),
             Expression::DomainAnnotation(_, _, domain) => domain.return_type(),
             Expression::Abs(_, _) => ReturnType::Int,
@@ -2515,17 +2774,23 @@ impl Typeable for Expression {
             Expression::Lt(_, _, _) => ReturnType::Bool,
             Expression::Apart(_, _, _) => ReturnType::Bool,
             Expression::Together(_, _, _) => ReturnType::Bool,
-            Expression::Party(_, _, subject) => ReturnType::Set(Box::new(subject.return_type())),
-            Expression::Participants(_, subject) => {
-                ReturnType::Set(Box::new(subject.return_type()))
+            Expression::Party(_, _, subject)
+            | Expression::Participants(_, subject)
+            | Expression::Parts(_, subject) => {
+                let ReturnType::Partition(inner) = subject.return_type() else {
+                    return ReturnType::Unknown;
+                };
+                let part = ReturnType::Set(inner);
+                if matches!(self, Expression::Parts(..)) {
+                    ReturnType::Set(Box::new(part))
+                } else {
+                    part
+                }
             }
-            Expression::Parts(_, subject) => {
-                ReturnType::Set(Box::new(ReturnType::Set(Box::new(subject.return_type()))))
-            }
-            Expression::CatchUndef(_, value, _) => value.return_type(),
+            Expression::CatchUndefined(_, value, _) => value.return_type(),
             Expression::SafeDiv(_, _, _) => ReturnType::Int,
             Expression::UnsafeDiv(_, _, _) => ReturnType::Int,
-            Expression::FlatAllDiff(_, _) => ReturnType::Bool,
+            Expression::FlatAllDifferent(_, _) => ReturnType::Bool,
             Expression::FlatMinEq(_, _, _) => ReturnType::Bool,
             Expression::FlatSumGeq(_, _, _) => ReturnType::Bool,
             Expression::FlatSumLeq(_, _, _) => ReturnType::Bool,
@@ -2547,7 +2812,7 @@ impl Typeable for Expression {
                     ),
                 }
             }
-            Expression::AllDiff(_, _) => ReturnType::Bool,
+            Expression::AllDifferent(_, _) => ReturnType::Bool,
             Expression::SmtDistinct(_, _) => ReturnType::Bool,
             Expression::AllDifferentExcept(_, _, _) => ReturnType::Bool,
             Expression::ElementId(_, _, _) | Expression::IndexOf(_, _, _) => ReturnType::Int,
@@ -2560,9 +2825,11 @@ impl Typeable for Expression {
             Expression::NegativeTable(_, _, _) | Expression::ShortTable(_, _, _) => {
                 ReturnType::Bool
             }
-            Expression::AtLeast(_, _, _, _) => ReturnType::Bool,
-            Expression::AtMost(_, _, _, _) => ReturnType::Bool,
-            Expression::Gcc(_, _, _, _) | Expression::GccWeak(_, _, _, _) => ReturnType::Bool,
+            Expression::AtLeast(_, _, _) => ReturnType::Bool,
+            Expression::AtMost(_, _, _) => ReturnType::Bool,
+            Expression::GlobalCardinality(_, _, _)
+            | Expression::MinionGcc(_, _, _, _)
+            | Expression::MinionGccWeak(_, _, _, _) => ReturnType::Bool,
             Expression::Bubble(_, inner, _) => inner.return_type(),
             Expression::FlatWatchedLiteral(_, _, _) => ReturnType::Bool,
             Expression::MinionReify(_, _, _) => ReturnType::Bool,
@@ -2600,8 +2867,8 @@ impl Typeable for Expression {
             Expression::FlatAbsEq(_, _, _) => ReturnType::Bool,
             Expression::FlatMinusEq(_, _, _) => ReturnType::Bool,
             Expression::FlatProductEq(_, _, _, _) => ReturnType::Bool,
-            Expression::FlatWeightedSumLeq(_, _, _, _) => ReturnType::Bool,
-            Expression::FlatWeightedSumGeq(_, _, _, _) => ReturnType::Bool,
+            Expression::FlatWeightedSumLeq(_, _, _) => ReturnType::Bool,
+            Expression::FlatWeightedSumGeq(_, _, _) => ReturnType::Bool,
             Expression::MinionPow(_, _, _, _) => ReturnType::Bool,
             Expression::ToInt(_, _) => ReturnType::Int,
             Expression::SATInt(..) => ReturnType::Int,
@@ -2612,6 +2879,7 @@ impl Typeable for Expression {
                 let subject = function.return_type();
                 match subject {
                     ReturnType::Function(domain, _) => ReturnType::Set(Box::new(*domain)),
+                    ReturnType::Sequence(_) => ReturnType::Set(Box::new(ReturnType::Int)),
                     _ => bug!(
                         "Invalid defined operation: expected the operand to be a function, got {self}: {subject}"
                     ),
@@ -2621,6 +2889,7 @@ impl Typeable for Expression {
                 let subject = function.return_type();
                 match subject {
                     ReturnType::Function(_, codomain) => ReturnType::Set(Box::new(*codomain)),
+                    ReturnType::Sequence(inner) => ReturnType::Set(inner),
                     _ => bug!(
                         "Invalid range operation: expected the operand to be a function, got {self}: {subject}"
                     ),
@@ -2643,6 +2912,7 @@ impl Typeable for Expression {
                 match subject {
                     ReturnType::Function(_, codomain) => ReturnType::Set(Box::new(*codomain)),
                     ReturnType::Permutation(inner) => ReturnType::Set(inner),
+                    ReturnType::Sequence(inner) => ReturnType::Set(inner),
                     _ => bug!(
                         "Invalid imageSet operation: expected the operand to be a function or permutation, got {self}: {subject}"
                     ),
@@ -2652,22 +2922,13 @@ impl Typeable for Expression {
                 let subject = function.return_type();
                 match subject {
                     ReturnType::Function(domain, _) => ReturnType::Set(Box::new(*domain)),
+                    ReturnType::Sequence(_) => ReturnType::Set(Box::new(ReturnType::Int)),
                     _ => bug!(
-                        "Invalid preImage operation: expected the operand to be a function, got {self}: {subject}"
+                        "Invalid preImage operation: expected the operand to be a function or sequence, got {self}: {subject}"
                     ),
                 }
             }
-            Expression::Restrict(_, function, new_domain) => {
-                let subject = function.return_type();
-                match subject {
-                    ReturnType::Function(_, codomain) => {
-                        ReturnType::Function(Box::new(new_domain.return_type()), codomain)
-                    }
-                    _ => bug!(
-                        "Invalid preImage operation: expected the operand to be a function, got {self}: {subject}"
-                    ),
-                }
-            }
+            Expression::Restrict(_, function, _) => function.return_type(),
             Expression::Inverse(..) => ReturnType::Bool,
             Expression::PermInverse(_, p) => p.return_type(),
             Expression::Compose(_, g, _h) => g.return_type(),
@@ -2745,10 +3006,10 @@ impl Typeable for Expression {
             }
             Expression::Pred(_, ev) => ev.return_type(),
             Expression::Succ(_, ev) => ev.return_type(),
-            Expression::Card(..) => ReturnType::Int,
+            Expression::Freq(..) | Expression::Card(..) => ReturnType::Int,
             Expression::Subsequence(_, _, _) => ReturnType::Bool,
             Expression::Substring(_, _, _) => ReturnType::Bool,
-            Expression::AttributeAsConstraint(_, _, _, _) => ReturnType::Bool,
+            Expression::AttributeAsConstraint(..) => ReturnType::Bool,
         }
     }
 }
@@ -2832,7 +3093,7 @@ impl Expression {
             | Expression::Neg(_, m1)
             | Expression::PermInverse(_, m1)
             | Expression::Defined(_, m1)
-            | Expression::AllDiff(_, m1)
+            | Expression::AllDifferent(_, m1)
             | Expression::SatAllDifferentComparisons(_, m1)
             | Expression::SmtDistinct(_, m1)
             | Expression::Factorial(_, m1)
@@ -2859,6 +3120,7 @@ impl Expression {
             | Expression::Iff(_, m1, m2)
             | Expression::Difference(_, m1, m2)
             | Expression::Union(_, m1, m2)
+            | Expression::Freq(_, m1, m2)
             | Expression::In(_, m1, m2)
             | Expression::Intersect(_, m1, m2)
             | Expression::Supset(_, m1, m2)
@@ -2871,7 +3133,7 @@ impl Expression {
             | Expression::Leq(_, m1, m2)
             | Expression::Gt(_, m1, m2)
             | Expression::Lt(_, m1, m2)
-            | Expression::CatchUndef(_, m1, m2)
+            | Expression::CatchUndefined(_, m1, m2)
             | Expression::SafeDiv(_, m1, m2)
             | Expression::UnsafeDiv(_, m1, m2)
             | Expression::SafeMod(_, m1, m2)
@@ -2886,7 +3148,6 @@ impl Expression {
             | Expression::PreImage(_, m1, m2)
             | Expression::Inverse(_, m1, m2)
             | Expression::Compose(_, m1, m2)
-            | Expression::Restrict(_, m1, m2)
             | Expression::Apart(_, m1, m2)
             | Expression::Together(_, m1, m2)
             | Expression::Party(_, m1, m2)
@@ -2907,10 +3168,24 @@ impl Expression {
                     f(v);
                 }
             }
+            Expression::UnsafeSlice(_, m, vs) => {
+                f(m);
+                for v in vs {
+                    match v {
+                        SliceIndex::At(expr) => f(expr),
+                        SliceIndex::Range(lo, hi) => {
+                            if let Some(expr) = lo {
+                                f(expr);
+                            }
+                            if let Some(expr) = hi {
+                                f(expr);
+                            }
+                        }
+                    }
+                }
+            }
             // Moo<Expression> + Vec<Option<Expression>>
-            Expression::UnsafeSlice(_, m, vs)
-            | Expression::SafeSlice(_, m, vs)
-            | Expression::RelationProj(_, m, vs) => {
+            Expression::SafeSlice(_, m, vs) | Expression::RelationProj(_, m, vs) => {
                 f(m);
                 for e in vs.iter().flatten() {
                     f(e);
@@ -2919,10 +3194,8 @@ impl Expression {
 
             // Moo<Expression> + Moo<Expression> + Moo<Expression>
             Expression::SatElement(_, m1, m2, m3)
-            | Expression::AtLeast(_, m1, m2, m3)
-            | Expression::AtMost(_, m1, m2, m3)
-            | Expression::Gcc(_, m1, m2, m3)
-            | Expression::GccWeak(_, m1, m2, m3) => {
+            | Expression::MinionGcc(_, m1, m2, m3)
+            | Expression::MinionGccWeak(_, m1, m2, m3) => {
                 f(m1);
                 f(m2);
                 f(m3);
@@ -2930,6 +3203,9 @@ impl Expression {
 
             // Moo<Expression> + Moo<Expression> (two-arg globals)
             Expression::AllDifferentExcept(_, m1, m2)
+            | Expression::AtLeast(_, m1, m2)
+            | Expression::AtMost(_, m1, m2)
+            | Expression::GlobalCardinality(_, m1, m2)
             | Expression::ElementId(_, m1, m2)
             | Expression::IndexOf(_, m1, m2) => {
                 f(m1);
@@ -2937,7 +3213,7 @@ impl Expression {
             }
 
             // Moo<Expression> + DomainPtr
-            Expression::InDomain(_, m, _) => {
+            Expression::InDomain(_, m, _) | Expression::Restrict(_, m, _) => {
                 f(m);
             }
 
@@ -2950,7 +3226,7 @@ impl Expression {
             }
 
             // Moo<Expression> + AttrName + Option<Moo<Expression>>
-            Expression::AttributeAsConstraint(_, target, _, val) => {
+            Expression::AttributeAsConstraint(_, target, _, val, _) => {
                 f(target);
                 if let Some(v) = val {
                     f(v);
@@ -2983,7 +3259,7 @@ impl Expression {
             | Expression::MinionDivEqUndefZero(_, _, _, _)
             | Expression::MinionModuloEqUndefZero(_, _, _, _)
             | Expression::MinionPow(_, _, _, _)
-            | Expression::FlatAllDiff(_, _)
+            | Expression::FlatAllDifferent(_, _)
             | Expression::FlatTable(..)
             | Expression::FlatShortTable(..)
             | Expression::FlatMinEq(_, _, _)
@@ -2991,8 +3267,8 @@ impl Expression {
             | Expression::FlatSumLeq(_, _, _)
             | Expression::FlatIneq(_, _, _, _)
             | Expression::FlatWatchedLiteral(_, _, _)
-            | Expression::FlatWeightedSumLeq(_, _, _, _)
-            | Expression::FlatWeightedSumGeq(_, _, _, _)
+            | Expression::FlatWeightedSumLeq(_, _, _)
+            | Expression::FlatWeightedSumGeq(_, _, _)
             | Expression::MinionWInIntervalSet(_, _, _)
             | Expression::MinionWInSet(_, _, _)
             | Expression::MinionElementOne(_, _, _, _)
@@ -3155,7 +3431,7 @@ impl Expression {
             | Expression::Neg(_, m1)
             | Expression::PermInverse(_, m1)
             | Expression::Defined(_, m1)
-            | Expression::AllDiff(_, m1)
+            | Expression::AllDifferent(_, m1)
             | Expression::SatAllDifferentComparisons(_, m1)
             | Expression::SmtDistinct(_, m1)
             | Expression::Factorial(_, m1)
@@ -3188,6 +3464,7 @@ impl Expression {
             | Expression::Iff(_, m1, m2)
             | Expression::Difference(_, m1, m2)
             | Expression::Union(_, m1, m2)
+            | Expression::Freq(_, m1, m2)
             | Expression::In(_, m1, m2)
             | Expression::Intersect(_, m1, m2)
             | Expression::Supset(_, m1, m2)
@@ -3203,7 +3480,7 @@ impl Expression {
             | Expression::Apart(_, m1, m2)
             | Expression::Together(_, m1, m2)
             | Expression::Party(_, m1, m2)
-            | Expression::CatchUndef(_, m1, m2)
+            | Expression::CatchUndefined(_, m1, m2)
             | Expression::SafeDiv(_, m1, m2)
             | Expression::UnsafeDiv(_, m1, m2)
             | Expression::SafeMod(_, m1, m2)
@@ -3218,7 +3495,6 @@ impl Expression {
             | Expression::PreImage(_, m1, m2)
             | Expression::Inverse(_, m1, m2)
             | Expression::Compose(_, m1, m2)
-            | Expression::Restrict(_, m1, m2)
             | Expression::LexLt(_, m1, m2)
             | Expression::LexLeq(_, m1, m2)
             | Expression::LexGt(_, m1, m2)
@@ -3236,10 +3512,25 @@ impl Expression {
                 }
             }
 
+            Expression::UnsafeSlice(_, m, vs) => {
+                child_hash(child_hashes).hash(&mut hasher);
+                for v in vs {
+                    std::mem::discriminant(v).hash(&mut hasher);
+                    match v {
+                        SliceIndex::At(_) => child_hash(child_hashes).hash(&mut hasher),
+                        SliceIndex::Range(lo, hi) => {
+                            for bound in [lo, hi] {
+                                bound.is_some().hash(&mut hasher);
+                                if bound.is_some() {
+                                    child_hash(child_hashes).hash(&mut hasher);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             // Moo<Expression> + Vec<Option<Expression>>
-            Expression::UnsafeSlice(_, m, vs)
-            | Expression::SafeSlice(_, m, vs)
-            | Expression::RelationProj(_, m, vs) => {
+            Expression::SafeSlice(_, m, vs) | Expression::RelationProj(_, m, vs) => {
                 child_hash(child_hashes).hash(&mut hasher);
                 for v in vs {
                     match v {
@@ -3251,10 +3542,8 @@ impl Expression {
 
             // Moo<Expression> + Moo<Expression> + Moo<Expression>
             Expression::SatElement(_, m1, m2, m3)
-            | Expression::AtLeast(_, m1, m2, m3)
-            | Expression::AtMost(_, m1, m2, m3)
-            | Expression::Gcc(_, m1, m2, m3)
-            | Expression::GccWeak(_, m1, m2, m3) => {
+            | Expression::MinionGcc(_, m1, m2, m3)
+            | Expression::MinionGccWeak(_, m1, m2, m3) => {
                 child_hash(child_hashes).hash(&mut hasher);
                 child_hash(child_hashes).hash(&mut hasher);
                 child_hash(child_hashes).hash(&mut hasher);
@@ -3262,6 +3551,9 @@ impl Expression {
 
             // Moo<Expression> + Moo<Expression> (two-arg globals)
             Expression::AllDifferentExcept(_, m1, m2)
+            | Expression::AtLeast(_, m1, m2)
+            | Expression::AtMost(_, m1, m2)
+            | Expression::GlobalCardinality(_, m1, m2)
             | Expression::ElementId(_, m1, m2)
             | Expression::IndexOf(_, m1, m2) => {
                 child_hash(child_hashes).hash(&mut hasher);
@@ -3275,7 +3567,7 @@ impl Expression {
             }
 
             // Moo<Expression> + DomainPtr
-            Expression::InDomain(_, m, d) => {
+            Expression::InDomain(_, m, d) | Expression::Restrict(_, m, d) => {
                 child_hash(child_hashes).hash(&mut hasher);
                 d.hash(&mut hasher);
             }
@@ -3288,10 +3580,10 @@ impl Expression {
                 child_hash(child_hashes).hash(&mut hasher);
             }
 
-            // Moo<Expression> + AttrName + Option<Moo<Expression>>
-            Expression::AttributeAsConstraint(_, target, attr, val) => {
+            Expression::AttributeAsConstraint(_, target, attr, val, domain) => {
                 child_hash(child_hashes).hash(&mut hasher);
                 attr.hash(&mut hasher);
+                domain.hash(&mut hasher);
                 if let Some(v) = val {
                     child_hash(child_hashes).hash(&mut hasher);
                 }
@@ -3355,7 +3647,7 @@ impl Expression {
             }
 
             // Vec<Atom>
-            Expression::FlatAllDiff(_, vs) => {
+            Expression::FlatAllDifferent(_, vs) => {
                 for v in vs {
                     v.hash(&mut hasher);
                 }
@@ -3384,16 +3676,10 @@ impl Expression {
                 l.hash(&mut hasher);
             }
 
-            // Vec<Literal> + Vec<Atom> + Moo<Atom>
-            Expression::FlatWeightedSumLeq(_, lits, atoms, a)
-            | Expression::FlatWeightedSumGeq(_, lits, atoms, a) => {
-                for l in lits {
-                    l.hash(&mut hasher);
-                }
-                for at in atoms {
-                    at.hash(&mut hasher);
-                }
-                a.hash(&mut hasher);
+            Expression::FlatWeightedSumLeq(_, terms, total)
+            | Expression::FlatWeightedSumGeq(_, terms, total) => {
+                terms.hash(&mut hasher);
+                total.hash(&mut hasher);
             }
 
             // Atom + Vec<i32>

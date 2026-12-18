@@ -1,6 +1,6 @@
 use super::VariantPacked;
 use crate::guard;
-use crate::shared::utils::{as_cmp_or_lex_op, as_eq_or_neq, eq_or_neq};
+use crate::shared::utils::{as_eq_or_neq, as_ordering_op, eq_or_neq};
 use crate::types::variant::VariantComponents;
 use conjure_cp::ast::{
     AbstractLiteral, Atom, Expression as Expr, Literal, Metadata, Moo, Name, Reference, SymbolTable,
@@ -38,6 +38,9 @@ fn variant_packed_field_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         let Some((repr, index)) = packed_field(field_expr) else {
             continue;
         };
+        if super::super::needs_boolean_projection(field_expr, other, neq) {
+            continue;
+        }
         let alternatives = repr.values[index]
             .iter()
             .enumerate()
@@ -140,7 +143,7 @@ fn variant_packed_var_eq_lit(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
 )]
 fn variant_packed_cmp(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
-        let Some((lhs, rhs)) = as_cmp_or_lex_op(expr) &&
+        let Some((lhs, rhs)) = as_ordering_op(expr) &&
         let Some(lhs_reference) = comparison_reference(lhs.as_ref()) &&
         let Some(lhs_repr) = lhs_reference.get_repr_as::<VariantPacked>() &&
         let Some(rhs_reference) = comparison_reference(rhs.as_ref()) &&
@@ -222,6 +225,7 @@ fn active_expr(repr: &PackedState<'_>, index: usize) -> Expr {
     )
 }
 
+/// Bound the lookup by the number of values in the selected alternative.
 fn unpack_field(repr: &PackedState<'_>, index: usize) -> Expr {
     let values = repr.values[index]
         .iter()
@@ -230,9 +234,13 @@ fn unpack_field(repr: &PackedState<'_>, index: usize) -> Expr {
         .collect::<Vec<_>>();
     let offset = repr.offsets[index];
     let packed = repr.packed_expr();
+    let labels = conjure_cp::ast::Domain::int_ground(vec![conjure_cp::ast::Range::Bounded(
+        1,
+        i32::try_from(values.len()).expect("packed interval fits in an integer"),
+    )]);
     Expr::UnsafeIndex(
         Metadata::new(),
-        Moo::new(into_matrix_expr!(values)),
+        Moo::new(into_matrix_expr!(values; labels)),
         vec![essence_expr!(&packed - &offset + 1)],
     )
 }

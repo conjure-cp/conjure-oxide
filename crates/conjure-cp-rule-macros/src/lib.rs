@@ -5,7 +5,7 @@ use proc_macro::TokenStream;
 
 use proc_macro2::Span;
 use quote::{ToTokens, quote};
-use std::collections::HashMap;
+use rapidhash::{HashMapExt, RapidHashMap as HashMap};
 use syn::token::Comma;
 use syn::{
     ExprClosure, GenericParam, Ident, ItemFn, ItemImpl, ItemStruct, LitInt, LitStr, Result, Token,
@@ -610,7 +610,8 @@ pub fn register_representation(input: TokenStream) -> TokenStream {
                 &self,
                 value: Literal,
             ) -> ::core::result::Result<Self::Assignment, ReprDownError> {
-                #prefixed_down(self, value)
+                // Direct callers may supply a literal without going through constant evaluation.
+                #prefixed_down(self, value.normalise_collection())
             }
 
             fn instantiate(self, decl: DeclarationPtr) -> ReprInstantiateResult<Self::DeclLevel> {
@@ -911,13 +912,13 @@ impl Parse for RuleSetArgs {
 }
 
 /**
-* Register a rule set with the given name, dependencies, and metadata.
-*
-* # Example
-* ```rust
- * use conjure_cp_rule_macros::register_rule_set;
+ * Register a rule set with the given name, dependencies, and metadata.
+ *
+ * # Example
+ * ```rust
+ * use conjure_cp::rule_engine::register_rule_set;
  * register_rule_set!("MyRuleSet", ("DependencyRuleSet", "AnotherRuleSet"));
-* ```
+ * ```
  */
 #[proc_macro]
 pub fn register_rule_set(args: TokenStream) -> TokenStream {

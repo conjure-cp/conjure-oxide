@@ -5,24 +5,26 @@
 
 use std::collections::BTreeSet;
 
-use super::collection_domains::{SizeBounds, min_known, mset_size};
-use super::comprehension::ComprehensionQualifier;
+use super::collection_domains::{SizeBounds, collection_size, min_known, mset_size};
+use super::comprehension::{Comprehension, ComprehensionQualifier};
 use super::eval::factorial_i32;
+use super::function_domains::function_size;
 use super::{
-    Atom, Domain, DomainPtr, Expression, GroundDomain, HasDomain, MSetAttr, Moo, Range, ReturnType,
-    Typeable, UnresolvedDomain,
+    Atom, Domain, DomainPtr, Expression, GroundDomain, HasDomain, IntVal, MSetAttr, Moo, Range,
+    ReturnType, Typeable, UnresolvedDomain,
 };
 
-// for the given matrix literal, return a bounded domain from the min to max of applying op to each
-// child expression.
-//
-// Op must be monotonic.
-//
-// Returns none if unbounded
+/// Bound a monotone operation on a matrix by applying it to element bounds.
+/// Return `None` if the result cannot be bounded.
 pub(super) fn bounded_i32_domain_for_matrix_literal_monotonic(
     e: &Expression,
     op: fn(i32, i32) -> Option<i32>,
 ) -> Option<DomainPtr> {
+    if let Expression::Atomic(_, Atom::Reference(reference)) = e {
+        return reference
+            .with_alias_body(|body| bounded_i32_domain_for_matrix_literal_monotonic(body, op))
+            .flatten();
+    }
     // only care about the elements, not the indices
     let (mut exprs, _) = e.clone().unwrap_matrix_unchecked()?;
     //
@@ -79,6 +81,55 @@ pub(super) fn bounded_i32_domain_for_matrix_literal_monotonic(
     } else {
         Some(Domain::int(vec![Range::Bounded(current_min, current_max)]))
     }
+}
+
+/// Bound a sum or product before the matrix has been expanded. A slice
+/// or flatten has its own axes, which may differ from the source matrix.
+pub(super) fn matrix_aggregate_domain(
+    e: &Expression,
+    identity: i32,
+    op: fn(i32, i32) -> Option<i32>,
+) -> Option<DomainPtr> {
+    let (min_count, mut count, element) = e.with_resolved(|value| {
+        if let Expression::Comprehension(_, comp) = value {
+            let (low, high) = comprehension_counts(comp)?;
+            return Some((low, high, comp.return_expression.domain_of()));
+        }
+        let (element, axes) = value.domain_of()?.as_matrix()?;
+        if axes.len() != 1 {
+            return None;
+        }
+        let (low, high) = matrix_axis_counts(value, 0)?;
+        Some((low, high, Some(element)))
+    })??;
+    if count == 0 {
+        return Some(Domain::int(vec![Range::Single(identity)]));
+    }
+    let domain = element?.resolve().ok()?;
+    let GroundDomain::Int(ranges, _) = domain.as_ref() else {
+        return None;
+    };
+    let combine = |(a, b), (c, d)| {
+        let corners = [op(a, c)?, op(a, d)?, op(b, c)?, op(b, d)?];
+        Some((*corners.iter().min()?, *corners.iter().max()?))
+    };
+    let mut bounds = (identity, identity);
+    let mut block = range_vec_bounds_i32(ranges)?;
+    // A guard can omit factors. Include the identity in the interval for
+    // each optional entry so that shorter products are also covered.
+    if min_count < count {
+        block = (block.0.min(identity), block.1.max(identity));
+    }
+    while count > 0 {
+        if count % 2 == 1 {
+            bounds = combine(bounds, block)?;
+        }
+        count /= 2;
+        if count > 0 {
+            block = combine(block, block)?;
+        }
+    }
+    Some(Domain::int(vec![Range::Bounded(bounds.0, bounds.1)]))
 }
 
 pub(super) fn matrix_element_domain(e: &Expression) -> Option<DomainPtr> {
@@ -389,42 +440,165 @@ pub(super) fn modulo_domain(a: &Expression, b: &Expression, safe: bool) -> Optio
     Some(Domain::int(vec![Range::new(Some(lo), Some(hi))]))
 }
 
+/// Bound the number of entries on an axis without using an upper bound
+/// as a set of labels. A condition can remove every row.
+fn matrix_axis_counts(expr: &Expression, axis: usize) -> Option<(u64, u64)> {
+    let (_, axes) = expr.domain_of()?.as_matrix()?;
+    if let Ok(n) = axes.get(axis)?.resolve().ok()?.length() {
+        return Some((n, n));
+    }
+    expr.with_resolved(|value| match value {
+        Expression::Comprehension(_, comp) if axis == 0 => comprehension_counts(comp),
+        Expression::Comprehension(_, comp) => matrix_axis_counts(&comp.return_expression, axis - 1),
+        Expression::SafeSlice(_, source, selectors) => {
+            let (i, _) = selectors
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.is_none())
+                .nth(axis)?;
+            matrix_axis_counts(source, i)
+        }
+        Expression::UnsafeSlice(_, source, selectors) => {
+            let (i, selector) = selectors
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.index().is_none())
+                .nth(axis)?;
+            let (low, high) = matrix_axis_counts(source, i)?;
+            Some((if selector.is_limited() { 0 } else { low }, high))
+        }
+        Expression::Flatten(_, _, source) => {
+            let (_, original) = source.domain_of()?.as_matrix()?;
+            let merged = original.len().checked_sub(axes.len())? + 1;
+            if axis > 0 {
+                return matrix_axis_counts(source, axis + merged - 1);
+            }
+            (0..merged).try_fold((1u64, 1u64), |(lo, hi), i| {
+                let (low, high) = matrix_axis_counts(source, i)?;
+                Some((lo.checked_mul(low)?, hi.checked_mul(high)?))
+            })
+        }
+        _ => None,
+    })?
+}
+
+/// Bound matrix cardinality by the number of rows, including when
+/// an enum labels them or a guard can remove some of them.
+pub(super) fn expression_size(source: &Expression, domain: &DomainPtr) -> Option<SizeBounds> {
+    let bounds = collection_size(domain)?;
+    if bounds.high.is_none()
+        && domain.as_matrix().is_some()
+        && let Some((low, high)) = matrix_axis_counts(source, 0)
+    {
+        return Some(SizeBounds::new(
+            i64::try_from(low).ok()?,
+            i64::try_from(high).ok(),
+        ));
+    }
+    Some(bounds)
+}
+
+/// Bounds on the number of bindings produced by a collection expression.
+fn generator_size(source: &Expression) -> Option<SizeBounds> {
+    if let Some(len) = source.list_len() {
+        let n = i64::try_from(len).ok()?;
+        return Some(SizeBounds::new(n, Some(n)));
+    }
+    if let Expression::Atomic(_, Atom::Reference(reference)) = source
+        && let Some(bounds) = reference.with_alias_body(generator_size)
+    {
+        return bounds;
+    }
+    let domain = source.domain_of_uncached()?;
+    expression_size(source, &domain).or_else(|| {
+        let (attrs, from, to) = domain.as_function()?;
+        Some(function_size(&attrs, &from, &to))
+    })
+}
+
+/// A dependent interval such as `int(1..i)` has no fixed length until
+/// the enclosing generator binds i. Bound its length from the endpoints.
+fn generator_counts(domain: &DomainPtr) -> Option<(u64, u64)> {
+    if let Ok(ground) = domain.resolve() {
+        let n = ground.length().ok()?;
+        return Some((n, n));
+    }
+    let UnresolvedDomain::Int(ranges, _) = domain.as_unresolved()? else {
+        return None;
+    };
+    let bounds = |v: &IntVal| {
+        let dom = match v {
+            IntVal::Const(n) => return Some((*n, *n)),
+            IntVal::Reference(r) => r.try_domain_of()?,
+            IntVal::Expr(expr) => expr.domain_of()?,
+        };
+        let ground = dom.resolve().ok()?;
+        let GroundDomain::Int(ranges, _) = ground.as_ref() else {
+            return None;
+        };
+        let (low, high) = range_vec_bounds_i32(ranges)?;
+        Some((i64::from(low), i64::from(high)))
+    };
+    // Overlapping ranges may count a binding more than once.
+    let high = ranges.iter().try_fold(0u64, |total, range| {
+        let size = match range {
+            Range::Single(_) => 1,
+            Range::Bounded(a, b) => {
+                let width = bounds(b)?.1.checked_sub(bounds(a)?.0)?.checked_add(1)?;
+                u64::try_from(width.max(0)).ok()?
+            }
+            _ => return None,
+        };
+        total.checked_add(size)
+    })?;
+    Some((0, high))
+}
+
+/// Lower and upper bounds on the number of terms before expansion.
+fn comprehension_counts(comp: &Comprehension) -> Option<(u64, u64)> {
+    let mut min_count = 1u64;
+    let mut max_count = 1u64;
+    for qual in &comp.qualifiers {
+        let (low, high) = match qual {
+            ComprehensionQualifier::Generator { ptr } => generator_counts(&ptr.domain()?)?,
+            ComprehensionQualifier::ExpressionGenerator { ptr } => {
+                let source = ptr.as_quantified_expr()?;
+                let bounds = generator_size(&source)?;
+                (
+                    u64::try_from(bounds.low).ok()?,
+                    u64::try_from(bounds.high?).ok()?,
+                )
+            }
+            ComprehensionQualifier::Letting { .. } => (1, 1),
+            ComprehensionQualifier::Condition(_) => (0, 1),
+        };
+        min_count = min_count.saturating_mul(low);
+        max_count = max_count.saturating_mul(high);
+    }
+
+    Some((min_count, max_count))
+}
+
 /// Integer domain bounds for [`Expression::Sum`] over a comprehension.
 fn sum_domain_for_comprehension(expr: &Expression) -> Option<DomainPtr> {
     let Expression::Comprehension(_, comp) = expr else {
         return None;
     };
-    let comp = comp.as_ref();
+    let (min_count, max_count) = comprehension_counts(comp)?;
+    if max_count == 0 {
+        return Some(Domain::int(vec![Range::Single(0)]));
+    }
+
     let resolved = comp.return_expression.domain_of()?.resolve().ok()?;
     let GroundDomain::Int(return_ranges, _) = resolved.as_ref() else {
         return None;
     };
     let (term_min, term_max) = range_vec_bounds_i32(return_ranges)?;
-
-    let mut term_count = 1i64;
-    for qual in &comp.qualifiers {
-        match qual {
-            ComprehensionQualifier::Generator { ptr } => {
-                let count = ptr.domain()?.resolve().ok()?.length().ok()?;
-                term_count = term_count.saturating_mul(count as i64);
-                if term_count > i32::MAX as i64 {
-                    return None;
-                }
-            }
-            ComprehensionQualifier::Condition(_)
-            | ComprehensionQualifier::ExpressionGenerator { .. } => {
-                return None;
-            }
-        }
-    }
-
-    if term_count == 0 {
-        return Some(Domain::int(vec![Range::Single(0)]));
-    }
-
-    let n = term_count as i32;
-    let sum_min = n.saturating_mul(term_min);
-    let sum_max = n.saturating_mul(term_max);
+    // For negative terms the largest number of bindings gives the smallest sum.
+    let lower = if term_min < 0 { max_count } else { min_count };
+    let upper = if term_max > 0 { max_count } else { min_count };
+    let sum_min = term_min.saturating_mul(i32::try_from(lower).ok()?);
+    let sum_max = term_max.saturating_mul(i32::try_from(upper).ok()?);
     if sum_min == sum_max {
         Some(Domain::int(vec![Range::Single(sum_min)]))
     } else {
@@ -432,7 +606,11 @@ fn sum_domain_for_comprehension(expr: &Expression) -> Option<DomainPtr> {
     }
 }
 
+/// Infer sum bounds from a comprehension, including a named one.
 pub(super) fn sum_domain_of_child(child: &Expression) -> Option<DomainPtr> {
+    if let Expression::Atomic(_, Atom::Reference(reference)) = child {
+        return reference.with_alias_body(sum_domain_of_child).flatten();
+    }
     sum_domain_for_comprehension(child).or_else(|| {
         let (elements, _) = child.clone().unwrap_matrix_unchecked()?;
         if elements.len() == 1 {
@@ -1142,4 +1320,17 @@ mod tests {
             &GroundDomain::Int(vec![Range::Bounded(1, 999)], None)
         );
     }
+}
+
+/// Intersection and truncated subtraction can only remove occurrences from the left side.
+pub(super) fn reduced_mset_domain(lhs: &Expression) -> Option<DomainPtr> {
+    let (attr, inner) = lhs.domain_of()?.as_mset()?;
+    let high = mset_size(&attr, &inner).high;
+    let size = SizeBounds::new(0, high).range()?;
+    let occurrence = SizeBounds::new(
+        0,
+        min_known(high, SizeBounds::from_size(&attr.occurrence).high),
+    )
+    .range()?;
+    Some(Domain::mset(MSetAttr::new(size, occurrence), inner))
 }

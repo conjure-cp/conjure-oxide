@@ -14,7 +14,7 @@ x
 new variables:
   find x#explicit_1: matrix indexed by [int(1..2)] of set (size 3) of int(1..4)
 new constraints:
-  or([2 < 2,([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)])
+  or([2 < 2,([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)])
   or([1 <= 2,SafeIndex(x#explicit_1,[1]) = {1,2,3};int(1..)])
   or([2 <= 2,SafeIndex(x#explicit_1,[2]) = {1,2,3};int(1..)])
 
@@ -36,12 +36,12 @@ x#explicit_1
 --
 
 {1,2,3} in x,
-or([([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
 true,
 true
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 {1,2,3} in x,
-or([([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)]),
 true,
 true
 new variables:
@@ -71,9 +71,9 @@ x#explicit_1
 
 --
 
-or([([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)])
+or([([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
-([SafeIndex(x#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#explicit_1,[2]);int(1..)])
+([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)])
 
 --
 
@@ -209,7 +209,7 @@ x#explicit_1#components_2
 
 --
 
-([x#explicit_1#components_1;int(1..)] <lex [x#explicit_1#components_2;int(1..)])
+([x#explicit_1#components_1;int(1..)] < [x#explicit_1#components_2;int(1..)])
    ~~> lex_packed_sets ([("ReprGeneral", 9500)])
 x#explicit_1#components_1#packed_1 < x#explicit_1#components_2#packed_1
 
@@ -218,24 +218,6 @@ x#explicit_1#components_1#packed_1 < x#explicit_1#components_2#packed_1
 x#explicit_1#components_1#packed_1 < x#explicit_1#components_2#packed_1
    ~~> lt_to_leq ([("Minion", 8400)])
 x#explicit_1#components_1#packed_1 <= sum([x#explicit_1#components_2#packed_1,-1;int(1..)])
-
---
-
-SafeIndex(x#explicit_1,[2])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#explicit_1#components_2
-
---
-
-x#explicit_1#components_2
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#explicit_1#components_2
-
---
-
-x#explicit_1#components_2 = {1,2,3}
-   ~~> eq_packed_literal ([("ReprGeneral", 9500)])
-x#explicit_1#components_2#packed_1 = 7
 
 --
 
@@ -257,9 +239,21 @@ x#explicit_1#components_1#packed_1 = 7
 
 --
 
-x#explicit_1#components_1#packed_1 <= sum([x#explicit_1#components_2#packed_1,-1;int(1..)])
-   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-SumGeq([-1, x#explicit_1#components_2#packed_1], x#explicit_1#components_1#packed_1)
+SafeIndex(x#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_1#components_2
+
+--
+
+x#explicit_1#components_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_1#components_2
+
+--
+
+x#explicit_1#components_2 = {1,2,3}
+   ~~> eq_packed_literal ([("ReprGeneral", 9500)])
+x#explicit_1#components_2#packed_1 = 7
 
 --
 
@@ -295,15 +289,21 @@ new constraints:
 
 --
 
-x#explicit_1#components_2#packed_1 = 7
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x#explicit_1#components_2#packed_1,7)
+x#explicit_1#components_1#packed_1 <= sum([x#explicit_1#components_2#packed_1,-1;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([-1, x#explicit_1#components_2#packed_1], x#explicit_1#components_1#packed_1)
 
 --
 
 x#explicit_1#components_1#packed_1 = 7
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
 WatchedLiteral(x#explicit_1#components_1#packed_1,7)
+
+--
+
+x#explicit_1#components_2#packed_1 = 7
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x#explicit_1#components_2#packed_1,7)
 
 --
 

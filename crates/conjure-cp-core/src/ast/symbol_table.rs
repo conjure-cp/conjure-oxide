@@ -25,6 +25,7 @@ use super::serde::{AsId, DefaultWithId, HasId, IdPtr, ObjId, PtrAsInner};
 use super::{
     DeclarationPtr, DomainPtr, Expression, GroundDomain, Model, Moo, Name, ReturnType, Typeable,
 };
+use crate::collections::{IndexMap, IndexMapExt};
 use itertools::{Itertools as _, izip};
 use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use serde::{Deserialize, Serialize};
@@ -32,7 +33,6 @@ use serde_with::serde_as;
 use tracing::trace;
 use uniplate::{Biplate, Tree, Uniplate};
 
-use indexmap::IndexMap;
 use indexmap::map::Entry;
 
 /// Global counter of symbol tables.
@@ -553,20 +553,25 @@ impl SymbolTable {
         self.invalidate_context_hash_cache();
     }
 
+    /// Filter the declarations in this scope without changing its parent.
+    pub fn retain_local(&mut self, mut keep: impl FnMut(&Name, &DeclarationPtr) -> bool) {
+        self.table.retain(|name, decl| keep(name, decl));
+        self.recompute_local_bindings_xor();
+        self.invalidate_context_hash_cache();
+    }
+
     /// Retains only local bindings that are new or changed relative to `baseline`.
     ///
     /// Rules traditionally build their effects by cloning the model symbol table and mutating the
     /// clone. Compacting that snapshot before application turns it into a small effect delta, so
     /// impact analysis and `extend` do not repeatedly process every unchanged declaration.
     pub(crate) fn retain_local_changes_from(&mut self, baseline: &SymbolTable) {
-        self.table.retain(|name, declaration| {
+        self.retain_local(|name, declaration| {
             baseline
                 .table
                 .get(name)
                 .is_none_or(|old| !declaration.content_eq(old))
         });
-        self.recompute_local_bindings_xor();
-        self.invalidate_context_hash_cache();
     }
 
     /// Creates a new [`DeclarationKind::Find`] declaration in this symbol table with a unique name.
@@ -588,11 +593,15 @@ impl SymbolTable {
         decl
     }
 
-    // Reserves a unique machine name in the symbol table
+    /// Reserve a fresh local name, including in scopes populated with existing declarations.
     pub fn gen_sym(&mut self) -> Name {
-        let num = self.next_machine_name;
-        self.next_machine_name += 1;
-        Name::Machine(num)
+        loop {
+            let name = Name::Machine(self.next_machine_name);
+            self.next_machine_name += 1;
+            if !self.table.contains_key(&name) {
+                return name;
+            }
+        }
     }
 
     /// Gets the parent of this symbol table as a mutable reference.

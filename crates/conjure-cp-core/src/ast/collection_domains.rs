@@ -82,6 +82,7 @@ pub(super) fn mset_size(attrs: &MSetAttr<IntVal>, inner: &DomainPtr) -> SizeBoun
     size.cap(capacity)
 }
 
+/// Bound the cardinality of a value using its collection attributes and base domain.
 pub(super) fn collection_size(domain: &DomainPtr) -> Option<SizeBounds> {
     if let Some((attrs, inner)) = domain.as_set() {
         Some(SizeBounds::from_size(&attrs.size).cap(capacity(&inner)))
@@ -93,6 +94,8 @@ pub(super) fn collection_size(domain: &DomainPtr) -> Option<SizeBounds> {
             Some(n) => SizeBounds::new(n, Some(n)),
             None => SizeBounds::new(0, None),
         })
+    } else if let Some((attrs, inner)) = domain.as_permutation() {
+        Some(SizeBounds::from_size(&attrs.num_moved).cap(capacity(&inner)))
     } else if let Some((attrs, domains)) = domain.as_relation() {
         Some(SizeBounds::from_size(&attrs.size).cap(product_capacity(&domains)))
     } else if let Some((attrs, inner)) = domain.as_sequence() {
@@ -136,7 +139,7 @@ pub(super) fn capacity(domain: &DomainPtr) -> Option<i64> {
     ground_capacity(domain.resolve().ok()?.as_ref())
 }
 
-fn ground_capacity(ground: &GroundDomain) -> Option<i64> {
+pub(super) fn ground_capacity(ground: &GroundDomain) -> Option<i64> {
     if let GroundDomain::Int(ranges, _) = ground {
         let mut intervals = ranges
             .iter()

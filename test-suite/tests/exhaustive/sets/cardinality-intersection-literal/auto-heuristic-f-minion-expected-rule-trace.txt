@@ -15,7 +15,7 @@ new variables:
   find a#explicit_1: matrix indexed by [int(1..2)] of int(1..2)
   find a#explicit_2: int(0..2)
 new constraints:
-  or([a#explicit_2 < 2,([SafeIndex(a#explicit_1,[1]);int(1..)] <lex [SafeIndex(a#explicit_1,[2]);int(1..)]);int(1..)])
+  or([a#explicit_2 < 2,([SafeIndex(a#explicit_1,[1]);int(1..)] < [SafeIndex(a#explicit_1,[2]);int(1..)]);int(1..)])
   or([1 <= a#explicit_2,SafeIndex(a#explicit_1,[1]) = 1;int(1..)])
   or([2 <= a#explicit_2,SafeIndex(a#explicit_1,[2]) = 1;int(1..)])
 
@@ -123,14 +123,6 @@ Ineq(1, a#explicit_2, 0)
 [ 1 | __0 : int(1), __0 in (a intersect {1}) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
 [product([toInt(1 in (a intersect {1})),1;int(1..)]);int(1..)]
-new variables:
-  findAux __0: int(1)
-
---
-
-sum([product([toInt(1 in (a intersect {1})),1;int(1..)]);int(1..)])
-   ~~> remove_unit_vector_sum ([("Base", 8800)])
-product([toInt(1 in (a intersect {1})),1;int(1..)])
 
 --
 
@@ -142,6 +134,12 @@ product([toInt(1 in (a intersect {1}));int(1..)])
 
 product([toInt(1 in (a intersect {1}));int(1..)])
    ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(1 in (a intersect {1}))
+
+--
+
+sum([toInt(1 in (a intersect {1}));int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
 toInt(1 in (a intersect {1}))
 
 --
@@ -202,17 +200,17 @@ WatchedLiteral(a#explicit_1#components_2,1)
 
 toInt(or([and([1 <= a#explicit_2,WatchedLiteral(a#explicit_1#components_1,1);int(1..)]),and([2 <= a#explicit_2,WatchedLiteral(a#explicit_1#components_2,1);int(1..)]);int(1..)]))
    ~~> flatten_generic ([("Minion", 4200)])
-toInt(__1)
+toInt(__0)
 new variables:
-  findAux __1: bool
+  findAux __0: bool
 new constraints:
-  __1 =aux or([and([1 <= a#explicit_2,WatchedLiteral(a#explicit_1#components_1,1);int(1..)]),and([2 <= a#explicit_2,WatchedLiteral(a#explicit_1#components_2,1);int(1..)]);int(1..)])
+  __0 =aux or([and([1 <= a#explicit_2,WatchedLiteral(a#explicit_1#components_1,1);int(1..)]),and([2 <= a#explicit_2,WatchedLiteral(a#explicit_1#components_2,1);int(1..)]);int(1..)])
 
 --
 
-__1 =aux or([and([1 <= a#explicit_2,WatchedLiteral(a#explicit_1#components_1,1);int(1..)]),and([2 <= a#explicit_2,WatchedLiteral(a#explicit_1#components_2,1);int(1..)]);int(1..)])
+__0 =aux or([and([1 <= a#explicit_2,WatchedLiteral(a#explicit_1#components_1,1);int(1..)]),and([2 <= a#explicit_2,WatchedLiteral(a#explicit_1#components_2,1);int(1..)]);int(1..)])
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(or([and([1 <= a#explicit_2,WatchedLiteral(a#explicit_1#components_1,1);int(1..)]),and([2 <= a#explicit_2,WatchedLiteral(a#explicit_1#components_2,1);int(1..)]);int(1..)]), __1)
+Reify(or([and([1 <= a#explicit_2,WatchedLiteral(a#explicit_1#components_1,1);int(1..)]),and([2 <= a#explicit_2,WatchedLiteral(a#explicit_1#components_2,1);int(1..)]);int(1..)]), __0)
 
 --
 
@@ -228,7 +226,7 @@ Ineq(2, a#explicit_2, 0)
 
 --
 
-([a#explicit_1#components_1;int(1..)] <lex [a#explicit_1#components_2;int(1..)])
+([a#explicit_1#components_1;int(1..)] < [a#explicit_1#components_2;int(1..)])
    ~~> flatten_lex_lt_leq ([("Minion", 2000)])
 FlatLexLt([a#explicit_1#components_1], [a#explicit_1#components_2])
 
@@ -241,14 +239,13 @@ find a#explicit_1: matrix indexed by [int(1..2)] of int(1..2)
 find a#explicit_2: int(0..2)
 find a#explicit_1#components_1: int(1..2)
 find a#explicit_1#components_2: int(1..2)
-findAux __0: int(1)
-findAux __1: bool
+findAux __0: bool
 
 such that
 
-toInt(__1) = 1,
+toInt(__0) = 1,
 or([Ineq(a#explicit_2, 1, 0),FlatLexLt([a#explicit_1#components_1], [a#explicit_1#components_2]);int(1..)]),
 or([Ineq(1, a#explicit_2, 0),WatchedLiteral(a#explicit_1#components_1,1);int(1..)]),
 or([Ineq(2, a#explicit_2, 0),WatchedLiteral(a#explicit_1#components_2,1);int(1..)]),
-Reify(or([and([Ineq(1, a#explicit_2, 0),WatchedLiteral(a#explicit_1#components_1,1);int(1..)]),and([Ineq(2, a#explicit_2, 0),WatchedLiteral(a#explicit_1#components_2,1);int(1..)]);int(1..)]), __1)
+Reify(or([and([Ineq(1, a#explicit_2, 0),WatchedLiteral(a#explicit_1#components_1,1);int(1..)]),and([Ineq(2, a#explicit_2, 0),WatchedLiteral(a#explicit_1#components_2,1);int(1..)]);int(1..)]), __0)
 

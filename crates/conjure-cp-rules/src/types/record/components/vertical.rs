@@ -1,9 +1,8 @@
 use super::RecordComponents;
 use crate::guard;
-use crate::shared::utils::{as_cmp_or_lex_op, as_eq_or_neq, collect_cmp_exprs, collect_eq_or_neq};
-use conjure_cp::ast::{
-    AbstractLiteral, Atom, Expression as Expr, Literal, Reference, SymbolTable, records::Field,
-};
+use crate::shared::utils::{as_eq_or_neq, as_ordering_op, collect_cmp_exprs, collect_eq_or_neq};
+use crate::types::record::record_expr_entries;
+use conjure_cp::ast::{Atom, Expression as Expr, Reference, SymbolTable, records::Field};
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect as Reduction, register_rule,
 };
@@ -88,7 +87,7 @@ fn record_components_var_eq_lit(expr: &Expr, _: &SymbolTable) -> ApplicationResu
 )]
 fn record_components_var_cmp_var(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
-        let Some((lhs, rhs)) = as_cmp_or_lex_op(expr) &&
+        let Some((lhs, rhs)) = as_ordering_op(expr) &&
         let Some(lhs_reference) = comparison_reference(lhs.as_ref()) &&
         let Some(lhs_repr) = lhs_reference.get_repr_as::<RecordComponents>() &&
         let Some(rhs_reference) = comparison_reference(rhs.as_ref()) &&
@@ -114,7 +113,7 @@ fn record_components_var_cmp_var(expr: &Expr, _: &SymbolTable) -> ApplicationRes
 )]
 fn record_components_var_cmp_lit(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
-        let Some((lhs, rhs)) = as_cmp_or_lex_op(expr) &&
+        let Some((lhs, rhs)) = as_ordering_op(expr) &&
         let Some(lhs_reference) = comparison_reference(lhs.as_ref()) &&
         let Some(lhs_repr) = lhs_reference.get_repr_as::<RecordComponents>() &&
         let Some(rhs_fields) = ordered_record_entries(
@@ -134,6 +133,7 @@ fn record_components_var_cmp_lit(expr: &Expr, _: &SymbolTable) -> ApplicationRes
     )))
 }
 
+/// Find the represented operand and the record literal on the other side.
 fn represented_reference_and_literal<R: conjure_cp::representation::ReprRule>(
     lhs: &Expr,
     rhs: &Expr,
@@ -142,19 +142,20 @@ fn represented_reference_and_literal<R: conjure_cp::representation::ReprRule>(
         let Expr::Atomic(_, Atom::Reference(reference)) = candidate else {
             continue;
         };
-        if reference.get_repr_as::<R>().is_some() && record_entries(literal).is_some() {
+        if reference.get_repr_as::<R>().is_some() && record_expr_entries(literal).is_some() {
             return Some((reference.clone(), literal.clone()));
         }
     }
     None
 }
 
+/// Put the literal fields in the order of the representation.
 pub(super) fn ordered_record_entries(
     indices: &BiMap<conjure_cp::ast::Name, usize>,
     len: usize,
     expr: &Expr,
 ) -> Option<Vec<Expr>> {
-    let entries = record_entries(expr)?;
+    let entries = record_expr_entries(expr)?;
     if entries.len() != len {
         return None;
     }
@@ -164,26 +165,6 @@ pub(super) fn ordered_record_entries(
         ordered[index] = Some(value);
     }
     ordered.into_iter().collect()
-}
-
-fn record_entries(expr: &Expr) -> Option<Vec<Field<Expr>>> {
-    match expr {
-        Expr::AbstractLiteral(_, AbstractLiteral::Record(entries)) => Some(entries.clone()),
-        Expr::Atomic(
-            _,
-            Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Record(entries))),
-        ) => Some(
-            entries
-                .iter()
-                .cloned()
-                .map(|Field { name, value }| Field {
-                    name,
-                    value: Expr::from(value),
-                })
-                .collect(),
-        ),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

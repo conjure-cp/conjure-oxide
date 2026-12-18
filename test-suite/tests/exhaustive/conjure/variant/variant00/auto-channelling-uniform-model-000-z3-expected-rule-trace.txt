@@ -304,24 +304,6 @@ y1#components_1
 
 --
 
-y2 = variant{b = 4}
-   ~~> variant_components_var_eq_lit ([("ReprGeneral", 9700)])
-and([y2#components_1 = 2,y2#components_3 = 4;int(1..)])
-
---
-
-y2#components_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-y2#components_1
-
---
-
-y2#components_3
-   ~~> select_representation ([("ReprGeneral", 10000)])
-y2#components_3
-
---
-
 t1 = variant{b = someInt}
    ~~> variant_components_var_eq_lit ([("ReprGeneral", 9700)])
 and([t1#components_1 = 2,t1#components_3 = someInt;int(1..)])
@@ -373,6 +355,24 @@ t1#components_3 = t2#components_3
 t1#components_1
    ~~> select_representation ([("ReprGeneral", 10000)])
 t1#components_1
+
+--
+
+y2 = variant{b = 4}
+   ~~> variant_components_var_eq_lit ([("ReprGeneral", 9700)])
+and([y2#components_1 = 2,y2#components_3 = 4;int(1..)])
+
+--
+
+y2#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+y2#components_1
+
+--
+
+y2#components_3
+   ~~> select_representation ([("ReprGeneral", 10000)])
+y2#components_3
 
 --
 
@@ -490,6 +490,12 @@ x#components_1#bv_1
 
 --
 
+x#components_1
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+x#components_1#bv_1
+
+--
+
 z#components_1
    ~~> smt_int_bv_variable ([("Smt", 9500)])
 z#components_1#bv_1
@@ -508,27 +514,9 @@ z#components_3#bv_1
 
 --
 
-x#components_1
-   ~~> smt_int_bv_variable ([("Smt", 9500)])
-x#components_1#bv_1
-
---
-
 y1#components_1
    ~~> smt_int_bv_variable ([("Smt", 9500)])
 y1#components_1#bv_1
-
---
-
-y2#components_3
-   ~~> smt_int_bv_variable ([("Smt", 9500)])
-y2#components_3#bv_1
-
---
-
-y2#components_1
-   ~~> smt_int_bv_variable ([("Smt", 9500)])
-y2#components_1#bv_1
 
 --
 
@@ -541,6 +529,18 @@ t1#components_1#bv_1
 t2#components_1
    ~~> smt_int_bv_variable ([("Smt", 9500)])
 t2#components_1#bv_1
+
+--
+
+y2#components_1
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+y2#components_1#bv_1
+
+--
+
+y2#components_3
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+y2#components_3#bv_1
 
 --
 

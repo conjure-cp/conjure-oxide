@@ -69,6 +69,94 @@ Want to see exactly what rules were applied? Check out the [Logging guide](comma
 
 If you are curious about more complex models, you can check out the models that we use to test Conjure Oxide, available in the `test-suite/tests/exhaustive` directory of the repository.
 
+## Counting occurrences
+
+Suppose we want exactly two threes and one five in a matrix of four integers.
+
+```essence
+find xs : matrix indexed by [int(1..4)] of int(1..6)
+such that globalCardinality(xs, function(3 --> 2, 5 --> 1))
+```
+
+The remaining entry can be 1, 2, 4 or 6. The function gives a non-negative count
+for each value we want to constrain. Use `atLeast` or `atMost` with the same
+arguments for lower or upper bounds. List each key once.
+
+The counts themselves can be decision variables. In a magic sequence, the entry
+at position `i` tells us how often `i` occurs in the sequence.
+
+```essence
+letting n be 7
+find x : matrix indexed by [int(0..n-1)] of int(0..n-1)
+such that globalCardinality(x, function(i --> x[i] | i : int(0..n-1)))
+```
+
+### Updating older models
+
+| Old spelling | Write instead |
+| --- | --- |
+| `gcc(xs, [3,5], [2,1])` or `gccweak(xs, [3,5], [2,1])` | `globalCardinality(xs, function(3 --> 2, 5 --> 1))` |
+| `atleast(xs, [2,1], [3,5])` | `atLeast(xs, function(3 --> 2, 5 --> 1))` |
+| `atmost(xs, [2,1], [3,5])` | `atMost(xs, function(3 --> 2, 5 --> 1))` |
+| `allDiff(xs)` | `allDifferent(xs)` |
+| `allDiffExcept(xs, 0)` | `allDifferentExcept(xs, 0)` |
+| `negative_table(xs, rows)` | `negativeTable(xs, rows)` |
+| `catchUndef(e, d)` | `catchUndefined(e, d)` |
+| `xs <lex ys` or `xs <=lex ys` | `xs < ys` or `xs <= ys` |
+
+Matrix comparisons use lexicographic order. The same change applies to `>` and `>=`.
+
+## Enums and matrices in simplified JSON
+
+Suppose we have the following model in `costs.essence`.
+
+```essence
+letting Colour be new type enum {Red, Green}
+given costs : matrix indexed by [Colour] of int(1..9)
+find x : Colour
+such that costs[x] = 3
+```
+
+We can give the costs in `costs.json` using the names of the colours as keys.
+
+```json
+{"costs":{"Green":5,"Red":3}}
+```
+
+```bash
+conjure-oxide --solver minion solve --output-format=json costs.essence costs.json
+```
+
+This gives `[{"x":"Red"}]`. We could equally have used `{"costs":[3,5]}`.
+The first entry is for `Red` as it comes first in the declaration of `Colour`.
+
+On input we accept either an array in index order or an object with a key for
+each index. On output we use an array for a single contiguous range of integers.
+For other index domains we use an object, as we do for functions.
+
+| Index domain | JSON output | Also accepted on input |
+| --- | --- | --- |
+| `int(-1..0)` | `[3,5]` | `{"-1":3,"0":5}` |
+| `int(2,10)` | `{"2":3,"10":5}` | `[3,5]` |
+| `bool` | `{"false":3,"true":5}` | `[3,5]` |
+| `Colour` | `{"Red":3,"Green":5}` | `[3,5]` |
+
+We make this choice independently for each dimension. For example, a matrix
+indexed by `[Colour, int(0..1)]` might give `{"Red":[3,5],"Green":[4,6]}`.
+
+We can also leave the choice of colours to the parameter file. Replace
+the first line of the model with `given Colour new type enum`. In an
+Essence parameter file we write `letting Colour be new type enum {Red, Green}`.
+The corresponding JSON parameter file is
+
+```json
+{"Colour":["Red","Green"],"costs":{"Red":3,"Green":5}}
+```
+
+For an unnamed type, e.g. `letting U be new type of size 2`, we use the same
+names as in an Essence solution, `"U_1"` and `"U_2"`. This also applies to
+function keys and matrix indices.
+
 ## Running with Different Solvers
 
 `--solver` takes `minion`, `sat`, or `z3`.
@@ -84,20 +172,21 @@ different encodings are channelled together automatically where a constraint nee
 ### Choosing a representation in the model
 
 Any domain can carry a representation preference, written as an attribute straight after the
-domain's first word, so the choice sits next to the declaration it applies to. A declaration with a
-preference is given that representation instead of asking the heuristic.
+domain's first word. Oxide uses the preferred representation when it applies to the declaration.
+Otherwise the heuristic chooses from the available representations.
 
 ```essence
 find a : int(representation order, 1..4)
 find s : set (representation occurrence) of int(1..9)
-find m : matrix (representation packed) indexed by [int(1..3)] of bool
+find m : matrix (representation components) indexed by [int(1..3)] of bool
 find t : tuple (representation components, int(1..3), bool)
 find r : record (representation packed) {x: int(1..3), y: bool}
 find f : function (representation explicit, total) int(1..3) --> int(1..3)
 ```
 
 `int` and `tuple` put the preference first inside their parentheses, because those already hold the
-ranges or the member domains; `int(representation order)` leaves the ranges unbounded. Every other
+ranges or the member domains. Like `int()`, `int(representation order)` is empty. Use
+`int(representation order, ..)` for the unbounded domain, as in `int` or `int(..)`. Every other
 domain keeps it in the attribute list that follows the keyword (`matrix`, `record` and `variant`
 take it as their only attribute). The interactive heuristic (`-hi`) prints each option in this
 syntax, so a choice you make at the prompt can be pasted into the model to make it permanent.
@@ -119,6 +208,41 @@ one representation per variable, and `yes` permits multiple channelled represent
 
 Exhaustive-test configurations can use `channelling = "uniform"` with `heuristic = "x"` to
 exercise the available combinations without choosing independently for each integer variable.
+
+### Branching order with Minion
+
+Use `branching on` to put some finds first in the search order.
+
+```essence
+find x, y : bool
+branching on [y]
+```
+
+With `--minion-varorder static`, Minion branches on `y` first and then on `x`.
+Asking for all solutions gives all four assignments. An empty list leaves
+both finds in the search.
+
+Change `find x, y : bool` to two declarations to enumerate only `y`.
+
+```essence
+findAux x : bool
+find y : bool
+branching on [y]
+```
+
+This gives two solutions. Minion finds one value of `x` for each value of `y`.
+
+We can branch on an expression as well. For example, to try values for
+the second entry of a matrix first, we can write
+
+```essence
+find x : matrix indexed by [int(1..2)] of bool
+branching on [x[2]]
+```
+
+With static variable ordering the first two solutions have `x[2] = false`.
+We still get all four solutions. A computed expression needs a finite
+scalar domain and cannot depend on a `findAux` variable.
 
 ### SAT Solver
 

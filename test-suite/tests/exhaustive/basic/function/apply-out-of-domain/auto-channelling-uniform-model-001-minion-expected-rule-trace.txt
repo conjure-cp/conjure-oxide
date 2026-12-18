@@ -37,7 +37,7 @@ and([ (SafeIndex(i,[1]) = SafeIndex(j,[1])) -> (SafeIndex(i,[2]) = SafeIndex(j,[
 new variables:
   find f#as_relation_1#as_set_1#explicit_1: matrix indexed by [int(1..2)] of tuple (int(1..2), int(1))
 new constraints:
-  or([2 < 2,([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
+  or([2 < 2,([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
   or([1 <= 2,SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]) = (1,1);int(1..)])
   or([2 <= 2,SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]) = (1,1);int(1..)])
 
@@ -60,13 +60,13 @@ f#as_relation_1#as_set_1#explicit_1
 
 image(f,y) = 1,
 and([ (SafeIndex(i,[1]) = SafeIndex(j,[1])) -> (SafeIndex(i,[2]) = SafeIndex(j,[2])) | i <- f#as_relation_1, j <- f#as_relation_1 ]),
-or([([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
 true,
 true
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 image(f,y) = 1,
 and([ (SafeIndex(i,[1]) = SafeIndex(j,[1])) -> (SafeIndex(i,[2]) = SafeIndex(j,[2])) | i <- f#as_relation_1, j <- f#as_relation_1 ]),
-or([([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
 true,
 true
 new variables:
@@ -75,9 +75,9 @@ new variables:
 
 --
 
-or([([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
+or([([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
-([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)])
+([SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2]);int(1..)])
 
 --
 
@@ -219,7 +219,7 @@ f#as_relation_1#as_set_1#explicit_1#components_2
 
 --
 
-([f#as_relation_1#as_set_1#explicit_1#components_1;int(1..)] <lex [f#as_relation_1#as_set_1#explicit_1#components_2;int(1..)])
+([f#as_relation_1#as_set_1#explicit_1#components_1;int(1..)] < [f#as_relation_1#as_set_1#explicit_1#components_2;int(1..)])
    ~~> tuple_packed_var_cmp_var ([("ReprTuplePacked", 9700)])
 f#as_relation_1#as_set_1#explicit_1#components_1#packed_1 < f#as_relation_1#as_set_1#explicit_1#components_2#packed_1
 
@@ -228,30 +228,6 @@ f#as_relation_1#as_set_1#explicit_1#components_1#packed_1 < f#as_relation_1#as_s
 f#as_relation_1#as_set_1#explicit_1#components_1#packed_1 < f#as_relation_1#as_set_1#explicit_1#components_2#packed_1
    ~~> lt_to_leq ([("Minion", 8400)])
 f#as_relation_1#as_set_1#explicit_1#components_1#packed_1 <= sum([f#as_relation_1#as_set_1#explicit_1#components_2#packed_1,-1;int(1..)])
-
---
-
-SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-f#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-f#as_relation_1#as_set_1#explicit_1#components_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-f#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-f#as_relation_1#as_set_1#explicit_1#components_1 = (y,__0)
-   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
-and([sum([f#as_relation_1#as_set_1#explicit_1#components_1#packed_1,1;int(1..)]) = y,sum([0,1;int(1..)]) = __0;int(1..)])
-
---
-
-and([sum([f#as_relation_1#as_set_1#explicit_1#components_1#packed_1,1;int(1..)]) = y;int(1..)])
-   ~~> remove_unit_vector_and ([("Base", 8800)])
-sum([f#as_relation_1#as_set_1#explicit_1#components_1#packed_1,1;int(1..)]) = y
 
 --
 
@@ -279,21 +255,45 @@ sum([f#as_relation_1#as_set_1#explicit_1#components_2#packed_1,1;int(1..)]) = y
 
 --
 
+SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+f#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+f#as_relation_1#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+f#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+f#as_relation_1#as_set_1#explicit_1#components_1 = (y,__0)
+   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
+and([sum([f#as_relation_1#as_set_1#explicit_1#components_1#packed_1,1;int(1..)]) = y,sum([0,1;int(1..)]) = __0;int(1..)])
+
+--
+
+and([sum([f#as_relation_1#as_set_1#explicit_1#components_1#packed_1,1;int(1..)]) = y;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+sum([f#as_relation_1#as_set_1#explicit_1#components_1#packed_1,1;int(1..)]) = y
+
+--
+
 f#as_relation_1#as_set_1#explicit_1#components_1#packed_1 <= sum([f#as_relation_1#as_set_1#explicit_1#components_2#packed_1,-1;int(1..)])
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
 SumGeq([-1, f#as_relation_1#as_set_1#explicit_1#components_2#packed_1], f#as_relation_1#as_set_1#explicit_1#components_1#packed_1)
 
 --
 
-sum([f#as_relation_1#as_set_1#explicit_1#components_1#packed_1,1;int(1..)]) = y
-   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, f#as_relation_1#as_set_1#explicit_1#components_1#packed_1], y),SumGeq([1, f#as_relation_1#as_set_1#explicit_1#components_1#packed_1], y);int(1..)])
-
---
-
 sum([f#as_relation_1#as_set_1#explicit_1#components_2#packed_1,1;int(1..)]) = y
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
 and([SumLeq([1, f#as_relation_1#as_set_1#explicit_1#components_2#packed_1], y),SumGeq([1, f#as_relation_1#as_set_1#explicit_1#components_2#packed_1], y);int(1..)])
+
+--
+
+sum([f#as_relation_1#as_set_1#explicit_1#components_1#packed_1,1;int(1..)]) = y
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([1, f#as_relation_1#as_set_1#explicit_1#components_1#packed_1], y),SumGeq([1, f#as_relation_1#as_set_1#explicit_1#components_1#packed_1], y);int(1..)])
 
 --
 
@@ -423,24 +423,6 @@ f#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 0
 
 --
 
-SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-f#as_relation_1#as_set_1#explicit_1#components_2
-
---
-
-f#as_relation_1#as_set_1#explicit_1#components_2
-   ~~> select_representation ([("ReprGeneral", 10000)])
-f#as_relation_1#as_set_1#explicit_1#components_2
-
---
-
-f#as_relation_1#as_set_1#explicit_1#components_2 = (1,1)
-   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
-f#as_relation_1#as_set_1#explicit_1#components_2#packed_1 = 0
-
---
-
 SafeIndex(f#as_relation_1#as_set_1#explicit_1,[1])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
 f#as_relation_1#as_set_1#explicit_1#components_1
@@ -471,15 +453,27 @@ f#as_relation_1#as_set_1#explicit_1#components_2
 
 --
 
-f#as_relation_1#as_set_1#explicit_1#components_2 = (2,1)
+f#as_relation_1#as_set_1#explicit_1#components_2 = (1,1)
    ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
-f#as_relation_1#as_set_1#explicit_1#components_2#packed_1 = 1
+f#as_relation_1#as_set_1#explicit_1#components_2#packed_1 = 0
 
 --
 
-2 = y
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(y,2)
+SafeIndex(f#as_relation_1#as_set_1#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+f#as_relation_1#as_set_1#explicit_1#components_2
+
+--
+
+f#as_relation_1#as_set_1#explicit_1#components_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+f#as_relation_1#as_set_1#explicit_1#components_2
+
+--
+
+f#as_relation_1#as_set_1#explicit_1#components_2 = (2,1)
+   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
+f#as_relation_1#as_set_1#explicit_1#components_2#packed_1 = 1
 
 --
 
@@ -489,21 +483,27 @@ WatchedLiteral(y,1)
 
 --
 
+2 = y
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(y,2)
+
+--
+
 f#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 0
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
 WatchedLiteral(f#as_relation_1#as_set_1#explicit_1#components_1#packed_1,0)
 
 --
 
-f#as_relation_1#as_set_1#explicit_1#components_2#packed_1 = 0
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(f#as_relation_1#as_set_1#explicit_1#components_2#packed_1,0)
-
---
-
 f#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 1
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
 WatchedLiteral(f#as_relation_1#as_set_1#explicit_1#components_1#packed_1,1)
+
+--
+
+f#as_relation_1#as_set_1#explicit_1#components_2#packed_1 = 0
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(f#as_relation_1#as_set_1#explicit_1#components_2#packed_1,0)
 
 --
 

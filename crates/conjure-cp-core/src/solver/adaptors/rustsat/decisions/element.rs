@@ -27,7 +27,7 @@ impl Compiler<'_> {
                 SolverError::ModelInvalid("Unresolved element component PB encoding".into())
             })?
             .algorithm;
-        let mut labels = std::collections::HashSet::new();
+        let mut labels = HashSet::new();
         if entries.iter().any(|(label, _)| !labels.insert(*label)) {
             return Err(SolverError::ModelInvalid(
                 "Element index labels must be unique".into(),

@@ -30,6 +30,7 @@ module.exports = grammar ({
       ),
       field("where_statement", $.where_statement),
       field("letting_statement", $.letting_statement),
+      field("branching_statement", $.branching_statement),
       field("objective_statement", $.objective_statement),
       field("dominance_relation", $.dominance_relation),
     )),
@@ -46,6 +47,10 @@ module.exports = grammar ({
       field("atom", $.atom),
       field("comparison_expr", $.comparison_expr),
       field("arithmetic_expr", $.arithmetic_expr)
+    ),
+
+    branching_statement: $ => seq(
+      "branching on", "[", optional(commaSep1($._constraint_expression)), "]"
     ),
 
     where_statement: $ => seq(
@@ -84,7 +89,10 @@ module.exports = grammar ({
     //given statements
     given_statement: $ => seq(
       field("given_keyword", "given"),
-      field("variable_declaration", commaSep1($.variable_declaration))
+      commaSep1(choice(
+        seq(field("enum_name", $.identifier), "new", "type", "enum"),
+        field("variable_declaration", $.variable_declaration)
+      ))
     ),
 
     COLON: $ => ":",
@@ -419,11 +427,11 @@ module.exports = grammar ({
       ")"
     ),
 
-    relation_literal_tuple: $ => seq(
+    relation_literal_tuple: $ => prec(5, seq(
       "(",
       field("element", commaSep1(choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.atom))),
       ")"
-    ),
+    )),
 
     // e.g. partition(), partition({1}), partition({1,3},{6}). Each part is itself a set literal.
     partition_literal: $ => seq(
@@ -443,11 +451,11 @@ module.exports = grammar ({
       ")"
     ),
 
-    permutation_literal_cycle: $ => seq(
+    permutation_literal_cycle: $ => prec(5, seq(
       "(",
       field("element", commaSep1(choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.atom))),
       ")"
-    ),
+    )),
 
     // Partition operators, all function-call style: keyword immediately followed by a
     // parenthesised, comma-separated argument list (not infix operators).
@@ -456,7 +464,7 @@ module.exports = grammar ({
       "(",
       field("elements", choice($.arithmetic_expr, $.atom)),
       ",",
-      field("partition", choice($.arithmetic_expr, $.atom)),
+      field("partition", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ")"
     ),
 
@@ -465,7 +473,7 @@ module.exports = grammar ({
       "(",
       field("elements", choice($.arithmetic_expr, $.atom)),
       ",",
-      field("partition", choice($.arithmetic_expr, $.atom)),
+      field("partition", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ")"
     ),
 
@@ -474,21 +482,21 @@ module.exports = grammar ({
       "(",
       field("element", choice($.arithmetic_expr, $.atom)),
       ",",
-      field("partition", choice($.arithmetic_expr, $.atom)),
+      field("partition", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ")"
     ),
 
     parts_expr: $ => seq(
       "parts",
       "(",
-      field("partition", choice($.arithmetic_expr, $.atom)),
+      field("partition", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ")"
     ),
 
     participants_expr: $ => seq(
       "participants",
       "(",
-      field("partition", choice($.arithmetic_expr, $.atom)),
+      field("partition", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ")"
     ),
 
@@ -497,17 +505,19 @@ module.exports = grammar ({
     image_expr: $ => seq(
       "image",
       "(",
-      field("function", choice($.arithmetic_expr, $.atom)),
+      field("function", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ",",
       field("argument", choice($.arithmetic_expr, $.atom)),
       ")"
     ),
 
-    // Function or sequence application, e.g. `f(1)` or `horizontalLocs[row](index)`. This is
-    // sugar for `image(f, x)`, and is parsed into the same node. Several arguments make a tuple,
-    // so `f(1, 2)` and `f((1, 2))` mean the same thing.
+    // The target type distinguishes function and sequence lookup from relation membership or projection.
     apply_expr: $ => prec.left(seq(
-      field("function", choice($.identifier, $.index_or_slice, $.apply_expr)),
+      field("function", choice(
+        $.identifier, $.from_solution, $.index_or_slice, $.apply_expr, $.sub_atom_expr, $.comprehension,
+        $.function_literal, $.sequence_literal, $.relation_literal, $.permutation_literal,
+        $.perm_inverse_expr, $.compose_expr,
+      )),
       "(",
       commaSep1(field("argument", choice($.arithmetic_expr, $.atom))),
       ")"
@@ -516,7 +526,7 @@ module.exports = grammar ({
     image_set_expr: $ => seq(
       "imageSet",
       "(",
-      field("function", choice($.arithmetic_expr, $.atom)),
+      field("function", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ",",
       field("argument", choice($.arithmetic_expr, $.atom)),
       ")"
@@ -525,7 +535,7 @@ module.exports = grammar ({
     pre_image_expr: $ => seq(
       "preImage",
       "(",
-      field("function", choice($.arithmetic_expr, $.atom)),
+      field("function", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ",",
       field("argument", choice($.arithmetic_expr, $.atom)),
       ")"
@@ -543,7 +553,7 @@ module.exports = grammar ({
     perm_inverse_expr: $ => seq(
       "permInverse",
       "(",
-      field("permutation", choice($.arithmetic_expr, $.atom)),
+      field("permutation", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ")"
     ),
 
@@ -560,7 +570,7 @@ module.exports = grammar ({
     restrict_expr: $ => seq(
       "restrict",
       "(",
-      field("function", choice($.arithmetic_expr, $.atom)),
+      field("function", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ",",
       field("domain", $.domain),
       ")"
@@ -569,35 +579,35 @@ module.exports = grammar ({
     defined_expr: $ => seq(
       "defined",
       "(",
-      field("function", choice($.arithmetic_expr, $.atom)),
+      field("function", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ")"
     ),
 
     range_expr: $ => seq(
       "range",
       "(",
-      field("function", choice($.arithmetic_expr, $.atom)),
+      field("function", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ")"
     ),
 
     to_set_expr: $ => seq(
       "toSet",
       "(",
-      field("function", choice($.arithmetic_expr, $.atom)),
+      field("function", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ")"
     ),
 
     to_mset_expr: $ => seq(
       "toMSet",
       "(",
-      field("function", choice($.arithmetic_expr, $.atom)),
+      field("function", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ")"
     ),
 
     to_relation_expr: $ => seq(
       "toRelation",
       "(",
-      field("function", choice($.arithmetic_expr, $.atom)),
+      field("function", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ")"
     ),
 
@@ -613,8 +623,8 @@ module.exports = grammar ({
         "leftTotal", "rightTotal", "linearOrder", "weakOrder", "preOrder", "strictPartialOrder"
       )),
       "(",
-      field("target", choice($.arithmetic_expr, $.atom)),
-      optional(seq(",", field("value", choice($.arithmetic_expr, $.atom)))),
+      field("target", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
+      optional(seq(",", field("value", choice($.arithmetic_expr, $.annotation_expr, $.atom)))),
       ")"
     ),
 
@@ -638,7 +648,7 @@ module.exports = grammar ({
       choice(
         field("expr_or_domain", $.enum_type_declaration),
         field("expr_or_domain", $.unnamed_type_declaration),
-        field("expr_or_domain", choice($.bool_expr, $.arithmetic_expr, $.atom)),
+        field("expr_or_domain", choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.atom)),
         seq(
           field("domain", "domain"),
           field("expr_or_domain", $.domain)
@@ -678,7 +688,7 @@ module.exports = grammar ({
     active_expr: $ => seq(
       "active",
       "(",
-      field("variant", $.identifier),
+      field("variant", $.atom),
       ",",
       field("name", $.identifier),
       ")"
@@ -712,13 +722,21 @@ module.exports = grammar ({
 
     toInt_expr: $ => seq("toInt","(", field("expression", choice($.bool_expr, $.comparison_expr, $.atom)), ")"),
 
-    // catchUndef(e, d): e when e is defined, d when it is not.
-    catch_undef_expr: $ => seq(
-      "catchUndef",
-      "(",
-      field("expression", choice($.arithmetic_expr, $.atom)),
+    freq_expr: $ => seq(
+      "freq", "(",
+      field("multiset", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       ",",
-      field("default", choice($.arithmetic_expr, $.atom)),
+      field("member", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom)),
+      ")"
+    ),
+
+    // catchUndefined(e, d): e when e is defined, d when it is not.
+    catch_undefined_expr: $ => seq(
+      "catchUndefined",
+      "(",
+      field("expression", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom)),
+      ",",
+      field("default", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom)),
       ")"
     ),
 
@@ -735,7 +753,7 @@ module.exports = grammar ({
       // that component.
       field("variables", commaSep1(choice($.identifier, $.tuple))),
       choice(
-        seq("in", field("collection", choice($.set_literal, $.matrix, $.tuple, $.record, $.identifier, $.index_or_slice))),
+        seq("in", field("collection", quantifierCollection($))),
         seq(":", field("domain", $.domain))
       ),
       // A comma here is unambiguous: the variable list has already ended at `in` or `:`.
@@ -751,7 +769,7 @@ module.exports = grammar ({
       field("operator", choice("sum", "min", "max")),
       field("variables", commaSep1($.identifier)),
       choice(
-        seq("in", field("collection", choice($.set_literal, $.matrix, $.tuple, $.record, $.identifier, $.index_or_slice))),
+        seq("in", field("collection", quantifierCollection($))),
         seq(":", field("domain", $.domain))
       ),
       ".",
@@ -768,35 +786,34 @@ module.exports = grammar ({
     // comparison expressions - split by operand types for type checking
     comparison_expr: $ => prec(5, choice(
       $.arithmetic_comparison,
-      $.lex_comparison,
       $.equality_comparison,
       $.set_comparison,
       $.sequence_comparison,
-      $.all_diff_comparison,
+      $.all_different_comparison,
       $.all_different_except_comparison,
       $.global_cardinality_comparison
     )),
 
-    // Arithmetic comparisons: require arithmetic operands, return boolean
+    // Ordering comparisons also cover matrices and other ordered types.
     arithmetic_comparison: $ => prec.left(seq(
       field("left", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
       field("operator", choice("<=", ">=", "<", ">")),
       field("right", choice($.arithmetic_expr, $.annotation_expr, $.atom))
     )),
 
-    // Lexicographic comparisons: require collection operands, return boolean.
-    lex_comparison: $ => prec.left(seq(
-      field("left", $.atom),
-      field("operator", choice("<lex", "<=lex", ">lex", ">=lex")),
-      field("right", $.atom)
-    )),
-
     // Equality comparisons: work on any type, return boolean
-    equality_comparison: $ => prec.left(seq(
-      field("left", choice($.bool_expr, $.arithmetic_expr, $.all_diff_comparison, $.all_different_except_comparison, $.annotation_expr, $.atom)),
-      field("operator", choice("=", "!=")),
-      field("right", choice($.bool_expr, $.arithmetic_expr, $.all_diff_comparison, $.all_different_except_comparison, $.annotation_expr, $.atom))
-    )),
+    equality_comparison: $ => {
+      const operand = choice(
+        $.bool_expr, $.arithmetic_expr, $.all_different_comparison,
+        $.all_different_except_comparison, $.global_cardinality_comparison,
+        $.annotation_expr, $.atom
+      );
+      return prec.left(seq(
+        field("left", operand),
+        field("operator", choice("=", "!=")),
+        field("right", operand)
+      ));
+    },
 
     // Set comparisons: require set operands, return boolean
     set_comparison: $ => seq(
@@ -812,20 +829,15 @@ module.exports = grammar ({
       field("right", choice($.annotation_expr, $.atom))
     ),
 
-    all_diff_comparison: $ => prec(-10, seq(
-      field("operator", choice("allDifferent", "allDiff")),
+    all_different_comparison: $ => prec(-10, seq(
+      field("operator", "allDifferent"),
       "(",
       field("arg", choice($.bool_expr, $.arithmetic_expr, $.atom)),
       ")"
     )),
 
     all_different_except_comparison: $ => prec(-10, seq(
-      field("operator", choice(
-        "allDifferentExcept",
-        "alldifferent_except",
-        "alldiff_except",
-        "allDiffExcept"
-      )),
+      field("operator", "allDifferentExcept"),
       "(",
       field("matrix", choice($.matrix, $.identifier, $.index_or_slice, $.flatten, $.bool_expr, $.arithmetic_expr, $.atom)),
       ",",
@@ -834,20 +846,13 @@ module.exports = grammar ({
     )),
 
     global_cardinality_comparison: $ => prec(-10, seq(
-      field("operator", choice(
-        "globalCardinality",
-        "atLeast",
-        "atMost",
-        "atleast",
-        "atmost",
-        "gcc"
-      )),
+      field("operator", choice("globalCardinality", "atLeast", "atMost")),
       "(",
       field("variables", choice($.arithmetic_expr, $.atom)),
       ",",
       field("arg2", choice($.arithmetic_expr, $.atom)),
-      ",",
-      field("arg3", choice($.arithmetic_expr, $.atom)),
+      // Check arity in the parser so the old three-argument form gets a migration hint.
+      optional(seq(",", field("arg3", choice($.arithmetic_expr, $.atom)))),
       ")"
     )),
 
@@ -855,7 +860,7 @@ module.exports = grammar ({
     
     arithmetic_expr: $ => prec(3, choice(
       field("toInt_expr", $.toInt_expr),
-      field("catch_undef_expr", $.catch_undef_expr),
+      field("freq_expr", $.freq_expr),
       field("negative_expression", $.negative_expr),
       field("absolute_value", $.abs_value),
       field("factorial_expression", $.factorial_expr),
@@ -889,6 +894,7 @@ module.exports = grammar ({
       field("permutation_literal", $.permutation_literal),
       field("set_operation", $.set_operation),
       field("flatten", $.flatten),
+      field("catch_undefined_expr", $.catch_undefined_expr),
       field("element_id", $.element_id),
       field("table", $.table),
       field("negative_table", $.negative_table),
@@ -940,49 +946,66 @@ module.exports = grammar ({
       optional(field("elements", commaSep1(choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.atom)))),
       optional(seq(
         ";",
-        field("domain", choice($.int_domain, $.bool_domain, $.identifier))
+        field("domain", choice($.int_domain, $.bool_domain, $.identifier, $.enum_domain))
       )),
       "]"
     ),
 
     // A name bound for the rest of the comprehension, e.g.
-    // `[ x[i] | i : int(1..3), letting j be i + 1, x[j] > 0 ]`. Pure sugar: the parser
-    // substitutes the bound expression wherever the name is used.
+    // `[ x[i] | i : int(1..3), letting j be i + 1, x[j] > 0 ]`.
     comprehension_letting: $ => seq(
+      repeat($._qualifier_prefix),
       "letting",
       field("name", $.identifier),
       "be",
       field("value", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom))
     ),
 
-    comprehension: $ => prec(1, seq(
-      "[",
-      field("expression", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom)),
-      "|",
-      field("generator_or_condition", commaSep1(choice(
-        $.generator,
-        $.condition,
-        $.comprehension_letting,
-      ))),
-      "]"
-    )),
+    comprehension: $ => {
+      const value = choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom);
+      const build = (open, expression, close) => seq(
+        open, field("expression", expression), "|", $._comprehension_qualifiers, close
+      );
+      return prec(1, choice(
+        build("[", value, "]"),
+        build("{", value, "}"),
+        build(seq(choice("sequence", "mset", "partition"), "("), value, ")"),
+        build(seq("function", "("), choice($.function_literal_pair, value), ")"),
+        build(seq("relation", "("), choice($.relation_literal_tuple, value), ")"),
+        build(seq("permutation", "("), choice($.permutation_literal_cycle, value), ")")
+      ));
+    },
 
-    generator: $ => prec(30, choice(
-      // i : int(1..5)
-      seq(
-        field("variable", choice($.identifier, $.tuple)),
-        ":",
-        field("domain", $.domain)
-      ),
-      // The source is any expression; whether it is iterable is a semantic concern.
-      seq(
-        field("variable", choice($.identifier, $.tuple)),
-        "<-",
-        field("collection", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom, $.annotation_expr))
+    _comprehension_qualifiers: $ => field("generator_or_condition", seq(
+      repeat(seq($._comprehension_qualifier, ",")),
+      choice(
+        seq($._comprehension_qualifier, optional(",")),
+        alias($._trailing_guards, $.condition)
       )
     )),
 
-    condition: $ => field("expression", choice($.bool_expr, $.comparison_expr, $.atom)),
+    _comprehension_qualifier: $ => choice($.generator, $.condition, $.comprehension_letting),
+    _trailing_guards: $ => prec(-1, repeat1($._qualifier_prefix)),
+
+    // Consume the full run of bare patterns before deciding whether they are
+    // generator variables or Boolean guards, according to the qualifier that follows.
+    _qualifier_prefix: $ => seq(field("prefix", choice($.identifier, $.tuple)), ","),
+
+    generator: $ => prec(30, seq(
+      choice(
+        seq(repeat($._qualifier_prefix), field("variable", choice($.identifier, $.tuple))),
+        repeat1($._qualifier_prefix)
+      ),
+      choice(
+        seq(":", field("domain", $.domain)),
+        seq("<-", field("collection", choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.atom, $.annotation_expr)))
+      )
+    )),
+
+    condition: $ => seq(
+      repeat($._qualifier_prefix),
+      field("expression", choice($.bool_expr, $.comparison_expr, $.atom))
+    ),
 
     record: $ => seq(
       "record",
@@ -1005,7 +1028,7 @@ module.exports = grammar ({
     ),
 
     index_or_slice: $ => prec.left(seq(
-      field("collection", choice($.identifier, $.tuple, $.matrix, $.record, $.flatten, $.index_or_slice)),
+      field("collection", choice($.identifier, $.from_solution, $.sub_atom_expr, $.catch_undefined_expr, $.tuple, $.matrix, $.comprehension, $.record, $.flatten, $.index_or_slice, $.apply_expr, $.image_expr)),
       "[",
       field("indices", $.indices),
       "]"
@@ -1051,6 +1074,9 @@ module.exports = grammar ({
       $.mset_literal,
       $.sequence_literal,
       $.function_literal,
+      $.relation_literal,
+      $.partition_literal,
+      $.permutation_literal,
       $.index_or_slice,
       $.flatten,
       $.element_id
@@ -1069,6 +1095,9 @@ module.exports = grammar ({
       field("mset_domain", $.annotation_mset_domain),
       field("sequence_domain", $.annotation_sequence_domain),
       field("function_domain", $.annotation_function_domain),
+      field("relation_domain", $.relation_domain),
+      field("partition_domain", $.partition_domain),
+      field("permutation_domain", $.permutation_domain),
     ),
 
     annotation_int_domain: $ => seq(
@@ -1228,7 +1257,7 @@ module.exports = grammar ({
     ),
 
     negative_table: $ => seq(
-      choice("negativeTable", "negative_table"),
+      "negativeTable",
       "(",
       field("variables", choice($.sequence_literal, $.matrix, $.identifier, $.index_or_slice, $.flatten)),
       ",",
@@ -1236,9 +1265,7 @@ module.exports = grammar ({
       ")"
     ),
 
-    indices: $ => commaSep1(choice(field("index", choice($.arithmetic_expr, $.atom)), field("null_index", $.null_index))),
-
-    null_index: $ => "..",
+    indices: $ => commaSep1(choice(field("index", choice($.arithmetic_expr, $.atom)), field("range", $.int_range))),
 
     sub_arith_expr: $ => seq("(", field("expression", $.arithmetic_expr), ")"),
 
@@ -1305,6 +1332,14 @@ module.exports = grammar ({
     )
   }
 });
+
+function quantifierCollection($) {
+  return choice(
+    $.set_literal, $.matrix, $.tuple, $.record, $.identifier, $.index_or_slice,
+    $.comprehension, $.flatten,
+    $.parts_expr, $.party_expr, $.participants_expr
+  );
+}
 
 function commaSep1(rule) {
   return seq(rule, optional(repeat(seq(",", rule))), optional(","));

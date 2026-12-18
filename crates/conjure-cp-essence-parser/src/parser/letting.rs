@@ -12,6 +12,7 @@ use crate::diagnostics::source_map::{HoverInfo, span_with_hover};
 use crate::errors::{FatalParseError, RecoverableParseError};
 use crate::expression::parse_expression;
 use conjure_cp_core::ast::DeclarationPtr;
+use conjure_cp_core::ast::categories::{Category, CategoryOf};
 use conjure_cp_core::ast::enumerated::{EnumVariant, EnumeratedType};
 use conjure_cp_core::ast::{Atom, Metadata};
 use conjure_cp_core::ast::{
@@ -44,6 +45,13 @@ fn value_letting_domain(expr: &Expression) -> Option<DomainPtr> {
                 .ok()
                 .map(|value| Domain::int(vec![Range::Single(value)]))
         }
+        // A slice limit can be a given. Keeping the provisional axis on
+        // the declaration would hide the labels after parameter binding.
+        ReturnType::Matrix(_) => expr.domain_of().filter(|domain| {
+            domain
+                .as_matrix()
+                .is_none_or(|(_, axes)| axes.iter().all(|axis| axis.has_finite_bounds()))
+        }),
         _ => expr.domain_of(),
     }
 }
@@ -147,22 +155,28 @@ pub fn parse_letting_statement(
             let Some(size_expr) = parse_expression(ctx, size_node)? else {
                 return Ok(None);
             };
-            let Some(Literal::Int(size)) = eval_constant(&size_expr) else {
-                ctx.record_error(RecoverableParseError::new(
-                    "Unnamed type size must be a constant integer".to_string(),
-                    Some(size_node.range()),
-                ));
-                return Ok(None);
+            let size = match eval_constant(&size_expr) {
+                Some(Literal::Int(n)) if n > 0 => IntVal::new_const(n),
+                None if size_expr.try_return_type() == Some(ReturnType::Int)
+                    && size_expr.category_of() == Category::Parameter =>
+                {
+                    IntVal::Expr(Moo::new(size_expr))
+                }
+                value => {
+                    let reason = if matches!(value, Some(Literal::Int(_))) {
+                        "Unnamed type size must be positive"
+                    } else {
+                        "Unnamed type size must be a constant integer or an integer parameter"
+                    };
+                    ctx.record_error(RecoverableParseError::new(
+                        reason.to_string(),
+                        Some(size_node.range()),
+                    ));
+                    return Ok(None);
+                }
             };
-            if size < 1 {
-                ctx.record_error(RecoverableParseError::new(
-                    "Unnamed type size must be positive".to_string(),
-                    Some(size_node.range()),
-                ));
-                return Ok(None);
-            }
             for name in temp_symbols {
-                symbol_table.insert(DeclarationPtr::new_unnamed(Name::user(name), size as u32));
+                symbol_table.insert(DeclarationPtr::new_unnamed(Name::user(name), size.clone()));
             }
         } else if expr_or_domain.kind() == "enum_type_declaration" {
             let Some(members) = field!(recover, ctx, expr_or_domain, "members") else {
@@ -173,7 +187,9 @@ pub fn parse_letting_statement(
                 .collect::<Vec<_>>();
             for name in temp_symbols {
                 let ty = Moo::new(EnumeratedType::new(Name::user(name), variants.clone()));
-                for (index, variant) in variants.iter().enumerate() {
+                for (index, (variant, node)) in
+                    variants.iter().zip(named_children(&members)).enumerate()
+                {
                     if symbol_table.lookup(variant).is_some()
                         || ctx
                             .symbols
@@ -183,7 +199,7 @@ pub fn parse_letting_statement(
                     {
                         ctx.record_error(RecoverableParseError::new(
                             format!("Enum member '{variant}' is already declared"),
-                            Some(members.range()),
+                            Some(node.range()),
                         ));
                         continue;
                     }

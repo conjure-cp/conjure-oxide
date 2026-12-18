@@ -28,10 +28,10 @@ fn invalid_top_level_statement_expression() {
 
 #[test]
 fn malformed_find_2() {
-    let source = "find >=lex,b,c: int(1..3)";
+    let source = "find >=,b,c: int(1..3)";
     let (cst, _) = get_tree(&source).unwrap();
 
-    // using >=lex operator instead of identifier
+    // using >= operator instead of identifier
     let diagnostics = get_diagnostics(&source, &cst);
     assert_eq!(diagnostics.len(), 1, "Expected exactly one diagnostic");
 
@@ -41,8 +41,8 @@ fn malformed_find_2() {
         0,
         0,
         0,
-        25,
-        "Expected a find declaration statement, but got 'find >=lex,b,c: int(1..3)'",
+        22,
+        "Expected a find declaration statement, but got 'find >=,b,c: int(1..3)'",
     );
 }
 

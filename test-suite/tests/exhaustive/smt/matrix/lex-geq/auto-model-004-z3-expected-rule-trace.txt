@@ -5,7 +5,7 @@ find b: matrix indexed by [int(1..2)] of int(1..2)
 
 such that
 
-(a >=lex b),
+a >= b,
 a[1] = 1
 
 --
@@ -19,9 +19,9 @@ new variables:
 
 --
 
-(a >=lex b)
+a >= b
    ~~> uniform_repr_in_comparison_op ([("ReprGeneral", 10100)])
-(a >=lex b)
+a >= b
 new variables:
   find b#components_1: int(1..2)
   find b#components_2: int(1..2)
@@ -34,10 +34,10 @@ a
 
 --
 
-(a >=lex b),
+a >= b,
 a[1] = 1
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-(a >=lex b),
+a >= b,
 a[1] = 1
 new variables:
   find a#components_1#bv_1: int(1..2)
@@ -47,9 +47,15 @@ new variables:
 
 --
 
-(a >=lex b)
+a >= b
+   ~~> promote_abstract_cmp_to_lex ([("Base", 9100)])
+(a >= b)
+
+--
+
+(a >= b)
    ~~> normalise_lex_gt_geq ([("Base", 9000)])
-(b <=lex a)
+(b <= a)
 
 --
 
@@ -71,7 +77,7 @@ a#components_1#bv_1
 
 --
 
-(b <=lex a)
+(b <= a)
    ~~> expand_lex_lt_leq ([("Smt", 2001)])
 or([SafeIndex(b,[1]) < SafeIndex(a,[1]),and([SafeIndex(b,[1]) = SafeIndex(a,[1]),or([SafeIndex(b,[2]) < SafeIndex(a,[2]),and([SafeIndex(b,[2]) = SafeIndex(a,[2]),true;int(1..)]);int(1..)]);int(1..)]);int(1..)])
 

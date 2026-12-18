@@ -93,29 +93,73 @@ Reify(and([SafeIndex([m#components_1,m#components_2;int(1..)],[__0]) = c,__inDom
 
 SafeIndex([m#components_1,m#components_2;int(1..)],[__0]) = c
    ~~> introduce_element_from_index ([("Minion", 4400)])
-__minion_element_one([m#components_1,m#components_2],__0,c)
+__minion_element_one([m#components_1,m#components_2],__1,c)
+new variables:
+  findAux __1: int(1..2)
+new constraints:
+  __1 =aux min([max([__0,1;int(1..)]),2;int(1..)])
+
+--
+
+__1 =aux min([max([__0,1;int(1..)]),2;int(1..)])
+   ~~> introduce_mineq ([("Minion", 6100)])
+FlatMinEq([__2, 2], __1)
+new variables:
+  findAux __2: int(1..4)
+new constraints:
+  __2 =aux max([__0,1;int(1..)])
+
+--
+
+max([__0,1;int(1..)])
+   ~~> max_to_var ([("Base", 6000)])
+__3
+new variables:
+  findAux __3: int(1..4)
+new constraints:
+  __3 >= __0
+  __3 >= 1
+  or([__3 = __0,__3 = 1;int(1..)])
+
+--
+
+__3 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(__3,1)
 
 --
 
 __inDomain(sum([a,b;int(1..)]),int(1..2))
    ~~> flatten_generic ([("Minion", 4200)])
-__inDomain(__1,int(1..2))
+__inDomain(__4,int(1..2))
 new variables:
-  findAux __1: int(-2..4)
+  findAux __4: int(-2..4)
 new constraints:
-  __1 =aux sum([a,b;int(1..)])
+  __4 =aux sum([a,b;int(1..)])
 
 --
 
-__1 =aux sum([a,b;int(1..)])
+__4 =aux sum([a,b;int(1..)])
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([a, b], __1),SumGeq([a, b], __1);int(1..)])
+and([SumLeq([a, b], __4),SumGeq([a, b], __4);int(1..)])
 
 --
 
-__inDomain(__1,int(1..2))
+__inDomain(__4,int(1..2))
    ~~> introduce_wininterval_set_from_indomain ([("Minion", 4400)])
-__minion_w_inintervalset(__1,[1,2])
+__minion_w_inintervalset(__4,[1,2])
+
+--
+
+__3 >= __0
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(__0, __3, 0)
+
+--
+
+__3 >= 1
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(1, __3, 0)
 
 --
 
@@ -129,11 +173,19 @@ find z: bool
 find m#components_1: int(1..2)
 find m#components_2: int(1..2)
 findAux __0: int(-2..4)
-findAux __1: int(-2..4)
+findAux __1: int(1..2)
+findAux __2: int(1..4)
+findAux __3: int(1..4)
+findAux __4: int(-2..4)
 
 such that
 
-Reify(and([__minion_element_one([m#components_1,m#components_2],__0,c),__minion_w_inintervalset(__1,[1,2]);int(1..)]), z),
+Reify(and([__minion_element_one([m#components_1,m#components_2],__1,c),__minion_w_inintervalset(__4,[1,2]);int(1..)]), z),
 and([SumLeq([a, b], __0),SumGeq([a, b], __0);int(1..)]),
-and([SumLeq([a, b], __1),SumGeq([a, b], __1);int(1..)])
+FlatMinEq([__2, 2], __1),
+__2 =aux __3,
+Ineq(__0, __3, 0),
+Ineq(1, __3, 0),
+or([__3 = __0,WatchedLiteral(__3,1);int(1..)]),
+and([SumLeq([a, b], __4),SumGeq([a, b], __4);int(1..)])
 

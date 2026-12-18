@@ -1,0 +1,342 @@
+Model before rewriting:
+
+find p: int(0..1)
+find answer: int(1..2)
+
+such that
+
+answer = max([ i | i : int(1..2), p = 0 ])
+
+--
+
+[ i | i : int(1..2), p = 0 ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+{[[1,1;int(0..1)][toInt(p = 0)],[1,2;int(0..1)][toInt(p = 0)];int(1..)] @ or([ true | i : int(1..2), p = 0 ])}
+
+--
+
+[1,1;int(0..1)][toInt(p = 0)]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([1,1;int(0..1)],[toInt(p = 0)])
+
+--
+
+[1,2;int(0..1)][toInt(p = 0)]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex([1,2;int(0..1)],[toInt(p = 0)])
+
+--
+
+max({[SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)] @ or([ true | i : int(1..2), p = 0 ])})
+   ~~> bubble_up ([("Bubble", 8800)])
+{max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+
+--
+
+answer = {max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+   ~~> bubble_up ([("Bubble", 8800)])
+{answer = max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+
+--
+
+{answer = max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+   ~~> expand_bubble ([("Bubble", 8900)])
+and([answer = max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]),or([ true | i : int(1..2), p = 0 ]);int(1..)])
+
+--
+
+max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)])
+   ~~> max_to_var ([("Base", 6000)])
+__0
+new variables:
+  findAux __0: int(1..2)
+new constraints:
+  __0 >= SafeIndex([1,1;int(0..1)],[toInt(p = 0)])
+  __0 >= SafeIndex([1,2;int(0..1)],[toInt(p = 0)])
+  or([__0 = SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),__0 = SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)])
+
+--
+
+__0 = SafeIndex([1,1;int(0..1)],[toInt(p = 0)])
+   ~~> introduce_element_from_index ([("Minion", 4400)])
+__minion_element_one([1,1],__1,__0)
+new variables:
+  findAux __1: int(1..2)
+new constraints:
+  __1 =aux sum([toInt(p = 0),1;int(1..)])
+
+--
+
+__1 =aux sum([toInt(p = 0),1;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([1, __2], __1),SumGeq([1, __2], __1);int(1..)])
+new variables:
+  findAux __2: int(0..1)
+new constraints:
+  __2 =aux toInt(p = 0)
+
+--
+
+__0 = SafeIndex([1,2;int(0..1)],[toInt(p = 0)])
+   ~~> introduce_element_from_index ([("Minion", 4400)])
+__minion_element_one([1,2],__3,__0)
+new variables:
+  findAux __3: int(1..2)
+new constraints:
+  __3 =aux sum([toInt(p = 0),1;int(1..)])
+
+--
+
+__3 =aux sum([toInt(p = 0),1;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([1, __4], __3),SumGeq([1, __4], __3);int(1..)])
+new variables:
+  findAux __4: int(0..1)
+new constraints:
+  __4 =aux toInt(p = 0)
+
+--
+
+p = 0
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p,0)
+
+--
+
+p = 0
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p,0)
+
+--
+
+p = 0
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p,0)
+
+--
+
+p = 0
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p,0)
+
+--
+
+SafeIndex([1,2;int(0..1)],[toInt(WatchedLiteral(p,0))])
+   ~~> flatten_generic ([("Minion", 4200)])
+SafeIndex([1,2;int(0..1)],[__5])
+new variables:
+  findAux __5: int(0..1)
+new constraints:
+  __5 =aux toInt(WatchedLiteral(p,0))
+
+--
+
+__0 >= SafeIndex([1,2;int(0..1)],[__5])
+   ~~> flatten_generic ([("Minion", 4200)])
+__0 >= __6
+new variables:
+  findAux __6: int(1..2)
+new constraints:
+  __6 =aux SafeIndex([1,2;int(0..1)],[__5])
+
+--
+
+__6 =aux SafeIndex([1,2;int(0..1)],[__5])
+   ~~> introduce_element_from_index ([("Minion", 4400)])
+__minion_element_one([1,2],__7,__6)
+new variables:
+  findAux __7: int(1..2)
+new constraints:
+  __7 =aux sum([__5,1;int(1..)])
+
+--
+
+__7 =aux sum([__5,1;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([1, __5], __7),SumGeq([1, __5], __7);int(1..)])
+
+--
+
+SafeIndex([1,1;int(0..1)],[toInt(WatchedLiteral(p,0))])
+   ~~> flatten_generic ([("Minion", 4200)])
+SafeIndex([1,1;int(0..1)],[__8])
+new variables:
+  findAux __8: int(0..1)
+new constraints:
+  __8 =aux toInt(WatchedLiteral(p,0))
+
+--
+
+__0 >= SafeIndex([1,1;int(0..1)],[__8])
+   ~~> flatten_generic ([("Minion", 4200)])
+__0 >= __9
+new variables:
+  findAux __9: int(1)
+new constraints:
+  __9 =aux SafeIndex([1,1;int(0..1)],[__8])
+
+--
+
+__9 =aux SafeIndex([1,1;int(0..1)],[__8])
+   ~~> introduce_element_from_index ([("Minion", 4400)])
+__minion_element_one([1,1],__10,__9)
+new variables:
+  findAux __10: int(1..2)
+new constraints:
+  __10 =aux sum([__8,1;int(1..)])
+
+--
+
+__10 =aux sum([__8,1;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([1, __8], __10),SumGeq([1, __8], __10);int(1..)])
+
+--
+
+toInt(WatchedLiteral(p,0))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__11)
+new variables:
+  findAux __11: bool
+new constraints:
+  __11 =aux WatchedLiteral(p,0)
+
+--
+
+__11 =aux WatchedLiteral(p,0)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(WatchedLiteral(p,0), __11)
+
+--
+
+toInt(WatchedLiteral(p,0))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__12)
+new variables:
+  findAux __12: bool
+new constraints:
+  __12 =aux WatchedLiteral(p,0)
+
+--
+
+__12 =aux WatchedLiteral(p,0)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(WatchedLiteral(p,0), __12)
+
+--
+
+toInt(WatchedLiteral(p,0))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__13)
+new variables:
+  findAux __13: bool
+new constraints:
+  __13 =aux WatchedLiteral(p,0)
+
+--
+
+__13 =aux WatchedLiteral(p,0)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(WatchedLiteral(p,0), __13)
+
+--
+
+toInt(WatchedLiteral(p,0))
+   ~~> flatten_generic ([("Minion", 4200)])
+toInt(__14)
+new variables:
+  findAux __14: bool
+new constraints:
+  __14 =aux WatchedLiteral(p,0)
+
+--
+
+__14 =aux WatchedLiteral(p,0)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(WatchedLiteral(p,0), __14)
+
+--
+
+__0 >= __6
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(__6, __0, 0)
+
+--
+
+__0 >= __9
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(__9, __0, 0)
+
+--
+
+[ true | i : int(1..2), p = 0 ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[and([p = 0;int(1..)]),and([p = 0;int(1..)]);int(1..)]
+
+--
+
+and([p = 0;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+p = 0
+
+--
+
+and([p = 0;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+p = 0
+
+--
+
+p = 0
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p,0)
+
+--
+
+p = 0
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(p,0)
+
+--
+
+Final model:
+
+find p: int(0..1)
+find answer: int(1..2)
+findAux __0: int(1..2)
+findAux __1: int(1..2)
+findAux __2: int(0..1)
+findAux __3: int(1..2)
+findAux __4: int(0..1)
+findAux __5: int(0..1)
+findAux __6: int(1..2)
+findAux __7: int(1..2)
+findAux __8: int(0..1)
+findAux __9: int(1)
+findAux __10: int(1..2)
+findAux __11: bool
+findAux __12: bool
+findAux __13: bool
+findAux __14: bool
+
+such that
+
+and([answer = __0,or([WatchedLiteral(p,0),WatchedLiteral(p,0);int(1..)]);int(1..)]),
+Ineq(__9, __0, 0),
+Ineq(__6, __0, 0),
+or([__minion_element_one([1,1],__1,__0),__minion_element_one([1,2],__3,__0);int(1..)]),
+and([SumLeq([1, __2], __1),SumGeq([1, __2], __1);int(1..)]),
+__2 =aux toInt(__11),
+and([SumLeq([1, __4], __3),SumGeq([1, __4], __3);int(1..)]),
+__4 =aux toInt(__13),
+__5 =aux toInt(__12),
+__minion_element_one([1,2],__7,__6),
+and([SumLeq([1, __5], __7),SumGeq([1, __5], __7);int(1..)]),
+__8 =aux toInt(__14),
+__minion_element_one([1,1],__10,__9),
+and([SumLeq([1, __8], __10),SumGeq([1, __8], __10);int(1..)]),
+Reify(WatchedLiteral(p,0), __11),
+Reify(WatchedLiteral(p,0), __12),
+Reify(WatchedLiteral(p,0), __13),
+Reify(WatchedLiteral(p,0), __14)
+

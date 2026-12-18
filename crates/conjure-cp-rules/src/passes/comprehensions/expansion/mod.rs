@@ -1,33 +1,38 @@
 //! Comprehension expansion rules
 
+mod collections;
 mod expand_native;
 mod expand_via_solver;
 mod expand_via_solver_ac;
 mod via_solver_common;
 
+pub(crate) use collections::{filtered_matrix_items, matrix_generator_items};
 pub use expand_native::expand_native;
 pub use expand_via_solver::expand_via_solver;
 pub use expand_via_solver_ac::expand_via_solver_ac;
 
 use conjure_cp::{
     ast::{
-        DeclarationPtr, Domain, DomainPtr, Expression as Expr, IntVal, Metadata, Moo, Name, Range,
-        Reference, SymbolTable, UnresolvedDomain,
+        DeclarationPtr, Expression as Expr, Metadata, Moo, Name, SymbolTable,
         ac_operators::ACOperatorKind,
         comprehension::{Comprehension, ComprehensionQualifier},
         eval_constant,
         serde::{HasId, ObjId},
     },
-    bug, into_matrix_expr,
+    collections::{HashMap, HashMapExt},
+    into_matrix_expr,
     rule_engine::{
         ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
     },
     settings::{QuantifiedExpander, comprehension_expander},
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use tracing::debug;
 use uniplate::{Biplate, Uniplate};
 
+pub(crate) use conjure_cp::ast::comprehension::scope::{
+    replace_declaration_ptrs_in_domain, replace_declaration_ptrs_in_expr,
+};
 use via_solver_common::simplify_expression;
 
 /// Candidate assignments below this limit are cheaper to enumerate natively. The Pythagorean
@@ -46,7 +51,7 @@ fn selected_comprehension_expander(comprehension: &Comprehension) -> QuantifiedE
 /// Choose native expansion unless the candidate space is large and the temporary solver model
 /// has a constraint that can potentially discard quantified assignments.
 fn auto_comprehension_expander(comprehension: &Comprehension) -> QuantifiedExpander {
-    let Some(candidate_assignments) = estimated_candidate_assignments(comprehension) else {
+    let Some(candidate_assignments) = comprehension.candidate_count() else {
         if has_dependent_generators_and_nested_return(comprehension) {
             return QuantifiedExpander::ViaSolverAc;
         }
@@ -75,30 +80,6 @@ fn auto_comprehension_expander(comprehension: &Comprehension) -> QuantifiedExpan
     }
 }
 
-/// Estimate the maximum number of generator assignments before guards are applied.
-///
-/// Dependent or otherwise unresolved domains deliberately return `None`: native expansion already
-/// handles them one binding at a time, whereas guessing a solver-backed path risks changing which
-/// models are supported. Multiplication saturates because only comparison with the threshold is
-/// relevant.
-fn estimated_candidate_assignments(comprehension: &Comprehension) -> Option<u64> {
-    let mut assignments = 1u64;
-
-    for qualifier in &comprehension.qualifiers {
-        match qualifier {
-            ComprehensionQualifier::Generator { ptr } => {
-                let domain = ptr.domain()?;
-                let length = domain.resolve().ok()?.length().ok()?;
-                assignments = assignments.saturating_mul(length);
-            }
-            ComprehensionQualifier::ExpressionGenerator { .. } => return None,
-            ComprehensionQualifier::Condition(_) => {}
-        }
-    }
-
-    Some(assignments)
-}
-
 /// Detect the supported dependent-generator shape where native expansion repeatedly duplicates a
 /// nested comprehension. The solver expander binds the outer assignment first and then expands the
 /// nested return, which is substantially cheaper for models such as car sequencing.
@@ -125,7 +106,7 @@ fn has_dependent_generators_and_nested_return(comprehension: &Comprehension) -> 
             }
             ComprehensionQualifier::Generator { .. }
             | ComprehensionQualifier::ExpressionGenerator { .. } => return false,
-            ComprehensionQualifier::Condition(_) => {}
+            ComprehensionQualifier::Letting { .. } | ComprehensionQualifier::Condition(_) => {}
         }
     }
 
@@ -232,6 +213,68 @@ fn expression_depends_only_on_quantified_decisions(
         && comprehension.is_quantified_guard(expression)
 }
 
+/// A nested matrix generator has to capture enclosing bindings before
+/// expansion leaves their scope. Keep any guard on the source matrix.
+fn lower_nested_matrix(comp: &Moo<Comprehension>, symbols: &mut SymbolTable) -> Option<Expr> {
+    if !comp.kind.is_matrix() {
+        return None;
+    }
+    let mut checks = Vec::new();
+    let lowered =
+        crate::types::matrix::lower_nested_generators(comp.clone(), symbols, &mut checks)?;
+    let expr = Expr::Comprehension(Metadata::new(), lowered);
+    if checks.is_empty() {
+        return Some(expr);
+    }
+    let guard = Expr::And(Metadata::new(), Moo::new(into_matrix_expr!(checks)));
+    Some(Expr::Bubble(
+        Metadata::new(),
+        Moo::new(expr),
+        Moo::new(guard),
+    ))
+}
+
+/// Expand a comprehension to (guard, value) pairs. Keeping the pair
+/// together avoids relying on two solver runs visiting assignments in the same order.
+pub(crate) fn expand_guarded_entries(
+    comp: &Comprehension,
+    symbols: &mut SymbolTable,
+) -> Option<Vec<[Expr; 2]>> {
+    use conjure_cp::ast::AbstractLiteral;
+
+    if comp
+        .qualifiers
+        .iter()
+        .any(|q| matches!(q, ComprehensionQualifier::ExpressionGenerator { .. }))
+    {
+        return None;
+    }
+    let (mut paired, guards) = via_solver_common::split_symbolic_guards(comp);
+    let guard = if guards.is_empty() {
+        true.into()
+    } else {
+        Expr::And(Metadata::new(), Moo::new(into_matrix_expr![guards]))
+    };
+    paired.return_expression = AbstractLiteral::Tuple(vec![guard, paired.return_expression]).into();
+    paired.skip_operator = None;
+    paired.kind = Default::default();
+    let entries = match selected_comprehension_expander(comp) {
+        QuantifiedExpander::ViaSolver | QuantifiedExpander::ViaSolverAc => {
+            expand_via_solver(paired.clone()).or_else(|_| expand_native(paired, symbols))
+        }
+        _ => expand_native(paired, symbols),
+    }
+    .ok()?;
+    entries
+        .iter()
+        .map(|entry| {
+            crate::shared::utils::tuple_expr_entries(entry)?
+                .try_into()
+                .ok()
+        })
+        .collect()
+}
+
 /// Simplifies an expanded comprehension under its AC operator before the rewrite is committed.
 ///
 /// This folds identities and dominates constant bounds (via [`simplify_expression`] / partial
@@ -251,6 +294,31 @@ fn simplify_expanded_ac_results(results: Vec<Expr>, ac_operator: ACOperatorKind)
             .unwrap_or_else(|| vec![simplified]),
         _ => vec![simplified],
     }
+}
+
+/// Keep filtered min/max partial when every generated element is excluded.
+pub(super) fn guard_extremum_presence(comprehension: &Comprehension, expanded: Expr) -> Expr {
+    if !matches!(
+        comprehension.skip_operator,
+        Some(ACOperatorKind::Min | ACOperatorKind::Max)
+    ) {
+        return expanded;
+    }
+    let condition = if expanded.list_len() == Some(0) {
+        false.into()
+    } else if comprehension_has_symbolic_guards(comprehension) {
+        // Test whether any assignment satisfies the filters, independently of its return value.
+        let mut present = comprehension.clone();
+        present.return_expression = true.into();
+        present.skip_operator = Some(ACOperatorKind::Or);
+        Expr::Or(
+            Metadata::new(),
+            Moo::new(Expr::Comprehension(Metadata::new(), Moo::new(present))),
+        )
+    } else {
+        return expanded;
+    };
+    Expr::Bubble(Metadata::new(), Moo::new(expanded), Moo::new(condition))
 }
 
 /// Rewrite top-level `exists` comprehensions into constraints over fresh auxiliary `find`s.
@@ -294,6 +362,41 @@ fn exists_quantified_to_finds(expr: &Expr, symbols: &SymbolTable) -> Application
     }
 }
 
+/// Give a named matrix comprehension the skip operator of this particular use.
+/// `letting a be [i | i : int(1..2), i <= x]` gives
+/// `sum(a) ~~> sum([i | i : int(1..2), i <= x])`.
+/// Another use of the same letting, e.g. `product(a)`, can have a different identity.
+#[register_rule("Base", 9011, [And / Atomic, Or / Atomic, Sum / Atomic, Product / Atomic, Min / Atomic, Max / Atomic])]
+fn aggregate_named_comprehension(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let (kind, input) = match expr {
+        Expr::And(_, input) => (ACOperatorKind::And, input),
+        Expr::Or(_, input) => (ACOperatorKind::Or, input),
+        Expr::Sum(_, input) => (ACOperatorKind::Sum, input),
+        Expr::Product(_, input) => (ACOperatorKind::Product, input),
+        Expr::Min(_, input) => (ACOperatorKind::Min, input),
+        Expr::Max(_, input) => (ACOperatorKind::Max, input),
+        _ => return Err(RuleNotApplicable),
+    };
+    let Expr::Atomic(_, conjure_cp::ast::Atom::Reference(reference)) = input.as_ref() else {
+        return Err(RuleNotApplicable);
+    };
+    let comprehension = reference
+        .with_alias_body(|body| {
+            let Expr::Comprehension(meta, comp) = body else {
+                return None;
+            };
+            if !comp.kind.is_matrix() {
+                return None;
+            }
+            let mut copy = comp.as_ref().clone();
+            copy.skip_operator = Some(kind);
+            Some(Expr::Comprehension(meta.clone(), Moo::new(copy)))
+        })
+        .flatten()
+        .ok_or(RuleNotApplicable)?;
+    Ok(RuleEffect::pure(kind.as_expression(comprehension)))
+}
+
 /// Expand comprehensions inside AC operators using `--comprehension-expander native`.
 ///
 /// Guarded comprehensions with symbolic guards are expanded here (not by
@@ -333,8 +436,7 @@ fn expand_ac_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applica
     }
 
     let mut symbols = symbols.clone();
-    let results = expand_native(comprehension, &mut symbols)
-        .unwrap_or_else(|e| bug!("native AC comprehension expansion failed: {e}"));
+    let results = expand_native(comprehension, &mut symbols).or(Err(RuleNotApplicable))?;
     let results = simplify_expanded_ac_results(results, ac_operator_kind);
 
     Ok(RuleEffect::with_symbols(
@@ -343,44 +445,86 @@ fn expand_ac_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applica
     ))
 }
 
+/// Preserve the collection kind after substituting the quantified variables.
+fn expanded_collection(
+    comp: &Comprehension,
+    results: Vec<Expr>,
+) -> Result<Expr, conjure_cp::solver::SolverError> {
+    let expanded = comp
+        .kind
+        .collect_expressions(results)
+        .map(Expr::from)
+        .ok_or_else(|| {
+            conjure_cp::solver::SolverError::ModelInvalid(format!(
+                "Invalid element in {:?} comprehension",
+                comp.kind
+            ))
+        })?;
+    // A nested row can be empty too. Its type decides whether a missing
+    // lookup evaluates to false or makes the enclosing expression undefined.
+    if expanded.is_empty_matrix_literal()
+        && let Some(domain) = conjure_cp::ast::matrix::empty_comprehension_domain(comp)
+    {
+        return Ok(Expr::DomainAnnotation(
+            Metadata::new(),
+            Moo::new(expanded),
+            domain,
+        ));
+    }
+    Ok(expanded)
+}
+
+/// Materialise the part sets before an enclosing projection can discard their
+/// disjointness check. `partition({i,x} | i : int(0..1)) ~~> partition({0,x},{1,x})`.
+#[register_rule("Base", 9010, [Comprehension])]
+fn expand_partition_literal(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
+    let Expr::Comprehension(_, c) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if !c.builds_partition_literal() {
+        return Err(RuleNotApplicable);
+    }
+    expand_comprehension_native(expr, symbols)
+        .or_else(|_| expand_comprehension_via_solver(expr, symbols))
+}
+
 /// Expand comprehensions using `--comprehension-expander native`.
 ///
-/// Does not unroll expression generators (`i <- expr`): quantification over decision variables
-/// is handled by representation-specific vertical rules, not by enumerating values here.
-/// Constant quantifier collections are constant-folded via [`eval_constant`] instead.
+/// Matrix generators normally lower to index domains first. For a dependent
+/// source we may need to bind the prefix natively before its indices are
+/// known, even when using the solver for other comprehensions.
+/// `[v | k : int(1..2), v <- [i | i : int(1..k)]] ~~> [1,1,2]`.
 #[register_rule("Base", 2000, [Comprehension])]
 fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::Comprehension(_, comprehension) = expr else {
         return Err(RuleNotApplicable);
     };
 
-    let comprehension = comprehension.as_ref().clone();
+    let comprehension = comprehension.as_ref();
 
-    if selected_comprehension_expander(&comprehension) != QuantifiedExpander::Native {
+    if comprehension
+        .qualifiers
+        .iter()
+        .any(|q| matches!(q, ComprehensionQualifier::ExpressionGenerator { .. }))
+    {
+        if !comprehension.kind.is_matrix()
+            || !collections::has_matrix_source_after_binding(comprehension)
+        {
+            return Err(RuleNotApplicable);
+        }
+    } else if selected_comprehension_expander(comprehension) != QuantifiedExpander::Native {
         return Err(RuleNotApplicable);
     }
 
-    for qual in &comprehension.qualifiers {
-        if let ComprehensionQualifier::ExpressionGenerator { .. } = qual {
-            return Err(RuleNotApplicable);
-        }
-    }
-
     let mut symbols = symbols.clone();
-    let comprehension_domain = comprehension.domain_of();
     let skip_operator = comprehension.skip_operator;
-    let results = expand_native(comprehension, &mut symbols).or(Err(RuleNotApplicable))?;
+    let results = expand_native(comprehension.clone(), &mut symbols).or(Err(RuleNotApplicable))?;
     let results = match skip_operator {
         Some(op) => simplify_expanded_ac_results(results, op),
         None => results,
     };
-    let expanded = into_matrix_expr!(results);
-    let expanded = match comprehension_domain {
-        Some(domain) if expanded.list_len() == Some(0) => {
-            Expr::DomainAnnotation(Metadata::new(), Moo::new(expanded), domain)
-        }
-        _ => expanded,
-    };
+    let expanded = expanded_collection(comprehension, results).map_err(|_| RuleNotApplicable)?;
+    let expanded = guard_extremum_presence(comprehension, expanded);
     Ok(RuleEffect::with_symbols(expanded, symbols))
 }
 
@@ -396,17 +540,17 @@ fn expand_comprehension_native(expr: &Expr, symbols: &SymbolTable) -> Applicatio
 /// 6. Solve the rewritten temporary model with Minion and keep only quantified assignments from
 ///    each solution.
 /// 7. Instantiate the original return expression under each quantified assignment.
-/// 8. Replace the comprehension by a matrix literal containing all instantiated return values.
+/// 8. Replace the comprehension by a collection literal containing all instantiated return values.
 #[register_rule("Base", 2000, [Comprehension])]
 fn expand_comprehension_via_solver(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::Comprehension(_, comprehension) = expr else {
         return Err(RuleNotApplicable);
     };
 
-    let comprehension = comprehension.as_ref().clone();
+    let comprehension = comprehension.as_ref();
 
     if !matches!(
-        selected_comprehension_expander(&comprehension),
+        selected_comprehension_expander(comprehension),
         QuantifiedExpander::ViaSolver | QuantifiedExpander::ViaSolverAc
     ) {
         return Err(RuleNotApplicable);
@@ -422,7 +566,7 @@ fn expand_comprehension_via_solver(expr: &Expr, symbols: &SymbolTable) -> Applic
     // elements through an enclosing AC operator's skip semantics. Without one there is nothing to
     // attach it to, so leave the comprehension alone (the native expander bails here too).
     if comprehension.skip_operator.is_none()
-        && comprehension_has_non_quantified_guards(&comprehension)
+        && comprehension_has_non_quantified_guards(comprehension)
     {
         return Err(RuleNotApplicable);
     }
@@ -436,15 +580,22 @@ fn expand_comprehension_via_solver(expr: &Expr, symbols: &SymbolTable) -> Applic
         Err(e) => {
             debug!(why=%e, "via-solver comprehension expansion failed, falling back to native expansion");
             let mut symbols = symbols.clone();
-            let results = expand_native(comprehension, &mut symbols).or(Err(RuleNotApplicable))?;
+            let results =
+                expand_native(comprehension.clone(), &mut symbols).or(Err(RuleNotApplicable))?;
             return Ok(RuleEffect::with_symbols(
-                into_matrix_expr!(results),
+                guard_extremum_presence(
+                    comprehension,
+                    expanded_collection(comprehension, results).map_err(|_| RuleNotApplicable)?,
+                ),
                 symbols,
             ));
         }
     };
     Ok(RuleEffect::with_symbols(
-        into_matrix_expr!(results),
+        guard_extremum_presence(
+            comprehension,
+            expanded_collection(comprehension, results).map_err(|_| RuleNotApplicable)?,
+        ),
         symbols.clone(),
     ))
 }
@@ -506,9 +657,13 @@ fn expand_comprehension_via_solver_ac(expr: &Expr, symbols: &SymbolTable) -> App
     Ok(RuleEffect::with_symbols(new_expr, symbols.clone()))
 }
 
-fn as_single_comprehension(expr: &Expr) -> Option<Comprehension> {
+/// Recognise a matrix comprehension directly or in a singleton list.
+pub(super) fn as_single_comprehension(expr: &Expr) -> Option<Comprehension> {
     if let Expr::Comprehension(_, comprehension) = expr {
-        return Some(comprehension.as_ref().clone());
+        return comprehension
+            .kind
+            .is_matrix()
+            .then(|| comprehension.as_ref().clone());
     }
 
     // Borrow the elements: this runs on every `Or` the rewriter visits, and copying the list
@@ -517,7 +672,10 @@ fn as_single_comprehension(expr: &Expr) -> Option<Comprehension> {
         return None;
     };
 
-    Some(comprehension.as_ref().clone())
+    comprehension
+        .kind
+        .is_matrix()
+        .then(|| comprehension.as_ref().clone())
 }
 
 fn as_exists_comprehension(expr: &Expr) -> Option<Comprehension> {
@@ -553,6 +711,16 @@ fn rewrite_exists_comprehension_to_constraints(
     comprehension: &Comprehension,
     symbols: &mut SymbolTable,
 ) -> Option<Vec<Expr>> {
+    // Expression generators carry source membership, not just a value domain.
+    if comprehension.qualifiers.iter().any(|qualifier| {
+        matches!(
+            qualifier,
+            ComprehensionQualifier::ExpressionGenerator { .. }
+        )
+    }) {
+        return None;
+    }
+
     let quantified_declarations = quantified_declarations(comprehension)?;
 
     let mut replacements_by_id: HashMap<ObjId, DeclarationPtr> = HashMap::new();
@@ -595,257 +763,11 @@ fn quantified_declarations(comprehension: &Comprehension) -> Option<Vec<Declarat
         .collect()
 }
 
-fn replace_declaration_ptrs_in_expr(
-    expr: Expr,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) -> Expr {
-    let rewritten = expr
-        .transform_bi(&|decl: DeclarationPtr| {
-            if let Some(replacement) = replacements_by_id.get(&decl.id()) {
-                return replacement.clone();
-            }
-
-            let name = decl.name().clone();
-            replacements_by_name.get(&name).cloned().unwrap_or(decl)
-        })
-        .transform_bi(&|reference: Reference| {
-            replace_reference(reference, replacements_by_id, replacements_by_name)
-        });
-
-    rewritten.transform_bi(&|mut comprehension: Comprehension| {
-        let shadowed_names = comprehension.quantified_vars();
-        let visible_replacements_by_name = replacements_by_name
-            .iter()
-            .filter(|(name, _)| !shadowed_names.contains(name))
-            .map(|(name, declaration)| (name.clone(), declaration.clone()))
-            .collect();
-
-        comprehension.return_expression = replace_declaration_ptrs_in_expr(
-            comprehension.return_expression,
-            replacements_by_id,
-            &visible_replacements_by_name,
-        );
-        for qualifier in &mut comprehension.qualifiers {
-            if let ComprehensionQualifier::Condition(condition) = qualifier {
-                *condition = replace_declaration_ptrs_in_expr(
-                    condition.clone(),
-                    replacements_by_id,
-                    &visible_replacements_by_name,
-                );
-            }
-        }
-
-        comprehension
-    })
-}
-
-fn replace_declaration_ptrs_in_domain(
-    domain: DomainPtr,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) -> DomainPtr {
-    let mut rewritten = domain
-        .transform_bi(&|expr: Expr| {
-            replace_declaration_ptrs_in_expr(expr, replacements_by_id, replacements_by_name)
-        })
-        .transform_bi(&|reference: Reference| {
-            replace_reference(reference, replacements_by_id, replacements_by_name)
-        });
-
-    // `Range<T>` does not participate in the generic biplate traversal, so recurse through
-    // unresolved domain structure once to rewrite symbolic integer bounds.
-    rewrite_int_ranges_in_domain_ptr(&mut rewritten, replacements_by_id, replacements_by_name);
-
-    rewritten
-}
-
-fn replace_reference(
-    reference: Reference,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) -> Reference {
-    let replacement = replacements_by_id
-        .get(&reference.ptr().id())
-        .cloned()
-        .or_else(|| {
-            let name = reference.name().clone();
-            replacements_by_name.get(&name).cloned()
-        });
-
-    replacement.map(Reference::new).unwrap_or(reference)
-}
-
-fn rewrite_int_ranges_in_domain_ptr(
-    domain: &mut DomainPtr,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) {
-    let mut rewritten = domain.as_ref().clone();
-    rewrite_int_ranges_in_domain(&mut rewritten, replacements_by_id, replacements_by_name);
-    *domain = Moo::new(rewritten);
-}
-
-fn rewrite_int_ranges_in_domain(
-    domain: &mut Domain,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) {
-    let Domain::Unresolved(unresolved) = domain else {
-        return;
-    };
-
-    rewrite_int_ranges_in_unresolved_domain(
-        Moo::make_mut(unresolved),
-        replacements_by_id,
-        replacements_by_name,
-    );
-}
-
-fn rewrite_int_ranges_in_unresolved_domain(
-    unresolved: &mut UnresolvedDomain,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) {
-    match unresolved {
-        UnresolvedDomain::Int(ranges, _) => {
-            for range in ranges {
-                rewrite_int_range(range, replacements_by_id, replacements_by_name);
-            }
-        }
-        // The collection is an ordinary expression, so quantified references inside it are
-        // rewritten by the same walk that handles the rest of the comprehension body.
-        UnresolvedDomain::IntFromValues(_) => {}
-        UnresolvedDomain::Tuple(inner_domains, _) => {
-            for inner_domain in inner_domains {
-                rewrite_int_ranges_in_domain_ptr(
-                    inner_domain,
-                    replacements_by_id,
-                    replacements_by_name,
-                );
-            }
-        }
-        UnresolvedDomain::Record(entries, _) => {
-            for entry in entries {
-                rewrite_int_ranges_in_domain_ptr(
-                    &mut entry.value,
-                    replacements_by_id,
-                    replacements_by_name,
-                );
-            }
-        }
-        UnresolvedDomain::Variant(entries, _) => {
-            for entry in entries {
-                rewrite_int_ranges_in_domain_ptr(
-                    &mut entry.value,
-                    replacements_by_id,
-                    replacements_by_name,
-                );
-            }
-        }
-        UnresolvedDomain::Matrix(inner, index_domains, _) => {
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-            for index_domain in index_domains {
-                rewrite_int_ranges_in_domain_ptr(
-                    index_domain,
-                    replacements_by_id,
-                    replacements_by_name,
-                );
-            }
-        }
-        UnresolvedDomain::Sequence(attr, inner) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::Set(attr, inner) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::MSet(attr, inner) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            rewrite_int_range(
-                &mut attr.occurrence,
-                replacements_by_id,
-                replacements_by_name,
-            );
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::Function(attr, domain, codomain) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(domain, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(codomain, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::Relation(attr, domains) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            for domain in domains {
-                rewrite_int_ranges_in_domain_ptr(domain, replacements_by_id, replacements_by_name);
-            }
-        }
-        UnresolvedDomain::Partition(attr, inner) => {
-            rewrite_int_range(
-                &mut attr.num_parts,
-                replacements_by_id,
-                replacements_by_name,
-            );
-            rewrite_int_range(&mut attr.part_len, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::Permutation(attr, inner) => {
-            rewrite_int_range(
-                &mut attr.num_moved,
-                replacements_by_id,
-                replacements_by_name,
-            );
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::EnumeratedType(_, _) | UnresolvedDomain::UnnamedType(_) => {}
-        UnresolvedDomain::Reference(_) => {}
-    }
-}
-
-fn rewrite_int_range(
-    range: &mut Range<IntVal>,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) {
-    match range {
-        Range::Single(value) | Range::UnboundedL(value) | Range::UnboundedR(value) => {
-            rewrite_int_value(value, replacements_by_id, replacements_by_name);
-        }
-        Range::Bounded(lower, upper) => {
-            rewrite_int_value(lower, replacements_by_id, replacements_by_name);
-            rewrite_int_value(upper, replacements_by_id, replacements_by_name);
-        }
-        Range::Unbounded => {}
-    }
-}
-
-fn rewrite_int_value(
-    int_val: &mut IntVal,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) {
-    match int_val {
-        IntVal::Reference(reference) => {
-            *reference =
-                replace_reference(reference.clone(), replacements_by_id, replacements_by_name);
-        }
-        IntVal::Expr(expr) => {
-            let rewritten = replace_declaration_ptrs_in_expr(
-                (**expr).clone(),
-                replacements_by_id,
-                replacements_by_name,
-            );
-            *expr = Moo::new(rewritten);
-        }
-        IntVal::Const(_) => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use conjure_cp::ast::{
-        Atom, Domain, Literal, SymbolTablePtr, comprehension::ComprehensionBuilder,
+        Atom, Domain, IntVal, Literal, Range, Reference, SymbolTablePtr,
+        comprehension::ComprehensionBuilder,
     };
 
     use super::*;
@@ -1063,9 +985,9 @@ mod tests {
             ComprehensionBuilder::new(SymbolTablePtr::new()).with_return_value(safe_index);
         let expr = Expr::Comprehension(Metadata::new(), Moo::new(inner_comprehension));
 
-        let replacements_by_id = HashMap::from([(quantified.id(), replacement.clone())]);
+        let replacements_by_id = HashMap::from_iter([(quantified.id(), replacement.clone())]);
         let replacements_by_name =
-            HashMap::from([(quantified.name().clone(), replacement.clone())]);
+            HashMap::from_iter([(quantified.name().clone(), replacement.clone())]);
         let rewritten =
             replace_declaration_ptrs_in_expr(expr, &replacements_by_id, &replacements_by_name);
 

@@ -1,4 +1,5 @@
 use super::super::SetOccurrence;
+use conjure_cp::ast::ReprLookup;
 use conjure_cp::ast::{
     Atom, DeclarationPtr, Expression as Expr, Metadata, Moo, Reference, SymbolTable,
     comprehension::ComprehensionQualifier,
@@ -27,36 +28,22 @@ fn lower_occurrence_union_expression_generator(expr: &Expr, _: &SymbolTable) -> 
         return Err(RuleNotApplicable);
     };
 
-    let Some((index, old_ptr, lhs, rhs, element_domain)) = comprehension
-        .qualifiers
-        .iter()
-        .enumerate()
-        .find_map(|(index, qualifier)| {
-            let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
+    let Some((index, old_ptr, (lhs, rhs, element_domain))) = comprehension
+        .matching_generators(|source| {
+            let Expr::Union(_, lhs, rhs) = source else {
                 return None;
             };
-            let source = (*ptr.as_quantified_expr()?).clone();
-            let Expr::Union(_, lhs, rhs) = &source else {
-                return None;
-            };
-            let (
-                Expr::Atomic(_, Atom::Reference(lhs_reference)),
-                Expr::Atomic(_, Atom::Reference(rhs_reference)),
-            ) = (lhs.as_ref(), rhs.as_ref())
+            let (Expr::Atomic(_, Atom::Reference(l)), Expr::Atomic(_, Atom::Reference(r))) =
+                (lhs.as_ref(), rhs.as_ref())
             else {
                 return None;
             };
-            let _ = lhs_reference.ptr().get_repr::<SetOccurrence>()?;
-            let _ = rhs_reference.ptr().get_repr::<SetOccurrence>()?;
-            let element_domain = source.domain_of()?.element_domain()?;
-            Some((
-                index,
-                ptr.clone(),
-                lhs.as_ref().clone(),
-                rhs.as_ref().clone(),
-                element_domain,
-            ))
+            l.with_repr::<SetOccurrence, _>(ReprLookup::SelectedOrStored, |_| ())?;
+            r.with_repr::<SetOccurrence, _>(ReprLookup::SelectedOrStored, |_| ())?;
+            let domain = source.domain_of()?.element_domain()?;
+            Some((lhs.as_ref().clone(), rhs.as_ref().clone(), domain))
         })
+        .next()
     else {
         return Err(RuleNotApplicable);
     };
@@ -107,22 +94,8 @@ fn lower_occurrence_set_expression_generator(expr: &Expr, _: &SymbolTable) -> Ap
         return Err(RuleNotApplicable);
     };
 
-    let Some((index, old_ptr, representation)) = comprehension
-        .qualifiers
-        .iter()
-        .enumerate()
-        .find_map(|(index, qualifier)| {
-            let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                return None;
-            };
-            let source = (*ptr.as_quantified_expr()?).clone();
-            let Expr::Atomic(_, Atom::Reference(reference)) = source else {
-                return None;
-            };
-            reference
-                .get_repr_as::<SetOccurrence>()
-                .map(|representation| (index, ptr.clone(), representation.clone()))
-        })
+    let Some((index, old_ptr, representation)) =
+        comprehension.represented_generator::<SetOccurrence, _>(ReprLookup::Selected, Clone::clone)
     else {
         return Err(RuleNotApplicable);
     };

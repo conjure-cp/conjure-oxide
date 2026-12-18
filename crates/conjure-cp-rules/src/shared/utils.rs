@@ -1,6 +1,5 @@
 use std::collections::VecDeque;
 
-use conjure_cp::ast::eval_constant;
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationPtr, DomainPtr, Expression as Expr, GroundDomain, Literal,
     Metadata, Moo, Range, Reference, SymbolTable,
@@ -8,6 +7,7 @@ use conjure_cp::ast::{
     comprehension::{Comprehension, ComprehensionQualifier},
     records::Field,
 };
+use conjure_cp::collections::{HashSet, HashSetExt};
 use conjure_cp::representation::get_applicable_repr_by_short_name;
 use conjure_cp::rule_engine::{ApplicationError, ApplicationError::RuleNotApplicable, RuleEffect};
 use conjure_cp::{bug, bug_assert, bug_assert_eq, essence_expr, into_matrix_expr, matrix_expr};
@@ -75,46 +75,32 @@ pub fn with_single_vec_child(expr: &Expr, child: Vec<Expr>) -> Expr {
     expr.with_children_bi(VecDeque::from([child]))
 }
 
-pub fn eval_to_usize(expr: &Expr) -> usize {
-    match eval_constant(expr) {
-        Some(Literal::Int(n)) if n >= 0 => n as usize,
-        Some(lit) => bug!("expected a non-negative integer, got `{lit}`"),
-        None => bug!("expected a constant expression, got `{expr}`"),
-    }
-}
-
-/// True iff the expression is a tuple literal.
+/// Does the expression name or contain a tuple literal at its head?
 pub fn is_tuple_lit(expr: &Expr) -> bool {
-    matches!(
-        expr,
-        Expr::AbstractLiteral(_, AbstractLiteral::Tuple(..))
-            | Expr::Atomic(
-                _,
-                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Tuple(..)))
-            )
-    )
+    expr.with_resolved(|expr| {
+        matches!(
+            expr,
+            Expr::AbstractLiteral(_, AbstractLiteral::Tuple(..))
+                | Expr::Atomic(
+                    _,
+                    Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Tuple(..)))
+                )
+        )
+    })
+    .unwrap_or(false)
 }
 
-/// Gets the entries of a tuple expression, if it is one.
+/// Read the fields of a tuple literal.
 pub fn tuple_expr_entries(expr: &Expr) -> Option<Vec<Expr>> {
-    match expr {
-        Expr::AbstractLiteral(_, AbstractLiteral::Tuple(elems)) => Some(elems.clone()),
-        Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Tuple(elems)))) => {
-            Some(elems.iter().cloned().map(Expr::from).collect())
-        }
-        _ => None,
-    }
+    expr.tuple_entries()
 }
 
 /// Resolve a value letting used as a table operand.
 pub fn table_operand(expr: &Expr) -> Expr {
-    if let Expr::Atomic(_, Atom::Reference(reference)) = expr {
-        if let Some(value) = reference.resolve_expression() {
-            return value;
-        }
-        if let Some(value) = reference.resolve_constant() {
-            return value.into();
-        }
+    if let Expr::Atomic(_, Atom::Reference(reference)) = expr
+        && let Ok(resolved) = reference.resolve()
+    {
+        return resolved.into_expression();
     }
     expr.clone()
 }
@@ -187,7 +173,7 @@ where
 }
 
 /// An atom is only genuinely ready for a flat solver-level comparison (`FlatLexLt`/`FlatLexLeq`,
-/// `AllDiff`, ...) when it is a literal, or a reference whose own domain is already scalar. A
+/// `AllDifferent`, ...) when it is a literal, or a reference whose own domain is already scalar. A
 /// reference to a still-abstract domain (e.g. a set or tuple field) is wrapped in `Expr::Atomic`
 /// like any other atom, but treating it as ready would leak the abstract declaration's name
 /// straight into the backend instead of chasing through to whatever concrete representation it
@@ -293,6 +279,14 @@ pub fn as_lex_comparison_op(expr: &Expr) -> Option<(Moo<Expr>, Moo<Expr>)> {
         | Expr::LexGeq(_, lhs, rhs)
         | Expr::LexLeq(_, lhs, rhs) => Some((lhs.clone(), rhs.clone())),
         _ => None,
+    }
+}
+
+/// Match only order comparisons, including when the baseline rewriter tries a rule on equality.
+pub fn as_ordering_op(expr: &Expr) -> Option<(Moo<Expr>, Moo<Expr>)> {
+    match expr {
+        Expr::Eq(..) | Expr::Neq(..) => None,
+        _ => as_cmp_or_lex_op(expr),
     }
 }
 
@@ -436,6 +430,7 @@ fn is_element_lowerable_subject(expr: &Expr) -> bool {
     Range::is_contiguous(ranges)
 }
 
+/// Only lift a value to a top-level auxiliary once its guards have been handled.
 fn to_aux_var_domain(expr: &Expr) -> Option<DomainPtr> {
     // No need to put an atom in an aux_var
     if is_atom(expr) {
@@ -447,23 +442,23 @@ fn to_aux_var_domain(expr: &Expr) -> Option<DomainPtr> {
 
     // Anything that should be bubbled, bubble
     let mut safe = true;
-    let mut categories = std::collections::HashSet::new();
+    let mut categories = HashSet::new();
     expr.for_each_expression(&mut |subexpr| {
-        safe &= !matches!(
-            subexpr,
-            Expr::UnsafeDiv(_, _, _)
-                | Expr::UnsafeMod(_, _, _)
-                | Expr::UnsafePow(_, _, _)
-                | Expr::UnsafeIndex(_, _, _)
-                | Expr::Bubble(_, _, _)
-                | Expr::UnsafeSlice(_, _, _)
-        );
+        safe &= !subexpr.is_partial_operation();
         categories.insert(subexpr.category_of());
     });
     if !safe {
         if cfg!(debug_assertions) {
             trace!(why = "expression is unsafe", "to_aux_var() failed");
         }
+        return None;
+    }
+
+    // Wait for the rows to expand. Minion cannot assign a list of
+    // generated cells to a single auxiliary before indexing it.
+    if matches!(expr, Expr::Comprehension(_, c) if c.kind.is_matrix())
+        || matches!(expr, Expr::Flatten(..) | Expr::SafeSlice(..))
+    {
         return None;
     }
 
@@ -715,7 +710,7 @@ pub fn replace_expression_generator_source(
             | ComprehensionQualifier::Generator { ptr } => {
                 comprehension.symbols.write().update_insert(ptr.clone());
             }
-            ComprehensionQualifier::Condition(_) => {}
+            ComprehensionQualifier::Letting { .. } | ComprehensionQualifier::Condition(_) => {}
         }
     }
 
@@ -844,7 +839,7 @@ fn unpack_compound_literal_digit(digit: &Expr, values: &[Literal]) -> Option<Exp
 
 /// Validate sparse tuple assignments and convert Essence positions to zero-based offsets.
 pub(crate) fn checked_short_table_row(expr: &Expr, width: usize) -> Option<Vec<(usize, Expr)>> {
-    let mut positions = std::collections::HashSet::new();
+    let mut positions = HashSet::new();
     short_table_row_entries(expr)?
         .into_iter()
         .map(|pair| {

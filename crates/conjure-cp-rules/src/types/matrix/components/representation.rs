@@ -95,13 +95,10 @@ register_representation!(
             let mut new_strides = Vec::new();
             for (dim, rng) in dim_slices.iter().enumerate() {
                 let lo = rng.low().copied().unwrap_or(0);
-                let hi = rng.high().copied().unwrap_or(self.dimensions[dim] - 1);
-                // ranges are inclusive
-                let dim_sz = hi - lo + 1;
-
                 offset += self.strides[dim] * lo;
-                if dim_sz > 1 {
-                    new_dims.push(dim_sz);
+                if !matches!(rng, Range::Single(_)) {
+                    let end = rng.high().map_or(self.dimensions[dim], |hi| hi + 1);
+                    new_dims.push(end.saturating_sub(lo));
                     new_strides.push(self.strides[dim]);
                 }
             }

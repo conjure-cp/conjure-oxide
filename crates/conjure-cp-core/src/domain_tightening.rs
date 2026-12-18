@@ -5,7 +5,7 @@
 //! equalities `forAll i : D . |m[i]| = k_i` over a matrix of sequences are included so that each
 //! cell can later be represented as a fixed-length sequence.
 
-use std::collections::HashMap;
+use crate::collections::{HashMap, HashMapExt};
 
 use crate::ast::{
     Atom, DeclarationKind, DeclarationPtr, DomainPtr, Expression as Expr, GroundDomain, Literal,
@@ -56,6 +56,7 @@ fn collect_from_expr(expr: &Expr, facts: &mut Vec<SequenceSizeFact>) {
     }
 }
 
+/// Infer sequence sizes from quantified domains and guards.
 fn collect_from_comprehension(comprehension: &Comprehension, facts: &mut Vec<SequenceSizeFact>) {
     let generators: Vec<&DeclarationPtr> = comprehension
         .qualifiers
@@ -63,6 +64,7 @@ fn collect_from_comprehension(comprehension: &Comprehension, facts: &mut Vec<Seq
         .filter_map(|qualifier| match qualifier {
             ComprehensionQualifier::Generator { ptr } => Some(ptr),
             ComprehensionQualifier::ExpressionGenerator { .. }
+            | ComprehensionQualifier::Letting { .. }
             | ComprehensionQualifier::Condition(_) => None,
         })
         .collect();

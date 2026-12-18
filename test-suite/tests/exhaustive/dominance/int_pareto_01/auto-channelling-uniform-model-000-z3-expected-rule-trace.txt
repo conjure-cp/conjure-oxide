@@ -7,6 +7,8 @@ such that
 
 sum([x,y;int(1..)]) >= 2
 
+dominance relation and([x <= fromSolution(x),y <= fromSolution(y),or([x < fromSolution(x),y < fromSolution(y);int(1..)]);int(1..)])
+
 --
 
 x
@@ -25,15 +27,15 @@ new variables:
 
 --
 
-y
-   ~~> smt_int_bv_variable ([("Smt", 9500)])
-y#bv_1
-
---
-
 x
    ~~> smt_int_bv_variable ([("Smt", 9500)])
 x#bv_1
+
+--
+
+y
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+y#bv_1
 
 --
 
@@ -47,4 +49,6 @@ find y#bv_1: int(0..3)
 such that
 
 sum([x#bv_1,y#bv_1;int(1..)]) >= 2
+
+dominance relation and([x <= fromSolution(x),y <= fromSolution(y),or([x < fromSolution(x),y < fromSolution(y);int(1..)]);int(1..)])
 
