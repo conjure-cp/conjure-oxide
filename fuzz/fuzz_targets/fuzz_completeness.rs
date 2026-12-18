@@ -13,8 +13,6 @@ use crate::mini_essence::grammar::Problem;
 fuzz_target!(|data: Problem| {
     let source = data.transform();
 
-    print!("{}", source.to_string());
-
     let pipeline = Pipeline::new(Config {
         comprehension_expander: QuantifiedExpander::Native,
         ..Default::default()
