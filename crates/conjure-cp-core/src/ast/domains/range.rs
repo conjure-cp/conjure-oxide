@@ -1,4 +1,7 @@
-use crate::ast::{DomainOpError, domains::Int};
+use crate::ast::{
+    DomainOpError,
+    domains::{Int, OXIDE_INT_MAX, OXIDE_INT_MIN},
+};
 use funcmap::{FuncMap, TryFuncMap};
 use num_traits::Num;
 use polyquine::Quine;
@@ -13,6 +16,17 @@ pub enum Range<A = Int> {
     UnboundedL(A),
     UnboundedR(A),
     Unbounded,
+}
+
+impl Range<Int> {
+    /// Effective endpoints for a finite integer solver. Missing endpoints use the default
+    /// machine limits without replacing the unbounded range stored in the model.
+    pub fn int_bounds_with_defaults(&self) -> (Int, Int) {
+        (
+            *self.low().unwrap_or(&OXIDE_INT_MIN),
+            *self.high().unwrap_or(&OXIDE_INT_MAX),
+        )
+    }
 }
 
 impl<A> Range<A> {
@@ -43,6 +57,11 @@ impl<A> Range<A> {
 }
 
 impl<A: Ord> Range<A> {
+    /// Whether the range contains no values.
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Range::Bounded(lower, upper) if lower > upper)
+    }
+
     pub fn contains(&self, val: &A) -> bool {
         match self {
             Range::Single(x) => x == val,
@@ -52,7 +71,9 @@ impl<A: Ord> Range<A> {
             Range::Unbounded => true,
         }
     }
+}
 
+impl<A> Range<A> {
     /// Returns the lower bound of the range, if it has one
     pub fn low(&self) -> Option<&A> {
         match self {
@@ -177,18 +198,18 @@ impl<A: Num + Ord + Clone> Range<A> {
     /// Returns true if this interval touches another one on the left
     /// E.g: [1, 2] touches_left  [3, 4]
     pub fn touches_left(&self, other: &Range<A>) -> bool {
-        self.high().is_some_and(|ra| {
-            let ra = ra.clone() + A::one();
-            other.low().is_some_and(|lb| ra.eq(lb))
+        self.high().zip(other.low()).is_some_and(|(ra, lb)| {
+            // The strict ordering rules out overflowing at the largest endpoint.
+            ra < lb && ra.clone() + A::one() == *lb
         })
     }
 
     /// Returns true if this interval touches another one on the right
     /// E.g: [3, 4] touches_right  [1, 2]
     pub fn touches_right(&self, other: &Range<A>) -> bool {
-        self.low().is_some_and(|la| {
-            let la = la.clone() - A::one();
-            other.high().is_some_and(|rb| la.eq(rb))
+        self.low().zip(other.high()).is_some_and(|(la, rb)| {
+            // The strict ordering rules out overflowing at the smallest endpoint.
+            la > rb && la.clone() - A::one() == *rb
         })
     }
 
@@ -305,11 +326,11 @@ impl<A: Num + Ord + Clone> Range<A> {
         Some(low)
     }
 
-    /// Lowest value from a sequence of ranges
+    /// Highest value from a sequence of ranges.
     pub fn high_of(rngs: &[Range<A>]) -> Option<&A> {
         let mut hi = rngs.first()?.high()?;
         for rng in rngs {
-            hi = Ord::min(hi, rng.low()?);
+            hi = Ord::max(hi, rng.high()?);
         }
         Some(hi)
     }

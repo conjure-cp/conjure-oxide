@@ -1,6 +1,6 @@
 use super::FunctionPacked;
 use crate::guard;
-use crate::shared::utils::{as_eq_or_neq, collect_eq_or_neq};
+use crate::shared::utils::as_eq_or_neq;
 use crate::types::function::FunctionExplicit;
 use conjure_cp::ast::{
     Atom, Domain, Expression as Expr, GroundDomain, Metadata, Moo, Reference, SymbolTable,
@@ -13,6 +13,39 @@ use conjure_cp::rule_engine::{
 use conjure_cp::{into_matrix_expr, matrix_expr};
 use parking_lot::MappedRwLockReadGuard;
 
+/// Read the domain or range from the representation selected at this use of the function.
+#[register_rule("Base", 8700, [In])]
+fn membership_in_function_packed(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::In(_, member, collection) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let (function, range) = match collection.as_ref() {
+        Expr::Defined(_, function) => (function, false),
+        Expr::Range(_, function) => (function, true),
+        _ => return Err(RuleNotApplicable),
+    };
+    let Expr::Atomic(_, Atom::Reference(reference)) = function.as_ref() else {
+        return Err(RuleNotApplicable);
+    };
+    let representation = reference
+        .get_repr_as::<FunctionPacked>()
+        .ok_or(RuleNotApplicable)?;
+    Ok(Reduction::pure(
+        crate::types::function::horizontal::membership_from_positions(
+            member,
+            representation.domain_values.len(),
+            |index| {
+                if range {
+                    representation.value_expr(index)
+                } else {
+                    Expr::from(representation.domain_values[(index - 1) as usize].clone())
+                }
+            },
+            |index| representation.defined_expr(index),
+        ),
+    ))
+}
+
 // Packed functions are backend-neutral, so make their lowering rules available for every solver
 // family.
 register_rule_set!("ReprFunctionPacked", ("Base"), |_| true);
@@ -21,7 +54,7 @@ register_rule_set!("ReprFunctionPacked", ("Base"), |_| true);
 /// ```plain
 /// x#FunctionExplicit = x#FunctionPacked
 /// ~>
-/// decoded packed values = explicit values, decoded definedness = explicit definedness
+/// defined(f) = defined(g) /\\ forAll i in defined(f) . f(i) = g(i)
 /// ```
 #[register_rule("ReprFunctionPacked", 9700, [Eq, Neq])]
 fn function_channel_explicit_packed(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
@@ -37,13 +70,28 @@ fn function_channel_explicit_packed(expr: &Expr, _: &SymbolTable) -> Application
     );
 
     let n = explicit.domain_values.len() as i32;
-    let values = (1..=n).map(|index| (packed.value_expr(index), explicit.value_expr(index)));
-    let definedness =
-        (1..=n).map(|index| (packed.defined_expr(index), explicit.defined_expr(index)));
-    Ok(Reduction::pure(collect_eq_or_neq(
-        neq,
-        values.chain(definedness),
-    )))
+    let mut checks = Vec::new();
+    for i in 1..=n {
+        let defined = Moo::new(packed.defined_expr(i));
+        checks.push(Expr::Eq(
+            Metadata::new(),
+            defined.clone(),
+            Moo::new(explicit.defined_expr(i)),
+        ));
+        // The two encodings can use different padding for missing keys.
+        let same = Expr::Eq(
+            Metadata::new(),
+            Moo::new(packed.value_expr(i)),
+            Moo::new(explicit.value_expr(i)),
+        );
+        checks.push(Expr::Imply(Metadata::new(), defined, Moo::new(same)));
+    }
+    let equal = Expr::And(Metadata::new(), Moo::new(into_matrix_expr!(checks)));
+    Ok(Reduction::pure(if neq {
+        Expr::Not(Metadata::new(), Moo::new(equal))
+    } else {
+        equal
+    }))
 }
 
 /// Application of a packed function variable
@@ -76,6 +124,18 @@ fn image_function_packed(expr: &Expr, symbols: &SymbolTable) -> ApplicationResul
         }
     );
 
+    // A constant key names one digit. Use it directly, retaining the
+    // definedness flag even when the inactive digit happens to match.
+    if let Some(key) = conjure_cp::ast::eval_constant(arg)
+        && let Some(index) = repr.domain_values.iter().position(|k| k.essence_eq(&key))
+    {
+        let position = i32::try_from(index + 1).map_err(|_| RuleNotApplicable)?;
+        return Ok(Reduction::pure(Expr::Bubble(
+            Metadata::new(),
+            Moo::new(repr.value_expr(position)),
+            Moo::new(repr.defined_expr(position)),
+        )));
+    }
     let domain = function
         .domain_of()
         .ok_or(RuleNotApplicable)?
@@ -151,6 +211,7 @@ fn image_function_packed(expr: &Expr, symbols: &SymbolTable) -> ApplicationResul
 
 type PackedState<'a> = MappedRwLockReadGuard<'a, <FunctionPacked as ReprRule>::DeclLevel>;
 type ExplicitState<'a> = MappedRwLockReadGuard<'a, <FunctionExplicit as ReprRule>::DeclLevel>;
+/// Recognise two selections on the same declaration.
 fn as_channeling_pair<'a>(
     lhs: &'a Reference,
     rhs: &'a Reference,

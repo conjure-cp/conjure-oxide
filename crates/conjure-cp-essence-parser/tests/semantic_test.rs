@@ -1,6 +1,24 @@
-use conjure_cp_essence_parser::diagnostics::diagnostics_api::get_diagnostics;
+use conjure_cp_essence_parser::diagnostics::diagnostics_api::{Severity, get_diagnostics};
 use conjure_cp_essence_parser::diagnostics::error_detection::collect_errors::check_diagnostic;
 use conjure_cp_essence_parser::util::get_tree;
+
+/// Highlight just the retired name and suggest its replacement.
+#[test]
+fn rejects_catch_undef() {
+    let source = "find b : bool\nsuch that catchUndef(b, false), catchUndefined(b, true)";
+    let (tree, _) = get_tree(source).unwrap();
+    let diagnostics = get_diagnostics(source, &tree);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].severity, Severity::Error);
+    check_diagnostic(
+        &diagnostics[0],
+        1,
+        10,
+        1,
+        20,
+        "Use 'catchUndefined' instead of 'catchUndef' in Essence.",
+    );
+}
 
 #[test]
 fn detects_undefined_variable() {

@@ -3,9 +3,9 @@
 //! Most things can be pretty printed using `Display`; however some, notably collections
 //! can not, for example, Vec<Expression>
 
-use std::fmt::Display;
+use std::fmt::{self, Display, Formatter};
 
-use super::{Atom, CnfClause, Expression, Name, SymbolTable};
+use super::{Expression, Name, SatEncodingDecision, SymbolTable};
 use crate::ast::domains::HasDomain;
 use itertools::Itertools;
 
@@ -25,19 +25,8 @@ pub fn pretty_expressions_as_top_level(expressions: &[Expression]) -> String {
     expressions.iter().map(|x| format!("{x}")).join(",\n")
 }
 
-/// Pretty prints a `Vec<CnfClause>` as a list of clauses as disjunctions
-///
-/// Each clause is printed on a new line, and expressions are delimited by commas.
-///
-/// For some input expressions A,B,C:
-/// ```text
-/// (a_0 \/ ¬a_1 ...),
-/// (b_0 \/ b_1 ...),
-/// (¬c_0 \/ c_1 ...)
-/// ```
-///
-/// Each `Expression` is printed using its underlying `Display` implementation.
-pub fn pretty_clauses(clauses: &[CnfClause]) -> String {
+/// Pretty-print semantic SAT encoding decisions.
+pub fn pretty_sat_decisions(clauses: &[SatEncodingDecision]) -> String {
     clauses.iter().map(|clause| format!("{clause}")).join(",\n")
 }
 
@@ -95,98 +84,121 @@ fn pretty_expression_annotation(
     operator: &str,
     annotation: impl Display,
 ) -> String {
-    let expr = parenthesise_if_needed(expr, Precedence::ANNOTATION);
+    let expr = Operand::Above(Precedence::Annotation).display(expr);
     format!("{expr} {operator} {annotation}")
 }
 
-fn parenthesise_if_needed(expr: &Expression, parent_precedence: Precedence) -> String {
-    let rendered = expr.to_string();
-    if expression_precedence(expr).binds_weaker_than(parent_precedence) {
-        format!("({rendered})")
-    } else {
-        rendered
+/// Binding strength of the outermost operator in the printed Essence expression.
+/// The order follows the native grammar. Calls and delimited expressions bind as atoms.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Precedence {
+    Top,
+    Implication,
+    Comparison,
+    Additive,
+    Multiplicative,
+    Annotation,
+    Unary,
+    Power,
+    Postfix,
+    Atom,
+}
+
+/// Which operators may appear without parentheses in an operand position.
+#[derive(Clone, Copy)]
+pub(super) enum Operand {
+    AtLeast(Precedence),
+    Above(Precedence),
+    Parenthesised,
+}
+
+impl Operand {
+    pub(super) fn display(self, expr: &Expression) -> impl Display + '_ {
+        fmt::from_fn(move |f| match self {
+            Self::Parenthesised => write!(f, "({expr})"),
+            _ => expr.fmt_operand(f, self),
+        })
+    }
+
+    pub(super) fn write(
+        self,
+        f: &mut Formatter<'_>,
+        precedence: Precedence,
+        text: impl Display,
+    ) -> fmt::Result {
+        let allows = match self {
+            Self::AtLeast(min) => precedence >= min,
+            Self::Above(min) => precedence > min,
+            Self::Parenthesised => false,
+        };
+        if allows {
+            write!(f, "{text}")
+        } else {
+            write!(f, "({text})")
+        }
     }
 }
 
-/// Expression precedence used for minimal parenthesisation.
-///
-/// These levels follow the relative operator ordering in
-/// `crates/tree-sitter-essence/grammar.js`, with `:` and `::` inserted as annotation operators
-/// that bind tighter than binary arithmetic/comparison expressions and looser than unary/postfix
-/// expressions. The numeric values are local to the pretty-printer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Precedence(i8);
-
-impl Precedence {
-    const LOWEST: Self = Self(-100);
-    const IMPLICATION: Self = Self(-4);
-    const OR: Self = Self(-2);
-    const AND: Self = Self(-1);
-    const COMPARISON: Self = Self(5);
-    const ADDITIVE: Self = Self(10);
-    const MULTIPLICATIVE: Self = Self(20);
-    const ANNOTATION: Self = Self(25);
-    const UNARY: Self = Self(30);
-    const POSTFIX: Self = Self(40);
-    const ATOM: Self = Self(100);
-
-    fn binds_weaker_than(self, parent: Self) -> bool {
-        self < parent
-    }
+/// An infix operator's binding strength and the grammar contexts for its operands.
+pub(super) struct Fixity {
+    precedence: Precedence,
+    left: Operand,
+    right: Operand,
 }
 
-fn expression_precedence(expr: &Expression) -> Precedence {
-    match expr {
-        Expression::Imply(_, _, _) | Expression::Iff(_, _, _) => Precedence::IMPLICATION,
-        Expression::Or(_, _) => Precedence::OR,
-        Expression::And(_, _) => Precedence::AND,
-        Expression::Eq(_, _, _)
-        | Expression::Neq(_, _, _)
-        | Expression::Geq(_, _, _)
-        | Expression::Leq(_, _, _)
-        | Expression::Gt(_, _, _)
-        | Expression::Lt(_, _, _)
-        | Expression::In(_, _, _)
-        | Expression::Supset(_, _, _)
-        | Expression::SupsetEq(_, _, _)
-        | Expression::Subset(_, _, _)
-        | Expression::SubsetEq(_, _, _)
-        | Expression::LexLt(_, _, _)
-        | Expression::LexLeq(_, _, _)
-        | Expression::LexGt(_, _, _)
-        | Expression::LexGeq(_, _, _) => Precedence::COMPARISON,
-        Expression::Sum(_, _) | Expression::Minus(_, _, _) | Expression::PairwiseSum(_, _, _) => {
-            Precedence::ADDITIVE
+impl Fixity {
+    const fn left(p: Precedence) -> Self {
+        Self {
+            precedence: p,
+            left: Operand::AtLeast(p),
+            right: Operand::Above(p),
         }
-        Expression::Product(_, _)
-        | Expression::UnsafeDiv(_, _, _)
-        | Expression::SafeDiv(_, _, _)
-        | Expression::UnsafeMod(_, _, _)
-        | Expression::SafeMod(_, _, _)
-        | Expression::PairwiseProduct(_, _, _) => Precedence::MULTIPLICATIVE,
-        Expression::Not(_, _)
-        | Expression::Neg(_, _)
-        | Expression::Abs(_, _)
-        | Expression::Card(_, _)
-        | Expression::ToInt(_, _) => Precedence::UNARY,
-        Expression::Factorial(_, _)
-        | Expression::UnsafePow(_, _, _)
-        | Expression::SafePow(_, _, _)
-        | Expression::UnsafeIndex(_, _, _)
-        | Expression::SafeIndex(_, _, _)
-        | Expression::UnsafeSlice(_, _, _)
-        | Expression::SafeSlice(_, _, _) => Precedence::POSTFIX,
-        Expression::Union(_, _, _) | Expression::Intersect(_, _, _) => Precedence::LOWEST,
-        Expression::TypeAnnotation(_, _, _) | Expression::DomainAnnotation(_, _, _) => {
-            Precedence::ANNOTATION
-        }
-        Expression::Atomic(_, Atom::Reference(_))
-        | Expression::Atomic(_, Atom::Literal(_))
-        | Expression::AbstractLiteral(_, _)
-        | Expression::Comprehension(_, _)
-        | Expression::Metavar(_, _)
-        | Expression::FromSolution(_, _) => Precedence::ATOM,
-        _ => Precedence::ATOM,
+    }
+
+    // The model and rule-trace printers conventionally group both implication operands.
+    pub(super) const IMPLICATION: Self = Self {
+        precedence: Precedence::Implication,
+        left: Operand::Parenthesised,
+        right: Operand::Parenthesised,
+    };
+    pub(super) const ADDITIVE: Self = Self::left(Precedence::Additive);
+    pub(super) const MULTIPLICATIVE: Self = Self::left(Precedence::Multiplicative);
+    pub(super) const POWER: Self = Self {
+        precedence: Precedence::Power,
+        left: Operand::Above(Precedence::Power),
+        right: Operand::AtLeast(Precedence::Power),
+    };
+    pub(super) const COMPARISON: Self = Self {
+        precedence: Precedence::Comparison,
+        left: Operand::Above(Precedence::Comparison),
+        right: Operand::Above(Precedence::Comparison),
+    };
+    // Set and sequence comparisons take an atom or annotation on the right.
+    pub(super) const COLLECTION_COMPARISON: Self = Self {
+        right: Operand::AtLeast(Precedence::Annotation),
+        ..Self::COMPARISON
+    };
+    pub(super) const LEX: Self = Self {
+        precedence: Precedence::Comparison,
+        left: Operand::AtLeast(Precedence::Atom),
+        right: Operand::AtLeast(Precedence::Atom),
+    };
+    pub(super) const SET: Self = Self {
+        precedence: Precedence::Top,
+        ..Self::LEX
+    };
+
+    pub(super) fn write(
+        &self,
+        f: &mut Formatter<'_>,
+        parent: Operand,
+        left: &Expression,
+        op: &str,
+        right: &Expression,
+    ) -> fmt::Result {
+        let left = self.left.display(left);
+        let right = self.right.display(right);
+        parent.write(f, self.precedence, format_args!("{left} {op} {right}"))
     }
 }
 
@@ -279,8 +291,14 @@ fn format_domain_with_selected_representation(
         .map(|(_, state)| state.rule().short_name())
         .next();
 
+    // Only sets and multisets show their selected representation in a declaration; rule traces
+    // and snapshots have always printed every other domain as written.
+    let shows_selection = domain.as_set().is_some() || domain.as_mset().is_some();
+
     match selected {
-        Some(short_name) if domain.representation_preference() != Some(short_name) => {
+        Some(short_name)
+            if shows_selection && domain.representation_preference() != Some(short_name) =>
+        {
             format_domain_with_representation(domain, short_name)
         }
         _ => domain.to_string(),
@@ -306,36 +324,7 @@ pub fn pretty_find_with_representation(
 
 /// Print `domain` as usual, but with `repr` as its top-level representation preference.
 pub fn format_domain_with_representation(domain: &crate::ast::DomainPtr, repr: &str) -> String {
-    use crate::ast::{Domain, GroundDomain, UnresolvedDomain};
-
-    match domain.as_ref() {
-        Domain::Ground(gd) => match gd.as_ref() {
-            GroundDomain::Set(attrs, inner) => {
-                let mut attrs = attrs.clone();
-                attrs.representation = Some(repr.to_owned());
-                format!("set {attrs} of {inner}")
-            }
-            GroundDomain::MSet(attrs, inner) => {
-                let mut attrs = attrs.clone();
-                attrs.representation = Some(repr.to_owned());
-                format!("mset {attrs} of {inner}")
-            }
-            _ => domain.to_string(),
-        },
-        Domain::Unresolved(ud) => match ud.as_ref() {
-            UnresolvedDomain::Set(attrs, inner) => {
-                let mut attrs = attrs.clone();
-                attrs.representation = Some(repr.to_owned());
-                format!("set {attrs} of {inner}")
-            }
-            UnresolvedDomain::MSet(attrs, inner) => {
-                let mut attrs = attrs.clone();
-                attrs.representation = Some(repr.to_owned());
-                format!("mset {attrs} of {inner}")
-            }
-            _ => domain.to_string(),
-        },
-    }
+    domain.with_representation_preference(repr).to_string()
 }
 
 /// Pretty prints, in essence syntax, the declaration for the given value letting.

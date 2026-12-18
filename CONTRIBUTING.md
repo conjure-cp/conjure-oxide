@@ -68,22 +68,35 @@ These project conventions are more specific than the general guidance above.
 ### Rust Code
 
 - Document all top-level public functions, structs, enums, and type aliases with brief rustdocs.
+- For each new rewrite rule, include a pseudo-Essence `input ~~> output` example in its rustdoc and state any conditions needed for the rewrite.
 - Document public fields and enum variants when their meaning is not completely obvious.
 - Do not clone a value just to ask it a question. Prefer borrowed views and iterators for checks
   such as lengths, predicates, lookups, and traversal; clone only data that must escape.
 - Put representation-dependent rules under `types/<type>/<representation>/vertical`; reserve `types/<type>/horizontal` for representation-independent rules.
+- See the [Implementation Guidelines] for alias resolution and Essence value equality.
+
+### Adding Tests
+
+Prefer tests in `test-suite` over Rust `#[test]` functions.
+
+- Use an exhaustive test when an Essence model and its expected solutions capture the behaviour.
+- Use a roundtrip test to check parsing and pretty-printing, including whether the printed model parses again.
+- Use a custom test when you need to run a particular command and check its output or error message.
 
 ### Test Runs
 
 - Use `MAX_EXPECTED_TIME=N` to only run test cases that are expected to take up to `N` seconds. Omit or use `MAX_EXPECTED_TIME=0` to run all tests.
-- Use `TEST_CASE_TIMEOUT=N` to set a per-test timeout for integration tests.
+- Use `TEST_CASE_TIMEOUT=N` to set a per-test timeout for exhaustive tests.
 - When recording artefacts from a timeout-bounded run, record the timeout value explicitly in the relevant `config.toml` file.
 
 ### Test Artefacts
 
 - Update trace files when the test output has changed for a good reason. Do not try to keep trace files unchanged for their own sake.
 - Update `stats.toml` files when the recorded statistics have changed for a good reason, especially when non-time features change.
-- `make test-accept` / `ACCEPT=true` also rewrites `expected-time` (and other timing fields) from the current run. Do **not** blindly commit those timing updates: runtimes are noisy across machines and load, and tiny time-only diffs create pointless churn. Prefer leaving small timing wobbles uncommitted; only land timing changes when they reflect a real, intentional shift (for example a new slow test, or a deliberate budget change). Use `make test-accept-with-max-times` when recording budgets over several runs: each run keeps the max of the current budget and the observed time, so a fast fluke does not lower it. To discard files whose only local edits are timing fields, run `./tools/discard-config-time-changes.sh` (see `--help` for `--dry-run`). Files with any non-time edits are left alone.
+- `make test-accept` / `ACCEPT=true` also rewrites `expected-time` (and other timing fields) from the current run. Do **not** blindly commit those timing updates: runtimes are noisy across machines and load, and tiny time-only diffs create pointless churn. Prefer leaving small timing wobbles uncommitted; only land timing changes when they reflect a real, intentional shift (for example a new slow test, or a deliberate budget change). Use `make test-accept-with-max-times` when recording budgets over several runs: each run keeps the max of the current budget and the observed time, so a fast fluke does not lower it. To discard small timing-only changes, run `./tools/discard-config-time-changes.sh`. A file is restored from HEAD only when every changed `*-time` value either has both old and new times <= 1 second or has an absolute change <= 10% of the HEAD value. Override these defaults with `--max-time SECONDS` and `--max-change-percent PERCENT`; use `--dry-run` to preview restorations. Files with larger timing changes, non-time edits, added/removed timing fields, or non-numeric timing changes are left alone.
+
+- To compare accepted timing changes with a Git baseline, run `python3 ./tools/accept-times-diff-report.py` (see `--help` for options). The default output is `target/accept-times-diff.csv`.
+- To export per-model timings and modelling choices from exhaustive `stats.toml` files, run `python3 ./tools/model-times-report.py` (Python 3.11+). It writes `model-runs.csv`, `model-runs.json`, and `model-runs.md` under `target/model-timings/`; use `--output-dir` to change the destination. With no fixture arguments it discovers all recorded model rows and skips fixtures without them. Select fixtures with, for example, `python3 ./tools/model-times-report.py savilerow/blackhole cnf/neg-div`. Record missing rows with `ACCEPT=true` first. CSV list fields contain JSON arrays; each expanded `x` model has its own row. The exporter validates timing sums against configuration totals, and `--top N` controls the number of slow models shown in Markdown.
 
 ### Commits
 
@@ -105,3 +118,5 @@ Any contributions you make will be under the Mozilla Public License. When you su
 
 ## References
 This document was adapted from [this template](https://gist.github.com/briandk/3d2e8b3ec8daf5a27a62) and then significantly edited with project specific information.
+
+[Implementation Guidelines]: docs/src/developers-guide/implementation-guidelines.md

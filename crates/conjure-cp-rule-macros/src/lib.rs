@@ -5,7 +5,7 @@ use proc_macro::TokenStream;
 
 use proc_macro2::Span;
 use quote::{ToTokens, quote};
-use std::collections::HashMap;
+use rapidhash::{HashMapExt, RapidHashMap as HashMap};
 use syn::token::Comma;
 use syn::{
     ExprClosure, GenericParam, Ident, ItemFn, ItemImpl, ItemStruct, LitInt, LitStr, Result, Token,
@@ -325,6 +325,8 @@ struct ReprDefArgs {
     /// Restricting this representation to some solver families:
     /// `applies: (SolverFamily) -> bool`. If omitted, the representation is solver-independent.
     applies_fn: Option<ItemFn>,
+    integer_encoding_fn: Option<ItemFn>,
+    probe_score_fn: Option<ItemFn>,
 }
 
 impl Parse for ReprDefArgs {
@@ -339,7 +341,7 @@ impl Parse for ReprDefArgs {
 
         let mut funcs = HashMap::<String, ItemFn>::new();
         let mut errors: Vec<syn::Error> = Vec::new();
-        for _ in 0..7 {
+        for _ in 0..9 {
             match input.parse::<ItemFn>() {
                 Ok(func) => {
                     let ident = func.sig.ident.to_string();
@@ -371,6 +373,8 @@ impl Parse for ReprDefArgs {
         let repr_vars_fn = funcs.remove("repr_vars");
         let compactness_fn = funcs.remove("compactness");
         let applies_fn = funcs.remove("applies");
+        let integer_encoding_fn = funcs.remove("integer_encoding");
+        let probe_score_fn = funcs.remove("probe_score");
 
         if repr_vars_fn.is_none() && matches!(state_ty, ReprStateType::Path(..)) {
             return Err(input.error("A repr_vars implementation is required for external types"));
@@ -387,6 +391,8 @@ impl Parse for ReprDefArgs {
             repr_vars_fn,
             compactness_fn,
             applies_fn,
+            integer_encoding_fn,
+            probe_score_fn,
         })
     }
 }
@@ -476,6 +482,13 @@ pub fn register_representation(input: TokenStream) -> TokenStream {
         },
         None => quote! {},
     };
+
+    let probe_score_impl = args.probe_score_fn.map(|f| quote! { #f });
+
+    let integer_encoding_impl = args.integer_encoding_fn.map(|mut f| {
+        f.sig.ident = Ident::new("is_integer_encoding", f.sig.ident.span());
+        quote! { #f }
+    });
 
     let mut init_fn = rename_fn(args.init_fn, &prefixed_init);
     let mut structural_fn = rename_fn(args.structural_fn, &prefixed_structural);
@@ -597,7 +610,8 @@ pub fn register_representation(input: TokenStream) -> TokenStream {
                 &self,
                 value: Literal,
             ) -> ::core::result::Result<Self::Assignment, ReprDownError> {
-                #prefixed_down(self, value)
+                // Direct callers may supply a literal without going through constant evaluation.
+                #prefixed_down(self, value.normalise_collection())
             }
 
             fn instantiate(self, decl: DeclarationPtr) -> ReprInstantiateResult<Self::DeclLevel> {
@@ -646,6 +660,8 @@ pub fn register_representation(input: TokenStream) -> TokenStream {
             type DomainLevel = #state_ident<DomainPtr>;
 
             #applies_impl
+            #integer_encoding_impl
+            #probe_score_impl
         }
 
         // -- Registry entry
@@ -896,13 +912,13 @@ impl Parse for RuleSetArgs {
 }
 
 /**
-* Register a rule set with the given name, dependencies, and metadata.
-*
-* # Example
-* ```rust
- * use conjure_cp_rule_macros::register_rule_set;
+ * Register a rule set with the given name, dependencies, and metadata.
+ *
+ * # Example
+ * ```rust
+ * use conjure_cp::rule_engine::register_rule_set;
  * register_rule_set!("MyRuleSet", ("DependencyRuleSet", "AnotherRuleSet"));
-* ```
+ * ```
  */
 #[proc_macro]
 pub fn register_rule_set(args: TokenStream) -> TokenStream {

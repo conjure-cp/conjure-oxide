@@ -10,6 +10,7 @@ use crate::{
         normalise_root_constraint_deep,
     },
     bug,
+    collections::{HashMap, HashMapExt, HashSet, HashSetExt},
     domain_tightening::tighten_domains_from_constraints,
     objective::introduce_objective_auxiliary,
     rule_engine::{
@@ -31,7 +32,7 @@ use crate::{
 use itertools::Itertools;
 use std::{
     cmp::Ordering,
-    collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, BinaryHeap},
     fmt::Write as FmtWrite,
     fs::{self, OpenOptions},
     io::Write as IoWrite,
@@ -991,6 +992,28 @@ impl DeferredAncestorRuleWork {
             current = rewrite_surface.arena.parent(current_id);
         }
 
+        // A pure rewrite in a sibling may still be waiting for the batch.
+        // Rebuilding the common parent from that stale sibling and taking
+        // the parent out of the batch would lose the earlier rewrite.
+        if self.nodes.len() > path.len() + 1
+            && let Some(&top) = path.last()
+        {
+            let arena = &rewrite_surface.arena;
+            let mut pending = vec![top];
+            path.clear();
+            while let Some(id) = pending.pop() {
+                path.push(id);
+                pending.extend(
+                    arena
+                        .children(id)
+                        .iter()
+                        .copied()
+                        .filter(|child| self.nodes.contains(&(surface, *child))),
+                );
+            }
+            path.reverse();
+        }
+
         for ancestor in path {
             self.nodes.remove(&(surface, ancestor));
             let Some(rewrite_surface) = surfaces.get_mut(surface) else {
@@ -1619,7 +1642,7 @@ struct RuleEffectImpact {
     changed_names: Vec<Name>,
     invalidated_reference_names: Vec<Name>,
     has_new_top: bool,
-    has_new_clauses: bool,
+    has_new_sat_decisions: bool,
 }
 
 impl RuleEffectImpact {
@@ -1664,12 +1687,12 @@ impl RuleEffectImpact {
             changed_names,
             invalidated_reference_names,
             has_new_top: !effect.new_top.is_empty(),
-            has_new_clauses: !effect.new_clauses.is_empty(),
+            has_new_sat_decisions: !effect.new_sat_decisions.is_empty(),
         }
     }
 
     fn has_model_side_effects(&self) -> bool {
-        self.has_new_top || self.has_new_clauses || self.has_symbol_changes()
+        self.has_new_top || self.has_new_sat_decisions || self.has_symbol_changes()
     }
 
     fn has_symbol_changes(&self) -> bool {
@@ -1743,7 +1766,7 @@ fn domain_needs_abstract_repr_at(domain: &crate::ast::DomainPtr, is_value: bool)
     match domain.as_ref() {
         Domain::Ground(gd) => match gd.as_ref() {
             GroundDomain::Empty(..) | GroundDomain::Bool => false,
-            GroundDomain::Int(_) => int_is_abstract,
+            GroundDomain::Int(_, _) => int_is_abstract,
             // Every matrix has a layout to choose between, so representation selection has work
             // to do whatever the elements are.
             GroundDomain::Matrix(..) => true,
@@ -1760,30 +1783,120 @@ fn domain_needs_abstract_repr_at(domain: &crate::ast::DomainPtr, is_value: bool)
     }
 }
 
-/// Whether `ReprGeneral` / `ReprTuplePacked` can do useful work on this model.
-///
-/// Models that only use bools, ints, and matrices of those (e.g. solitaire_battleship)
-/// still paid hundreds of thousands of failed attempts on record/tuple/set rules.
-fn model_needs_abstract_repr_rules(model: &Model) -> bool {
-    use crate::ast::{AbstractLiteral, Atom, Expression as Expr, Literal};
+/// Check for structured literals even when a projection has a scalar result.
+/// Comprehensions have their own scope and are leaves of `any_expression`.
+fn contains_abstract_literal(expression: &Expr) -> bool {
+    use crate::ast::{AbstractLiteral, Literal, comprehension::ComprehensionQualifier as Q};
 
-    for (_, decl) in model.symbols().iter_local() {
-        if let Some(domain) = decl.domain()
-            && domain_needs_abstract_repr(&domain)
-        {
-            return true;
-        }
-    }
-
-    // Record/tuple/set *literals* also need ReprGeneral even without abstract finds.
-    // Matrix literals are handled by `ReprMatrixComponents`, not these rule sets.
-    model.root().any_expression(|expr| match expr {
+    expression.any_expression(|expr| match expr {
         Expr::AbstractLiteral(_, abs) => !matches!(abs, AbstractLiteral::Matrix(..)),
         Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(abs))) => {
             !matches!(abs, AbstractLiteral::Matrix(..))
         }
+        Expr::Comprehension(_, comp) => {
+            contains_abstract_literal(&comp.return_expression)
+                || comp.qualifiers.iter().any(|q| match q {
+                    Q::Condition(e) => contains_abstract_literal(e),
+                    Q::Letting { ptr } => ptr
+                        .as_value_letting()
+                        .is_some_and(|e| contains_abstract_literal(&e)),
+                    Q::ExpressionGenerator { ptr } => ptr
+                        .as_quantified_expr()
+                        .is_some_and(|e| contains_abstract_literal(&e)),
+                    Q::Generator { .. } => false,
+                })
+        }
         _ => false,
     })
+}
+
+/// Keep representation rules for every expression that can introduce a
+/// structured auxiliary, including a scalar objective such as `[(x,y)][i][1]`.
+fn model_needs_abstract_repr_rules(model: &Model) -> bool {
+    for (_, decl) in model.symbols().iter_local() {
+        if decl
+            .domain()
+            .is_some_and(|d| domain_needs_abstract_repr(&d))
+            || decl
+                .as_value_letting()
+                .is_some_and(|e| contains_abstract_literal(&e))
+        {
+            return true;
+        }
+    }
+    contains_abstract_literal(model.root())
+        || model
+            .objective
+            .as_ref()
+            .is_some_and(|o| contains_abstract_literal(&o.expression))
+        || model
+            .dominance
+            .as_ref()
+            .is_some_and(contains_abstract_literal)
+        || model
+            .branching
+            .iter()
+            .flatten()
+            .any(contains_abstract_literal)
+}
+
+/// Give computed search keys a variable without restricting the visible solutions.
+/// `branching on [x[i]] ~~> branching on [k]` where `k = catchUndefined(x[i], default)`.
+fn lower_branching(model: &mut Model) -> Result<(), RewriteError> {
+    use crate::ast::{GroundDomain, Moo, Reference};
+    let Some(items) = model.branching.take() else {
+        return Ok(());
+    };
+    let mut order = Vec::with_capacity(items.len());
+    for item in items {
+        let value = match item {
+            Expr::Atomic(_, Atom::Reference(reference)) => reference.resolve()?.into_expression(),
+            _ => item,
+        };
+        if matches!(&value, Expr::Atomic(_, Atom::Reference(r)) if r.ptr().as_find().is_some()) {
+            order.push(value);
+            continue;
+        }
+        let unavailable = || RewriteError::BranchingDomainUnavailable(value.to_string());
+        let domain = value
+            .domain_of()
+            .and_then(|d| d.resolve().ok())
+            .ok_or_else(unavailable)?;
+        // A key with no defined value cannot distinguish any two assignments.
+        if matches!(domain.as_ref(), GroundDomain::Empty(_)) {
+            continue;
+        }
+        if !matches!(
+            domain.as_ref(),
+            GroundDomain::Int(..)
+                | GroundDomain::Bool
+                | GroundDomain::EnumeratedType(..)
+                | GroundDomain::UnnamedType(..)
+        ) || !domain.is_finite()
+        {
+            return Err(unavailable());
+        }
+        let default = domain
+            .values()
+            .ok()
+            .and_then(|mut values| values.next())
+            .ok_or_else(unavailable)?;
+        let key = model.symbols_mut().gen_find_auxiliary(&domain.into());
+        let item: Expr = Reference::new(key).into();
+        let rhs = if value.is_safe_resolving_lettings() {
+            value
+        } else {
+            Expr::CatchUndefined(Metadata::new(), Moo::new(value), Moo::new(default.into()))
+        };
+        model.add_constraint(Expr::Eq(
+            Metadata::new(),
+            Moo::new(item.clone()),
+            Moo::new(rhs),
+        ));
+        order.push(item);
+    }
+    model.branching = Some(order);
+    Ok(())
 }
 
 /// Rewrites a model by applying rules in priority order, trying enclosing expressions before their
@@ -1793,6 +1906,18 @@ pub fn rewrite_model<'a>(
     rule_sets: &Vec<&'a RuleSet<'a>>,
     config: RewriteConfig,
 ) -> Result<Model, RewriteError> {
+    let _uniform_scope = crate::representation::uniform::Scope::new();
+    if crate::settings::channelling() == crate::settings::Channelling::Uniform {
+        for (_, decl) in model.symbols().iter_local() {
+            if let Some(dom) = decl.domain() {
+                for (_, state) in decl.reprs().iter() {
+                    crate::representation::uniform::check_choice(&dom, state.rule())
+                        .map_err(|e| RewriteError::UniformRepresentation(e.to_string()))?;
+                    crate::representation::uniform::record_choice(&dom, state.rule());
+                }
+            }
+        }
+    }
     set_current_rewriter(Rewriter::Rewrite(config));
 
     let needs_abstract_repr = model_needs_abstract_repr_rules(model);
@@ -1815,8 +1940,49 @@ pub fn rewrite_model<'a>(
         .map(|(priority, rules)| RuleGroup::new(*priority, rules.clone()))
         .collect_vec();
 
-    let mut model = introduce_objective_auxiliary(model.clone());
+    let minion = rule_sets.iter().any(|rules| rules.name == "Minion");
+    crate::ast::eval::check_constant_operands(model.root())?;
+    if let Some(objective) = &model.objective {
+        crate::ast::eval::check_constant_operands(&objective.expression)?;
+        if minion
+            && matches!(
+                objective.expression.try_return_type(),
+                Some(crate::ast::ReturnType::Matrix(_))
+            )
+        {
+            return Err(RewriteError::MatrixObjective);
+        }
+    }
+    for (_, decl) in model.symbols().iter_local() {
+        if let Some(value) = decl.as_value_letting() {
+            crate::ast::eval::check_constant_operands(&value)?;
+        }
+    }
+    let mut model = introduce_objective_auxiliary(model.clone())?;
+    if rule_sets.iter().any(|rules| rules.name == "SAT")
+        && let Some(objective) = &model.objective
+        && !model
+            .sat_decisions()
+            .iter()
+            .any(|decision| matches!(decision, crate::ast::SatEncodingDecision::Objective { .. }))
+        && !model
+            .root()
+            .any_expression(|expression| matches!(expression, Expr::SatObjective(..)))
+    {
+        model.add_constraint(Expr::SatObjective(
+            crate::ast::Metadata::new(),
+            matches!(
+                objective.direction,
+                crate::ast::OptimiseDirection::Minimising
+            ),
+            crate::ast::Moo::new(objective.expression.clone()),
+        ));
+    }
     tighten_domains_from_constraints(&mut model);
+    if minion {
+        lower_branching(&mut model)?;
+        crate::objective::lower_dominance_components(&mut model);
+    }
     let mut rewriter_stats = RewriterStats::new();
     rewriter_stats.is_optimisation_enabled = Some(!config.is_baseline());
     let mut dirty_trace = DirtyTrace::from_env();
@@ -1870,6 +2036,8 @@ pub fn rewrite_model<'a>(
         );
     }
 
+    // A generator operand can become known only after comprehension expansion.
+    crate::ast::eval::check_constant_operands(model.root())?;
     let run_end = Instant::now();
     rewriter_stats.rewriter_run_time = Some(run_end - run_start);
     model
@@ -1889,6 +2057,8 @@ pub fn rewrite_model<'a>(
             .expect("rewriter stats were just added"),
     );
 
+    super::encoding_selection::resolve_encoding_choices(model.sat_decisions_mut());
+
     if rule_trace_enabled() && default_rule_trace_enabled() {
         trace!(
             target: "rule_engine_rule_trace",
@@ -1905,9 +2075,27 @@ pub fn rewrite_model<'a>(
         model.replace_root(normalised_root);
     }
 
+    if crate::settings::channelling() == crate::settings::Channelling::Uniform {
+        for (_, decl) in model.symbols().iter_local() {
+            if decl.as_find().is_some()
+                && decl.reprs().is_empty()
+                && let Some(dom) = decl.domain()
+                && let Some(selected) = crate::representation::uniform::selected(&dom, false)
+                && selected.probe_for(decl).is_err()
+            {
+                return Err(RewriteError::UniformRepresentation(format!(
+                    "uniform representation `{}` does not support `{}` with domain `{}`",
+                    selected.name(),
+                    decl.name(),
+                    dom,
+                )));
+            }
+        }
+    }
     Ok(model)
 }
 
+/// Apply the selected rewrite strategy until no rule makes progress.
 #[allow(clippy::too_many_arguments)]
 fn rewrite_to_fixpoint<'rules, O: RuleAttemptObserver>(
     model: &mut Model,
@@ -1929,6 +2117,12 @@ fn rewrite_to_fixpoint<'rules, O: RuleAttemptObserver>(
     if config.worklist {
         let _ = try_rewrite_model(model, &mut pass_ctx);
     } else {
+        // The baseline normally rewrites lettings first. A letting such as
+        // `letting g be f` would then choose a layout for f before a higher
+        // priority annotation in a constraint could select one.
+        if model.root().any_expression(has_representation_annotation) {
+            let _ = try_rewrite_root(model, &mut pass_ctx, true);
+        }
         let mut done_something = true;
         while done_something {
             done_something = try_rewrite_model(model, &mut pass_ctx).is_some();
@@ -1936,23 +2130,61 @@ fn rewrite_to_fixpoint<'rules, O: RuleAttemptObserver>(
     }
 }
 
-// Tries to rewrite the model until a full scan finds no applicable rules.
-//
-// Returns None if no change was made.
+/// Give value lettings the same bottom-up evaluation as constraints before the
+/// baseline rule scan. The worklist does this when it builds its rewrite surfaces.
+fn normalise_baseline_lettings(model: &mut Model, dirty_trace: &mut DirtyTrace) {
+    let mut changes = Vec::new();
+    for (name, decl) in model.symbols().iter_local() {
+        let Some(value) = decl.as_value_letting() else {
+            continue;
+        };
+        let mut arena = ExpressionArena::from_root(value.clone());
+        let root = arena.root();
+        if normalise_evaluators_subtree_bottom_up(&mut arena, root, dirty_trace) {
+            changes.push((name.clone(), arena.into_synced_root_expression()));
+        }
+    }
+    if !changes.is_empty() {
+        for (name, value) in changes {
+            write_value_letting_expression_to_model_without_refresh(model, &name, value);
+        }
+        model.symbols_mut().refresh_local_binding_hashes();
+    }
+}
+
+/// Run one rewrite pass, returning `None` if no rule applied.
 fn try_rewrite_model<'ctx, 'rules, O: RuleAttemptObserver>(
     submodel: &mut Model,
     ctx: &mut RewritePassContext<'ctx, 'rules, O>,
 ) -> Option<()> {
     ctx.dirty_trace.passes += 1;
-    if !ctx.config.worklist
-        && try_rewrite_value_letting_once(submodel, ctx.rules_grouped, ctx.attempt_observer)
+    if !ctx.config.worklist {
+        normalise_baseline_lettings(submodel, ctx.dirty_trace);
+        if try_rewrite_value_letting_once(submodel, ctx.rules_grouped, ctx.attempt_observer)
             .is_some()
-    {
-        ctx.dirty_trace.value_letting_rewrites += 1;
-        increment_counter(&mut ctx.stats.rewriter_value_letting_rewrites);
-        return Some(());
+        {
+            ctx.dirty_trace.value_letting_rewrites += 1;
+            increment_counter(&mut ctx.stats.rewriter_value_letting_rewrites);
+            return Some(());
+        }
     }
 
+    try_rewrite_root(submodel, ctx, false)
+}
+
+/// Whether this occurrence selects its storage explicitly.
+fn has_representation_annotation(expr: &Expr) -> bool {
+    matches!(expr,
+        Expr::TypeAnnotation(_, _, domain) | Expr::DomainAnnotation(_, _, domain)
+            if domain.representation_preference().is_some())
+}
+
+/// Rewrite the root, optionally confining the baseline scan to explicit choices.
+fn try_rewrite_root<'ctx, 'rules, O: RuleAttemptObserver>(
+    submodel: &mut Model,
+    ctx: &mut RewritePassContext<'ctx, 'rules, O>,
+    annotations_only: bool,
+) -> Option<()> {
     let mut did_rewrite = false;
     let mut arena = ExpressionArena::from_root(take_model_root(submodel));
     normalise_evaluators_bottom_up(&mut arena, ctx.dirty_trace);
@@ -1972,6 +2204,9 @@ fn try_rewrite_model<'ctx, 'rules, O: RuleAttemptObserver>(
                 let mut attempted_rule = false;
                 {
                     let expr = arena.expression(node_id);
+                    if annotations_only && !has_representation_annotation(expr) {
+                        continue;
+                    }
                     for rd in rule_group.candidates(ctx.config, expr) {
                         attempted_rule = true;
                         ctx.dirty_trace
@@ -1980,7 +2215,7 @@ fn try_rewrite_model<'ctx, 'rules, O: RuleAttemptObserver>(
                         ctx.stats.rewriter_rule_application_attempts =
                             Some(ctx.stats.rewriter_rule_application_attempts.unwrap_or(0) + 1);
 
-                        match (rd.rule.application)(expr, &submodel.symbols()) {
+                        match rd.rule.apply(expr, &submodel.symbols()) {
                             Ok(red) => {
                                 ctx.attempt_observer.attempted(
                                     rule_group.priority,
@@ -2070,7 +2305,7 @@ fn try_rewrite_model<'ctx, 'rules, O: RuleAttemptObserver>(
                     new_expression,
                     new_top,
                     symbols,
-                    new_clauses,
+                    new_sat_decisions,
                     declaration_updates,
                     ..
                 } = effect;
@@ -2087,7 +2322,7 @@ fn try_rewrite_model<'ctx, 'rules, O: RuleAttemptObserver>(
                 if effect_impact.has_new_top {
                     arena.add_root_children(new_top);
                 }
-                submodel.add_clauses(new_clauses);
+                submodel.add_sat_decisions(new_sat_decisions);
                 let _ =
                     normalise_evaluators_from_node_to_root(&mut arena, node_id, ctx.dirty_trace);
                 if has_model_side_effects {
@@ -2217,7 +2452,7 @@ fn try_rewrite_model_with_worklist<'ctx, 'rules, O: RuleAttemptObserver>(
                 ctx.stats.rewriter_rule_application_attempts =
                     Some(ctx.stats.rewriter_rule_application_attempts.unwrap_or(0) + 1);
 
-                match (rd.rule.application)(expr, &submodel.symbols()) {
+                match rd.rule.apply(expr, &submodel.symbols()) {
                     Ok(red) => {
                         ctx.attempt_observer.attempted(
                             rule_group.priority,
@@ -2311,7 +2546,7 @@ fn try_rewrite_model_with_worklist<'ctx, 'rules, O: RuleAttemptObserver>(
             new_expression,
             new_top,
             symbols,
-            new_clauses,
+            new_sat_decisions,
             declaration_updates,
             ..
         } = effect;
@@ -2331,7 +2566,7 @@ fn try_rewrite_model_with_worklist<'ctx, 'rules, O: RuleAttemptObserver>(
         } else {
             Vec::new()
         };
-        submodel.add_clauses(new_clauses);
+        submodel.add_sat_decisions(new_sat_decisions);
         let rewrite_impact_node_id = {
             let arena = &mut surfaces[surface_index].arena;
             normalise_evaluators_subtree_bottom_up(arena, node_id, ctx.dirty_trace);
@@ -2907,20 +3142,22 @@ fn write_value_letting_expression_to_model_without_refresh(
     true
 }
 
+/// Retry rules at references to changed declarations, including through value lettings.
 fn enqueue_worklist_nodes_referencing_names(
     scheduler: &mut WorklistScheduler,
     surfaces: &[RewriteSurface],
     names: &[Name],
     dirty_trace: &mut DirtyTrace,
 ) {
-    if names.is_empty() {
-        return;
-    }
-
     // A `BTreeSet` rather than a hash set: the scheduler breaks depth ties by enqueue order, so
     // the order these are inserted in has to be the same on every run.
     let mut affected_nodes = BTreeSet::new();
-    for name in names {
+    let mut pending_names: Vec<_> = names.iter().collect();
+    let mut visited_names = HashSet::new();
+    while let Some(name) = pending_names.pop() {
+        if !visited_names.insert(name) {
+            continue;
+        }
         let Some(reference_nodes) = scheduler.reference_nodes_by_name.get(name) else {
             continue;
         };
@@ -2936,6 +3173,11 @@ fn enqueue_worklist_nodes_referencing_names(
                 )
             {
                 continue;
+            }
+
+            // Rules can inspect a letting through its references even if its own body is unchanged.
+            if let Some(letting_name) = value_letting_surface_name(&surface.kind) {
+                pending_names.push(letting_name);
             }
 
             let mut current = Some(reference_node);

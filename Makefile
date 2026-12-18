@@ -8,10 +8,25 @@ EXTRA_CARGO_CHECK_FLAGS ?= -q
 CARGO_LOCKED ?= --locked
 # Extra feature flags to be passed to Cargo (e.g. --features z3-bundled).
 CARGO_FEATURES ?=
+# Extra arguments passed directly to cargo test and nextest (e.g. TEST_ARGS="alldiff").
+TEST_ARGS ?=
+# Optional test settings, forwarded to the harness as environment variables.
+# MAX_EXPECTED_TIME=N skips tests with recorded times above N seconds (0: no filter).
+# TEST_CASE_TIMEOUT=N limits each exhaustive test to N seconds (unset: no timeout).
+# NEXTEST_TEST_THREADS=N sets how many tests nextest runs simultaneously.
+ifneq ($(origin MAX_EXPECTED_TIME),undefined)
+export MAX_EXPECTED_TIME
+endif
+ifneq ($(origin TEST_CASE_TIMEOUT),undefined)
+export TEST_CASE_TIMEOUT
+endif
+ifneq ($(origin NEXTEST_TEST_THREADS),undefined)
+export NEXTEST_TEST_THREADS
+endif
 CARGO_TARGET_DIR ?= target
 CARGO_BIN_DIR ?= $(HOME)/.cargo/bin
-CARGO_TEST_WORKSPACE = cargo nextest run --release $(CARGO_LOCKED) $(CARGO_FEATURES) --workspace
-CARGO_DOC_TEST_WORKSPACE = cargo test --release $(CARGO_LOCKED) $(CARGO_FEATURES) --workspace --doc
+CARGO_TEST_WORKSPACE = python3 tools/nextest.py --release $(CARGO_LOCKED) $(CARGO_FEATURES) --workspace --no-fail-fast $(TEST_ARGS)
+CARGO_DOC_TEST_WORKSPACE = cargo test --release $(CARGO_LOCKED) $(CARGO_FEATURES) --workspace --doc $(TEST_ARGS)
 export PATH := $(CARGO_BIN_DIR):$(PATH)
 
 .PHONY: check
@@ -47,26 +62,38 @@ install: build
 	@install -m 755 $(CARGO_TARGET_DIR)/release/conjure-oxide $(CARGO_BIN_DIR)/conjure-oxide
 	@install -m 755 $(CARGO_TARGET_DIR)/debug/conjure-oxide $(CARGO_BIN_DIR)/conjure-oxide-debug
 
+.PHONY: test-examples
+## Builds and runs the workspace examples
+test-examples: SHELL := /bin/bash
+test-examples:
+	@set -eo pipefail; \
+	cargo build --release $(CARGO_LOCKED) $(CARGO_FEATURES) --workspace --examples --message-format=json-render-diagnostics | \
+		jq -r 'select(.target.kind == ["example"]) | .executable // empty' | \
+		while IFS= read -r example; do \
+			echo "Running $$example"; \
+			"$$example" </dev/null; \
+		done
+
 .PHONY: test
-## Runs all tests
-test: install .installed-cargo-nextest.checkpoint
+## Runs tests (optional: TEST_ARGS="name_filter")
+test: install .installed-cargo-nextest.checkpoint test-examples
 	$(CARGO_DOC_TEST_WORKSPACE)
 	$(CARGO_TEST_WORKSPACE)
 
 .PHONY: test-coverage
 ## Runs all tests and produces a coverage report
-test-coverage:
+test-coverage: test-examples
 	./tools/coverage.sh
 
 .PHONY: test-accept
-## Runs all tests in accept mode (also updates expected run times)
-test-accept: install .installed-cargo-nextest.checkpoint
+## Runs tests in accept mode (also updates expected run times; optional: TEST_ARGS="name_filter")
+test-accept: install .installed-cargo-nextest.checkpoint test-examples
 	ACCEPT=true $(CARGO_DOC_TEST_WORKSPACE)
 	ACCEPT=true $(CARGO_TEST_WORKSPACE)
 
 .PHONY: test-accept-with-max-times
-## Runs all tests in accept mode, only raising expected run times (max of current and observed)
-test-accept-with-max-times: install .installed-cargo-nextest.checkpoint
+## Runs tests in accept mode, only raising expected run times (optional: TEST_ARGS="name_filter")
+test-accept-with-max-times: install .installed-cargo-nextest.checkpoint test-examples
 	ACCEPT=with-max-times $(CARGO_DOC_TEST_WORKSPACE)
 	ACCEPT=with-max-times $(CARGO_TEST_WORKSPACE)
 
@@ -96,12 +123,12 @@ install-cargo-extensions: .installed-cargo-extensions.checkpoint
 
 .installed-cargo-nextest.checkpoint: Makefile
 	@if ! command -v cargo-nextest >/dev/null 2>&1; then cargo install cargo-nextest --locked; fi
-	touch .installed-cargo-nextest.checkpoint
+	@touch .installed-cargo-nextest.checkpoint
 
 test-clean:
-	cd test-suite/tests/integration/; find -type f -path '**generated**' -delete
-	cd test-suite/tests/integration/; find -type f -path '**expected**' -delete
-	cd test-suite/tests/integration/; find -type f -path '**stats**' -delete
+	cd test-suite/tests/exhaustive/; find -type f -path '**generated**' -delete
+	cd test-suite/tests/exhaustive/; find -type f -path '**expected**' -delete
+	cd test-suite/tests/exhaustive/; find -type f -path '**stats**' -delete
 
 .PHONY: help
 ## Shows this help text

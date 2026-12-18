@@ -12,8 +12,8 @@ use conjure_cp::{
 use uniplate::Uniplate as _;
 
 use super::via_solver_common::{
-    lift_machine_references_into_parent_scope, min_max_skip_value, simplify_expression,
-    strip_guarded_safe_index_conditions,
+    detach_comprehension_scopes, instantiate_expression, lift_machine_references_into_parent_scope,
+    min_max_skip_value, simplify_expression, strip_guarded_safe_index_conditions,
 };
 
 /// Expands the comprehension without calling an external solver.
@@ -32,13 +32,10 @@ pub fn expand_native(
     // to one concrete value per branch -- computing it later, from an already-narrowed branch's
     // own (possibly single-valued) result, would make the skip value equal to that one value
     // instead of a bound safe for every possible element, corrupting the guard.
-    let min_max_skip_value = match comprehension.skip_operator {
-        Some(op @ (ACOperatorKind::Min | ACOperatorKind::Max)) => Some(min_max_skip_value(
-            &comprehension.return_expression,
-            op == ACOperatorKind::Min,
-        )?),
-        _ => None,
-    };
+    let min_max_skip_value = min_max_skip_value(
+        &comprehension.return_expression,
+        comprehension.skip_operator,
+    )?;
     expand_qualifiers(
         &comprehension,
         0,
@@ -48,6 +45,7 @@ pub fn expand_native(
     )
 }
 
+/// Visit the suffix of the comprehension under the bindings established so far.
 fn expand_qualifiers(
     comprehension: &Comprehension,
     qualifier_index: usize,
@@ -58,7 +56,7 @@ fn expand_qualifiers(
     if qualifier_index == comprehension.qualifiers.len() {
         let child_symbols = comprehension.symbols().clone();
         let return_expression =
-            concretise_resolved_reference_atoms(comprehension.return_expression.clone());
+            instantiate_expression(comprehension.return_expression.clone(), &child_symbols);
         // Comprehensions are leaves in Expression's Uniplate traversal. Expand any nested
         // comprehensions while the current generators still have their temporary bindings, so
         // dependent domains in the nested comprehension can resolve those bindings.
@@ -109,6 +107,13 @@ fn expand_qualifiers(
 
             expanded
         }
+        ComprehensionQualifier::Letting { .. } => expand_qualifiers(
+            comprehension,
+            qualifier_index + 1,
+            parent_symbols,
+            ac_operator,
+            min_max_skip_value,
+        )?,
         ComprehensionQualifier::Condition(condition) => match evaluate_bool_guard(condition)? {
             Some(true) => expand_qualifiers(
                 comprehension,
@@ -126,20 +131,37 @@ fn expand_qualifiers(
                     ac_operator,
                     min_max_skip_value.clone(),
                 )?;
-                apply_guard_to_suffix(condition, suffix, ac_operator, min_max_skip_value)?
+                apply_guard_to_suffix(
+                    condition,
+                    suffix,
+                    ac_operator,
+                    min_max_skip_value,
+                    &comprehension.symbols(),
+                    parent_symbols,
+                )?
             }
         },
         ComprehensionQualifier::ExpressionGenerator { .. } => {
-            // See `expand_comprehension_native`: expression generators are not unrolled natively.
-            bug!(
-                "Comprehension expander should not be called on comprehensions containing ExpressionGenerator"
-            );
+            // A dependent matrix source can now see its prefix bindings. Leave
+            // sources needing a bubble to the normal generator rule, since a
+            // source check must hold even when the suffix generates no entries.
+            let mut suffix = comprehension.clone();
+            suffix.qualifiers.drain(..qualifier_index);
+            let Some(Expression::Comprehension(_, lowered)) =
+                super::lower_nested_matrix(&suffix.into(), parent_symbols)
+            else {
+                return Err(SolverError::ModelFeatureNotSupported(
+                    "cannot expand dependent matrix generator".into(),
+                ));
+            };
+            expand_qualifiers(&lowered, 0, parent_symbols, ac_operator, min_max_skip_value)?
         }
     };
 
     Ok(expanded)
 }
 
+/// Expand nested collections while the enclosing generators are bound.
 fn expand_nested_comprehensions(
     expr: Expression,
     parent_symbols: &mut SymbolTable,
@@ -149,8 +171,42 @@ fn expand_nested_comprehensions(
     // -- `forAll blockLeft : int(1..exposedBlock-1)` inside `exists exposedBlock : ...`. Expanding
     // inside out would reach `blockLeft` while `exposedBlock` is still unbound.
     if let Expression::Comprehension(_, comprehension) = &expr {
+        // A filtered collection needs its consumer to interpret the guards.
+        if !comprehension.kind.is_matrix()
+            && super::comprehension_has_non_quantified_guards(comprehension)
+        {
+            return Ok(expr);
+        }
+        // Expression generators are lowered by the collection rules.
+        if comprehension.qualifiers.iter().any(|qualifier| {
+            matches!(
+                qualifier,
+                ComprehensionQualifier::ExpressionGenerator { .. }
+            )
+        }) {
+            if let Some(lowered) = super::lower_nested_matrix(comprehension, parent_symbols) {
+                return expand_nested_comprehensions(lowered, parent_symbols);
+            }
+            return Ok(expr);
+        }
+        // A nested matrix with no aggregate identity must keep its guards
+        // until its consumer can count or select the surviving entries.
+        if comprehension.skip_operator.is_none()
+            && super::comprehension_has_non_quantified_guards(comprehension)
+        {
+            return Ok(expr);
+        }
         let results = expand_native(comprehension.as_ref().clone(), parent_symbols)?;
-        return Ok(into_matrix_expr!(results));
+        let expanded = super::guard_extremum_presence(
+            comprehension,
+            super::expanded_collection(comprehension, results)?,
+        );
+        // A dependent witness must expand before the surrounding generator binding expires.
+        return if matches!(expanded, Expression::Bubble(..)) {
+            expand_nested_comprehensions(expanded, parent_symbols)
+        } else {
+            Ok(expanded)
+        };
     }
 
     let children = expr
@@ -161,11 +217,14 @@ fn expand_nested_comprehensions(
     Ok(expr.with_children(children))
 }
 
+/// Instantiate a surviving guard in the scope of its generator bindings.
 fn apply_guard_to_suffix(
     guard: &Expression,
     suffix: Vec<Expression>,
     ac_operator: Option<ACOperatorKind>,
     min_max_skip_value: Option<Literal>,
+    symbols: &SymbolTable,
+    parent_symbols: &mut SymbolTable,
 ) -> Result<Vec<Expression>, SolverError> {
     if suffix.is_empty() {
         return Ok(vec![]);
@@ -177,8 +236,8 @@ fn apply_guard_to_suffix(
         )));
     };
 
-    let guard = concretise_resolved_reference_atoms(guard.clone());
-    let guard = simplify_expression(guard);
+    let guard = instantiate_expression(guard.clone(), symbols);
+    let guard = simplify_expression(expand_nested_comprehensions(guard, parent_symbols)?);
     let suffix = ac_operator.as_expression(into_matrix_expr!(suffix));
 
     let skip_expr = match (ac_operator, min_max_skip_value) {
@@ -238,7 +297,7 @@ fn with_temporary_quantified_binding<T>(
 
 /// Returns `Ok(Some(bool))` for constant guards, `Ok(None)` for symbolic guards.
 fn evaluate_bool_guard(guard: &Expression) -> Result<Option<bool>, SolverError> {
-    let simplified = simplify_expression(guard.clone());
+    let simplified = simplify_expression(detach_comprehension_scopes(guard.clone()));
     match eval_constant(&simplified) {
         Some(Literal::Bool(value)) => Ok(Some(value)),
         Some(other) => Err(SolverError::ModelInvalid(format!(
@@ -246,16 +305,6 @@ fn evaluate_bool_guard(guard: &Expression) -> Result<Option<bool>, SolverError> 
         ))),
         None => Ok(None),
     }
-}
-
-fn concretise_resolved_reference_atoms(expr: Expression) -> Expression {
-    use uniplate::Biplate as _;
-    expr.transform_bi(&|atom: Atom| match atom {
-        Atom::Reference(reference) => reference
-            .resolve_constant()
-            .map_or_else(|| Atom::Reference(reference), Atom::Literal),
-        other => other,
-    })
 }
 
 #[cfg(test)]
@@ -312,13 +361,13 @@ mod tests {
         let i_expr = atom_ref(i);
 
         assert_eq!(
-            min_max_skip_value(&i_expr, true).unwrap(),
-            Literal::Int(8),
+            min_max_skip_value(&i_expr, Some(ACOperatorKind::Min)).unwrap(),
+            Some(Literal::Int(8)),
             "min's skip value should be the upper bound"
         );
         assert_eq!(
-            min_max_skip_value(&i_expr, false).unwrap(),
-            Literal::Int(5),
+            min_max_skip_value(&i_expr, Some(ACOperatorKind::Max)).unwrap(),
+            Some(Literal::Int(5)),
             "max's skip value should be the lower bound"
         );
     }

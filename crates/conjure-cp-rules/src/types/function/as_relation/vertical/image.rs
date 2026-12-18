@@ -34,6 +34,7 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 
+/// Read an image from the graph selected at this occurrence.
 #[register_rule("Base", 8400, [Image])]
 fn image_function_as_relation(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::Image(_, function, arg) = expr else {
@@ -42,7 +43,7 @@ fn image_function_as_relation(expr: &Expr, symbols: &SymbolTable) -> Application
     let Expr::Atomic(_, Atom::Reference(reference)) = function.as_ref() else {
         return Err(RuleNotApplicable);
     };
-    let Some(representation) = reference.ptr().get_repr::<FunctionAsRelation>() else {
+    let Some(representation) = reference.get_repr_as::<FunctionAsRelation>() else {
         return Err(RuleNotApplicable);
     };
 

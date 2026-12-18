@@ -1,0 +1,44 @@
+Model before rewriting:
+
+find a: int(1..7)
+find b: int(1..7)
+
+such that
+
+sum([min([a,b;int(1..2)]),6;int(1..)]) <= 10
+
+--
+
+min([a,b;int(1..2)])
+   ~~> matrix_to_list ([("Base", 1998)])
+min([a,b;int(1..)])
+
+--
+
+min([a,b;int(1..)])
+   ~~> introduce_mineq_from_min ([("Minion", 6100)])
+__0
+new variables:
+  findAux __0: int(1..7)
+new constraints:
+  FlatMinEq([a, b], __0)
+
+--
+
+sum([__0,6;int(1..)]) <= 10
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumLeq([6, __0], 10)
+
+--
+
+Final model:
+
+find a: int(1..7)
+find b: int(1..7)
+findAux __0: int(1..7)
+
+such that
+
+SumLeq([6, __0], 10),
+FlatMinEq([a, b], __0)
+

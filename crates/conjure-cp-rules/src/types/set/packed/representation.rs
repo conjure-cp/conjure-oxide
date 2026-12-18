@@ -54,7 +54,7 @@ register_representation!(
                 return self
                     .elements
                     .iter()
-                    .position(|candidate| candidate.essence_cmp(&value).is_eq())
+                    .position(|candidate| candidate.essence_eq(&value))
                     .map(|index| self.element_occurs_expr(index))
                     .unwrap_or_else(|| false.into());
             }
@@ -119,7 +119,7 @@ register_representation!(
                 let index = self
                     .elements
                     .iter()
-                    .position(|candidate| candidate.essence_cmp(elem).is_eq())?;
+                    .position(|candidate| candidate.essence_eq(elem))?;
                 let bit = 1u32 << index;
                 if mask & bit != 0 {
                     return None;
@@ -193,7 +193,7 @@ register_representation!(
             let Some(index) = state
                 .elements
                 .iter()
-                .position(|candidate| candidate.essence_cmp(elem).is_eq())
+                .position(|candidate| candidate.essence_eq(elem))
             else {
                 return Err(ReprDownError::BadValue(
                     original,
@@ -201,12 +201,6 @@ register_representation!(
                 ));
             };
             let bit = 1i32 << index;
-            if mask & bit != 0 {
-                return Err(ReprDownError::BadValue(
-                    original,
-                    format!("duplicate set element {elem}"),
-                ));
-            }
             mask |= bit;
         }
         let cardinality = mask.count_ones();
@@ -243,6 +237,10 @@ register_representation!(
         Literal::AbstractLiteral(AbstractLiteral::Set(elems))
     }
     fn compactness(state: &State<DomainPtr>) -> usize {
+        // SAT must encode the entire mask, including cardinality-invalid codes.
+        if conjure_cp::settings::try_current_solver_family() == Some(conjure_cp::settings::SolverFamily::Sat) {
+            return state.total_size as usize;
+        }
         let (min, max) = state.cardinality;
         (min..=max)
             .map(|size| binomial(state.elements.len() as u32, size))

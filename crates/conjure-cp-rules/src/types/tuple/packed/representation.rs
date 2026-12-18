@@ -38,7 +38,7 @@ register_representation!(
                     let field = canonical_product_literal(field.clone());
                     let digit = values
                         .iter()
-                        .position(|candidate| candidate.essence_cmp(&field).is_eq())?;
+                        .position(|candidate| candidate.essence_eq(&field))?;
                     packed.checked_add(i32::try_from(digit).ok()?.checked_mul(*place)?)
                 },
             )
@@ -49,7 +49,7 @@ register_representation!(
             dom.clone(), TuplePacked::NAME, message.to_owned());
         let resolved = dom.resolve().ok()
             .ok_or_else(|| domain_err("expected a ground tuple domain"))?;
-        let GroundDomain::Tuple(fields) = resolved.as_ref() else {
+        let GroundDomain::Tuple(fields, _) = resolved.as_ref() else {
             return Err(domain_err("expected a tuple domain"));
         };
 

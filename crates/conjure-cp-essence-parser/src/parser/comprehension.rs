@@ -3,37 +3,17 @@ use crate::errors::FatalParseError;
 use crate::expression::parse_expression;
 use crate::field;
 use crate::parser::ParseContext;
-use crate::parser::atom::parse_atom;
 use crate::parser::domain::parse_domain;
 use crate::util::{TypecheckingContext, named_children};
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
-use conjure_cp_core::ast::comprehension::ComprehensionBuilder;
+use conjure_cp_core::ast::comprehension::{ComprehensionBuilder, ComprehensionKind};
 use conjure_cp_core::ast::serde::HasId as _;
 use conjure_cp_core::ast::{
-    Atom, DeclarationPtr, Expression, Literal, Metadata, Moo, Name, Reference,
+    Atom, DeclarationPtr, DomainPtr, Expression, Literal, Metadata, Moo, Name, Reference,
+    SymbolTablePtr,
 };
 use tree_sitter::Node;
 use uniplate::Uniplate as _;
-
-fn parse_collection_expression(
-    ctx: &mut ParseContext,
-    collection_node: Node,
-) -> Result<Option<Expression>, FatalParseError> {
-    match collection_node.kind() {
-        "arithmetic_expr" | "bool_expr" | "comparison_expr" => {
-            parse_expression(ctx, collection_node)
-        }
-        "atom" | "matrix" | "set_literal" | "tuple" | "record" | "identifier"
-        | "index_or_slice" | "set_operation" => parse_atom(ctx, &collection_node),
-        _ => {
-            ctx.record_error(RecoverableParseError::new(
-                format!("Unexpected collection type: '{}'", collection_node.kind()),
-                Some(collection_node.range()),
-            ));
-            Ok(None)
-        }
-    }
-}
 
 /// Collects the names a generator pattern binds, each with its index path into the generator
 /// variable: `(i, _)` binds `i` at path `[1]`, and `(i, (j, k))` binds `k` at path `[2, 2]`.
@@ -85,121 +65,201 @@ fn collect_pattern_bindings(
     }
 }
 
-/// Binds the names a generator pattern introduces, for a generator already added to `builder`
-/// under `var_name`.
-///
-/// Patterns are handled exactly like comprehension lettings: each name is bound to a projection
-/// out of the generator variable and substituted into everything that follows, so nothing
-/// downstream has to know that a pattern was written.
-fn bind_generator_pattern(
-    ctx: &mut ParseContext,
-    builder: &mut ComprehensionBuilder,
-    var_node: &Node,
-    var_name: &Name,
-    lettings: &mut Vec<(DeclarationPtr, Expression)>,
-) -> bool {
-    if var_node.kind() != "tuple" {
-        return true;
+/// Source names used while parsing a comprehension. Shadowed names can refer to a
+/// new generator while earlier qualifiers still refer to the original declaration.
+struct GeneratorBindings {
+    generators: SymbolTablePtr,
+    shadowing_scope: Option<SymbolTablePtr>,
+    projections: Vec<(DeclarationPtr, Expression)>,
+}
+
+impl GeneratorBindings {
+    /// Inherit pattern names from the surrounding comprehension.
+    fn new(generators: SymbolTablePtr, outer: &ParseContext) -> Self {
+        Self {
+            generators,
+            shadowing_scope: None,
+            projections: outer.pattern_bindings.to_vec(),
+        }
     }
 
-    let mut bindings = Vec::new();
-    if !collect_pattern_bindings(ctx, var_node, &mut Vec::new(), &mut bindings) {
-        return false;
+    fn scope(&self) -> SymbolTablePtr {
+        self.shadowing_scope
+            .as_ref()
+            .unwrap_or(&self.generators)
+            .clone()
     }
 
-    let symbols = builder.generator_symboltable();
-    let Some(generator_decl) = symbols.read().lookup_local(var_name) else {
-        ctx.record_error(RecoverableParseError::new(
-            format!("Generator pattern variable {var_name} is not in scope"),
-            Some(var_node.range()),
-        ));
-        return false;
-    };
+    /// Look up names in the scope established by earlier qualifiers.
+    fn context<'a>(&'a self, outer: &'a mut ParseContext) -> ParseContext<'a> {
+        let mut ctx = outer.with_new_symbols(Some(self.scope()));
+        ctx.pattern_bindings = &self.projections;
+        ctx
+    }
 
-    for (name, path) in bindings {
-        let mut value = Expression::from(Reference::new(generator_decl.clone()));
-        for index in path {
-            value = Expression::SafeIndex(
-                Metadata::new(),
-                Moo::new(value),
-                vec![Expression::from(Literal::Int(index))],
-            );
+    /// Choose a printable binding that cannot capture a name in the original source.
+    fn generator_name(&self, ctx: &ParseContext, node: &Node) -> Name {
+        let source = &ctx.source_code[node.byte_range()];
+        let name = Name::user(source);
+        if node.kind() == "tuple"
+            || source == "_"
+            || self.generators.read().lookup_local(&name).is_some()
+            || self
+                .shadowing_scope
+                .as_ref()
+                .is_some_and(|scope| scope.read().lookup_local(&name).is_some())
+        {
+            loop {
+                let fresh = self.generators.write().gen_sym();
+                if !ctx.source_code.contains(&fresh.to_string()) {
+                    return fresh;
+                }
+            }
+        }
+        name
+    }
+
+    /// Record a projection or the fresh name used for a shadowed binding.
+    fn bind(&mut self, name: Name, value: Expression) {
+        // Keep every generator in the AST's symbol table. Rebinding a source name
+        // only changes lookup for the qualifiers and return expression still to parse.
+        if self.generators.read().lookup_local(&name).is_some() && self.shadowing_scope.is_none() {
+            self.shadowing_scope = Some(SymbolTablePtr::with_parent(self.generators.clone()));
         }
         let decl = DeclarationPtr::new_value_letting(name, value.clone());
-        symbols.write().insert(decl.clone());
-        lettings.push((decl, value));
+        self.scope().write().update_insert(decl.clone());
+        self.projections.push((decl, value));
     }
 
-    true
+    fn add_generators(
+        &mut self,
+        ctx: &mut ParseContext,
+        mut builder: ComprehensionBuilder,
+        variables: &[Node],
+        add: impl Fn(ComprehensionBuilder, Name) -> ComprehensionBuilder,
+    ) -> Option<ComprehensionBuilder> {
+        for node in variables {
+            let name = self.generator_name(ctx, node);
+            builder = add(builder, name.clone());
+            if !self.bind_pattern(ctx, node, &name) {
+                return None;
+            }
+        }
+        Some(builder)
+    }
+
+    /// Binds the source pattern to the generator stored under `var_name`.
+    ///
+    /// Project tuple fields and redirect shadowed names to their fresh declarations.
+    fn bind_pattern(&mut self, ctx: &mut ParseContext, var_node: &Node, var_name: &Name) -> bool {
+        if var_node.kind() == "identifier"
+            && *var_name == Name::user(&ctx.source_code[var_node.byte_range()])
+        {
+            return true;
+        }
+
+        let mut projections = Vec::new();
+        if !collect_pattern_bindings(ctx, var_node, &mut Vec::new(), &mut projections) {
+            return false;
+        }
+
+        let Some(generator_decl) = self.generators.read().lookup_local(var_name) else {
+            ctx.record_error(RecoverableParseError::new(
+                format!("Generator pattern variable {var_name} is not in scope"),
+                Some(var_node.range()),
+            ));
+            return false;
+        };
+
+        for (name, path) in projections {
+            let mut value = Expression::from(Reference::new(generator_decl.clone()));
+            for index in path {
+                value = Expression::UnsafeIndex(
+                    Metadata::new(),
+                    Moo::new(value),
+                    vec![Expression::from(Literal::Int(index))],
+                );
+            }
+            self.bind(name, value);
+        }
+
+        true
+    }
+}
+
+/// Parse a finite domain whose bounds are independent of decisions.
+fn parse_generator_domain(
+    ctx: &mut ParseContext,
+    node: Node,
+) -> Result<Option<DomainPtr>, FatalParseError> {
+    let mut inner = ctx.with_new_symbols(ctx.symbols.clone());
+    inner.in_generator_domain = true;
+    let Some(domain) = parse_domain(&mut inner, node)? else {
+        return Ok(None);
+    };
+    if !domain.has_finite_bounds() {
+        ctx.record_error(RecoverableParseError::new(
+            format!(
+                "Generator domain must be finite: {}",
+                &ctx.source_code[node.byte_range()]
+            ),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
+    Ok(Some(domain))
 }
 
 fn parse_generator(
     ctx: &mut ParseContext,
-    mut builder: ComprehensionBuilder,
+    builder: ComprehensionBuilder,
     generator_node: &Node,
-    lettings: &mut Vec<(DeclarationPtr, Expression)>,
+    bindings: &mut GeneratorBindings,
 ) -> Result<Option<ComprehensionBuilder>, FatalParseError> {
-    let Some(var_node) = field!(recover, ctx, generator_node, "variable") else {
+    let Some(variables) = generator_variables(ctx, generator_node, "variable") else {
         return Ok(None);
     };
-    let var_name_str = &ctx.source_code[var_node.start_byte()..var_node.end_byte()];
-    let var_name = Name::user(var_name_str);
 
     if let Some(domain_node) = generator_node.child_by_field_name("domain") {
-        let mut domain_ctx = ctx.with_new_symbols(Some(builder.generator_symboltable()));
-        let Some(var_domain) = parse_domain(&mut domain_ctx, domain_node)? else {
+        let mut domain_ctx = bindings.context(ctx);
+        let Some(var_domain) = parse_generator_domain(&mut domain_ctx, domain_node)? else {
             return Ok(None);
         };
-        let decl = DeclarationPtr::new_find(var_name.clone(), var_domain);
-        let mut builder = builder.generator(decl);
-        if !bind_generator_pattern(ctx, &mut builder, &var_node, &var_name, lettings) {
-            return Ok(None);
-        }
-        return Ok(Some(builder));
+        return Ok(
+            bindings.add_generators(ctx, builder, &variables, |builder, name| {
+                builder.generator(DeclarationPtr::new_find(name, var_domain.clone()))
+            }),
+        );
     }
 
     if let Some(collection_node) = generator_node.child_by_field_name("collection") {
-        let mut collection_ctx = ctx.with_new_symbols(Some(builder.generator_symboltable()));
-        collection_ctx.typechecking_context = TypecheckingContext::Unknown;
-        collection_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-        let Some(collection_expr) =
-            parse_collection_expression(&mut collection_ctx, collection_node)?
-        else {
-            return Ok(None);
-        };
-        let collection_expr = substitute_lettings(collection_expr, lettings);
-        let mut builder = builder.expression_generator(var_name.clone(), collection_expr);
-        if !bind_generator_pattern(ctx, &mut builder, &var_node, &var_name, lettings) {
-            return Ok(None);
-        }
-        return Ok(Some(builder));
+        return add_generators_from_collection(ctx, builder, &variables, collection_node, bindings);
     }
 
     ctx.record_error(RecoverableParseError::new(
-        format!(
-            "Generator requires either a domain or collection (e.g. `{var_name} : domain` or `{var_name} <- expr`)"
-        ),
+        "Generator requires either a domain or collection (e.g. `i : domain` or `i <- expr`)"
+            .to_string(),
         Some(generator_node.range()),
     ));
     Ok(None)
 }
 
-fn parse_quantifier_variables<'a>(
+fn generator_variables<'a>(
     ctx: &mut ParseContext,
     node: &Node<'a>,
-) -> Option<Vec<(Name, Node<'a>)>> {
-    let mut variables = Vec::new();
+    field: &str,
+) -> Option<Vec<Node<'a>>> {
+    let mut prefixes = node.walk();
     let mut cursor = node.walk();
-    for child in node.children_by_field_name("variables", &mut cursor) {
-        if matches!(child.kind(), "identifier" | "tuple") {
-            let var_name_str = &ctx.source_code[child.start_byte()..child.end_byte()];
-            variables.push((Name::user(var_name_str), child));
-        }
-    }
+    let variables = node
+        .children_by_field_name("prefix", &mut prefixes)
+        .chain(node.children_by_field_name(field, &mut cursor))
+        .filter(|child| matches!(child.kind(), "identifier" | "tuple"))
+        .collect::<Vec<_>>();
 
     if variables.is_empty() {
         ctx.record_error(RecoverableParseError::new(
-            "Quantifier and aggregate expressions require variables".to_string(),
+            "Expected at least one generator variable".to_owned(),
             Some(node.range()),
         ));
         return None;
@@ -208,43 +268,40 @@ fn parse_quantifier_variables<'a>(
     Some(variables)
 }
 
-fn add_quantifier_generators_from_collection(
+/// Parse the source before introducing the names it binds.
+fn add_generators_from_collection(
     ctx: &mut ParseContext,
-    mut builder: ComprehensionBuilder,
-    variables: &[(Name, Node)],
+    builder: ComprehensionBuilder,
+    variables: &[Node],
     collection_node: Node,
-    lettings: &mut Vec<(DeclarationPtr, Expression)>,
+    bindings: &mut GeneratorBindings,
 ) -> Result<Option<ComprehensionBuilder>, FatalParseError> {
-    let mut collection_ctx = ctx.with_new_symbols(Some(builder.generator_symboltable()));
+    let mut collection_ctx = bindings.context(ctx);
     collection_ctx.typechecking_context = TypecheckingContext::Unknown;
     collection_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-    let Some(collection_expr) = parse_collection_expression(&mut collection_ctx, collection_node)?
-    else {
+    let Some(collection_expr) = parse_expression(&mut collection_ctx, collection_node)? else {
         return Ok(None);
     };
 
-    for (var_name, var_node) in variables {
-        builder = builder.expression_generator(var_name.clone(), collection_expr.clone());
-        if !bind_generator_pattern(ctx, &mut builder, var_node, var_name, lettings) {
-            return Ok(None);
-        }
-    }
-
-    Ok(Some(builder))
+    let collection_expr = substitute_patterns(collection_expr, &bindings.projections);
+    Ok(
+        bindings.add_generators(ctx, builder, variables, |builder, name| {
+            builder.expression_generator(name, collection_expr.clone())
+        }),
+    )
 }
 
-/// Replaces references to comprehension lettings with the expressions they are bound to.
-///
-/// Comprehension lettings are pure sugar. They cannot be left as declarations for the rewriter:
-/// their value usually mentions the generator variables, which comprehension expansion substitutes
-/// in the comprehension body but not in declarations stored in the symbol table.
-fn substitute_lettings(expr: Expression, lettings: &[(DeclarationPtr, Expression)]) -> Expression {
-    if lettings.is_empty() {
+/// Replace pattern names with projections. Explicit lettings keep their own declarations.
+pub(super) fn substitute_patterns(
+    expr: Expression,
+    projections: &[(DeclarationPtr, Expression)],
+) -> Expression {
+    if projections.is_empty() {
         return expr;
     }
 
     expr.transform(&|expr| match &expr {
-        Expression::Atomic(_, Atom::Reference(reference)) => lettings
+        Expression::Atomic(_, Atom::Reference(reference)) => projections
             .iter()
             .find(|(decl, _)| decl.id() == reference.id())
             .map(|(_, value)| value.clone())
@@ -253,12 +310,23 @@ fn substitute_lettings(expr: Expression, lettings: &[(DeclarationPtr, Expression
     })
 }
 
+/// Parse a collection comprehension in its generator scope.
 pub fn parse_comprehension(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<Expression>, FatalParseError> {
-    // If we're in a set context, add error and return early since comprehensions don't produce sets
-    if ctx.typechecking_context == crate::util::TypecheckingContext::Set {
+    let kind = match node.child(0).map(|n| n.kind()) {
+        Some("[") => ComprehensionKind::Matrix,
+        Some("sequence") => ComprehensionKind::Sequence,
+        Some("{") => ComprehensionKind::Set,
+        Some("mset") => ComprehensionKind::MSet,
+        Some("function") => ComprehensionKind::Function,
+        Some("relation") => ComprehensionKind::Relation,
+        Some("partition") => ComprehensionKind::Partition,
+        Some("permutation") => ComprehensionKind::Permutation,
+        _ => unreachable!("grammar restricts collection constructors"),
+    };
+    if ctx.typechecking_context == TypecheckingContext::Set && kind != ComprehensionKind::Set {
         ctx.record_error(crate::errors::RecoverableParseError::new(
             format!(
                 "Type error: {}\n\tExpected: set\n\tGot: comprehension",
@@ -286,38 +354,46 @@ pub fn parse_comprehension(
     // but we need to parse generators first (to get variables in scope)
     let mut return_expr_node: Option<Node> = None;
 
-    // Names bound by `letting` qualifiers, substituted back into everything that follows.
-    let mut lettings: Vec<(DeclarationPtr, Expression)> = Vec::new();
+    // Resolve each qualifier before extending the scope for the next one.
+    let mut bindings = GeneratorBindings::new(builder.generator_symboltable(), ctx);
 
     // set return expression node and parse generators/conditions
     for child in named_children(node) {
+        // Bare patterns before a condition or letting are guards. Before a domain
+        // or collection generator the same prefix binds variables instead.
+        if matches!(child.kind(), "condition" | "comprehension_letting") {
+            let mut cursor = child.walk();
+            let guards = child
+                .children_by_field_name("prefix", &mut cursor)
+                .chain(child.child_by_field_name("expression"));
+            let mut guard_ctx = bindings.context(ctx);
+            guard_ctx.typechecking_context = TypecheckingContext::Boolean;
+            guard_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+            for node in guards {
+                let Some(guard) = parse_expression(&mut guard_ctx, node)? else {
+                    return Ok(None);
+                };
+                builder = builder.guard(substitute_patterns(guard, &bindings.projections));
+            }
+        }
+
         match child.kind() {
-            "arithmetic_expr" | "bool_expr" | "comparison_expr" | "atom" => {
+            "arithmetic_expr"
+            | "bool_expr"
+            | "comparison_expr"
+            | "atom"
+            | "function_literal_pair"
+            | "relation_literal_tuple"
+            | "permutation_literal_cycle" => {
                 // Store the return expression node to parse later
                 return_expr_node = Some(child);
             }
             "generator" => {
-                let Some(updated_builder) = parse_generator(ctx, builder, &child, &mut lettings)?
+                let Some(updated_builder) = parse_generator(ctx, builder, &child, &mut bindings)?
                 else {
                     return Ok(None);
                 };
                 builder = updated_builder;
-            }
-            "condition" => {
-                // Parse the condition expression
-                let Some(expr_node) = field!(recover, ctx, child, "expression") else {
-                    return Ok(None);
-                };
-                let generator_symboltable = builder.generator_symboltable();
-
-                // Parse with a new context using the generator symbol table
-                let mut guard_ctx = ctx.with_new_symbols(Some(generator_symboltable));
-                let Some(guard_expr) = parse_expression(&mut guard_ctx, expr_node)? else {
-                    return Ok(None);
-                };
-
-                // Add the condition as a guard
-                builder = builder.guard(substitute_lettings(guard_expr, &lettings));
             }
             "comprehension_letting" => {
                 let Some(name_node) = field!(recover, ctx, child, "name") else {
@@ -327,23 +403,19 @@ pub fn parse_comprehension(
                     return Ok(None);
                 };
 
-                let generator_symboltable = builder.generator_symboltable();
-                let mut letting_ctx = ctx.with_new_symbols(Some(generator_symboltable.clone()));
+                let mut letting_ctx = bindings.context(ctx);
                 letting_ctx.typechecking_context = TypecheckingContext::Unknown;
                 letting_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
                 let Some(value) = parse_expression(&mut letting_ctx, value_node)? else {
                     return Ok(None);
                 };
-                let value = substitute_lettings(value, &lettings);
+                let value = substitute_patterns(value, &bindings.projections);
 
-                let name =
-                    Name::user(&ctx.source_code[name_node.start_byte()..name_node.end_byte()]);
-                // The declaration only exists so that the name resolves while parsing what
-                // follows; every reference to it is substituted away before the comprehension is
-                // built.
-                let decl = DeclarationPtr::new_value_letting(name, value.clone());
-                generator_symboltable.write().insert(decl.clone());
-                lettings.push((decl, value));
+                let name = bindings.generator_name(ctx, &name_node);
+                builder = builder.letting(name.clone(), value);
+                if !bindings.bind_pattern(ctx, &name_node, &name) {
+                    return Ok(None);
+                }
             }
             _ => {
                 // Skip other nodes (like punctuation)
@@ -366,15 +438,59 @@ pub fn parse_comprehension(
     // Use the return expression symbol table which already has quantified variables (as Given) and parent as parent
     // Parse using the inner typechecking context
     let saved_inner_ctx = ctx.inner_typechecking_context;
-    let mut return_ctx = ctx.with_new_symbols(Some(builder.return_expr_symboltable()));
+    let mut return_ctx = bindings.context(ctx);
     return_ctx.typechecking_context = saved_inner_ctx;
     return_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-    let Some(return_expr) = parse_expression(&mut return_ctx, return_expr_node)? else {
-        return Ok(None);
+    let return_expr = if return_expr_node.kind() == "function_literal_pair" {
+        let Some(key) = field!(recover, return_ctx, return_expr_node, "key") else {
+            return Ok(None);
+        };
+        let Some(image) = field!(recover, return_ctx, return_expr_node, "value") else {
+            return Ok(None);
+        };
+        let Some(key) = parse_expression(&mut return_ctx, key)? else {
+            return Ok(None);
+        };
+        let Some(image) = parse_expression(&mut return_ctx, image)? else {
+            return Ok(None);
+        };
+        conjure_cp_core::ast::AbstractLiteral::Tuple(vec![key, image]).into()
+    } else if matches!(
+        return_expr_node.kind(),
+        "relation_literal_tuple" | "permutation_literal_cycle"
+    ) {
+        let mut fields = Vec::new();
+        for node in named_children(&return_expr_node) {
+            let Some(field) = parse_expression(&mut return_ctx, node)? else {
+                return Ok(None);
+            };
+            fields.push(field);
+        }
+        conjure_cp_core::ast::AbstractLiteral::Tuple(fields).into()
+    } else {
+        let Some(value) = parse_expression(&mut return_ctx, return_expr_node)? else {
+            return Ok(None);
+        };
+        value
     };
-
-    // Build the comprehension with the return expression
-    let comprehension = builder.with_return_value(substitute_lettings(return_expr, &lettings));
+    let mut comprehension =
+        builder.with_return_value(substitute_patterns(return_expr, &bindings.projections));
+    comprehension.kind = kind;
+    if matches!(
+        kind,
+        ComprehensionKind::Function
+            | ComprehensionKind::Relation
+            | ComprehensionKind::Partition
+            | ComprehensionKind::Permutation
+    ) && let Some(ty) = comprehension.return_expression.try_return_type()
+        && let Err(message) = kind.result_type(ty)
+    {
+        ctx.record_error(RecoverableParseError::new(
+            message.to_owned(),
+            Some(return_expr_node.range()),
+        ));
+        return Ok(None);
+    }
 
     Ok(Some(Expression::Comprehension(
         Metadata::new(),
@@ -405,9 +521,9 @@ pub fn parse_quantifier_or_aggregate_expr(
     let mut builder = ComprehensionBuilder::new(symbols_ptr);
 
     // Names bound by generator patterns, substituted back into everything that follows.
-    let mut lettings: Vec<(DeclarationPtr, Expression)> = Vec::new();
+    let mut bindings = GeneratorBindings::new(builder.generator_symboltable(), ctx);
 
-    let Some(variables) = parse_quantifier_variables(ctx, node) else {
+    let Some(variables) = generator_variables(ctx, node, "variables") else {
         return Ok(None);
     };
 
@@ -461,7 +577,7 @@ pub fn parse_quantifier_or_aggregate_expr(
         ctx.typechecking_context = TypecheckingContext::Unknown;
         ctx.inner_typechecking_context = TypecheckingContext::Unknown;
 
-        let Some(domain) = parse_domain(ctx, domain_node)? else {
+        let Some(domain) = parse_generator_domain(ctx, domain_node)? else {
             ctx.typechecking_context = saved_ctx;
             ctx.inner_typechecking_context = saved_inner_ctx;
             return Ok(None);
@@ -470,20 +586,21 @@ pub fn parse_quantifier_or_aggregate_expr(
         ctx.typechecking_context = saved_ctx;
         ctx.inner_typechecking_context = saved_inner_ctx;
 
-        for (var_name, var_node) in &variables {
-            let decl = DeclarationPtr::new_find(var_name.clone(), domain.clone());
-            builder = builder.generator(decl);
-            if !bind_generator_pattern(ctx, &mut builder, var_node, var_name, &mut lettings) {
-                return Ok(None);
-            }
-        }
+        let Some(updated_builder) =
+            bindings.add_generators(ctx, builder, &variables, |builder, name| {
+                builder.generator(DeclarationPtr::new_find(name, domain.clone()))
+            })
+        else {
+            return Ok(None);
+        };
+        builder = updated_builder;
     } else if let Some(collection_node) = collection_node {
-        let Some(updated_builder) = add_quantifier_generators_from_collection(
+        let Some(updated_builder) = add_generators_from_collection(
             ctx,
             builder,
             &variables,
             collection_node,
-            &mut lettings,
+            &mut bindings,
         )?
         else {
             return Ok(None);
@@ -493,13 +610,13 @@ pub fn parse_quantifier_or_aggregate_expr(
 
     // A guard written between the generator and the `.`, e.g. `forAll (i, _) in s, i > 1 . ...`.
     if let Some(guard_node) = node.child_by_field_name("guard") {
-        let mut guard_ctx = ctx.with_new_symbols(Some(builder.generator_symboltable()));
+        let mut guard_ctx = bindings.context(ctx);
         guard_ctx.typechecking_context = TypecheckingContext::Unknown;
         guard_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
         let Some(guard) = parse_expression(&mut guard_ctx, guard_node)? else {
             return Ok(None);
         };
-        builder = builder.guard(substitute_lettings(guard, &lettings));
+        builder = builder.guard(substitute_patterns(guard, &bindings.projections));
     }
 
     // Parse the expression (after variables are in the symbol table)
@@ -510,7 +627,7 @@ pub fn parse_quantifier_or_aggregate_expr(
     // Parse with a new context using the return expression symbol table
     // Prase using the inner typechecking context
     let saved_inner_ctx = ctx.inner_typechecking_context;
-    let mut expr_ctx = ctx.with_new_symbols(Some(builder.return_expr_symboltable()));
+    let mut expr_ctx = bindings.context(ctx);
     expr_ctx.typechecking_context = saved_inner_ctx;
     expr_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
     let Some(expression) = parse_expression(&mut expr_ctx, expression_node)? else {
@@ -518,7 +635,8 @@ pub fn parse_quantifier_or_aggregate_expr(
     };
 
     // Build the comprehension
-    let mut comprehension = builder.with_return_value(substitute_lettings(expression, &lettings));
+    let mut comprehension =
+        builder.with_return_value(substitute_patterns(expression, &bindings.projections));
     comprehension.skip_operator = Some(ac_operator_kind);
     let wrapped_comprehension = Expression::Comprehension(Metadata::new(), Moo::new(comprehension));
 

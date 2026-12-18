@@ -1,3 +1,4 @@
+use crate::ast::domains::unresolved::EnumVariantVal;
 use crate::ast::domains::{
     attrs::{MSetAttr, PartitionAttr, PermutationAttr, SetAttr},
     ground::{FieldGround, GroundDomain},
@@ -5,10 +6,12 @@ use crate::ast::domains::{
     range::Range,
     unresolved::{FieldUnresolved, UnresolvedDomain},
 };
+use crate::ast::enumerated::EnumeratedType;
 use crate::ast::{
     DeclarationPtr, DomainOpError, Expression, Field, FuncAttr, Literal, Moo, Reference, RelAttr,
     ReturnType, SequenceAttr, Typeable,
 };
+use crate::collections::{HashSet, HashSetExt};
 use itertools::Itertools;
 use polyquine::Quine;
 use serde::{Deserialize, Serialize};
@@ -19,18 +22,27 @@ use uniplate::Uniplate;
 /// The integer type used in all domain code (int ranges, set sizes, etc)
 pub type Int = i32;
 
-/// Lower bound of the default fully-bounded integer domain used by Conjure Oxide.
+/// Default lower bound used when a finite solver needs bounds for an unbounded integer.
 ///
 /// One greater than [`i32::MIN`] so the magnitude of `OXIDE_INT_MIN` is representable as a
 /// positive [`i32`].
 pub const OXIDE_INT_MIN: Int = Int::MIN + 1;
 
-/// Upper bound of the default fully-bounded integer domain used by Conjure Oxide.
+/// Default upper bound used when a finite solver needs bounds for an unbounded integer.
 pub const OXIDE_INT_MAX: Int = Int::MAX;
 
 pub type DomainPtr = Moo<Domain>;
 
 impl DomainPtr {
+    /// This domain with `representation` as its top-level representation preference.
+    ///
+    /// Domains that cannot carry a preference are returned unchanged.
+    pub fn with_representation_preference(&self, representation: &str) -> DomainPtr {
+        let mut domain = self.clone();
+        Moo::make_mut(&mut domain).set_representation_preference(representation);
+        domain
+    }
+
     pub fn resolve(&self) -> Result<Moo<GroundDomain>, DomainOpError> {
         self.as_ref().resolve()
     }
@@ -84,6 +96,70 @@ thread_local! {
 }
 
 impl Domain {
+    /// Whether a domain has finite bounds, even when its endpoints depend on parameters.
+    pub fn has_finite_bounds(&self) -> bool {
+        let converted;
+        let domain = match self {
+            Domain::Unresolved(domain) => domain.as_ref(),
+            Domain::Ground(domain) => {
+                if let GroundDomain::Int(ranges, _) = domain.as_ref() {
+                    return ranges.iter().all(Range::is_finite);
+                }
+                let Some(value) = UnresolvedDomain::from_ground(domain) else {
+                    return true; // Booleans, enums, unnamed types and empty domains.
+                };
+                converted = value;
+                &converted
+            }
+        };
+        let zero_max = |size: &Range<IntVal>| matches!(size.high(), Some(IntVal::Const(0)));
+        match domain {
+            UnresolvedDomain::Int(ranges, _) => ranges.iter().all(Range::is_finite),
+            UnresolvedDomain::IntFromValues(_)
+            | UnresolvedDomain::EnumeratedType(_, _)
+            | UnresolvedDomain::UnnamedType(_) => true,
+            UnresolvedDomain::Tuple(fields, _) => fields.iter().all(|d| d.has_finite_bounds()),
+            UnresolvedDomain::Record(fields, _) | UnresolvedDomain::Variant(fields, _) => {
+                fields.iter().all(|field| field.value.has_finite_bounds())
+            }
+            UnresolvedDomain::Matrix(inner, indices, _) => {
+                inner.has_finite_bounds() && indices.iter().all(|d| d.has_finite_bounds())
+            }
+            UnresolvedDomain::Set(attrs, inner) => {
+                zero_max(&attrs.size) || inner.has_finite_bounds()
+            }
+            UnresolvedDomain::MSet(attrs, inner) => {
+                zero_max(&attrs.size)
+                    || zero_max(&attrs.occurrence)
+                    || crate::ast::collection_domains::capacity(inner) == Some(0)
+                    || ((attrs.size.high().is_some() || attrs.occurrence.high().is_some())
+                        && inner.has_finite_bounds())
+            }
+            UnresolvedDomain::Sequence(attrs, inner) => {
+                zero_max(&attrs.size)
+                    || ((attrs.size.high().is_some()
+                        || matches!(
+                            attrs.jectivity,
+                            crate::ast::JectivityAttr::Injective
+                                | crate::ast::JectivityAttr::Bijective
+                        ))
+                        && inner.has_finite_bounds())
+            }
+            UnresolvedDomain::Function(attrs, from, to) => {
+                zero_max(&attrs.size) || (from.has_finite_bounds() && to.has_finite_bounds())
+            }
+            UnresolvedDomain::Relation(attrs, fields) => {
+                zero_max(&attrs.size) || fields.iter().all(|d| d.has_finite_bounds())
+            }
+            UnresolvedDomain::Partition(_, inner) | UnresolvedDomain::Permutation(_, inner) => {
+                inner.has_finite_bounds()
+            }
+            UnresolvedDomain::Reference(reference) => reference
+                .domain()
+                .is_some_and(|domain| domain.has_finite_bounds()),
+        }
+    }
+
     /// Create a new boolean domain and return a pointer to it.
     /// Boolean domains are always ground (see [GroundDomain::Bool]).
     pub fn bool() -> DomainPtr {
@@ -114,6 +190,7 @@ impl Domain {
         let unresolved_rngs: Vec<Range<IntVal>> = ranges.into_iter().map(Into::into).collect();
         Moo::new(Domain::Unresolved(Moo::new(UnresolvedDomain::Int(
             unresolved_rngs,
+            None,
         ))))
     }
 
@@ -137,7 +214,7 @@ impl Domain {
     /// Create a new ground integer domain with the given ranges
     pub fn int_ground(ranges: Vec<Range<Int>>) -> DomainPtr {
         let rngs = Range::squeeze(&ranges);
-        Moo::new(Domain::Ground(Moo::new(GroundDomain::Int(rngs))))
+        Moo::new(Domain::Ground(Moo::new(GroundDomain::Int(rngs, None))))
     }
 
     /// Create a new set domain with the given element domain and attributes.
@@ -190,10 +267,11 @@ impl Domain {
             return Moo::new(Domain::Ground(Moo::new(GroundDomain::Matrix(
                 gd.clone(),
                 idx_gds,
+                None,
             ))));
         }
         Moo::new(Domain::Unresolved(Moo::new(UnresolvedDomain::Matrix(
-            inner_dom, idx_doms,
+            inner_dom, idx_doms, None,
         ))))
     }
 
@@ -202,10 +280,12 @@ impl Domain {
     /// Otherwise, it will be [UnresolvedDomain::Tuple].
     pub fn tuple(inner_doms: Vec<DomainPtr>) -> DomainPtr {
         if let Some(inner_gds) = as_grounds(&inner_doms) {
-            return Moo::new(Domain::Ground(Moo::new(GroundDomain::Tuple(inner_gds))));
+            return Moo::new(Domain::Ground(Moo::new(GroundDomain::Tuple(
+                inner_gds, None,
+            ))));
         }
         Moo::new(Domain::Unresolved(Moo::new(UnresolvedDomain::Tuple(
-            inner_doms,
+            inner_doms, None,
         ))))
     }
 
@@ -214,16 +294,21 @@ impl Domain {
     /// Otherwise, it will be [UnresolvedDomain::Record].
     pub fn record(entries: Vec<Field<DomainPtr>>) -> DomainPtr {
         if let Ok(entries_gds) = entries.iter().cloned().map(TryInto::try_into).try_collect() {
-            return Moo::new(Domain::Ground(Moo::new(GroundDomain::Record(entries_gds))));
+            return Moo::new(Domain::Ground(Moo::new(GroundDomain::Record(
+                entries_gds,
+                None,
+            ))));
         }
         Moo::new(Domain::Unresolved(Moo::new(UnresolvedDomain::Record(
-            entries,
+            entries, None,
         ))))
     }
 
-    /// Create a new [UnresolvedDomain::Reference] domain from a domain letting
+    /// Keep a domain letting or enum parameter linked to its declaration until instantiation.
     pub fn reference(ptr: DeclarationPtr) -> Option<DomainPtr> {
-        let _ = ptr.as_domain_letting()?;
+        if ptr.as_domain_letting().is_none() && ptr.as_enumerated_type().is_none() {
+            return None;
+        }
         Some(Moo::new(Domain::Unresolved(Moo::new(
             UnresolvedDomain::Reference(Reference::new(ptr)),
         ))))
@@ -295,10 +380,13 @@ impl Domain {
     /// Otherwise, it will be [UnresolvedDomain::Variant].
     pub fn variant(entries: Vec<Field<DomainPtr>>) -> DomainPtr {
         if let Ok(entries_gds) = entries.iter().cloned().map(TryInto::try_into).try_collect() {
-            return Moo::new(Domain::Ground(Moo::new(GroundDomain::Variant(entries_gds))));
+            return Moo::new(Domain::Ground(Moo::new(GroundDomain::Variant(
+                entries_gds,
+                None,
+            ))));
         }
         Moo::new(Domain::Unresolved(Moo::new(UnresolvedDomain::Variant(
-            entries,
+            entries, None,
         ))))
     }
 
@@ -340,6 +428,20 @@ impl Domain {
             attr.into(),
             inner_dom,
         ))))
+    }
+
+    /// Create a new enumerated type domain
+    pub fn enumerated_ground(ty: Moo<EnumeratedType>, ranges: Vec<Range<u32>>) -> DomainPtr {
+        Moo::new(Domain::Ground(Moo::new(GroundDomain::EnumeratedType(
+            ty, ranges,
+        ))))
+    }
+
+    /// Create a new enumerated type domain
+    pub fn enumerated(ty: Moo<EnumeratedType>, ranges: Vec<Range<EnumVariantVal>>) -> DomainPtr {
+        Moo::new(Domain::Unresolved(Moo::new(
+            UnresolvedDomain::EnumeratedType(ty, ranges),
+        )))
     }
 
     /// If this domain is ground, return a [Moo] to the underlying [GroundDomain].
@@ -414,16 +516,17 @@ impl Domain {
         self.return_type() == ReturnType::Int
     }
 
-    /// If this domain is [GroundDomain::Int] or [UnresolveDomain::Int], get
-    /// its ranges. The ranges are cloned and upcast to Range<IntVal> if necessary.
+    /// Integer ranges, following domain lettings and preserving symbolic bounds.
     pub fn as_int(&self) -> Option<Vec<Range<IntVal>>> {
-        if let Some(GroundDomain::Int(rngs)) = self.as_ground() {
-            return Some(rngs.iter().cloned().map(|r| r.into()).collect());
-        }
-        if let Some(UnresolvedDomain::Int(rngs)) = self.as_unresolved() {
-            return Some(rngs.clone());
-        }
-        None
+        self.with_domain_lettings(|domain| {
+            if let Some(GroundDomain::Int(ranges, _)) = domain.as_ground() {
+                return Some(ranges.iter().cloned().map(Into::into).collect());
+            }
+            let UnresolvedDomain::Int(ranges, _) = domain.as_unresolved()? else {
+                return None;
+            };
+            Some(ranges.clone())
+        })
     }
 
     /// If this is an int domain, get a mutable reference to its ranges.
@@ -434,12 +537,15 @@ impl Domain {
         // We know that for now they are still ground, but we're giving the user a mutable
         // reference, so they can overwrite the ranges with values that aren't ground.
         // So, the entire domain has to become non-ground as well.
-        if let Some(GroundDomain::Int(rngs_gds)) = self.as_ground() {
+        if let Some(GroundDomain::Int(rngs_gds, representation)) = self.as_ground() {
             let rngs: Vec<Range<IntVal>> = rngs_gds.iter().cloned().map(|r| r.into()).collect();
-            *self = Domain::Unresolved(Moo::new(UnresolvedDomain::Int(rngs)))
+            *self = Domain::Unresolved(Moo::new(UnresolvedDomain::Int(
+                rngs,
+                representation.clone(),
+            )))
         }
 
-        if let Some(UnresolvedDomain::Int(rngs)) = self.as_unresolved_mut() {
+        if let Some(UnresolvedDomain::Int(rngs, _)) = self.as_unresolved_mut() {
             return Some(rngs);
         }
         None
@@ -447,7 +553,7 @@ impl Domain {
 
     /// If this is a [GroundDomain::Int(rngs)], get an immutable reference to rngs.
     pub fn as_int_ground(&self) -> Option<&Vec<Range<Int>>> {
-        if let Some(GroundDomain::Int(rngs)) = self.as_ground() {
+        if let Some(GroundDomain::Int(rngs, _)) = self.as_ground() {
             return Some(rngs);
         }
         None
@@ -455,7 +561,7 @@ impl Domain {
 
     /// If this is a [GroundDomain::Int(rngs)], get an immutable reference to rngs.
     pub fn as_int_ground_mut(&mut self) -> Option<&mut Vec<Range<Int>>> {
-        if let Some(GroundDomain::Int(rngs)) = self.as_ground_mut() {
+        if let Some(GroundDomain::Int(rngs, _)) = self.as_ground_mut() {
             return Some(rngs);
         }
         None
@@ -464,12 +570,12 @@ impl Domain {
     /// If this is a matrix domain, get pointers to its element domain
     /// and index domains.
     pub fn as_matrix(&self) -> Option<(DomainPtr, Vec<DomainPtr>)> {
-        if let Some(GroundDomain::Matrix(inner_dom_gd, idx_doms_gds)) = self.as_ground() {
+        if let Some(GroundDomain::Matrix(inner_dom_gd, idx_doms_gds, _)) = self.as_ground() {
             let idx_doms: Vec<DomainPtr> = idx_doms_gds.iter().cloned().map(|d| d.into()).collect();
             let inner_dom: DomainPtr = inner_dom_gd.clone().into();
             return Some((inner_dom, idx_doms));
         }
-        if let Some(UnresolvedDomain::Matrix(inner_dom, idx_doms)) = self.as_unresolved() {
+        if let Some(UnresolvedDomain::Matrix(inner_dom, idx_doms, _)) = self.as_unresolved() {
             return Some((inner_dom.clone(), idx_doms.clone()));
         }
         None
@@ -481,13 +587,19 @@ impl Domain {
     pub fn as_matrix_mut(&mut self) -> Option<(&mut DomainPtr, &mut Vec<DomainPtr>)> {
         // "upcast" the entire domain to UnresolvedDomain
         // See [Domain::as_dom_int_mut] for an explanation of why this is necessary
-        if let Some(GroundDomain::Matrix(inner_dom_gd, idx_doms_gds)) = self.as_ground() {
+        if let Some(GroundDomain::Matrix(inner_dom_gd, idx_doms_gds, representation)) =
+            self.as_ground()
+        {
             let inner_dom: DomainPtr = inner_dom_gd.clone().into();
             let idx_doms: Vec<DomainPtr> = idx_doms_gds.iter().cloned().map(|d| d.into()).collect();
-            *self = Domain::Unresolved(Moo::new(UnresolvedDomain::Matrix(inner_dom, idx_doms)));
+            *self = Domain::Unresolved(Moo::new(UnresolvedDomain::Matrix(
+                inner_dom,
+                idx_doms,
+                representation.clone(),
+            )));
         }
 
-        if let Some(UnresolvedDomain::Matrix(inner_dom, idx_doms)) = self.as_unresolved_mut() {
+        if let Some(UnresolvedDomain::Matrix(inner_dom, idx_doms, _)) = self.as_unresolved_mut() {
             return Some((inner_dom, idx_doms));
         }
         None
@@ -495,7 +607,7 @@ impl Domain {
 
     /// If this is a [GroundDomain::Matrix], get immutable references to its element and index domains
     pub fn as_matrix_ground(&self) -> Option<(&Moo<GroundDomain>, &Vec<Moo<GroundDomain>>)> {
-        if let Some(GroundDomain::Matrix(inner_dom, idx_doms)) = self.as_ground() {
+        if let Some(GroundDomain::Matrix(inner_dom, idx_doms, _)) = self.as_ground() {
             return Some((inner_dom, idx_doms));
         }
         None
@@ -505,7 +617,7 @@ impl Domain {
     pub fn as_matrix_ground_mut(
         &mut self,
     ) -> Option<(&mut Moo<GroundDomain>, &mut Vec<Moo<GroundDomain>>)> {
-        if let Some(GroundDomain::Matrix(inner_dom, idx_doms)) = self.as_ground_mut() {
+        if let Some(GroundDomain::Matrix(inner_dom, idx_doms, _)) = self.as_ground_mut() {
             return Some((inner_dom, idx_doms));
         }
         None
@@ -560,25 +672,87 @@ impl Domain {
     /// preferences on element domains are not returned here; only the preference attached to
     /// this domain node.
     pub fn representation_preference(&self) -> Option<&str> {
-        if let Some(GroundDomain::Set(attr, _)) = self.as_ground() {
-            return attr.representation.as_deref();
+        match self {
+            Domain::Ground(gd) => match gd.as_ref() {
+                GroundDomain::Int(_, representation)
+                | GroundDomain::Tuple(_, representation)
+                | GroundDomain::Record(_, representation)
+                | GroundDomain::Variant(_, representation)
+                | GroundDomain::Matrix(_, _, representation) => representation.as_deref(),
+                GroundDomain::Set(attr, _) => attr.representation.as_deref(),
+                GroundDomain::MSet(attr, _) => attr.representation.as_deref(),
+                GroundDomain::Sequence(attr, _) => attr.representation.as_deref(),
+                GroundDomain::Function(attr, _, _) => attr.representation.as_deref(),
+                GroundDomain::Relation(attr, _) => attr.representation.as_deref(),
+                GroundDomain::Partition(attr, _) => attr.representation.as_deref(),
+                GroundDomain::Permutation(attr, _) => attr.representation.as_deref(),
+                GroundDomain::Empty(_)
+                | GroundDomain::Bool
+                | GroundDomain::EnumeratedType(_, _)
+                | GroundDomain::UnnamedType(_) => None,
+            },
+            Domain::Unresolved(ud) => match ud.as_ref() {
+                UnresolvedDomain::Int(_, representation)
+                | UnresolvedDomain::Tuple(_, representation)
+                | UnresolvedDomain::Record(_, representation)
+                | UnresolvedDomain::Variant(_, representation)
+                | UnresolvedDomain::Matrix(_, _, representation) => representation.as_deref(),
+                UnresolvedDomain::Set(attr, _) => attr.representation.as_deref(),
+                UnresolvedDomain::MSet(attr, _) => attr.representation.as_deref(),
+                UnresolvedDomain::Sequence(attr, _) => attr.representation.as_deref(),
+                UnresolvedDomain::Function(attr, _, _) => attr.representation.as_deref(),
+                UnresolvedDomain::Relation(attr, _) => attr.representation.as_deref(),
+                UnresolvedDomain::Partition(attr, _) => attr.representation.as_deref(),
+                UnresolvedDomain::Permutation(attr, _) => attr.representation.as_deref(),
+                UnresolvedDomain::IntFromValues(_)
+                | UnresolvedDomain::Reference(_)
+                | UnresolvedDomain::EnumeratedType(_, _)
+                | UnresolvedDomain::UnnamedType(_) => None,
+            },
         }
-        if let Some(UnresolvedDomain::Set(attr, _)) = self.as_unresolved() {
-            return attr.representation.as_deref();
+    }
+
+    /// Set the top-level representation preference of this domain, if its kind can carry one.
+    pub fn set_representation_preference(&mut self, representation: &str) {
+        let representation = Some(representation.to_owned());
+        match self {
+            Domain::Ground(gd) => match Moo::make_mut(gd) {
+                GroundDomain::Int(_, preference)
+                | GroundDomain::Tuple(_, preference)
+                | GroundDomain::Record(_, preference)
+                | GroundDomain::Variant(_, preference)
+                | GroundDomain::Matrix(_, _, preference) => *preference = representation,
+                GroundDomain::Set(attr, _) => attr.representation = representation,
+                GroundDomain::MSet(attr, _) => attr.representation = representation,
+                GroundDomain::Sequence(attr, _) => attr.representation = representation,
+                GroundDomain::Function(attr, _, _) => attr.representation = representation,
+                GroundDomain::Relation(attr, _) => attr.representation = representation,
+                GroundDomain::Partition(attr, _) => attr.representation = representation,
+                GroundDomain::Permutation(attr, _) => attr.representation = representation,
+                GroundDomain::Empty(_)
+                | GroundDomain::Bool
+                | GroundDomain::EnumeratedType(_, _)
+                | GroundDomain::UnnamedType(_) => {}
+            },
+            Domain::Unresolved(ud) => match Moo::make_mut(ud) {
+                UnresolvedDomain::Int(_, preference)
+                | UnresolvedDomain::Tuple(_, preference)
+                | UnresolvedDomain::Record(_, preference)
+                | UnresolvedDomain::Variant(_, preference)
+                | UnresolvedDomain::Matrix(_, _, preference) => *preference = representation,
+                UnresolvedDomain::Set(attr, _) => attr.representation = representation,
+                UnresolvedDomain::MSet(attr, _) => attr.representation = representation,
+                UnresolvedDomain::Sequence(attr, _) => attr.representation = representation,
+                UnresolvedDomain::Function(attr, _, _) => attr.representation = representation,
+                UnresolvedDomain::Relation(attr, _) => attr.representation = representation,
+                UnresolvedDomain::Partition(attr, _) => attr.representation = representation,
+                UnresolvedDomain::Permutation(attr, _) => attr.representation = representation,
+                UnresolvedDomain::IntFromValues(_)
+                | UnresolvedDomain::Reference(_)
+                | UnresolvedDomain::EnumeratedType(_, _)
+                | UnresolvedDomain::UnnamedType(_) => {}
+            },
         }
-        if let Some(GroundDomain::MSet(attr, _)) = self.as_ground() {
-            return attr.representation.as_deref();
-        }
-        if let Some(UnresolvedDomain::MSet(attr, _)) = self.as_unresolved() {
-            return attr.representation.as_deref();
-        }
-        if let Some(GroundDomain::Sequence(attr, _)) = self.as_ground() {
-            return attr.representation.as_deref();
-        }
-        if let Some(UnresolvedDomain::Sequence(attr, _)) = self.as_unresolved() {
-            return attr.representation.as_deref();
-        }
-        None
     }
 
     /// Whether any representation preference appears anywhere in this domain tree.
@@ -643,27 +817,48 @@ impl Domain {
         None
     }
 
-    /// If this is a tuple domain, get pointers to its element domains.
+    /// Inspect the domain at the end of a chain of domain lettings, preserving symbolic bounds.
+    fn with_domain_lettings<T>(&self, inspect: impl FnOnce(&Domain) -> Option<T>) -> Option<T> {
+        let mut seen = HashSet::new();
+        let mut domain = self;
+        let mut body;
+        while let Some(UnresolvedDomain::Reference(reference)) = domain.as_unresolved() {
+            if !seen.insert(reference.id()) {
+                return None;
+            }
+            let next = reference.domain()?;
+            body = next;
+            domain = body.as_ref();
+        }
+        inspect(domain)
+    }
+
+    /// Get tuple component domains, following domain lettings without grounding their bounds.
     pub fn as_tuple(&self) -> Option<Vec<DomainPtr>> {
-        if let Some(GroundDomain::Tuple(inner_doms)) = self.as_ground() {
-            return Some(inner_doms.iter().cloned().map(|d| d.into()).collect());
-        }
-        if let Some(UnresolvedDomain::Tuple(inner_doms)) = self.as_unresolved() {
-            return Some(inner_doms.clone());
-        }
-        None
+        self.with_domain_lettings(|domain| {
+            if let Some(GroundDomain::Tuple(inner, _)) = domain.as_ground() {
+                return Some(inner.iter().cloned().map(Into::into).collect());
+            }
+            let UnresolvedDomain::Tuple(inner, _) = domain.as_unresolved()? else {
+                return None;
+            };
+            Some(inner.clone())
+        })
     }
 
     /// If this is a tuple domain, get a mutable reference to its vector of element domains.
     /// The domain always becomes [UnresolvedDomain::Tuple] after this operation.
     pub fn as_tuple_mut(&mut self) -> Option<&mut Vec<DomainPtr>> {
-        if let Some(GroundDomain::Tuple(inner_doms_gds)) = self.as_ground() {
+        if let Some(GroundDomain::Tuple(inner_doms_gds, representation)) = self.as_ground() {
             let inner_doms: Vec<DomainPtr> =
                 inner_doms_gds.iter().cloned().map(|d| d.into()).collect();
-            *self = Domain::Unresolved(Moo::new(UnresolvedDomain::Tuple(inner_doms)));
+            *self = Domain::Unresolved(Moo::new(UnresolvedDomain::Tuple(
+                inner_doms,
+                representation.clone(),
+            )));
         }
 
-        if let Some(UnresolvedDomain::Tuple(inner_doms)) = self.as_unresolved_mut() {
+        if let Some(UnresolvedDomain::Tuple(inner_doms, _)) = self.as_unresolved_mut() {
             return Some(inner_doms);
         }
         None
@@ -671,7 +866,7 @@ impl Domain {
 
     /// If this is a [GroundDomain::Tuple], get immutable references to its element domains
     pub fn as_tuple_ground(&self) -> Option<&Vec<Moo<GroundDomain>>> {
-        if let Some(GroundDomain::Tuple(inner_doms)) = self.as_ground() {
+        if let Some(GroundDomain::Tuple(inner_doms, _)) = self.as_ground() {
             return Some(inner_doms);
         }
         None
@@ -679,7 +874,7 @@ impl Domain {
 
     /// If this is a [GroundDomain::Tuple], get mutable reference to its element domains
     pub fn as_tuple_ground_mut(&mut self) -> Option<&mut Vec<Moo<GroundDomain>>> {
-        if let Some(GroundDomain::Tuple(inner_doms)) = self.as_ground_mut() {
+        if let Some(GroundDomain::Tuple(inner_doms, _)) = self.as_ground_mut() {
             return Some(inner_doms);
         }
         None
@@ -687,10 +882,10 @@ impl Domain {
 
     /// If this is a record domain, clone and return its entries.
     pub fn as_record(&self) -> Option<Vec<FieldUnresolved>> {
-        if let Some(GroundDomain::Record(record_entries)) = self.as_ground() {
+        if let Some(GroundDomain::Record(record_entries, _)) = self.as_ground() {
             return Some(record_entries.iter().cloned().map(|r| r.into()).collect());
         }
-        if let Some(UnresolvedDomain::Record(record_entries)) = self.as_unresolved() {
+        if let Some(UnresolvedDomain::Record(record_entries, _)) = self.as_unresolved() {
             return Some(record_entries.clone());
         }
         None
@@ -698,7 +893,7 @@ impl Domain {
 
     /// If this is a [GroundDomain::Record], get a mutable reference to its entries
     pub fn as_record_ground(&self) -> Option<&Vec<FieldGround>> {
-        if let Some(GroundDomain::Record(entries)) = self.as_ground() {
+        if let Some(GroundDomain::Record(entries, _)) = self.as_ground() {
             return Some(entries);
         }
         None
@@ -707,13 +902,16 @@ impl Domain {
     /// If this is a record domain, get a mutable reference to its list of entries.
     /// The domain always becomes [UnresolvedDomain::Record] after this operation.
     pub fn as_record_mut(&mut self) -> Option<&mut Vec<FieldUnresolved>> {
-        if let Some(GroundDomain::Record(entries_gds)) = self.as_ground() {
+        if let Some(GroundDomain::Record(entries_gds, representation)) = self.as_ground() {
             let entries: Vec<FieldUnresolved> =
                 entries_gds.iter().cloned().map(|r| r.into()).collect();
-            *self = Domain::Unresolved(Moo::new(UnresolvedDomain::Record(entries)));
+            *self = Domain::Unresolved(Moo::new(UnresolvedDomain::Record(
+                entries,
+                representation.clone(),
+            )));
         }
 
-        if let Some(UnresolvedDomain::Record(entries_gds)) = self.as_unresolved_mut() {
+        if let Some(UnresolvedDomain::Record(entries_gds, _)) = self.as_unresolved_mut() {
             return Some(entries_gds);
         }
         None
@@ -721,7 +919,7 @@ impl Domain {
 
     /// If this is a [GroundDomain::Record], get a mutable reference to its entries
     pub fn as_record_ground_mut(&mut self) -> Option<&mut Vec<FieldGround>> {
-        if let Some(GroundDomain::Record(entries)) = self.as_ground_mut() {
+        if let Some(GroundDomain::Record(entries, _)) = self.as_ground_mut() {
             return Some(entries);
         }
         None
@@ -753,6 +951,32 @@ impl Domain {
             return Some((attrs, dom));
         }
         None
+    }
+
+    /// View a sequence as a partial function on one-based positions.
+    /// Keep `as_function` for operations specific to function domains.
+    pub fn as_mapping(&self) -> Option<(FuncAttr<IntVal>, DomainPtr, DomainPtr)> {
+        if let Some(function) = self.as_function() {
+            return Some(function);
+        }
+        let (attrs, codomain) = self.as_sequence()?;
+        let positions = attrs.position_range(codomain.length().ok());
+        let domain = match &positions {
+            Range::Bounded(_, last) if last.resolve().is_ok_and(|n| n < 1) => {
+                Domain::empty(ReturnType::Int)
+            }
+            _ => Domain::int(vec![positions]),
+        };
+        Some((
+            FuncAttr {
+                size: attrs.size,
+                partiality: crate::ast::PartialityAttr::Partial,
+                jectivity: attrs.jectivity,
+                representation: None,
+            },
+            domain,
+            codomain,
+        ))
     }
 
     /// If this is a function domain, get its (attributes, domain, co-domain)
@@ -904,10 +1128,10 @@ impl Domain {
 
     /// If this is a variant domain, clone and return its entries.
     pub fn as_variant(&self) -> Option<Vec<FieldUnresolved>> {
-        if let Some(GroundDomain::Variant(entries)) = self.as_ground() {
+        if let Some(GroundDomain::Variant(entries, _)) = self.as_ground() {
             return Some(entries.iter().cloned().map(|r| r.into()).collect());
         }
-        if let Some(UnresolvedDomain::Variant(entries)) = self.as_unresolved() {
+        if let Some(UnresolvedDomain::Variant(entries, _)) = self.as_unresolved() {
             return Some(entries.clone());
         }
         None
@@ -915,7 +1139,7 @@ impl Domain {
 
     /// If this is a [GroundDomain::Variant], get a mutable reference to its entries
     pub fn as_variant_ground(&self) -> Option<&Vec<FieldGround>> {
-        if let Some(GroundDomain::Variant(entries)) = self.as_ground() {
+        if let Some(GroundDomain::Variant(entries, _)) = self.as_ground() {
             return Some(entries);
         }
         None
@@ -924,13 +1148,16 @@ impl Domain {
     /// If this is a variant domain, get a mutable reference to its list of entries.
     /// The domain always becomes [UnresolvedDomain::Variant] after this operation.
     pub fn as_variant_mut(&mut self) -> Option<&mut Vec<FieldUnresolved>> {
-        if let Some(GroundDomain::Variant(entries_gds)) = self.as_ground() {
+        if let Some(GroundDomain::Variant(entries_gds, representation)) = self.as_ground() {
             let entries: Vec<FieldUnresolved> =
                 entries_gds.iter().cloned().map(|r| r.into()).collect();
-            *self = Domain::Unresolved(Moo::new(UnresolvedDomain::Variant(entries)));
+            *self = Domain::Unresolved(Moo::new(UnresolvedDomain::Variant(
+                entries,
+                representation.clone(),
+            )));
         }
 
-        if let Some(UnresolvedDomain::Variant(entries_gds)) = self.as_unresolved_mut() {
+        if let Some(UnresolvedDomain::Variant(entries_gds, _)) = self.as_unresolved_mut() {
             return Some(entries_gds);
         }
         None
@@ -938,7 +1165,7 @@ impl Domain {
 
     /// If this is a [GroundDomain::Variant], get a mutable reference to its entries
     pub fn as_variant_ground_mut(&mut self) -> Option<&mut Vec<FieldGround>> {
-        if let Some(GroundDomain::Variant(entries)) = self.as_ground_mut() {
+        if let Some(GroundDomain::Variant(entries, _)) = self.as_ground_mut() {
             return Some(entries);
         }
         None
@@ -1022,6 +1249,16 @@ impl Domain {
                 Ok(Domain::Unresolved(Moo::new(a.union_unresolved(b)?)))
             }
             (Domain::Unresolved(u), Domain::Ground(g))
+            | (Domain::Ground(g), Domain::Unresolved(u))
+                if matches!(
+                    (u.as_ref(), g.as_ref()),
+                    (UnresolvedDomain::EnumeratedType(lhs, _), GroundDomain::EnumeratedType(rhs, _))
+                        if lhs == rhs
+                ) =>
+            {
+                Ok(Domain::Ground(Moo::new(u.resolve()?.union(g)?)))
+            }
+            (Domain::Unresolved(u), Domain::Ground(g))
             | (Domain::Ground(g), Domain::Unresolved(u)) => {
                 if let GroundDomain::Empty(ty) = g.as_ref() {
                     return if *ty == u.return_type() {
@@ -1089,11 +1326,12 @@ impl Domain {
         Err(DomainOpError::NotGround)
     }
 
+    /// Get the iterator element domain, following domain lettings without grounding bounds.
     pub fn element_domain(&self) -> Option<DomainPtr> {
-        match self {
-            Domain::Ground(gd) => gd.element_domain().map(DomainPtr::from),
-            Domain::Unresolved(ud) => ud.element_domain(),
-        }
+        self.with_domain_lettings(|domain| match domain {
+            Domain::Ground(ground) => ground.element_domain().map(DomainPtr::from),
+            Domain::Unresolved(unresolved) => unresolved.element_domain(),
+        })
     }
 }
 
@@ -1132,17 +1370,30 @@ mod tests {
 
     #[test]
     fn unresolved_int_domain_resolve_squeezes_ranges() {
-        let domain = UnresolvedDomain::Int(vec![
-            Range::Single(IntVal::Const(5)),
-            Range::Bounded(IntVal::Const(3), IntVal::Const(7)),
-            Range::Bounded(IntVal::Const(5), IntVal::Const(3)),
-            Range::Single(IntVal::Const(7)),
-        ]);
+        let domain = UnresolvedDomain::Int(
+            vec![
+                Range::Single(IntVal::Const(5)),
+                Range::Bounded(IntVal::Const(3), IntVal::Const(7)),
+                Range::Bounded(IntVal::Const(5), IntVal::Const(3)),
+                Range::Single(IntVal::Const(7)),
+            ],
+            None,
+        );
 
         assert_eq!(
             domain.resolve(),
-            Ok(GroundDomain::Int(vec![Range::Bounded(3, 7)]))
+            Ok(GroundDomain::Int(vec![Range::Bounded(3, 7)], None))
         );
+    }
+
+    #[test]
+    fn union_discards_empty_integer_ranges() {
+        let empty = GroundDomain::Int(vec![Range::Bounded(10, 1)], None);
+        let nonempty = GroundDomain::Int(vec![Range::Single(5)], None);
+
+        assert_eq!(empty.union(&nonempty), Ok(nonempty.clone()));
+        assert_eq!(nonempty.union(&empty), Ok(nonempty));
+        assert_eq!(empty.union(&empty), Ok(GroundDomain::Int(vec![], None)));
     }
 
     #[test]
@@ -1158,10 +1409,10 @@ mod tests {
                 .union(&Domain::int(vec![Range::Bounded(5, 7)]))
                 .unwrap()
                 .resolve(),
-            Ok(Moo::new(GroundDomain::Int(vec![
-                Range::Bounded(1, 3),
-                Range::Bounded(5, 7),
-            ])))
+            Ok(Moo::new(GroundDomain::Int(
+                vec![Range::Bounded(1, 3), Range::Bounded(5, 7),],
+                None
+            )))
         );
     }
 
@@ -1199,22 +1450,22 @@ mod tests {
             .apply_i32(|a, b| Some(a * b), d2.as_ground().unwrap())
             .unwrap();
 
-        assert!(matches!(res, GroundDomain::Int(_)));
-        if let GroundDomain::Int(ranges) = res {
+        assert!(matches!(res, GroundDomain::Int(_, _)));
+        if let GroundDomain::Int(ranges, _) = res {
             assert!(!ranges.contains(&Range::Bounded(-4, 4)));
         }
     }
 
     #[test]
     fn test_negative_div() {
-        let d1 = GroundDomain::Int(vec![Range::Bounded(-2, 1)]);
-        let d2 = GroundDomain::Int(vec![Range::Bounded(-2, 1)]);
+        let d1 = GroundDomain::Int(vec![Range::Bounded(-2, 1)], None);
+        let d2 = GroundDomain::Int(vec![Range::Bounded(-2, 1)], None);
         let res = d1
             .apply_i32(|a, b| if b != 0 { Some(a / b) } else { None }, &d2)
             .unwrap();
 
-        assert!(matches!(res, GroundDomain::Int(_)));
-        if let GroundDomain::Int(ranges) = res {
+        assert!(matches!(res, GroundDomain::Int(_, _)));
+        if let GroundDomain::Int(ranges, _) = res {
             assert!(!ranges.contains(&Range::Bounded(-4, 4)));
         }
     }

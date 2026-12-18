@@ -4,63 +4,59 @@ This guide walks you through running your first Essence model with Conjure Oxide
 
 ## Your First Problem
 
+Once you have gone through the [installation](installation.md) process and got Conjure Oxide on your computer you can solve your first problem.
+
+Suppose you want to find two numbers `x` and `y` so that they add up to 15 and the difference between them is 3. The mathematicians will immediately reach for their simultaneous equations and start doing arithmetic.
+
+\\[ x + y = 15 \\]
+\\[ x - y = 3 \\]
+
+We, however, take the lazier approach.
+
 Create a file called `my_problem.essence` with the following content:
 
 ```essence
-find x : int(1..3)
-find y : int(2..5)
+find x : int(1..20)
+find y : int(2..20)
 
-such that x > y
+such that x + y = 15,
+          x - y = 3
 ```
 
-If you are curious about more complex models, you can check out the models that we use to test Conjure Oxide, available in the `test-suite/tests/integration` directory of the repository.
-
-## Running with Different Solvers
-
-`--solver` takes `minion`, `sat`, or `z3`.
-
-How a model is *expressed* for the chosen solver is separate from which solver it is. SAT has no
-integers, so each integer variable is encoded into Booleans as `int_log`, `int_direct` or
-`int_order`; Z3 has integers but two theories to hold them in, `lia` or `bv`. Both are
-representation choices made per declaration, exactly like choosing `occurrence` or `explicit` for a
-set, and both are steered with `--heuristic` (see the modelling-choices guide). Variables in
-different encodings are channelled together automatically where a constraint needs them to agree.
-
-### SAT Solver
+In your terminal run this command:
 
 ```bash
-cargo run -- solve --solver sat my_problem.essence
+$ conjure-oxide solve my_problem.essence
 ```
 
-### Z3 (SMT)
 
-```bash
-cargo run -- solve --solver z3 my_problem.essence
+**Expected output:**
+
+```
+$ Solution: 000001
+language Essence 1.3
+
+letting x be 9
+letting y be 6
 ```
 
-### Minion Solver
+We see that this indeed satisfies our constraints with \\[ 9 + 6 = 15 \\] and \\[9 - 6 = 3\\]
 
-```bash
-cargo run -- solve --solver minion my_problem.essence
+## Understanding the structure of the problem specification
+
+The first two lines are where we declare our *decision variables*. These are the things which we want to find.
+
+These are declared as:
 ```
-
-**Expected output for both solvers:**
-
-```json
-Solutions:
-[
-  {
-    "x": {
-      "Int": 3
-    },
-    "y": {
-      "Int": 2
-    }
-  }
-]
+find <name> : <domain>
 ```
+Where the domain tells Conjure Oxide what type and specifically what values the variable could possibly take on.
 
-## Understanding What Happened
+The last statement contains our constraints as a comma-separated list of boolean expressions.
+
+The goal of Conjure Oxide is to give you values for all of your decision variables, within the allowed domains, that also make all of the boolean expressions evaluate to true.
+
+## Understanding What Conjure Oxide did
 
 Conjure Oxide transformed your high-level Essence model through several steps:
 
@@ -71,6 +67,183 @@ Conjure Oxide transformed your high-level Essence model through several steps:
 
 Want to see exactly what rules were applied? Check out the [Logging guide](command-line-guide/logging.md).
 
-## Functional Programming Style
+If you are curious about more complex models, you can check out the models that we use to test Conjure Oxide, available in the `test-suite/tests/exhaustive` directory of the repository.
 
-For developers who come from programming languages like Scala or Haskell, or those who favour a functional programming style, we have a [Functional Rust](../developers-guide/resources-conventions/functional-rust.md) guide that you might find useful.
+## Counting occurrences
+
+Suppose we want exactly two threes and one five in a matrix of four integers.
+
+```essence
+find xs : matrix indexed by [int(1..4)] of int(1..6)
+such that globalCardinality(xs, function(3 --> 2, 5 --> 1))
+```
+
+The remaining entry can be 1, 2, 4 or 6. The function gives a non-negative count
+for each value we want to constrain. Use `atLeast` or `atMost` with the same
+arguments for lower or upper bounds. List each key once.
+
+The counts themselves can be decision variables. In a magic sequence, the entry
+at position `i` tells us how often `i` occurs in the sequence.
+
+```essence
+letting n be 7
+find x : matrix indexed by [int(0..n-1)] of int(0..n-1)
+such that globalCardinality(x, function(i --> x[i] | i : int(0..n-1)))
+```
+
+### Updating older models
+
+| Old spelling | Write instead |
+| --- | --- |
+| `gcc(xs, [3,5], [2,1])` or `gccweak(xs, [3,5], [2,1])` | `globalCardinality(xs, function(3 --> 2, 5 --> 1))` |
+| `atleast(xs, [2,1], [3,5])` | `atLeast(xs, function(3 --> 2, 5 --> 1))` |
+| `atmost(xs, [2,1], [3,5])` | `atMost(xs, function(3 --> 2, 5 --> 1))` |
+| `allDiff(xs)` | `allDifferent(xs)` |
+| `allDiffExcept(xs, 0)` | `allDifferentExcept(xs, 0)` |
+| `negative_table(xs, rows)` | `negativeTable(xs, rows)` |
+| `catchUndef(e, d)` | `catchUndefined(e, d)` |
+| `xs <lex ys` or `xs <=lex ys` | `xs < ys` or `xs <= ys` |
+
+Matrix comparisons use lexicographic order. The same change applies to `>` and `>=`.
+
+## Enums and matrices in simplified JSON
+
+Suppose we have the following model in `costs.essence`.
+
+```essence
+letting Colour be new type enum {Red, Green}
+given costs : matrix indexed by [Colour] of int(1..9)
+find x : Colour
+such that costs[x] = 3
+```
+
+We can give the costs in `costs.json` using the names of the colours as keys.
+
+```json
+{"costs":{"Green":5,"Red":3}}
+```
+
+```bash
+conjure-oxide --solver minion solve --output-format=json costs.essence costs.json
+```
+
+This gives `[{"x":"Red"}]`. We could equally have used `{"costs":[3,5]}`.
+The first entry is for `Red` as it comes first in the declaration of `Colour`.
+
+On input we accept either an array in index order or an object with a key for
+each index. On output we use an array for a single contiguous range of integers.
+For other index domains we use an object, as we do for functions.
+
+| Index domain | JSON output | Also accepted on input |
+| --- | --- | --- |
+| `int(-1..0)` | `[3,5]` | `{"-1":3,"0":5}` |
+| `int(2,10)` | `{"2":3,"10":5}` | `[3,5]` |
+| `bool` | `{"false":3,"true":5}` | `[3,5]` |
+| `Colour` | `{"Red":3,"Green":5}` | `[3,5]` |
+
+We make this choice independently for each dimension. For example, a matrix
+indexed by `[Colour, int(0..1)]` might give `{"Red":[3,5],"Green":[4,6]}`.
+
+We can also leave the choice of colours to the parameter file. Replace
+the first line of the model with `given Colour new type enum`. In an
+Essence parameter file we write `letting Colour be new type enum {Red, Green}`.
+The corresponding JSON parameter file is
+
+```json
+{"Colour":["Red","Green"],"costs":{"Red":3,"Green":5}}
+```
+
+For an unnamed type, e.g. `letting U be new type of size 2`, we use the same
+names as in an Essence solution, `"U_1"` and `"U_2"`. This also applies to
+function keys and matrix indices.
+
+## Running with Different Solvers
+
+`--solver` takes `minion`, `sat`, or `z3`.
+
+How a model is *expressed* for the chosen solver is separate from which solver it is. SAT has no
+integers, so each integer variable is encoded into Booleans as `direct`, `order`, or one of four
+binary forms -- `twos_complement`, `sign_magnitude`, `offset` (the distance from the domain minimum)
+or `rank` (the position among the allowed values); Z3 has integers but two theories to hold them in, `lia` or `bv`. Both are
+representation choices made per declaration, exactly like choosing `occurrence` or `explicit` for a
+set, and both are steered with `--heuristic` (see the modelling-choices guide). Variables in
+different encodings are channelled together automatically where a constraint needs them to agree.
+
+### Choosing a representation in the model
+
+Any domain can carry a representation preference, written as an attribute straight after the
+domain's first word. Oxide uses the preferred representation when it applies to the declaration.
+Otherwise the heuristic chooses from the available representations.
+
+```essence
+find a : int(representation order, 1..4)
+find s : set (representation occurrence) of int(1..9)
+find m : matrix (representation components) indexed by [int(1..3)] of bool
+find t : tuple (representation components, int(1..3), bool)
+find r : record (representation packed) {x: int(1..3), y: bool}
+find f : function (representation explicit, total) int(1..3) --> int(1..3)
+```
+
+`int` and `tuple` put the preference first inside their parentheses, because those already hold the
+ranges or the member domains. Like `int()`, `int(representation order)` is empty. Use
+`int(representation order, ..)` for the unbounded domain, as in `int` or `int(..)`. Every other
+domain keeps it in the attribute list that follows the keyword (`matrix`, `record` and `variant`
+take it as their only attribute). The interactive heuristic (`-hi`) prints each option in this
+syntax, so a choice you make at the prompt can be pasted into the model to make it permanent.
+
+### Uniform representation choices
+
+Use `--channelling uniform` to choose one representation kind for each type family throughout
+one model. All integers use the same encoding regardless of their bounds; all sets use the same
+layout regardless of their element domains. Nested representation variables follow the same
+policy. Matrix layout and integer encoding are separate choices.
+
+```bash
+cargo run -- solve --solver sat --channelling uniform --heuristic i my_problem.essence
+```
+
+The interactive heuristic prompts once for each undecided type family. An incompatible domain is reported
+rather than silently switching representation. `--channelling no` keeps the existing policy of
+one representation per variable, and `yes` permits multiple channelled representations.
+
+Exhaustive-test configurations can use `channelling = "uniform"` with `heuristic = "x"` to
+exercise the available combinations without choosing independently for each integer variable.
+
+### Branching order with Minion
+
+Use `branching on` to put some finds first in the search order.
+
+```essence
+find x, y : bool
+branching on [y]
+```
+
+With `--minion-varorder static`, Minion branches on `y` first and then on `x`.
+Asking for all solutions gives all four assignments. An empty list leaves
+both finds in the search.
+
+Change `find x, y : bool` to two declarations to enumerate only `y`.
+
+```essence
+findAux x : bool
+find y : bool
+branching on [y]
+```
+
+This gives two solutions. Minion finds one value of `x` for each value of `y`.
+
+We can branch on an expression as well. For example, to try values for
+the second entry of a matrix first, we can write
+
+```essence
+find x : matrix indexed by [int(1..2)] of bool
+branching on [x[2]]
+```
+
+With static variable ordering the first two solutions have `x[2] = false`.
+We still get all four solutions. A computed expression needs a finite
+scalar domain and cannot depend on a `findAux` variable.
+
+### SAT Solver
+
+Use `--solver sat` and select a compiled backend with `--sat-backend cadical` or `--sat-backend batsat`.

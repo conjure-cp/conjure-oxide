@@ -1,8 +1,11 @@
 use crate::ast::Field;
+use crate::ast::unnamed::UnnamedType;
 use itertools::Itertools;
 use polyquine::Quine;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Display, Formatter};
+
+use crate::ast::{Moo, enumerated::EnumeratedType};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Hash, Quine)]
 /// Variants use the project-wide type/domain ordering; keep broad matches in the same order.
@@ -23,10 +26,71 @@ pub enum ReturnType {
     Function(Box<ReturnType>, Box<ReturnType>),
     Relation(Vec<ReturnType>),
     Partition(Box<ReturnType>),
+    EnumeratedType(Moo<EnumeratedType>),
+    UnnamedType(Moo<UnnamedType>),
     Permutation(Box<ReturnType>),
 }
 
 impl ReturnType {
+    /// Combine the types seen in one column or collection. Empty collections
+    /// leave holes, and different variant alternatives add to the same type.
+    pub fn merge_literal_type(self, other: Self) -> Option<Self> {
+        use ReturnType::{
+            Function, MSet, Matrix, Partition, Permutation, Record, Relation, Sequence, Set, Tuple,
+            Unknown, Variant,
+        };
+        if self == other {
+            return Some(self);
+        }
+        match (self, other) {
+            (Unknown, t) | (t, Unknown) => Some(t),
+            (Variant(mut left), Variant(right)) => {
+                for field in right {
+                    if let Some(other) = left.iter_mut().find(|f| f.name == field.name) {
+                        other.value = other.value.clone().merge_literal_type(field.value)?;
+                    } else {
+                        left.push(field);
+                    }
+                }
+                Some(Variant(left))
+            }
+            (Record(mut left), Record(right)) if left.len() == right.len() => {
+                for field in right {
+                    let other = left.iter_mut().find(|f| f.name == field.name)?;
+                    other.value = other.value.clone().merge_literal_type(field.value)?;
+                }
+                Some(Record(left))
+            }
+            (Tuple(a), Tuple(b)) if a.len() == b.len() => Some(Tuple(
+                a.into_iter()
+                    .zip(b)
+                    .map(|(x, y)| x.merge_literal_type(y))
+                    .collect::<Option<_>>()?,
+            )),
+            (Relation(a), Relation(b)) if a.is_empty() || a == [Unknown] => Some(Relation(b)),
+            (Relation(a), Relation(b)) if b.is_empty() || b == [Unknown] => Some(Relation(a)),
+            (Relation(a), Relation(b)) if a.len() == b.len() => Some(Relation(
+                a.into_iter()
+                    .zip(b)
+                    .map(|(x, y)| x.merge_literal_type(y))
+                    .collect::<Option<_>>()?,
+            )),
+            (Matrix(a), Matrix(b)) => Some(Matrix(Box::new(a.merge_literal_type(*b)?))),
+            (Sequence(a), Sequence(b)) => Some(Sequence(Box::new(a.merge_literal_type(*b)?))),
+            (Set(a), Set(b)) => Some(Set(Box::new(a.merge_literal_type(*b)?))),
+            (MSet(a), MSet(b)) => Some(MSet(Box::new(a.merge_literal_type(*b)?))),
+            (Partition(a), Partition(b)) => Some(Partition(Box::new(a.merge_literal_type(*b)?))),
+            (Permutation(a), Permutation(b)) => {
+                Some(Permutation(Box::new(a.merge_literal_type(*b)?)))
+            }
+            (Function(a, b), Function(c, d)) => Some(Function(
+                Box::new(a.merge_literal_type(*c)?),
+                Box::new(b.merge_literal_type(*d)?),
+            )),
+            _ => None,
+        }
+    }
+
     /// If this is a collection of elements of the same type (e.g. matrix / set),
     /// get the element type. Otherwise, returns None.
     pub fn elem_type(&self) -> Option<ReturnType> {
@@ -81,6 +145,8 @@ impl Display for ReturnType {
                 write!(f, "relation of ({inners})")
             }
             ReturnType::Partition(inner) => write!(f, "partition of {inner}"),
+            ReturnType::EnumeratedType(et) => write!(f, "{}", et),
+            ReturnType::UnnamedType(ty) => write!(f, "{}", ty.name),
             ReturnType::Permutation(inner) => write!(f, "permutation of {inner}"),
         }
     }

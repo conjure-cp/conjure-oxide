@@ -1,11 +1,8 @@
 //! Matrix held whole, as a solver's native array.
 //!
-//! Z3 has arrays, so a matrix can go to the solver in one piece rather than being taken apart into
-//! one variable per entry the way [`MatrixComponents`](super::super::MatrixComponents) does, or
-//! squeezed into a single integer the way [`MatrixPacked`](super::super::MatrixPacked) does. Which
-//! is better depends on the model: an array keeps the constraint compact and lets the solver reason
-//! about a variable index directly, while components expose each entry to the ordinary integer
-//! rules.
+//! Z3 can reason about a variable index directly on an array.
+//! [`MatrixComponents`](super::super::MatrixComponents) exposes each entry to
+//! the ordinary integer rules instead.
 //!
 //! This says nothing about how the entries themselves are held. The variable it leaves behind is
 //! still a matrix of integers, so it goes on to pick `lia` or `bv` like any other integer
@@ -26,8 +23,8 @@ use std::collections::VecDeque;
 /// can choose its ordinary abstract-type representation.
 fn has_native_z3_sort(domain: &GroundDomain) -> bool {
     match domain {
-        GroundDomain::Bool | GroundDomain::Int(_) => true,
-        GroundDomain::Matrix(value, indices) => {
+        GroundDomain::Bool | GroundDomain::Int(_, _) => true,
+        GroundDomain::Matrix(value, indices, _) => {
             has_native_z3_sort(value)
                 && indices
                     .iter()
@@ -94,18 +91,22 @@ mod tests {
     use conjure_cp::ast::{Moo, Range};
 
     fn int_domain(range: Range<i32>) -> GroundDomain {
-        GroundDomain::Int(vec![range])
+        GroundDomain::Int(vec![range], None)
     }
 
     #[test]
     fn native_z3_sort_rejects_a_matrix_of_tuples() {
-        let tuple = GroundDomain::Tuple(vec![
-            int_domain(Range::Single(1)).into(),
-            int_domain(Range::Bounded(2, 4)).into(),
-        ]);
+        let tuple = GroundDomain::Tuple(
+            vec![
+                int_domain(Range::Single(1)).into(),
+                int_domain(Range::Bounded(2, 4)).into(),
+            ],
+            None,
+        );
         let matrix = GroundDomain::Matrix(
             Moo::new(tuple),
             vec![Moo::new(int_domain(Range::Bounded(1, 3)))],
+            None,
         );
 
         assert!(!has_native_z3_sort(&matrix));
@@ -120,6 +121,7 @@ mod tests {
         let matrix = GroundDomain::Matrix(
             Moo::new(set),
             vec![Moo::new(int_domain(Range::Bounded(1, 2)))],
+            None,
         );
 
         assert!(has_native_z3_sort(&matrix));

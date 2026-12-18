@@ -1,0 +1,48 @@
+Model before rewriting:
+
+find q: int(1..5)
+
+such that
+
+(q - 1) = (q - q)
+
+--
+
+(q - 1)
+   ~~> minus_to_sum ([("Base", 8400)])
+sum([q,-(1);int(1..)])
+
+--
+
+(q - q)
+   ~~> minus_to_sum ([("Base", 8400)])
+sum([q,-(q);int(1..)])
+
+--
+
+sum([q,-1;int(1..)]) = sum([q,-(q);int(1..)])
+   ~~> sum_comparison_to_constant ([("Minion", 8800)])
+sum([q,-(q),-(-(q));int(1..)]) = 1
+
+--
+
+-(-(q))
+   ~~> elmininate_double_negation ([("Base", 8400)])
+q
+
+--
+
+sum([q,-(q),q;int(1..)]) = 1
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([q], 1),SumGeq([q], 1);int(1..)])
+
+--
+
+Final model:
+
+find q: int(1..5)
+
+such that
+
+and([SumLeq([q], 1),SumGeq([q], 1);int(1..)])
+

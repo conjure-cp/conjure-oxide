@@ -95,13 +95,10 @@ register_representation!(
             let mut new_strides = Vec::new();
             for (dim, rng) in dim_slices.iter().enumerate() {
                 let lo = rng.low().copied().unwrap_or(0);
-                let hi = rng.high().copied().unwrap_or(self.dimensions[dim] - 1);
-                // ranges are inclusive
-                let dim_sz = hi - lo + 1;
-
                 offset += self.strides[dim] * lo;
-                if dim_sz > 1 {
-                    new_dims.push(dim_sz);
+                if !matches!(rng, Range::Single(_)) {
+                    let end = rng.high().map_or(self.dimensions[dim], |hi| hi + 1);
+                    new_dims.push(end.saturating_sub(lo));
                     new_strides.push(self.strides[dim]);
                 }
             }
@@ -134,7 +131,7 @@ register_representation!(
         let domain_err = |msg: &str| ReprInitError::UnsupportedDomain(dom.clone(), MatrixComponents::NAME, String::from(msg));
 
         let dom_gd = dom.resolve().ok().ok_or(domain_err("expected a ground domain"))?;
-        let GroundDomain::Matrix(elem_dom, _) = dom_gd.as_ref() else {
+        let GroundDomain::Matrix(elem_dom, _, _) = dom_gd.as_ref() else {
             return Err(domain_err("expected a matrix domain"));
         };
         let MatrixShape { size, dims, strides, idx_doms } = shape_of_dom(dom_gd.as_ref()).ok().ok_or(domain_err("expected a matrix domain"))?;

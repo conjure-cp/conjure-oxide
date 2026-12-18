@@ -4,10 +4,11 @@ use crate::field;
 use crate::parser::ParseContext;
 use crate::parser::domain::parse_domain;
 use crate::util::{TypecheckingContext, named_children};
-use conjure_cp_core::ast::{AbstractLiteral, DomainPtr, Expression};
+use conjure_cp_core::ast::{AbstractLiteral, Domain, DomainPtr, Expression};
 use conjure_cp_core::{domain_int, range};
 use tree_sitter::Node;
 
+/// Parse a literal and check any element types already known at this point.
 pub fn parse_abstract(
     ctx: &mut ParseContext,
     node: &Node,
@@ -16,7 +17,7 @@ pub fn parse_abstract(
         return Ok(None);
     }
 
-    match node.kind() {
+    let literal = match node.kind() {
         "record" => parse_record(ctx, node),
         "variant" => parse_variant(ctx, node),
         "tuple" => parse_tuple(ctx, node),
@@ -35,6 +36,73 @@ pub fn parse_abstract(
             ));
             Ok(None)
         }
+    }?;
+    if let Some(value) = &literal
+        && let Err(message) = check_literal(value)
+    {
+        ctx.record_error(RecoverableParseError::new(message, Some(node.range())));
+        return Ok(None);
+    }
+    Ok(literal)
+}
+
+/// Infer a single type from the known entries, leaving parameters for instantiation.
+fn check_entries<'a>(entries: impl Iterator<Item = &'a Expression>) -> Result<(), String> {
+    use conjure_cp_core::ast::ReturnType;
+    let mut common = ReturnType::Unknown;
+    for ty in entries.filter_map(Expression::try_return_type) {
+        common = common
+            .clone()
+            .merge_literal_type(ty.clone())
+            .ok_or_else(|| format!("Incompatible literal elements of types {common} and {ty}"))?;
+    }
+    Ok(())
+}
+
+/// Tuple positions are independent. Relation columns, function keys and
+/// function values each have a common type.
+fn check_literal(literal: &AbstractLiteral<Expression>) -> Result<(), String> {
+    use AbstractLiteral::{
+        Function, MSet, Matrix, Partition, Permutation, Record, Relation, Sequence, Set, Tuple,
+        Variant,
+    };
+    match literal {
+        Matrix(entries, axis) => {
+            conjure_cp_core::ast::matrix::validate_literal(axis, entries)
+                .map_err(|e| e.to_string())?;
+            check_entries(entries.iter())
+        }
+        Set(entries) | MSet(entries) | Sequence(entries) => check_entries(entries.iter()),
+        Function(pairs) => {
+            check_entries(pairs.iter().map(|(k, _)| k))?;
+            check_entries(pairs.iter().map(|(_, v)| v))
+        }
+        Partition(rows) => {
+            check_entries(rows.iter().flatten())?;
+            conjure_cp_core::ast::eval::validate_partition_literal(rows).map_err(|e| e.to_string())
+        }
+        Permutation(rows) => check_entries(rows.iter().flatten()),
+        Relation(rows) => {
+            if let Some(first) = rows.first() {
+                if rows.iter().any(|row| row.len() != first.len()) {
+                    return Err("Each row of a relation must have the same number of fields".into());
+                }
+                for i in 0..first.len() {
+                    check_entries(rows.iter().map(|row| &row[i]))?;
+                }
+            }
+            Ok(())
+        }
+        Record(fields) => {
+            let mut names = std::collections::BTreeSet::new();
+            for field in fields {
+                if !names.insert(&field.name) {
+                    return Err(format!("Repeated record field `{}`", field.name));
+                }
+            }
+            Ok(())
+        }
+        Variant(_) | Tuple(_) => Ok(()),
     }
 }
 
@@ -132,6 +200,8 @@ fn parse_record(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<AbstractLiteral<Expression>>, FatalParseError> {
+    let saved_ctx = ctx.typechecking_context;
+    let saved_inner_ctx = ctx.inner_typechecking_context;
     let mut values = Vec::new();
     let mut had_error = false;
     for child in node.children_by_field_name("name_value_pair", &mut node.walk()) {
@@ -145,25 +215,19 @@ fn parse_record(
             return Ok(None);
         };
 
-        // Parse value with inner typechecking context
-        let saved_ctx = ctx.typechecking_context;
-        ctx.typechecking_context = ctx.inner_typechecking_context;
+        // Record fields are heterogeneous, just like tuple positions.
+        ctx.typechecking_context = TypecheckingContext::Unknown;
         ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-
         let Some(value) = parse_expression(ctx, value_node)? else {
             had_error = true;
-            ctx.typechecking_context = saved_ctx;
-            ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-            continue; // continue parsing other elements
+            continue;
         };
-
-        // Reset contexts
-        ctx.inner_typechecking_context = ctx.typechecking_context;
-        ctx.typechecking_context = saved_ctx;
 
         values.push(conjure_cp_core::ast::records::Field { name, value });
     }
 
+    ctx.typechecking_context = saved_ctx;
+    ctx.inner_typechecking_context = saved_inner_ctx;
     if had_error {
         Ok(None)
     } else {
@@ -204,6 +268,7 @@ fn parse_tuple(
     }
 }
 
+/// Parse a matrix literal and infer its index domain when omitted.
 fn parse_matrix(
     ctx: &mut ParseContext,
     node: &Node,
@@ -246,7 +311,11 @@ fn parse_matrix(
     }
     if domain.is_none() {
         let count = elements.len() as i32;
-        domain = Some(domain_int!(1..count));
+        domain = Some(if count == 0 {
+            Domain::int_ground(vec![])
+        } else {
+            domain_int!(1..count)
+        });
     }
 
     ctx.typechecking_context = saved_ctx;
@@ -341,6 +410,7 @@ fn parse_sequence_literal(
     }
 }
 
+/// Parse a function literal and check its known mappings.
 fn parse_function_literal(
     ctx: &mut ParseContext,
     node: &Node,
@@ -380,6 +450,12 @@ fn parse_function_literal(
     if had_error {
         Ok(None)
     } else {
+        if let Err(error) = conjure_cp_core::ast::eval::validate_function_literal(&pairs) {
+            ctx.record_error(RecoverableParseError::new(
+                error.to_string(),
+                Some(node.range()),
+            ));
+        }
         Ok(Some(AbstractLiteral::Function(pairs)))
     }
 }
@@ -417,6 +493,7 @@ fn parse_relation_literal(
     }
 }
 
+/// Parse a collection of set literals as the parts of a partition.
 fn parse_partition_literal(
     ctx: &mut ParseContext,
     node: &Node,
@@ -447,6 +524,7 @@ fn parse_partition_literal(
     }
 }
 
+/// Parse disjoint cycles and report repeated points known at parse time.
 fn parse_permutation_literal(
     ctx: &mut ParseContext,
     node: &Node,
@@ -476,6 +554,12 @@ fn parse_permutation_literal(
     if had_error {
         Ok(None)
     } else {
+        if let Err(error) = conjure_cp_core::ast::eval::validate_permutation_literal(&cycles) {
+            ctx.record_error(RecoverableParseError::new(
+                error.to_string(),
+                Some(node.range()),
+            ));
+        }
         Ok(Some(AbstractLiteral::Permutation(cycles)))
     }
 }

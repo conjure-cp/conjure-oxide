@@ -1,0 +1,68 @@
+Model before rewriting:
+
+find y: set of int(1..5)
+
+such that
+
+({1,2} subsetEq y)
+
+--
+
+y
+   ~~> select_representation ([("ReprGeneral", 10000)])
+y
+new variables:
+  find y#occurrence_1: bool
+  find y#occurrence_2: bool
+  find y#occurrence_3: bool
+  find y#occurrence_4: bool
+  find y#occurrence_5: bool
+new constraints:
+  and([sum([toInt(y#occurrence_1),toInt(y#occurrence_2),toInt(y#occurrence_3),toInt(y#occurrence_4),toInt(y#occurrence_5);int(1..)]) >= 0,sum([toInt(y#occurrence_1),toInt(y#occurrence_2),toInt(y#occurrence_3),toInt(y#occurrence_4),toInt(y#occurrence_5);int(1..)]) <= 5;int(1..)])
+
+--
+
+({1,2} subsetEq y)
+   ~~> subseteq_set ([("Base", 8700)])
+and([1 in y,2 in y;int(1..)])
+
+--
+
+1 in y
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+y#occurrence_1
+
+--
+
+2 in y
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+y#occurrence_2
+
+--
+
+sum([toInt(y#occurrence_1),toInt(y#occurrence_2),toInt(y#occurrence_3),toInt(y#occurrence_4),toInt(y#occurrence_5);int(1..)]) >= 0
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([y#occurrence_1, y#occurrence_2, y#occurrence_3, y#occurrence_4, y#occurrence_5], 0)
+
+--
+
+sum([toInt(y#occurrence_1),toInt(y#occurrence_2),toInt(y#occurrence_3),toInt(y#occurrence_4),toInt(y#occurrence_5);int(1..)]) <= 5
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumLeq([y#occurrence_1, y#occurrence_2, y#occurrence_3, y#occurrence_4, y#occurrence_5], 5)
+
+--
+
+Final model:
+
+find y: set (representation occurrence) of int(1..5)
+find y#occurrence_1: bool
+find y#occurrence_2: bool
+find y#occurrence_3: bool
+find y#occurrence_4: bool
+find y#occurrence_5: bool
+
+such that
+
+and([y#occurrence_1,y#occurrence_2;int(1..)]),
+and([SumGeq([y#occurrence_1, y#occurrence_2, y#occurrence_3, y#occurrence_4, y#occurrence_5], 0),SumLeq([y#occurrence_1, y#occurrence_2, y#occurrence_3, y#occurrence_4, y#occurrence_5], 5);int(1..)])
+

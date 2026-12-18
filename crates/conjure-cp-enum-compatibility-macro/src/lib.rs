@@ -21,7 +21,7 @@
 #![allow(unstable_name_collisions)]
 
 use proc_macro::TokenStream;
-use std::collections::HashMap;
+use rapidhash::{HashMapExt, RapidHashMap as HashMap};
 
 use itertools::Itertools;
 use quote::quote;

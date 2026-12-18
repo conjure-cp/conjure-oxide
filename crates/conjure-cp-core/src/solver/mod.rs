@@ -26,7 +26,6 @@
 //!
 //! ```ignore
 //! use std::sync::{Arc,Mutex};
-//! use conjure_cp_core::parse::get_example_model;
 //! use conjure_cp_core::rule_engine::resolve_rule_sets;
 //! use conjure_cp_core::rule_engine::rewrite_model;
 //! use conjure_cp_core::solver::{adaptors, Solver, SolverAdaptor};
@@ -103,7 +102,6 @@
 
 use std::any::Any;
 use std::cell::OnceCell;
-use std::collections::HashMap;
 use std::error::Error;
 use std::fmt::{Debug, Display};
 use std::io::Write;
@@ -116,6 +114,7 @@ use thiserror::Error;
 
 use crate::Model;
 use crate::ast::{Literal, Name};
+use crate::collections::HashMap;
 use crate::context::Context;
 use crate::settings::SolverFamily;
 use crate::stats::SolverStats;

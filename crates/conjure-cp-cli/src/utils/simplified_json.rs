@@ -1,8 +1,8 @@
-//! Conjure's simplified JSON format for parameters and solutions.
+//! Simplified JSON for parameters and solutions.
 //!
-//! Matches Conjure `--output-format=json`: integers and booleans are JSON scalars, sets and
-//! tuples are arrays, records are objects, and int-indexed matrices are objects whose keys are
-//! the printed index values. Non-int-indexed matrices encode as arrays.
+//! Each matrix axis is encoded separately. A contiguous integer range gives an array.
+//! Other axes give objects keyed by the index, using member names for enums.
+//! Either form is accepted when reading a matrix with a known index domain.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -20,13 +20,20 @@ use crate::utils::json::sort_json_object;
 pub fn solutions_to_simplified_json(
     solutions: &[BTreeMap<Name, Literal>],
 ) -> anyhow::Result<JsonValue> {
-    let mut sorted = solutions.to_vec();
-    sorted.sort_by(solution_key_cmp);
-    let mut items = Vec::with_capacity(sorted.len());
-    for solution in &sorted {
-        items.push(solution_to_simplified_json(solution)?);
-    }
-    Ok(JsonValue::Array(items))
+    let mut sorted = solutions.iter().collect::<Vec<_>>();
+    sorted.sort_by(|a, b| super::conjure::solution_essence_cmp(a, b));
+    solutions_to_simplified_json_in_order(sorted)
+}
+
+/// Keep improving solutions in the order reported by the solver.
+pub fn solutions_to_simplified_json_in_order<'a>(
+    solutions: impl IntoIterator<Item = &'a BTreeMap<Name, Literal>>,
+) -> anyhow::Result<JsonValue> {
+    solutions
+        .into_iter()
+        .map(solution_to_simplified_json)
+        .collect::<anyhow::Result<Vec<_>>>()
+        .map(JsonValue::Array)
 }
 
 /// Pretty-print solutions in Conjure's simplified JSON layout.
@@ -113,9 +120,43 @@ pub fn params_from_simplified_json_str(
     params_from_simplified_json(&value, given_domains)
 }
 
+/// Decode JSON givens in domain dependency order, independently of object key order.
+pub fn instantiate_json_parameters(mut problem: Model, text: &str) -> anyhow::Result<Model> {
+    let json: JsonValue = serde_json::from_str(text).context("parsing parameter JSON")?;
+    let object = json
+        .as_object()
+        .ok_or_else(|| anyhow!("expected a parameter JSON object"))?;
+    conjure_cp::instantiate::instantiate_enum_types(&mut problem, |name| {
+        let members = object
+            .get(&name.to_string())
+            .and_then(JsonValue::as_array)
+            .ok_or_else(|| anyhow!("Expected an array of member names for enum `{name}`"))?;
+        members
+            .iter()
+            .map(|member| {
+                let spelling = member
+                    .as_str()
+                    .filter(|s| conjure_cp::parse::tree_sitter::util::is_identifier(s))
+                    .ok_or_else(|| anyhow!("Invalid member {member} for enum `{name}`"))?;
+                Ok(Name::user(spelling))
+            })
+            .collect()
+    })?;
+    conjure_cp::instantiate::instantiate_model_with(problem, |name, domain| {
+        let value = object
+            .get(&name.to_string())
+            .ok_or_else(|| anyhow!("Missing JSON parameter `{name}`"))?;
+        literal_from_simplified_json_with_ground(value, domain)
+            .map(Into::into)
+            .with_context(|| format!("parsing value for `{name}`"))
+    })
+}
+
 /// Encode a literal in Conjure's simplified JSON format.
 pub fn literal_to_simplified_json(literal: &Literal) -> anyhow::Result<JsonValue> {
     match literal {
+        Literal::Unnamed(_) => Ok(JsonValue::String(literal.to_string())),
+        Literal::EnumVariant(member) => Ok(JsonValue::String(member.name().to_string())),
         Literal::Bool(b) => Ok(JsonValue::Bool(*b)),
         Literal::Int(i) => Ok(JsonValue::Number(Number::from(*i))),
         Literal::AbstractLiteral(abs) => abstract_literal_to_simplified_json(abs),
@@ -176,24 +217,23 @@ fn abstract_literal_to_simplified_json(
     }
 }
 
+/// Use arrays for contiguous integer ranges and function keys for other axes.
 fn matrix_to_simplified_json(
     elems: &[Literal],
     index_domain: &GroundDomain,
 ) -> anyhow::Result<JsonValue> {
-    let GroundDomain::Int(_) = index_domain else {
-        return elems_as_json_array(elems);
-    };
-
-    let indices: Vec<Literal> = match index_domain.values() {
-        Ok(iter) => iter.collect(),
-        Err(_) => return elems_as_json_array(elems),
-    };
-
-    if indices.len() != elems.len() {
+    if let GroundDomain::Int(ranges, _) = index_domain
+        && (elems.is_empty() || Range::is_contiguous(ranges))
+    {
         return elems_as_json_array(elems);
     }
-
-    dictionary_from_pairs(indices.into_iter().zip(elems.iter().cloned()))
+    if index_domain.length()? != elems.len() as u64 {
+        bail!(
+            "matrix indexed by {index_domain} has {} entries",
+            elems.len()
+        );
+    }
+    dictionary_from_pairs(index_domain.values()?.zip(elems.iter().cloned()))
 }
 
 fn function_to_simplified_json(pairs: &[(Literal, Literal)]) -> anyhow::Result<JsonValue> {
@@ -263,11 +303,42 @@ pub fn literal_from_simplified_json(
     literal_from_simplified_json_unguided(value)
 }
 
+/// Resolve an enum or unnamed member, respecting its carrier and any restricted ranges.
+fn member_from_name(name: &str, domain: &GroundDomain) -> anyhow::Result<Literal> {
+    if let GroundDomain::UnnamedType(ty) = domain {
+        let value = name
+            .rsplit_once('_')
+            .and_then(|(_, ordinal)| ordinal.parse::<u32>().ok())
+            .filter(|n| (1..=ty.size).contains(n))
+            .ok_or_else(|| anyhow!("Invalid member `{name}` of {}", ty.name))?;
+        let member = Literal::Unnamed(conjure_cp::ast::unnamed::UnnamedValue {
+            ty: ty.clone(),
+            value,
+        });
+        if member.to_string() != name {
+            bail!("`{name}` is not a member of {}", ty.name);
+        }
+        return Ok(member);
+    }
+    let key = Name::user(name);
+    domain
+        .values()?
+        .find(|v| matches!(v, Literal::EnumVariant(member) if member.name() == &key))
+        .ok_or_else(|| anyhow!("`{name}` is not a member of {domain}"))
+}
+
+/// Decode a value using its declared type, including nested collection domains.
 fn literal_from_simplified_json_with_ground(
     value: &JsonValue,
     domain: &GroundDomain,
 ) -> anyhow::Result<Literal> {
     match domain {
+        GroundDomain::EnumeratedType(..) | GroundDomain::UnnamedType(_) => {
+            let name = value
+                .as_str()
+                .ok_or_else(|| anyhow!("expected a member name for {domain}"))?;
+            member_from_name(name, domain)
+        }
         GroundDomain::Empty(_) => bail!("cannot parse a value for an empty domain"),
         GroundDomain::Bool => match value {
             JsonValue::Bool(b) => Ok(Literal::Bool(*b)),
@@ -278,8 +349,8 @@ fn literal_from_simplified_json_with_ground(
             },
             _ => bail!("expected a boolean"),
         },
-        GroundDomain::Int(_) => Ok(Literal::Int(json_to_i32(value)?)),
-        GroundDomain::Tuple(inners) => {
+        GroundDomain::Int(_, _) => Ok(Literal::Int(json_to_i32(value)?)),
+        GroundDomain::Tuple(inners, _) => {
             let JsonValue::Array(items) = value else {
                 bail!("expected a JSON array for a tuple");
             };
@@ -296,7 +367,7 @@ fn literal_from_simplified_json_with_ground(
             }
             Ok(Literal::AbstractLiteral(AbstractLiteral::Tuple(elems)))
         }
-        GroundDomain::Record(fields) => {
+        GroundDomain::Record(fields, _) => {
             let JsonValue::Object(object) = value else {
                 bail!("expected a JSON object for a record");
             };
@@ -311,9 +382,16 @@ fn literal_from_simplified_json_with_ground(
                     value: literal_from_simplified_json_with_ground(item, field.value.as_ref())?,
                 });
             }
+            if object.len() != fields.len()
+                && let Some(key) = object
+                    .keys()
+                    .find(|key| !fields.iter().any(|field| field.name.to_string() == **key))
+            {
+                bail!("unknown record field `{key}`");
+            }
             Ok(Literal::AbstractLiteral(AbstractLiteral::Record(entries)))
         }
-        GroundDomain::Variant(fields) => {
+        GroundDomain::Variant(fields, _) => {
             let JsonValue::Object(object) = value else {
                 bail!("expected a JSON object for a variant");
             };
@@ -335,7 +413,7 @@ fn literal_from_simplified_json_with_ground(
                 }),
             )))
         }
-        GroundDomain::Matrix(inner, index_domains) => {
+        GroundDomain::Matrix(inner, index_domains, _) => {
             matrix_from_simplified_json(value, inner.as_ref(), index_domains)
         }
         GroundDomain::Sequence(_, inner) => match value {
@@ -450,116 +528,119 @@ fn relation_from_simplified_json(
     Ok(Literal::AbstractLiteral(AbstractLiteral::Relation(tuples)))
 }
 
+/// Read either matrix encoding in domain order, restoring each axis from its declaration.
 fn matrix_from_simplified_json(
     value: &JsonValue,
     inner: &GroundDomain,
     index_domains: &[Moo<GroundDomain>],
 ) -> anyhow::Result<Literal> {
-    let (first_index, rest) = index_domains
+    let (axis, rest) = index_domains
         .split_first()
         .ok_or_else(|| anyhow!("matrix domain has no index domains"))?;
-
-    let elem_domain: GroundDomain = if rest.is_empty() {
+    let elem_domain = if rest.is_empty() {
         inner.clone()
     } else {
-        GroundDomain::Matrix(Moo::new(inner.clone()), rest.to_vec())
+        GroundDomain::Matrix(Moo::new(inner.clone()), rest.to_vec(), None)
+    };
+    let decode = |item: &JsonValue| literal_from_simplified_json_with_ground(item, &elem_domain);
+    let finite = axis.is_finite();
+    let check_length = |count: usize| -> anyhow::Result<()> {
+        if finite {
+            let expected = axis.length()?;
+            if count as u64 != expected {
+                bail!("matrix indexed by {axis} needs {expected} entries, got {count}");
+            }
+        }
+        Ok(())
     };
 
-    match value {
-        JsonValue::Object(object) => {
-            let mut pairs = Vec::with_capacity(object.len());
-            for (key, item) in object {
-                let index = index_key_to_literal(key, first_index)?;
-                let elem = literal_from_simplified_json_with_ground(item, &elem_domain)?;
-                pairs.push((index, elem));
-            }
-            pairs.sort_by(|a, b| a.0.essence_cmp(&b.0));
-            let keys: Vec<i32> = object
-                .keys()
-                .map(|k| k.parse::<i32>())
-                .collect::<Result<Vec<_>, _>>()
-                .unwrap_or_default();
-            let elems: Vec<Literal> = pairs.into_iter().map(|(_, v)| v).collect();
-            let index_domain = if let Ok(expected) = first_index.values() {
-                let expected: Vec<_> = expected.collect();
-                if expected.len() == elems.len() {
-                    first_index.as_ref().clone()
-                } else {
-                    infer_int_index_domain(&keys)
-                }
-            } else {
-                infer_int_index_domain(&keys)
-            };
-            Ok(Literal::AbstractLiteral(AbstractLiteral::Matrix(
-                elems,
-                index_domain.into(),
-            )))
-        }
+    let (elems, axis) = match value {
         JsonValue::Array(items) => {
-            let mut elems = Vec::with_capacity(items.len());
-            for item in items {
-                elems.push(literal_from_simplified_json_with_ground(
-                    item,
-                    &elem_domain,
-                )?);
+            check_length(items.len())?;
+            let axis = if finite {
+                axis.clone()
+            } else {
+                let n = i32::try_from(items.len()).context("matrix too large")?;
+                GroundDomain::Int(vec![Range::Bounded(1, n)], None).into()
+            };
+            let elems = items.iter().map(decode).collect::<anyhow::Result<_>>()?;
+            (elems, axis)
+        }
+        JsonValue::Object(object) => {
+            check_length(object.len())?;
+            let axis = if finite {
+                axis.clone()
+            } else {
+                let keys = object
+                    .keys()
+                    .map(|key| key.parse::<i32>())
+                    .collect::<Result<Vec<_>, _>>()
+                    .context("expected integer matrix indices")?;
+                infer_int_index_domain(&keys).into()
+            };
+            let mut elems = Vec::with_capacity(object.len());
+            for index in axis.values()? {
+                let key = json_key_string(&literal_to_simplified_json(&index)?)?;
+                let item = object
+                    .get(&key)
+                    .ok_or_else(|| anyhow!("matrix indexed by {axis} is missing index `{key}`"))?;
+                elems.push(decode(item)?);
             }
-            let n = i32::try_from(elems.len()).context("matrix too large")?;
-            let index_domain = GroundDomain::Int(vec![Range::Bounded(1, n)]);
-            Ok(Literal::AbstractLiteral(AbstractLiteral::Matrix(
-                elems,
-                index_domain.into(),
-            )))
+            (elems, axis)
         }
         _ => bail!("expected a JSON object or array for a matrix"),
-    }
+    };
+    Ok(Literal::AbstractLiteral(AbstractLiteral::Matrix(
+        elems, axis,
+    )))
 }
 
+/// Infer the integer axis of a matrix with no declared bounds.
 fn infer_int_index_domain(keys: &[i32]) -> GroundDomain {
     if keys.is_empty() {
-        return GroundDomain::Int(vec![]);
+        return GroundDomain::Int(vec![], None);
     }
     let mut ints = keys.to_vec();
     ints.sort_unstable();
     let min = ints[0];
     let max = *ints.last().expect("non-empty");
-    if max - min + 1 == ints.len() as i32 {
-        GroundDomain::Int(vec![Range::Bounded(min, max)])
+    if i64::from(max) - i64::from(min) + 1 == ints.len() as i64 {
+        GroundDomain::Int(vec![Range::Bounded(min, max)], None)
     } else {
-        GroundDomain::Int(ints.into_iter().map(Range::Single).collect())
+        GroundDomain::Int(ints.into_iter().map(Range::Single).collect(), None)
     }
 }
 
+/// Decode a JSON object key for a function argument.
 fn index_key_to_literal(key: &str, index_domain: &GroundDomain) -> anyhow::Result<Literal> {
     match index_domain {
+        GroundDomain::EnumeratedType(..) | GroundDomain::UnnamedType(_) => {
+            member_from_name(key, index_domain)
+        }
         GroundDomain::Bool => match key {
             "false" => Ok(Literal::Bool(false)),
             "true" => Ok(Literal::Bool(true)),
-            _ => bail!("expected boolean matrix index key"),
+            _ => bail!("expected boolean function key"),
         },
         _ => Ok(Literal::Int(key.parse::<i32>().with_context(|| {
-            format!("expected integer matrix index key, got `{key}`")
+            format!("expected integer function key, got `{key}`")
         })?)),
     }
 }
 
+/// Object keys name the positions of a sequence, starting at one.
 fn sequence_from_object(
     object: &Map<String, JsonValue>,
     inner: &GroundDomain,
 ) -> anyhow::Result<Literal> {
-    let mut pairs = Vec::with_capacity(object.len());
-    for (key, item) in object {
-        let index: i32 = key
-            .parse()
-            .with_context(|| format!("sequence index `{key}` is not an integer"))?;
-        pairs.push((
-            index,
-            literal_from_simplified_json_with_ground(item, inner)?,
-        ));
+    let mut elems = Vec::with_capacity(object.len());
+    for index in 1..=object.len() {
+        let item = object
+            .get(&index.to_string())
+            .ok_or_else(|| anyhow!("missing sequence index `{index}`"))?;
+        elems.push(literal_from_simplified_json_with_ground(item, inner)?);
     }
-    pairs.sort_by_key(|(i, _)| *i);
-    Ok(Literal::AbstractLiteral(AbstractLiteral::Sequence(
-        pairs.into_iter().map(|(_, v)| v).collect(),
-    )))
+    Ok(Literal::AbstractLiteral(AbstractLiteral::Sequence(elems)))
 }
 
 fn function_from_simplified_json(
@@ -655,24 +736,6 @@ fn json_to_i32(value: &JsonValue) -> anyhow::Result<i32> {
     }
 }
 
-fn solution_key_cmp(
-    lhs: &BTreeMap<Name, Literal>,
-    rhs: &BTreeMap<Name, Literal>,
-) -> std::cmp::Ordering {
-    lhs.iter()
-        .zip(rhs)
-        .find_map(|((lhs_name, lhs_value), (rhs_name, rhs_value))| {
-            let ordering = lhs_name.cmp(rhs_name);
-            (ordering != std::cmp::Ordering::Equal)
-                .then_some(ordering)
-                .or_else(|| {
-                    let ordering = lhs_value.essence_cmp(rhs_value);
-                    (ordering != std::cmp::Ordering::Equal).then_some(ordering)
-                })
-        })
-        .unwrap_or_else(|| lhs.len().cmp(&rhs.len()))
-}
-
 /// Collect find/given domains from a model for JSON parsing guidance.
 pub fn domains_from_model(model: &Model) -> BTreeMap<Name, DomainPtr> {
     let mut domains = BTreeMap::new();
@@ -759,8 +822,43 @@ mod tests {
         let json = serde_json::json!([{"m": {"1": 1, "2": 2}}]);
         let solutions = solutions_from_simplified_json(&json, &domains).unwrap();
         let rendered = solutions_to_simplified_json(&solutions).unwrap();
+        assert_eq!(rendered, serde_json::json!([{"m":[1,2]}]));
         let again = solutions_from_simplified_json(&rendered, &domains).unwrap();
         assert_eq!(again, solutions);
+    }
+
+    #[test]
+    fn enum_matrix_round_trip_preserves_the_declared_axis_and_member_type() {
+        use conjure_cp::ast::enumerated::{EnumVariant, EnumeratedType};
+        let ty = Moo::new(EnumeratedType::new(
+            Name::user("E"),
+            vec![Name::user("Zulu"), Name::user("Alpha")],
+        ));
+        let axis = ty.to_domain();
+        let m = Name::user("m");
+        let domains =
+            BTreeMap::from([(m.clone(), Domain::matrix(axis.clone(), vec![axis.clone()]))]);
+        let json = serde_json::json!({"m":["Alpha","Zulu"]});
+        let params = params_from_simplified_json(&json, &domains).unwrap();
+        let Literal::AbstractLiteral(AbstractLiteral::Matrix(elems, index)) = &params[&m] else {
+            panic!("expected a matrix")
+        };
+        assert_eq!(index.as_ref(), axis.as_ground().unwrap());
+        assert_eq!(
+            elems,
+            &vec![
+                Literal::EnumVariant(EnumVariant::new(ty.clone(), 1)),
+                Literal::EnumVariant(EnumVariant::new(ty, 0))
+            ]
+        );
+        let named = serde_json::json!({"m":{"Zulu":"Alpha","Alpha":"Zulu"}});
+        assert_eq!(params_to_simplified_json(&params).unwrap(), named);
+        let solutions = solutions_from_simplified_json(&named, &domains).unwrap();
+        assert_eq!(solutions, vec![params]);
+        assert_eq!(
+            solutions_to_simplified_json(&solutions).unwrap(),
+            serde_json::json!([named])
+        );
     }
 
     #[test]

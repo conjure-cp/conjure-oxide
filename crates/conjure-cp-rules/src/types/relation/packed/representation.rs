@@ -77,7 +77,7 @@ register_representation!(
                 return self
                     .elements
                     .iter()
-                    .position(|candidate| tuple_eq(candidate, &values))
+                    .position(|candidate| Literal::slice_essence_eq(candidate, &values))
                     .map(|index| self.element_occurs_expr(index))
                     .unwrap_or_else(|| false.into());
             }
@@ -115,7 +115,7 @@ register_representation!(
                 let index = self
                     .elements
                     .iter()
-                    .position(|candidate| tuple_eq(candidate, tuple))?;
+                    .position(|candidate| Literal::slice_essence_eq(candidate, tuple))?;
                 let bit = 1i32 << index;
                 if mask & bit != 0 {
                     return None;
@@ -223,7 +223,7 @@ register_representation!(
             let Some(index) = state
                 .elements
                 .iter()
-                .position(|candidate| tuple_eq(candidate, tuple))
+                .position(|candidate| Literal::slice_essence_eq(candidate, tuple))
             else {
                 return Err(ReprDownError::BadValue(
                     original,
@@ -231,9 +231,6 @@ register_representation!(
                 ));
             };
             let bit = 1i32 << index;
-            if mask & bit != 0 {
-                return Err(ReprDownError::BadValue(original, "duplicate relation tuple".to_string()));
-            }
             mask |= bit;
         }
         let cardinality = mask.count_ones();
@@ -271,16 +268,16 @@ register_representation!(
         Literal::AbstractLiteral(AbstractLiteral::Relation(tuples))
     }
     fn compactness(state: &State<DomainPtr>) -> usize {
+        // SAT must encode the entire mask, including cardinality-invalid codes.
+        if conjure_cp::settings::try_current_solver_family() == Some(conjure_cp::settings::SolverFamily::Sat) {
+            return state.total_size as usize;
+        }
         let (min, max) = state.cardinality;
         (min..=max)
             .map(|size| binomial(state.elements.len() as u32, size))
             .fold(0usize, usize::saturating_add)
     }
 );
-
-fn tuple_eq(a: &[Literal], b: &[Literal]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.essence_cmp(y).is_eq())
-}
 
 fn binomial(n: u32, k: u32) -> usize {
     if k > n {

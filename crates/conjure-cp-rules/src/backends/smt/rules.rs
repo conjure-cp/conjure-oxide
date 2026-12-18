@@ -47,7 +47,7 @@ fn flatten_indomain(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
             Metadata::new(),
             Atom::Literal(Literal::Bool(true)),
         )),
-        GroundDomain::Int(ranges) => {
+        GroundDomain::Int(ranges, _) => {
             let elements: Vec<_> = ranges
                 .iter()
                 .map(|range| match range {
@@ -133,7 +133,7 @@ fn flatten_matrix_slice(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     )))
 }
 
-/// Expressions like allDiff and sum support 1-dimensional matrices as inputs, e.g. sum(m) where m is indexed by 1..3.
+/// Expressions like allDifferent and sum support 1-dimensional matrices as inputs, e.g. sum(m) where m is indexed by 1..3.
 ///
 /// This rule is similar to `expand_matrix_components_reference`, but turns the matrix reference
 /// into a slice rather than its components.
@@ -154,7 +154,7 @@ fn matrix_ref_to_slice(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         };
 
         let dom = decl.resolved_domain().ok_or(RuleNotApplicable)?;
-        let GroundDomain::Matrix(_, index_domains) = dom.as_ref() else {
+        let GroundDomain::Matrix(_, index_domains, _) = dom.as_ref() else {
             continue;
         };
 
@@ -190,13 +190,16 @@ fn unwrap_flatten_matrix_nonatomic(expr: &Expr, _: &SymbolTable) -> ApplicationR
         })
         .collect();
 
-    let new_dom = GroundDomain::Int(vec![Range::Bounded(
-        1,
-        elems
-            .len()
-            .try_into()
-            .expect("length of matrix should be able to be held in Int type"),
-    )]);
+    let new_dom = GroundDomain::Int(
+        vec![Range::Bounded(
+            1,
+            elems
+                .len()
+                .try_into()
+                .expect("length of matrix should be able to be held in Int type"),
+        )],
+        None,
+    );
     let new_expr = Expr::AbstractLiteral(
         Metadata::new(),
         AbstractLiteral::Matrix(elems, new_dom.into()),
@@ -306,6 +309,21 @@ fn unwrap_set_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     };
 
+    // For two literals, subsetEq can compare the listed elements directly.
+    let literal_set = |set: &Expr| {
+        matches!(
+            set,
+            Expr::AbstractLiteral(_, AbstractLiteral::Set(_))
+                | Expr::Atomic(
+                    _,
+                    Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Set(_)))
+                )
+        )
+    };
+    if literal_set(a) && literal_set(b) {
+        return Err(RuleNotApplicable);
+    }
+
     let dom_a = a
         .domain_of()
         .and_then(|d| d.resolve().ok())
@@ -334,7 +352,8 @@ fn unwrap_set_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
                 (true, true) => Ok(essence_expr!("(&lit in &a) <-> (&lit in &b)")),
                 (true, false) => Ok(essence_expr!("!(&lit in &a)")),
                 (false, true) => Ok(essence_expr!("!(&lit in &b)")),
-                (false, false) => unreachable!(),
+                // A union of tuple domains can also contain combinations absent from both.
+                (false, false) => Ok(true.into()),
             }
         })
         .collect::<Result<Vec<_>, _>>()?;

@@ -1,5 +1,4 @@
 {
-  "cnf_clauses": [],
   "constraints": {
     "Root": [
       {
@@ -147,12 +146,15 @@
                     },
                     {
                       "Int": [
-                        {
-                          "Bounded": [
-                            1,
-                            10
-                          ]
-                        }
+                        [
+                          {
+                            "Bounded": [
+                              1,
+                              10
+                            ]
+                          }
+                        ],
+                        null
                       ]
                     }
                   ]
@@ -184,8 +186,8 @@ find x#occurrence_10: bool
 
 such that
 
-FlatWeightedSumLeq([1, 10, 2, 3, 4, 5, 6, 7, 8, 9],[x#occurrence_1, x#occurrence_10, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6, x#occurrence_7, x#occurrence_8, x#occurrence_9],2),
-FlatWeightedSumGeq([1, 10, 2, 3, 4, 5, 6, 7, 8, 9],[x#occurrence_1, x#occurrence_10, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6, x#occurrence_7, x#occurrence_8, x#occurrence_9],2),
+FlatWeightedSumLeq([(1, x#occurrence_1), (10, x#occurrence_10), (2, x#occurrence_2), (3, x#occurrence_3), (4, x#occurrence_4), (5, x#occurrence_5), (6, x#occurrence_6), (7, x#occurrence_7), (8, x#occurrence_8), (9, x#occurrence_9)],2),
+FlatWeightedSumGeq([(1, x#occurrence_1), (10, x#occurrence_10), (2, x#occurrence_2), (3, x#occurrence_3), (4, x#occurrence_4), (5, x#occurrence_5), (6, x#occurrence_6), (7, x#occurrence_7), (8, x#occurrence_8), (9, x#occurrence_9)],2),
 SumGeq([x#occurrence_1, x#occurrence_10, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6, x#occurrence_7, x#occurrence_8, x#occurrence_9], 0),
 SumLeq([x#occurrence_1, x#occurrence_10, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6, x#occurrence_7, x#occurrence_8, x#occurrence_9], 10)
 
@@ -430,7 +432,7 @@ toInt(x#occurrence_1)
 
 sum([toInt(x#occurrence_1),product([2,toInt(x#occurrence_2);int(1..)]),product([3,toInt(x#occurrence_3);int(1..)]),product([4,toInt(x#occurrence_4);int(1..)]),product([5,toInt(x#occurrence_5);int(1..)]),product([6,toInt(x#occurrence_6);int(1..)]),product([7,toInt(x#occurrence_7);int(1..)]),product([8,toInt(x#occurrence_8);int(1..)]),product([9,toInt(x#occurrence_9);int(1..)]),product([10,toInt(x#occurrence_10);int(1..)]);int(1..)]) = 2
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([FlatWeightedSumLeq([1, 10, 2, 3, 4, 5, 6, 7, 8, 9],[x#occurrence_1, x#occurrence_10, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6, x#occurrence_7, x#occurrence_8, x#occurrence_9],2),FlatWeightedSumGeq([1, 10, 2, 3, 4, 5, 6, 7, 8, 9],[x#occurrence_1, x#occurrence_10, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6, x#occurrence_7, x#occurrence_8, x#occurrence_9],2);int(1..)])
+and([FlatWeightedSumLeq([(1, x#occurrence_1), (10, x#occurrence_10), (2, x#occurrence_2), (3, x#occurrence_3), (4, x#occurrence_4), (5, x#occurrence_5), (6, x#occurrence_6), (7, x#occurrence_7), (8, x#occurrence_8), (9, x#occurrence_9)],2),FlatWeightedSumGeq([(1, x#occurrence_1), (10, x#occurrence_10), (2, x#occurrence_2), (3, x#occurrence_3), (4, x#occurrence_4), (5, x#occurrence_5), (6, x#occurrence_6), (7, x#occurrence_7), (8, x#occurrence_8), (9, x#occurrence_9)],2);int(1..)])
 
 --
 
@@ -450,6 +452,6 @@ find x#occurrence_10: bool
 
 such that
 
-and([FlatWeightedSumLeq([1, 10, 2, 3, 4, 5, 6, 7, 8, 9],[x#occurrence_1, x#occurrence_10, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6, x#occurrence_7, x#occurrence_8, x#occurrence_9],2),FlatWeightedSumGeq([1, 10, 2, 3, 4, 5, 6, 7, 8, 9],[x#occurrence_1, x#occurrence_10, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6, x#occurrence_7, x#occurrence_8, x#occurrence_9],2);int(1..)]),
+and([FlatWeightedSumLeq([(1, x#occurrence_1), (10, x#occurrence_10), (2, x#occurrence_2), (3, x#occurrence_3), (4, x#occurrence_4), (5, x#occurrence_5), (6, x#occurrence_6), (7, x#occurrence_7), (8, x#occurrence_8), (9, x#occurrence_9)],2),FlatWeightedSumGeq([(1, x#occurrence_1), (10, x#occurrence_10), (2, x#occurrence_2), (3, x#occurrence_3), (4, x#occurrence_4), (5, x#occurrence_5), (6, x#occurrence_6), (7, x#occurrence_7), (8, x#occurrence_8), (9, x#occurrence_9)],2);int(1..)]),
 and([SumGeq([x#occurrence_1, x#occurrence_10, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6, x#occurrence_7, x#occurrence_8, x#occurrence_9], 0),SumLeq([x#occurrence_1, x#occurrence_10, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6, x#occurrence_7, x#occurrence_8, x#occurrence_9], 10);int(1..)])
 

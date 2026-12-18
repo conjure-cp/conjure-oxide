@@ -8,11 +8,13 @@ use derivative::Derivative;
 use parking_lot::{MappedRwLockReadGuard, RwLockReadGuard};
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
+use std::borrow::Cow;
 use std::fmt::{Display, Formatter};
 use uniplate::Uniplate;
 
 use super::{
     Atom, DeclarationKind, DomainPtr, Expression, GroundDomain, Literal, Metadata, Moo, Name,
+    ReturnType,
     categories::{Category, CategoryOf},
     domains::HasDomain,
 };
@@ -34,6 +36,51 @@ pub struct Reference {
     #[serde_as(as = "AsId")]
     pub ptr: DeclarationPtr,
     pub repr: Option<ReprRulePtr>,
+}
+
+/// Which representation can a rule use when this occurrence has no selection?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReprLookup {
+    /// Only an explicit selection on this occurrence permits storage-specific lowering.
+    Selected,
+    /// A generator may also use the requested representation on its declaration.
+    SelectedOrStored,
+}
+
+/// Where a reference chain ends. The target keeps its representation and
+/// can be inspected without materialising the expression it names.
+#[derive(Debug)]
+pub enum ResolvedReference<'a> {
+    /// A find, including an auxiliary find.
+    Decision(Cow<'a, Reference>),
+    /// A binding to a literal or a compound expression.
+    Value(Cow<'a, Reference>),
+    /// A declaration with no current value, e.g. an uninstantiated given.
+    Unbound(Cow<'a, Reference>),
+}
+
+/// A reference-to-reference chain revisited a declaration.
+#[derive(Debug, thiserror::Error)]
+#[error("cyclic alias at `{0}`")]
+pub struct AliasCycle(Name);
+
+impl<'a> ResolvedReference<'a> {
+    /// Keep the terminal declaration, including its selected representation.
+    pub fn into_target(self) -> Cow<'a, Reference> {
+        match self {
+            Self::Decision(r) | Self::Value(r) | Self::Unbound(r) => r,
+        }
+    }
+
+    /// Materialise the head of a named expression. Leave its operands alone.
+    pub fn into_expression(self) -> Expression {
+        if let Self::Value(r) = &self
+            && let Some(body) = r.resolve_one_binding()
+        {
+            return body;
+        }
+        self.into_target().into_owned().into()
+    }
 }
 
 impl Reference {
@@ -61,6 +108,14 @@ impl Reference {
         self.ptr.domain()
     }
 
+    /// Infer the domain from the declaration or its constant value, if available.
+    pub fn try_domain_of(&self) -> Option<DomainPtr> {
+        self.domain().or_else(|| {
+            self.resolve_constant()
+                .and_then(|literal| literal.try_domain_of())
+        })
+    }
+
     pub fn resolved_domain(&self) -> Option<Moo<GroundDomain>> {
         self.domain()?.resolve().ok()
     }
@@ -77,7 +132,7 @@ impl Reference {
     pub fn select_repr<R: ReprRule + ?Sized>(
         &mut self,
     ) -> Result<MappedRwLockReadGuard<'_, R::DeclLevel>, ReprSelectError> {
-        let _ = self.select_repr_via(R::STORED);
+        drop(self.select_repr_via(R::STORED)?);
         Ok(self.repr_state_as_unchecked::<R>())
     }
 
@@ -218,40 +273,80 @@ impl Reference {
         })
     }
 
-    /// Returns the expression behind a value-letting reference, if this is one.
+    /// Follow reference-to-reference bindings, stopping before any computation.
+    /// For `letting a be x + 1` and `letting b be a`, resolving b gives
+    /// [ResolvedReference::Value] for a. Use [Self::with_alias_body] to inspect x + 1.
     ///
-    /// Prefer [`Reference::with_resolved_expression`] when the expression only needs to be
-    /// inspected. Returning an owned value here necessarily clones collection-bearing
-    /// expressions such as matrix literals.
-    pub fn resolve_expression(&self) -> Option<Expression> {
-        if let Some(expr) = self.ptr().as_value_letting() {
-            return Some(expr.clone());
-        }
-
-        let generator = {
-            let kind = self.ptr.kind();
-            if let DeclarationKind::Quantified(inner) = &*kind {
-                inner.generator().cloned()
-            } else {
-                None
+    /// Each step releases its read guard. Quantified bindings change between
+    /// evaluations, so only this walk remembers visited declaration identities.
+    ///
+    /// # Errors
+    /// Returns [AliasCycle] if the chain revisits a declaration.
+    pub fn resolve(&self) -> Result<ResolvedReference<'_>, AliasCycle> {
+        let mut current = Cow::Borrowed(self);
+        let mut seen = crate::collections::HashSet::default();
+        loop {
+            let binding = current.with_one_binding(|body| match body {
+                Expression::Atomic(_, Atom::Reference(next)) => Some(next.clone()),
+                _ => None,
+            });
+            match binding {
+                Some(Some(next)) => {
+                    if !seen.insert(current.id()) {
+                        return Err(AliasCycle(current.name().clone()));
+                    }
+                    current = Cow::Owned(next);
+                }
+                Some(None) => return Ok(ResolvedReference::Value(current)),
+                None if current.ptr().as_find().is_some() => {
+                    return Ok(ResolvedReference::Decision(current));
+                }
+                None => return Ok(ResolvedReference::Unbound(current)),
             }
-        };
-
-        if let Some(generator) = generator
-            && let Some(expr) = generator.as_value_letting()
-        {
-            return Some(expr.clone());
         }
-
-        None
     }
 
-    /// Calls `inspect` with the expression behind a value-letting reference.
+    /// Inspect the final value binding. Use [Self::resolve] to distinguish a
+    /// cycle, a decision variable and an unbound declaration.
+    pub fn with_alias_body<T>(&self, inspect: impl FnOnce(&Expression) -> T) -> Option<T> {
+        let ResolvedReference::Value(target) = self.resolve().ok()? else {
+            return None;
+        };
+        target.with_one_binding(inspect)
+    }
+
+    /// Copy only the immediate binding, for visitors tracking each declaration.
+    pub fn resolve_one_binding(&self) -> Option<Expression> {
+        self.with_one_binding(Clone::clone)
+    }
+
+    /// Inspect a representation behind aliases. A different use-site selection
+    /// always takes precedence over storage available on the declaration.
+    pub fn with_repr<R: ReprRule, T>(
+        &self,
+        lookup: ReprLookup,
+        inspect: impl FnOnce(&R::DeclLevel) -> T,
+    ) -> Option<T> {
+        let target = self.resolve().ok()?.into_target();
+        let state = match (target.repr, lookup) {
+            (None, ReprLookup::SelectedOrStored) => target.ptr().get_repr::<R>()?,
+            _ => target.get_repr_as::<R>()?,
+        };
+        Some(inspect(&state))
+    }
+
+    /// Follow aliases to a Boolean formula. Constants and decision variables stay atomic.
+    pub fn boolean_formula_letting_body(&self) -> Option<Expression> {
+        self.with_alias_body(|body| boolean_formula_letting(body).then(|| body.clone()))
+            .flatten()
+    }
+
+    /// Inspect one binding. Use [Self::with_alias_body] to follow a chain.
     ///
     /// The declaration is kept read-locked for the duration of `inspect`, allowing callers to ask
     /// questions about large value lettings without cloning them. Quantified declarations may
     /// delegate their value to an expression generator; those are handled here as well.
-    pub fn with_resolved_expression<T>(&self, inspect: impl FnOnce(&Expression) -> T) -> Option<T> {
+    pub fn with_one_binding<T>(&self, inspect: impl FnOnce(&Expression) -> T) -> Option<T> {
         if let Some(expr) = self.ptr().as_value_letting() {
             return Some(inspect(&expr));
         }
@@ -270,17 +365,50 @@ impl Reference {
 
     /// Evaluates this reference to a literal if it resolves to a constant.
     pub fn resolve_constant(&self) -> Option<Literal> {
-        self.with_resolved_expression(super::eval::eval_constant)
-            .flatten()
+        self.with_alias_body(super::eval::eval_constant).flatten()
     }
 
-    /// Resolves this reference to an atomic expression, if possible.
+    /// Resolve an alias to a literal or a terminal reference. A direct variable
+    /// has no replacement, so that a caller can finish lowering it by name.
     pub fn resolve_atomic(&self) -> Option<Atom> {
-        self.with_resolved_expression(|expr| match expr {
+        let target = self.resolve().ok()?.into_target();
+        if let Some(atom) = target.with_one_binding(|body| match body {
             Expression::Atomic(_, atom) => Some(atom.clone()),
             _ => None,
-        })
-        .flatten()
+        }) {
+            return atom;
+        }
+        match target {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(reference) => Some(Atom::Reference(reference)),
+        }
+    }
+}
+
+/// True when a value-letting body should be read as a boolean formula rather than as an atom.
+fn boolean_formula_letting(body: &Expression) -> bool {
+    match body {
+        Expression::Atomic(_, _) => false,
+        other => {
+            other.try_return_type() == Some(ReturnType::Bool)
+                || matches!(
+                    other,
+                    Expression::Not(_, _)
+                        | Expression::Or(_, _)
+                        | Expression::And(_, _)
+                        | Expression::Imply(_, _, _)
+                        | Expression::Iff(_, _, _)
+                        | Expression::Eq(_, _, _)
+                        | Expression::Neq(_, _, _)
+                        | Expression::Geq(_, _, _)
+                        | Expression::Leq(_, _, _)
+                        | Expression::Gt(_, _, _)
+                        | Expression::Lt(_, _, _)
+                        | Expression::FlatIneq(_, _, _, _)
+                        | Expression::MinionReify(_, _, _)
+                        | Expression::MinionReifyImply(_, _, _)
+                )
+        }
     }
 }
 
@@ -310,20 +438,77 @@ impl CategoryOf for Reference {
 
 impl HasDomain for Reference {
     fn domain_of(&self) -> DomainPtr {
-        self.ptr
-            .domain()
-            .or_else(|| self.resolve_constant().map(|literal| literal.domain_of()))
-            .unwrap_or_else(|| {
-                bug!(
-                    "reference ({name}) should have a domain",
-                    name = self.ptr.name()
-                )
-            })
+        self.try_domain_of().unwrap_or_else(|| {
+            bug!(
+                "reference ({name}) should have a domain",
+                name = self.ptr.name()
+            )
+        })
     }
 }
 
 impl Display for Reference {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         self.ptr.name().fmt(f)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::Domain;
+
+    #[test]
+    fn alias_walk_uses_declaration_identity_and_reads_the_current_binding() {
+        let mut a = DeclarationPtr::new_value_letting(Name::user("a"), 1.into());
+        let b =
+            DeclarationPtr::new_value_letting(Name::user("a"), Reference::new(a.clone()).into());
+        let reference = Reference::new(b);
+        assert_eq!(reference.resolve_constant(), Some(Literal::Int(1)));
+        *a.as_value_letting_mut().unwrap() = reference.clone().into();
+        assert!(reference.resolve().is_err());
+        assert!(reference.resolve_atomic().is_none());
+        assert!(reference.resolve_constant().is_none());
+        *a.as_value_letting_mut().unwrap() = 2.into();
+        assert_eq!(reference.resolve_constant(), Some(Literal::Int(2)));
+        assert_eq!(reference.resolve_atomic(), Some(Atom::Literal(2.into())));
+    }
+
+    /// One step observes the intermediate name. Full resolution finds the decision.
+    #[test]
+    fn resolution_distinguishes_references_from_values() {
+        let x = DeclarationPtr::new_find(Name::user("x"), Domain::bool());
+        let a =
+            DeclarationPtr::new_value_letting(Name::user("a"), Reference::new(x.clone()).into());
+        let b = Reference::new(DeclarationPtr::new_value_letting(
+            Name::user("b"),
+            Reference::new(a.clone()).into(),
+        ));
+        assert!(
+            matches!(b.resolve_one_binding(), Some(Expression::Atomic(_, Atom::Reference(r))) if r.id() == a.id())
+        );
+        assert!(matches!(b.resolve(), Ok(ResolvedReference::Decision(r)) if r.id() == x.id()));
+        assert!(b.with_alias_body(|_| ()).is_none());
+        let q = Reference::new(DeclarationPtr::new_quantified(
+            Name::user("x"),
+            Domain::bool(),
+        ));
+        assert!(matches!(q.resolve(), Ok(ResolvedReference::Unbound(_))));
+    }
+
+    /// A quantified reference observes each new binding of its generator.
+    #[test]
+    fn resolution_follows_the_current_generator_binding() {
+        let mut generator = DeclarationPtr::new_value_letting_with_domain(
+            Name::user("i"),
+            false.into(),
+            Domain::bool(),
+        );
+        let q = Reference::new(DeclarationPtr::new_quantified_from_generator(&generator).unwrap());
+        assert!(matches!(q.resolve(), Ok(ResolvedReference::Value(_))));
+        for value in [false, true, false] {
+            *generator.as_value_letting_mut().unwrap() = value.into();
+            assert_eq!(q.resolve_constant(), Some(Literal::Bool(value)));
+        }
     }
 }

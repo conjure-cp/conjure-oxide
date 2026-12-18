@@ -8,7 +8,9 @@
 use super::Model;
 
 #[cfg(debug_assertions)]
-use std::collections::{BTreeSet, HashSet};
+use crate::collections::{HashSet, HashSetExt};
+#[cfg(debug_assertions)]
+use std::collections::BTreeSet;
 
 #[cfg(debug_assertions)]
 use super::{Expression, Name, Reference, SymbolTablePtr, serde::HasId};
@@ -32,7 +34,14 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
     let mut declared_names: BTreeSet<Name> = BTreeSet::new();
     let mut referenced_names: BTreeSet<Name> = BTreeSet::new();
 
-    for table_ptr in collect_reachable_symbol_tables(model) {
+    // A temporary generator can see a snapshot of the outer names. The
+    // declarations themselves are shared: an outer letting may already refer
+    // to an auxiliary created after the snapshot. Check its body in its owner.
+    let mut seen = HashSet::new();
+    for table_ptr in model_symbol_tables(model) {
+        if !seen.insert(table_ptr.id()) {
+            continue;
+        }
         let table = table_ptr.read();
 
         for (name, decl) in table.iter_local() {
@@ -91,8 +100,8 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
         );
     }
 
-    for clause in model.clauses() {
-        for literal in clause.iter() {
+    for clause in model.sat_decisions() {
+        for literal in clause.expressions().into_iter() {
             referenced_names.extend(Biplate::<Reference>::universe_bi(literal).into_iter().map(
                 |reference| {
                     let name = reference.name();
@@ -100,6 +109,17 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
                 },
             ));
         }
+    }
+
+    // Enclosing declarations are still visible to references in this model.
+    let mut parent = model.symbols().parent().clone();
+    while let Some(ptr) = parent.take() {
+        if !seen.insert(ptr.id()) {
+            break;
+        }
+        let scope = ptr.read();
+        declared_names.extend(scope.iter_local().map(|(name, _)| name.clone()));
+        parent.clone_from(scope.parent());
     }
 
     let unresolved: Vec<Name> = referenced_names
@@ -140,9 +160,9 @@ pub fn debug_assert_root_at_top_level_only(model: &Model, origin: &str) {
         .count();
 
     let root_count_in_clauses = model
-        .clauses()
+        .sat_decisions()
         .iter()
-        .flat_map(|clause| clause.iter())
+        .flat_map(|clause| clause.expressions().into_iter())
         .map(|expr| {
             Biplate::<Expression>::universe_bi(expr)
                 .iter()
@@ -162,8 +182,9 @@ pub fn debug_assert_root_at_top_level_only(model: &Model, origin: &str) {
 #[cfg(not(debug_assertions))]
 pub fn debug_assert_root_at_top_level_only(_model: &Model, _origin: &str) {}
 
+/// Scopes owned by this model, excluding snapshots of its enclosing scopes.
 #[cfg(debug_assertions)]
-fn collect_reachable_symbol_tables(model: &Model) -> Vec<SymbolTablePtr> {
+fn model_symbol_tables(model: &Model) -> Vec<SymbolTablePtr> {
     let mut pending_tables: Vec<SymbolTablePtr> = vec![model.symbols_ptr_unchecked().clone()];
     pending_tables.extend(Biplate::<SymbolTablePtr>::universe_bi(model.root()));
 
@@ -177,27 +198,11 @@ fn collect_reachable_symbol_tables(model: &Model) -> Vec<SymbolTablePtr> {
         ));
     }
 
-    for clause in model.clauses() {
-        for literal in clause.iter() {
+    for clause in model.sat_decisions() {
+        for literal in clause.expressions().into_iter() {
             pending_tables.extend(Biplate::<SymbolTablePtr>::universe_bi(literal));
         }
     }
 
-    let mut seen_tables = HashSet::new();
-    let mut out = Vec::new();
-
-    while let Some(table_ptr) = pending_tables.pop() {
-        if !seen_tables.insert(table_ptr.id()) {
-            continue;
-        }
-
-        let parent = table_ptr.read().parent().clone();
-        if let Some(parent) = parent {
-            pending_tables.push(parent);
-        }
-
-        out.push(table_ptr);
-    }
-
-    out
+    pending_tables
 }

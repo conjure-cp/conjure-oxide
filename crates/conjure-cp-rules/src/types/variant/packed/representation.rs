@@ -34,7 +34,7 @@ register_representation!(
             let value = canonical_product_literal(value.clone());
             let digit = self.values[index]
                 .iter()
-                .position(|candidate| candidate.essence_cmp(&value).is_eq())?;
+                .position(|candidate| candidate.essence_eq(&value))?;
             self.offsets[index].checked_add(i32::try_from(digit).ok()?)
         }
     }
@@ -43,7 +43,7 @@ register_representation!(
             dom.clone(), VariantPacked::NAME, message);
         let resolved = dom.resolve().ok()
             .ok_or_else(|| domain_err("expected a ground variant domain".to_owned()))?;
-        let GroundDomain::Variant(fields) = resolved.as_ref() else {
+        let GroundDomain::Variant(fields, _) = resolved.as_ref() else {
             return Err(domain_err("expected a variant domain".to_owned()));
         };
         if fields.is_empty() {

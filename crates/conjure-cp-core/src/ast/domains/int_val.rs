@@ -117,7 +117,9 @@ impl IntVal {
                     _ => Err(DomainOpError::WrongType),
                 }
             }
-            DeclarationKind::DomainLetting(_) => Err(DomainOpError::WrongType),
+            DeclarationKind::DomainLetting(_)
+            | DeclarationKind::EnumeratedType(_)
+            | DeclarationKind::UnnamedType(_) => Err(DomainOpError::WrongType),
         }
     }
 
@@ -128,35 +130,24 @@ impl IntVal {
         Ok(IntVal::Expr(value))
     }
 
+    /// Resolve an integer bound using the current bindings of its parameters and generators.
     pub fn resolve(&self) -> Result<Int, DomainOpError> {
         match self {
             IntVal::Const(value) => (*value).try_into().map_err(|_| DomainOpError::OutOfBounds),
             IntVal::Expr(expr) => eval_expr_to_int(expr).ok_or(DomainOpError::NotGround),
-            IntVal::Reference(re) => match re.ptr.kind().deref() {
-                DeclarationKind::ValueLetting(expr, _)
-                | DeclarationKind::TemporaryValueLetting(expr) => {
-                    eval_expr_to_int(expr).ok_or(DomainOpError::NotGround)
-                }
-                // If this is an int given we will be able to resolve it eventually, but not yet
-                DeclarationKind::Given(_) => Err(DomainOpError::NotGround),
-                DeclarationKind::Quantified(inner) => {
-                    if let Some(generator) = inner.generator()
-                        && let Some(expr) = generator.as_value_letting()
-                    {
-                        eval_expr_to_int(&expr).ok_or(DomainOpError::NotGround)
-                    } else {
-                        Err(DomainOpError::NotGround)
-                    }
-                }
-                // Decision variables inside domains are unresolved until solving.
-                DeclarationKind::Find(_) | DeclarationKind::FindAuxiliary(_) => {
-                    Err(DomainOpError::NotGround)
-                }
-                DeclarationKind::DomainLetting(_) | DeclarationKind::QuantifiedExpr(_) => bug!(
-                    "Expected integer expression, given, or letting inside int domain; Got: {re}"
-                ),
-            },
+            IntVal::Reference(re) => re
+                .with_alias_body(eval_expr_to_int)
+                .flatten()
+                .ok_or(DomainOpError::NotGround),
         }
+    }
+
+    /// Resolve the positive cardinality of an unnamed type after parameter binding.
+    pub fn unnamed_size(&self) -> Result<u32, DomainOpError> {
+        u32::try_from(self.resolve()?)
+            .ok()
+            .filter(|&n| n > 0)
+            .ok_or(DomainOpError::OutOfBounds)
     }
 
     pub fn try_add<T: Into<Expression>>(self, rhs: T) -> Result<IntVal, DomainOpError> {

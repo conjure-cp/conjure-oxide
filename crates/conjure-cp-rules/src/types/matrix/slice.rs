@@ -1,22 +1,100 @@
 //! Indexing and slicing a matrix literal.
 //!
-//! Slicing a *variable* is the business of whichever representation that variable was given --
-//! [`MatrixComponents`](super::MatrixComponents) has a rule for it. A matrix *literal* has no
-//! representation to consult, and one turns up whenever a layout has already been decoded back
-//! into an ordinary matrix expression, as [`MatrixPacked`](super::MatrixPacked) does. Without this,
-//! `allDiff(a[..,1])` over a packed matrix reaches the backend with the slice still in it, and
-//! `m[m[2]]` over one indexed from two reaches it counting from the wrong place.
+//! A literal has no representation to consult. Use its index domains to
+//! interpret slices such as `a[..,1]` and nested lookups such as `m[m[2]]`.
 
 use conjure_cp::ast::{
-    AbstractLiteral, DomainPtr, Expression as Expr, Literal, Metadata, Moo, SymbolTable,
-    eval_constant,
+    AbstractLiteral, Domain, DomainPtr, Expression as Expr, GroundDomain, Literal, Metadata, Moo,
+    SymbolTable, eval_constant,
 };
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 use conjure_cp::{essence_expr, into_matrix_expr};
 
+/// Expand an open axis using its labels. Each cell uses a full index, so
+/// selecting a row by a decision never needs a matrix-valued element constraint.
+/// For example, `m[i,..] ~~> [m[i,3],m[i,4]; int(3..4)]`.
+pub(crate) fn expand_slice(
+    subject: &Moo<Expr>,
+    dimensions: &[Option<Expr>],
+    axes: &[Moo<GroundDomain>],
+) -> Option<Expr> {
+    fn build(
+        subject: &Moo<Expr>,
+        dimensions: &[Option<Expr>],
+        axes: &[Moo<GroundDomain>],
+        indices: &mut Vec<Expr>,
+        padding: Option<&Expr>,
+    ) -> Option<Expr> {
+        let Some((dimension, rest)) = dimensions.split_first() else {
+            if let Some(value) = padding {
+                return Some(value.clone());
+            }
+            return Some(Expr::SafeIndex(
+                Metadata::new(),
+                subject.clone(),
+                indices.clone(),
+            ));
+        };
+        let (axis, tail) = axes.split_first()?;
+        if let Some(index) = dimension {
+            indices.push(index.clone());
+            let result = build(subject, rest, tail, indices, padding);
+            indices.pop();
+            return result;
+        }
+        let mut entries = Vec::new();
+        for label in axis.values().ok()? {
+            indices.push(label.into());
+            entries.push(build(subject, rest, tail, indices, padding)?);
+            indices.pop();
+        }
+        Some(Expr::from(AbstractLiteral::Matrix(entries, axis.into())))
+    }
+    let mut missing = false;
+    let mut empty = false;
+    for (index, axis) in dimensions.iter().zip(axes) {
+        if axis.length() == Ok(0) {
+            missing |= index.is_some();
+            empty |= index.is_none();
+        }
+    }
+    let cell = || subject.domain_of()?.as_matrix().map(|(cell, _)| cell);
+    // A fixed coordinate on an empty axis is guarded by false. There
+    // is no element to select even if the coordinate is a decision.
+    let padding = if missing && !empty {
+        cell().and_then(|domain| super::bubble::scalar_padding(domain.resolve().ok()?.as_ref()))
+    } else {
+        None
+    };
+    let result = build(
+        subject,
+        dimensions,
+        axes,
+        &mut Vec::with_capacity(dimensions.len()),
+        padding.as_ref(),
+    )?;
+    // Without cells a literal cannot tell a missing Boolean from a
+    // missing integer, or recover labels beyond the first empty axis.
+    if empty {
+        let retained = dimensions
+            .iter()
+            .zip(axes)
+            .filter(|(index, _)| index.is_none())
+            .map(|(_, axis)| DomainPtr::from(axis.clone()))
+            .collect();
+        return Some(Expr::DomainAnnotation(
+            Metadata::new(),
+            Moo::new(result),
+            Domain::matrix(cell()?, retained),
+        ));
+    }
+    Some(result)
+}
+
 /// Resolve a slice of a matrix literal into the sub-matrix it names.
+/// `[[1,2],[3,4]][..,2] ~~> [2,4]`.
 #[register_rule("Base", 5000, [SafeSlice])]
 fn slice_matrix_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::SafeSlice(_, subject, dimensions) = expr else {
@@ -24,74 +102,19 @@ fn slice_matrix_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     };
     // References are sliced by their representation's own rules, which know where the entries
     // actually live.
-    if !matches!(
-        subject.as_ref(),
-        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(..))
-    ) {
+    if !subject.is_matrix_literal() {
         return Err(RuleNotApplicable);
     }
 
-    slice_literal(subject.as_ref(), dimensions)
+    conjure_cp::ast::matrix::slice_literal(subject.as_ref(), dimensions)
+        .or_else(|| {
+            // A constant selector can still cross a folded row inside a
+            // decision-valued literal. Full cell lookups handle both forms.
+            let axes = conjure_cp::ast::matrix::bound_index_domains_of_expr(subject)?;
+            expand_slice(subject, dimensions, &axes)
+        })
         .map(RuleEffect::pure)
         .ok_or(RuleNotApplicable)
-}
-
-/// Walk the dimensions, taking one entry where the slice names an index and keeping every entry
-/// where it does not.
-fn slice_literal(subject: &Expr, dimensions: &[Option<Expr>]) -> Option<Expr> {
-    let Some((first, rest)) = dimensions.split_first() else {
-        return Some(subject.clone());
-    };
-
-    let Expr::AbstractLiteral(_, AbstractLiteral::Matrix(elements, index_domain)) = subject else {
-        return None;
-    };
-
-    match first {
-        // A named index picks one entry out of this dimension, and drops it from the result.
-        Some(index) => {
-            let index = eval_constant(index)?;
-            let inner = element_at(elements, index_domain, &index)?;
-            slice_literal(inner, rest)
-        }
-        // An open dimension keeps every entry, and each is sliced by what remains.
-        None => {
-            let sliced = elements
-                .iter()
-                .map(|element| slice_literal(element, rest))
-                .collect::<Option<Vec<_>>>()?;
-            Some(Expr::AbstractLiteral(
-                Metadata::new(),
-                AbstractLiteral::Matrix(sliced, index_domain.clone()),
-            ))
-        }
-    }
-}
-
-/// The entry an index names, whether the index domain says which values it holds or not.
-///
-/// A matrix written as a plain list carries the implied index domain `int(1..)`, which cannot be
-/// enumerated -- its entries are simply at one-based positions. A matrix that kept a declared index
-/// domain may start anywhere, so there the position is where the value sits in that domain.
-fn element_at<'a>(
-    elements: &'a [Expr],
-    index_domain: &DomainPtr,
-    index: &Literal,
-) -> Option<&'a Expr> {
-    if let Ok(ground) = index_domain.resolve()
-        && let Ok(values) = ground.values()
-        && let Some(position) = values
-            .enumerate()
-            .find(|(_, value)| value.essence_cmp(index).is_eq())
-            .map(|(position, _)| position)
-    {
-        return elements.get(position);
-    }
-
-    let Literal::Int(value) = index else {
-        return None;
-    };
-    elements.get(usize::try_from(value - 1).ok()?)
 }
 
 /// Shift a variable index into a matrix literal whose index domain does not start at one.

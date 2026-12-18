@@ -1,5 +1,4 @@
 {
-  "cnf_clauses": [],
   "constraints": {
     "Root": [
       {
@@ -170,12 +169,15 @@
                     },
                     {
                       "Int": [
-                        {
-                          "Bounded": [
-                            1,
-                            4
-                          ]
-                        }
+                        [
+                          {
+                            "Bounded": [
+                              1,
+                              4
+                            ]
+                          }
+                        ],
+                        null
                       ]
                     }
                   ]
@@ -208,12 +210,15 @@
                     },
                     {
                       "Int": [
-                        {
-                          "Bounded": [
-                            1,
-                            4
-                          ]
-                        }
+                        [
+                          {
+                            "Bounded": [
+                              1,
+                              4
+                            ]
+                          }
+                        ],
+                        null
                       ]
                     }
                   ]
@@ -252,8 +257,8 @@ findAux __7: bool
 
 such that
 
-FlatWeightedSumLeq([1, 2, 3, 4],[__0, __1, __2, __3],2),
-FlatWeightedSumGeq([1, 2, 3, 4],[__0, __1, __2, __3],2),
+FlatWeightedSumLeq([(1, __0), (2, __1), (3, __2), (4, __3)],2),
+FlatWeightedSumGeq([(1, __0), (2, __1), (3, __2), (4, __3)],2),
 SumGeq([a#occurrence_1, a#occurrence_2, a#occurrence_3, a#occurrence_4], 0),
 SumLeq([a#occurrence_1, a#occurrence_2, a#occurrence_3, a#occurrence_4], 4),
 SumGeq([b#occurrence_1, b#occurrence_2, b#occurrence_3, b#occurrence_4], 0),
@@ -460,7 +465,7 @@ toInt(or([a#occurrence_1,b#occurrence_1;int(1..)]))
 
 sum([toInt(or([a#occurrence_1,b#occurrence_1;int(1..)])),product([2,toInt(or([a#occurrence_2,b#occurrence_2;int(1..)]));int(1..)]),product([3,toInt(or([a#occurrence_3,b#occurrence_3;int(1..)]));int(1..)]),product([4,toInt(or([a#occurrence_4,b#occurrence_4;int(1..)]));int(1..)]);int(1..)]) = 2
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([FlatWeightedSumLeq([1, 2, 3, 4],[__0, __1, __2, __3],2),FlatWeightedSumGeq([1, 2, 3, 4],[__0, __1, __2, __3],2);int(1..)])
+and([FlatWeightedSumLeq([(1, __0), (2, __1), (3, __2), (4, __3)],2),FlatWeightedSumGeq([(1, __0), (2, __1), (3, __2), (4, __3)],2);int(1..)])
 new variables:
   findAux __0: int(0..1)
   findAux __1: int(0..1)
@@ -561,7 +566,7 @@ findAux __7: bool
 
 such that
 
-and([FlatWeightedSumLeq([1, 2, 3, 4],[__0, __1, __2, __3],2),FlatWeightedSumGeq([1, 2, 3, 4],[__0, __1, __2, __3],2);int(1..)]),
+and([FlatWeightedSumLeq([(1, __0), (2, __1), (3, __2), (4, __3)],2),FlatWeightedSumGeq([(1, __0), (2, __1), (3, __2), (4, __3)],2);int(1..)]),
 and([SumGeq([a#occurrence_1, a#occurrence_2, a#occurrence_3, a#occurrence_4], 0),SumLeq([a#occurrence_1, a#occurrence_2, a#occurrence_3, a#occurrence_4], 4);int(1..)]),
 and([SumGeq([b#occurrence_1, b#occurrence_2, b#occurrence_3, b#occurrence_4], 0),SumLeq([b#occurrence_1, b#occurrence_2, b#occurrence_3, b#occurrence_4], 4);int(1..)]),
 __0 =aux toInt(__7),

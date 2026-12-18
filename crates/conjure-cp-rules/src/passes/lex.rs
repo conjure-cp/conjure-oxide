@@ -1,20 +1,12 @@
-use conjure_cp::ast::{Expression as Expr, GroundDomain, Moo, SymbolTable};
+use conjure_cp::ast::{Expression as Expr, GroundDomain, Moo, ReturnType, SymbolTable};
 use conjure_cp::matrix_expr;
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 
-/// Non-scalar operands have no native backend ordering, so route `<`/`>`/`<=`/`>=` through the
-/// Lex comparison machinery instead -- it already knows how to decompose every abstract type
-/// (tuple, record, set, mset, ...) into a comparable form, and lex order over the whole value
-/// coincides with each type's own natural ordering. Runs before `normalise_lex_gt_geq` so a
-/// promoted `LexGt`/`LexGeq` gets normalised down the same way a user-written one would.
-///
-/// A genuine matrix operand *is* already the list `LexLt` compares element-wise, so it is passed
-/// through unwrapped. Every other abstract type's own ordering rule (e.g. `lex_explicit_sets`,
-/// the tuple/record comparison rules) instead expects each whole value wrapped as a singleton
-/// list -- "compare these two values as if they were one-element lists" -- so it is wrapped here
-/// to match.
+/// Compare matrices entry by entry, e.g. `[a,b] < [c,d] ~~> LexLt([a,b], [c,d])`.
+/// Wrap other structured operands in singleton lists so each type's ordering rule
+/// can compare the whole values, e.g. `(a,b) < (c,d) ~~> LexLt([(a,b)], [(c,d)])`.
 #[register_rule("Base", 9100, [Lt, Gt, Leq, Geq])]
 fn promote_abstract_cmp_to_lex(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let (lhs, rhs) = match expr {
@@ -24,20 +16,28 @@ fn promote_abstract_cmp_to_lex(expr: &Expr, _: &SymbolTable) -> ApplicationResul
         | Expr::Geq(_, lhs, rhs) => (lhs, rhs),
         _ => return Err(RuleNotApplicable),
     };
-    let Some(domain) = lhs.domain_of().or_else(|| rhs.domain_of()) else {
-        return Err(RuleNotApplicable);
+    // Two filtered slices can both have unknown lengths. Their types still
+    // tell us to compare them entry by entry.
+    let is_matrix = if lhs.is_matrix_literal() || rhs.is_matrix_literal() {
+        true
+    } else {
+        let domain = [lhs, rhs]
+            .into_iter()
+            .find_map(|operand| operand.domain_of()?.resolve().ok());
+        match domain.as_deref() {
+            Some(GroundDomain::Bool | GroundDomain::Int(_, _)) => return Err(RuleNotApplicable),
+            Some(GroundDomain::Matrix(..)) => true,
+            Some(_) => false,
+            None => {
+                let matrix =
+                    |op: &Expr| matches!(op.try_return_type(), Some(ReturnType::Matrix(_)));
+                if !matrix(lhs) && !matrix(rhs) {
+                    return Err(RuleNotApplicable);
+                }
+                true
+            }
+        }
     };
-    let Ok(ground) = domain.resolve() else {
-        return Err(RuleNotApplicable);
-    };
-    let (is_scalar, is_matrix) = match ground.as_ref() {
-        GroundDomain::Bool | GroundDomain::Int(_) => (true, false),
-        GroundDomain::Matrix(_, _) => (false, true),
-        _ => (false, false),
-    };
-    if is_scalar {
-        return Err(RuleNotApplicable);
-    }
 
     let wrap = |e: &Moo<Expr>| -> Moo<Expr> {
         if is_matrix {

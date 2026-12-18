@@ -1,0 +1,30 @@
+Model before rewriting:
+
+find x: int(0..3)
+find y: int(0..3)
+
+such that
+
+sum([x,y;int(1..)]) >= 2
+
+dominance relation and([x <= fromSolution(x),y <= fromSolution(y),or([x < fromSolution(x),y < fromSolution(y);int(1..)]);int(1..)])
+
+--
+
+sum([x,y;int(1..)]) >= 2
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([x, y], 2)
+
+--
+
+Final model:
+
+find x: int(0..3)
+find y: int(0..3)
+
+such that
+
+SumGeq([x, y], 2)
+
+dominance relation and([x <= fromSolution(x),y <= fromSolution(y),or([x < fromSolution(x),y < fromSolution(y);int(1..)]);int(1..)])
+

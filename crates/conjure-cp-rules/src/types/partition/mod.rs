@@ -1,5 +1,6 @@
 mod as_set;
 pub(crate) mod common;
+mod grouping;
 mod horizontal;
 mod occurrence;
 mod packed;

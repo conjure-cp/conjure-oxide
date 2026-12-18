@@ -12,9 +12,10 @@ use conjure_cp::rule_engine::{
 ///
 /// A matrix can be converted to a list if:
 ///
-///  1. It has some contiguous domain `int(1..n)`.
+///  1. It has a contiguous domain `int(1..n)`, is a named list indexed by `int(1..)`,
+///     or its parent aggregates the entries independently of their index labels.
 ///
-///  2. It is a matrix literal (i.e. not a reference to a decision variable).
+///  2. It is a matrix literal or a value-letting alias of one, rather than a find reference.
 ///
 ///  3. Its direct parent is a constraint, not another matrix or `AbstractLiteral`.
 ///
@@ -50,11 +51,10 @@ fn matrix_to_list(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
             // first is redundant and creates fake optionality.
             | Expr::LexLt(_, _, _)
             | Expr::LexLeq(_, _, _)
-            // `elementId` reports a position in its subject, so the subject's index domain is
-            // part of what it means. Renumbering it to `int(1..)` selects a different lowering,
-            // and the two lowerings disagree on which index stands for a value that the subject
-            // does not contain.
+            // Selection and inverse lookup depend on the subject's actual index labels.
+            // Renumbering the domain changes their identity fallback or inverse result.
             | Expr::ElementId(_, _, _)
+            | Expr::IndexOf(_, _, _)
     ) {
         return Err(RuleNotApplicable);
     }
@@ -70,14 +70,35 @@ fn matrix_to_list(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
             return (child, false);
         };
 
-        let Some(ranges) = domain.as_int() else {
+        let aggregate = matches!(
+            expr,
+            Expr::Sum(..)
+                | Expr::Product(..)
+                | Expr::Min(..)
+                | Expr::Max(..)
+                | Expr::And(..)
+                | Expr::Or(..)
+        );
+        // An empty literal has no row to recover the other axes from.
+        // Keep the domain on its alias for subsequent lookups and slices.
+        if elems.is_empty()
+            && matches!(
+                expr,
+                Expr::UnsafeIndex(..)
+                    | Expr::UnsafeSlice(..)
+                    | Expr::SafeIndex(..)
+                    | Expr::SafeSlice(..)
+            )
+        {
             return (child, false);
-        };
-
-        // must be domain int(1..n)
-        let [Range::Bounded(IntVal::Const(1), _)] = ranges[..] else {
+        }
+        if !aggregate
+            && !matches!(domain.as_int(), Some(ranges) if matches!(
+                ranges[..], [Range::Bounded(IntVal::Const(1), _) | Range::UnboundedR(IntVal::Const(1))]
+            ))
+        {
             return (child, false);
-        };
+        }
 
         (
             into_matrix_expr![elems;Domain::int_ground(vec![Range::UnboundedR(1)])],

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::env;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -10,8 +10,9 @@ use uniplate::Uniplate;
 
 use crate::Model as ConjureModel;
 use crate::ast::{Atom, Expression, GroundDomain, Literal, Metadata, Moo, Name};
+use crate::collections::{HashMap, HashMapExt, HashSet};
 use crate::representation::util::try_up;
-use crate::rule_engine::{get_rule_sets_for_solver_family, rewrite_model_with_configured_rewriter};
+use crate::rule_engine::{resolve_rule_sets, rewrite_model_with_configured_rewriter};
 use crate::settings::{SolverFamily, current_rewriter};
 use crate::solver::SolverError;
 use crate::solver::SolverError::{Runtime, RuntimeNotImplemented};
@@ -605,6 +606,7 @@ fn rewrite_dominance_to_block_dominated_futures(
     )
 }
 
+/// Block solutions dominated by the current assignment for the rest of the search.
 pub(super) fn add_dominance_constraints_for_solution(
     midctx: &mut MidSearchContext<'_>,
     dominance_expression: Option<&Expression>,
@@ -639,20 +641,24 @@ pub(super) fn add_dominance_constraints_for_solution(
 
     let mut dominance_model = model_template.clone();
     dominance_model.replace_constraints(vec![]);
-    dominance_model.replace_clauses(vec![]);
+    dominance_model.replace_sat_decisions(vec![]);
     dominance_model.dominance = None;
     dominance_model.add_constraint(rewritten_dominance);
 
-    let rewritten = rewrite_model_with_configured_rewriter(
-        dominance_model,
-        &get_rule_sets_for_solver_family(SolverFamily::Minion),
-        current_rewriter(),
-    )
-    .map_err(|e| {
-        Runtime(format!(
-            "failed to rewrite dominance constraint for Minion injection: {e}"
-        ))
-    })?;
+    // Use the same rules as the initial rewrite. In particular, the Bubble rules
+    // expose the guards for partial expressions after substituting a solution.
+    let mut rule_sets = dominance_model.context.read().unwrap().rule_sets.clone();
+    if rule_sets.is_empty() {
+        rule_sets = resolve_rule_sets(SolverFamily::Minion, &["Base", "Bubble"])
+            .map_err(|e| Runtime(format!("failed to resolve Minion dominance rules: {e}")))?;
+    }
+    let rewritten =
+        rewrite_model_with_configured_rewriter(dominance_model, &rule_sets, current_rewriter())
+            .map_err(|e| {
+                Runtime(format!(
+                    "failed to rewrite dominance constraint for Minion injection: {e}"
+                ))
+            })?;
 
     let dominance_minion_model = model_to_minion(rewritten)?;
     append_minion_injection_log(&format!(

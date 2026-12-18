@@ -1,0 +1,44 @@
+Model before rewriting:
+
+find a: int(1..5)
+find b: int(1..5)
+
+such that
+
+min([a,b;int(1..2)]) >= 3
+
+--
+
+min([a,b;int(1..2)])
+   ~~> matrix_to_list ([("Base", 1998)])
+min([a,b;int(1..)])
+
+--
+
+min([a,b;int(1..)])
+   ~~> introduce_mineq_from_min ([("Minion", 6100)])
+__0
+new variables:
+  findAux __0: int(1..5)
+new constraints:
+  FlatMinEq([a, b], __0)
+
+--
+
+__0 >= 3
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(3, __0, 0)
+
+--
+
+Final model:
+
+find a: int(1..5)
+find b: int(1..5)
+findAux __0: int(1..5)
+
+such that
+
+Ineq(3, __0, 0),
+FlatMinEq([a, b], __0)
+

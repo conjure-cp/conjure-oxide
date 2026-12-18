@@ -56,22 +56,22 @@ fn reorder_product(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         }
     }
 
-    let mut coefficient = 1;
+    let mut coefficient = 1_i32;
 
-    let (i, constant_exprs) = order_by_complexity(constant_exprs);
-    coefficient *= i;
+    let (i, constant_exprs) = order_by_complexity(constant_exprs).ok_or(RuleNotApplicable)?;
+    coefficient = coefficient.checked_mul(i).ok_or(RuleNotApplicable)?;
 
-    let (i, parameter_exprs) = order_by_complexity(parameter_exprs);
-    coefficient *= i;
+    let (i, parameter_exprs) = order_by_complexity(parameter_exprs).ok_or(RuleNotApplicable)?;
+    coefficient = coefficient.checked_mul(i).ok_or(RuleNotApplicable)?;
 
-    let (i, quantified_exprs) = order_by_complexity(quantified_exprs);
-    coefficient *= i;
+    let (i, quantified_exprs) = order_by_complexity(quantified_exprs).ok_or(RuleNotApplicable)?;
+    coefficient = coefficient.checked_mul(i).ok_or(RuleNotApplicable)?;
 
-    let (i, decision_exprs) = order_by_complexity(decision_exprs);
-    coefficient *= i;
+    let (i, decision_exprs) = order_by_complexity(decision_exprs).ok_or(RuleNotApplicable)?;
+    coefficient = coefficient.checked_mul(i).ok_or(RuleNotApplicable)?;
 
-    let (i, bottom_exprs) = order_by_complexity(bottom_exprs);
-    coefficient *= i;
+    let (i, bottom_exprs) = order_by_complexity(bottom_exprs).ok_or(RuleNotApplicable)?;
+    coefficient = coefficient.checked_mul(i).ok_or(RuleNotApplicable)?;
 
     let mut factors = if coefficient != 1 {
         vec![Expr::Atomic(
@@ -99,14 +99,9 @@ fn reorder_product(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     }
 }
 
-// orders factors by "complexity":
-//
-// This returns an integer coefficient, created by folding all literals in `factors` into one
-// value, as well a list of expressions ordered like so:
-//
-// 1. references
-// 2. other expressions
-fn order_by_complexity(factors: Vec<Expr>) -> (i32, Vec<Expr>) {
+/// Fold literal factors into a coefficient and place references before other factors.
+/// Return `None` if the coefficient cannot be represented.
+fn order_by_complexity(factors: Vec<Expr>) -> Option<(i32, Vec<Expr>)> {
     // literal coefficient
     let mut literal: i32 = 1;
     let mut variables: Vec<Expr> = vec![];
@@ -118,7 +113,7 @@ fn order_by_complexity(factors: Vec<Expr>) -> (i32, Vec<Expr>) {
                 let Lit::Int(i) = lit else {
                     bug!("Literals in a product operation should be integer, but got {lit}")
                 };
-                literal *= i;
+                literal = literal.checked_mul(i)?;
             }
 
             Expr::Atomic(_, Atom::Reference(_)) => {
@@ -135,18 +130,18 @@ fn order_by_complexity(factors: Vec<Expr>) -> (i32, Vec<Expr>) {
                     bug!("Literals in a product operation should be integer, but got {lit}")
                 };
 
-                literal *= -i;
+                literal = literal.checked_mul(i.checked_neg()?)?;
             }
 
             // -1 * x
             Expr::Neg(_, expr2) if matches!(&*expr2, Expr::Atomic(_, Atom::Reference(_))) => {
-                literal *= -1;
+                literal = literal.checked_neg()?;
                 variables.push(Moo::unwrap_or_clone(expr2));
             }
 
             // -1 * <expression>
             Expr::Neg(_, expr2) => {
-                literal *= -1;
+                literal = literal.checked_neg()?;
                 compound_exprs.push(Moo::unwrap_or_clone(expr2));
             }
             _ => {
@@ -156,7 +151,7 @@ fn order_by_complexity(factors: Vec<Expr>) -> (i32, Vec<Expr>) {
     }
     variables.extend(compound_exprs);
 
-    (literal, variables)
+    Some((literal, variables))
 }
 
 /// Removes products with a single argument.

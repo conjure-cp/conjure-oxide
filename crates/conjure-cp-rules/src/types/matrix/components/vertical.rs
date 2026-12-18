@@ -1,10 +1,10 @@
 use super::MatrixComponents;
 use crate::guard;
 use crate::shared::representation_prelude::matrix::{flatten, unflatten_matrix};
-use crate::shared::utils::{as_eq_or_neq, collect_eq_or_neq, eval_to_usize, to_aux_var_in};
+use crate::shared::utils::{as_eq_or_neq, collect_eq_or_neq, to_aux_var_in};
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationKind, DomainPtr, Expression, GroundDomain, Literal, Metadata,
-    Moo, Range, Reference, SymbolTable, eval_constant,
+    Moo, Range, Reference, SymbolTable, eval_constant, matrix,
 };
 use conjure_cp::bug::UnwrapOrBug;
 use conjure_cp::into_matrix_expr;
@@ -22,29 +22,77 @@ use uniplate::{Biplate, Uniplate};
 
 register_rule_set!("ReprMatrixComponents", ("Base"), |_: &SolverFamily| true);
 
+/// Whole matrix lookup values compare their corresponding component variables.
+#[register_rule("ReprMatrixComponents", 9400, [Eq, Neq])]
+fn matrix_components_var_eq_var(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
+    let (left, right, neq) = as_eq_or_neq(expr)?;
+    let (
+        Expression::Atomic(_, Atom::Reference(left)),
+        Expression::Atomic(_, Atom::Reference(right)),
+    ) = (left, right)
+    else {
+        return Err(RuleNotApplicable);
+    };
+    let left_domain = left.resolved_domain().ok_or(RuleNotApplicable)?;
+    let right_domain = right.resolved_domain().ok_or(RuleNotApplicable)?;
+    let (GroundDomain::Matrix(_, left_indices, _), GroundDomain::Matrix(_, right_indices, _)) =
+        (left_domain.as_ref(), right_domain.as_ref())
+    else {
+        return Err(RuleNotApplicable);
+    };
+    if !matrix::same_index_domains(left_indices, right_indices) {
+        return Err(RuleNotApplicable);
+    }
+    let left = left
+        .get_repr_as::<MatrixComponents>()
+        .ok_or(RuleNotApplicable)?;
+    let right = right
+        .get_repr_as::<MatrixComponents>()
+        .ok_or(RuleNotApplicable)?;
+    if left.elements.len() != right.elements.len() {
+        return Err(RuleNotApplicable);
+    }
+    Ok(Reduction::pure(collect_eq_or_neq(
+        neq,
+        left.elements
+            .iter()
+            .cloned()
+            .map(Reference::new)
+            .zip(right.elements.iter().cloned().map(Reference::new)),
+    )))
+}
+
 /// Compare a component-represented matrix with a matrix literal element by element.
 #[register_rule("ReprMatrixComponents", 9400, [Eq, Neq])]
 fn matrix_components_var_eq_literal(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     let (lhs, rhs, neq) = as_eq_or_neq(expr)?;
-    let Some((components, literal)) =
-        [(&lhs, &rhs), (&rhs, &lhs)]
-            .into_iter()
-            .find_map(|(variable, literal)| {
-                let Expression::Atomic(_, Atom::Reference(reference)) = variable else {
-                    return None;
-                };
-                let components = reference.get_repr_as::<MatrixComponents>()?;
-                let Literal::AbstractLiteral(literal @ AbstractLiteral::Matrix(..)) =
-                    eval_constant(literal)?
-                else {
-                    return None;
-                };
-                Some((components, literal))
-            })
+    let Some((components, literal, same_indices)) = [(&lhs, &rhs), (&rhs, &lhs)]
+        .into_iter()
+        .find_map(|(variable, literal)| {
+            let Expression::Atomic(_, Atom::Reference(reference)) = variable else {
+                return None;
+            };
+            let components = reference.get_repr_as::<MatrixComponents>()?;
+            let variable_indices = matrix::bound_index_domains_of_expr(variable)?;
+            let Literal::AbstractLiteral(literal @ AbstractLiteral::Matrix(..)) =
+                eval_constant(literal)?
+            else {
+                return None;
+            };
+            let literal_indices = matrix::literal_index_domains(&literal)?;
+            Some((
+                components,
+                literal,
+                matrix::same_index_domains(&variable_indices, &literal_indices),
+            ))
+        })
     else {
         return Err(RuleNotApplicable);
     };
 
+    if !same_indices {
+        return Ok(Reduction::pure(neq.into()));
+    }
     let values = flatten(&literal).cloned().collect::<Vec<_>>();
     if components.elements.len() != values.len() {
         return Err(RuleNotApplicable);
@@ -294,6 +342,7 @@ pub(crate) fn try_index_matrix_components(
     index_matrix_components_impl(expr, symbols)
 }
 
+/// Resolve constant coordinates, then index the remaining components in label order.
 fn index_matrix_components_impl(expr: &Expression, symbols: &SymbolTable) -> ApplicationResult {
     guard!(
         // this is a safe indexing expression
@@ -320,10 +369,26 @@ fn index_matrix_components_impl(expr: &Expression, symbols: &SymbolTable) -> App
         }
     }
 
-    let view = components.slice_lit(&slices).unwrap_or_bug();
+    // A safe index can be visited before its false definedness guard simplifies. Leave invalid
+    // literal indices to bubbling instead of treating them as an internal representation error.
+    let view = components
+        .slice_lit(&slices)
+        .map_err(|_| RuleNotApplicable)?;
 
     // Flat slice of remaining elements to index
     let mut lhs_elems: Vec<Expression> = components.view_as_exprs(&view);
+
+    // An empty axis has no position to remap. The enclosing slice still
+    // carries the false guard for the missing coordinate.
+    if lhs_elems.is_empty() {
+        let element = expr
+            .domain_of()
+            .and_then(|d| d.resolve().ok())
+            .ok_or(RuleNotApplicable)?;
+        return super::super::bubble::scalar_padding(&element)
+            .map(Reduction::pure)
+            .ok_or(RuleNotApplicable);
+    }
 
     // We've resolved all indices so the result is a scalar
     if remaining_dims.is_empty() {
@@ -364,7 +429,7 @@ fn index_matrix_components_impl(expr: &Expression, symbols: &SymbolTable) -> App
             GroundDomain::Bool => {
                 idx_expr = essence_expr!(&off * toInt(&idx_expr));
             }
-            GroundDomain::Int(rngs) if Range::is_contiguous(rngs) => {
+            GroundDomain::Int(rngs, _) if Range::is_contiguous(rngs) => {
                 let lo = Range::low_of(rngs).expect("unbounded index");
                 idx_expr = essence_expr!(&off * (&idx_expr - &lo));
             }
@@ -414,6 +479,7 @@ fn index_matrix_components_impl(expr: &Expression, symbols: &SymbolTable) -> App
     ))
 }
 
+/// Rebuild the sliced matrix with one axis for each retained index domain.
 #[register_rule("ReprMatrixComponents", 5000, [SafeSlice])]
 fn slice_matrix_components(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     guard!(
@@ -428,72 +494,65 @@ fn slice_matrix_components(expr: &Expression, _: &SymbolTable) -> ApplicationRes
     );
     let idx_doms = &components.index_domains;
 
-    // All indices that evaluate to a literal are resolved immediately;
-    // The rest of the matrix is put into a flat slice which we index by the remaining indices
+    // A row generator uses a safe slice directly. An empty row has no
+    // component from which a later lookup can recover the remaining axes.
+    if components.is_empty()
+        && dim_slices
+            .iter()
+            .zip(idx_doms)
+            .any(|(selector, axis)| selector.is_none() && axis.length() == Ok(0))
+    {
+        return super::super::slice::expand_slice(subject, dim_slices, idx_doms)
+            .map(Reduction::pure)
+            .ok_or(RuleNotApplicable);
+    }
+
     let mut slices = Vec::new();
     let mut new_index_domains: Vec<DomainPtr> = Vec::new();
-    let mut new_indices = Vec::new();
-    for (i, dim_slice) in dim_slices.iter().enumerate() {
-        if let Some(idx_expr) = dim_slice
-            && let Some(idx_lit) = eval_constant(idx_expr)
-        {
-            slices.push(Range::Single(idx_lit));
-        } else {
-            slices.push(Range::Unbounded);
-            new_indices.push(dim_slice.clone());
-            new_index_domains.push((&idx_doms[i]).into());
+    for (axis, selector) in idx_doms.iter().zip(dim_slices) {
+        match selector {
+            Some(index) => {
+                let Some(label) = eval_constant(index) else {
+                    return super::super::slice::expand_slice(subject, dim_slices, idx_doms)
+                        .map(Reduction::pure)
+                        .ok_or(RuleNotApplicable);
+                };
+                slices.push(Range::Single(label));
+            }
+            None => {
+                slices.push(Range::Unbounded);
+                new_index_domains.push(axis.into());
+            }
         }
-        // TODO: The above handles indices or `..` slices but not `a..b`
-        //       Add handling of `a..b` when range expressions are supported by AST / parser
     }
 
-    let view = components.slice_lit(&slices).unwrap_or_bug();
-
-    // Flat slice of remaining elements to index
-    let mut lhs_elems: Vec<Expression> = components.view_as_exprs(&view);
-
-    // We've resolved all indices so the result is a scalar
-    if new_indices.is_empty() {
-        assert_eq!(lhs_elems.len(), 1);
-        return Ok(Reduction::pure(lhs_elems.swap_remove(0)));
+    let view = components
+        .slice_lit(&slices)
+        .map_err(|_| RuleNotApplicable)?;
+    if new_index_domains.is_empty() {
+        let mut elements = components.view_as_exprs(&view);
+        assert_eq!(elements.len(), 1);
+        return Ok(Reduction::pure(elements.swap_remove(0)));
     }
 
-    // All remaining slices are `..`, so result is equivalent to just the LHS
-    if new_indices.iter().all(|x| x.is_none()) {
-        let new_lhs = into_matrix_expr!(lhs_elems);
-        return Ok(Reduction::pure(new_lhs));
+    // A one-dimensional slice indexed from one is already an ordinary list.
+    if new_index_domains.len() == 1
+        && let Some(GroundDomain::Int(ranges, _)) = new_index_domains[0].as_ground()
+        && matches!(
+            ranges.as_slice(),
+            [Range::Bounded(1, _)] | [Range::Single(1)]
+        )
+    {
+        return Ok(Reduction::pure(into_matrix_expr!(
+            components.view_as_exprs(&view)
+        )));
     }
 
-    // Separate remaining dimensions into indexed (Some(expr)) and sliced (None / `..`).
-    // Build a permutation that puts indexed dims first so they become the outer
-    // dimensions of a matrix literal, addressable by SafeIndex.
-    let (idx_positions, slice_positions): (Vec<_>, Vec<_>) = new_indices
-        .iter()
-        .enumerate()
-        .partition::<Vec<_>, _>(|(_, idx)| idx.is_some());
-    let perm: Vec<usize> = idx_positions
-        .iter()
-        .chain(slice_positions.iter())
-        .map(|(i, _)| *i)
-        .collect();
-
-    // Permute the view so elements come out in the reorganised order,
-    // then unflatten into a matrix literal with indexed dims as outer structure.
-    let permuted_view = view.permute(&perm);
-    let permuted_elems: Vec<Expression> = components.view_as_exprs(&permuted_view);
-    let permuted_index_domains: Vec<_> =
-        perm.iter().map(|&i| new_index_domains[i].clone()).collect();
-    let unflatten_strides = View::row_major_strides(&permuted_view.dims);
-    let new_lhs = unflatten_matrix(&permuted_elems, &permuted_index_domains, &unflatten_strides);
-
-    // Now index into it using the remaining expressions
-    let index_exprs: Vec<Expression> = idx_positions
-        .iter()
-        .map(|(i, _)| new_indices[*i].clone().unwrap())
-        .collect();
-
-    let new_expr = Expression::SafeIndex(Metadata::new(), Moo::new(new_lhs), index_exprs);
-    Ok(Reduction::pure(new_expr))
+    Ok(Reduction::pure(unflatten_matrix(
+        &components.view_as_exprs(&view),
+        &new_index_domains,
+        &View::row_major_strides(&view.dims),
+    )))
 }
 
 /// Flatten a represented matrix
@@ -505,7 +564,7 @@ fn slice_matrix_components(expr: &Expression, _: &SymbolTable) -> ApplicationRes
 #[register_rule("ReprMatrixComponents", 5000, [Flatten])]
 fn flatten_matrix_components(expr: &Expression, _symbols: &SymbolTable) -> ApplicationResult {
     guard!(
-        let Expression::Flatten(_, dims, subj) = expr            &&
+        let Expression::Flatten(_, _, subj) = expr            &&
         let Expression::Atomic(_, Atom::Reference(re)) = &**subj &&
         let Some(repr) = re.get_repr_as::<MatrixComponents>()
         else {
@@ -513,11 +572,8 @@ fn flatten_matrix_components(expr: &Expression, _symbols: &SymbolTable) -> Appli
         }
     );
 
-    let n = dims.as_ref().map(|x| eval_to_usize(x)).unwrap_or(0);
-
-    let view = repr.flatten(n);
-    let elems: Vec<Expression> = repr.view_as_exprs(&view);
-    Ok(Reduction::pure(into_matrix_expr!(elems)))
+    let leaves = repr.flat_elem_refs().map(Expression::from).collect();
+    super::super::flatten::rebuild_flattened(expr, leaves)
 }
 
 /// Converts a reference to a 1d-matrix not contained within an indexing or slicing expression to its atoms.
@@ -720,7 +776,7 @@ mod tests {
         let _ = reference.select_repr::<MatrixComponents>().unwrap();
         let literal = Literal::AbstractLiteral(AbstractLiteral::Matrix(
             vec![Literal::Int(1), Literal::Int(2), Literal::Int(3)],
-            Moo::new(GroundDomain::Int(vec![Range::Bounded(1, 3)])),
+            Moo::new(GroundDomain::Int(vec![Range::Bounded(1, 3)], None)),
         ));
         let equality = Expression::Eq(
             Metadata::new(),

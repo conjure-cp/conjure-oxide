@@ -5,8 +5,7 @@ use conjure_cp::rule_engine::{
 
 /// Turn an index into a flattened matrix expression directly into the fully qualified index.
 ///
-/// E.g. instead of transforming flatten(m)[1] ~> [m[1,1],m[1,2],..][1],
-///                          do: flatten(m)[1] ~> m[1,1]
+/// `flatten(m)[2] ~~> m[false,4]` for axes `[bool,int(-1,4)]`.
 #[register_rule("Base", 8001, [SafeIndex, UnsafeIndex])]
 fn indexed_flatten_matrix(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let (subject, index) = match expr {
@@ -30,15 +29,12 @@ fn indexed_flatten_matrix(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     // resolve index domains so that we can enumerate them later
     let index_domains =
         matrix::bound_index_domains_of_expr(matrix.as_ref()).ok_or(RuleNotApplicable)?;
-    if index_domains.iter().any(|domain| domain.length().is_err()) {
-        return Err(RuleNotApplicable);
-    }
-
-    let flat_index = matrix::flat_index_to_full_index(&index_domains, (index - 1) as u64);
-    let flat_index: Vec<Expr> = flat_index.into_iter().map(Into::into).collect();
-
-    // This must be unsafe since we are using a possibly unsafe flat index.
-    // TODO: this can be made safe if matrix::flat_index_to_full_index fails out of bounds
-    let new_expr = Expr::UnsafeIndex(Metadata::new(), matrix.clone(), flat_index);
-    Ok(RuleEffect::pure(new_expr))
+    let labels =
+        matrix::flat_index_to_full_index(&index_domains, index).ok_or(RuleNotApplicable)?;
+    let coords = labels.into_iter().map(Into::into).collect();
+    Ok(RuleEffect::pure(Expr::UnsafeIndex(
+        Metadata::new(),
+        matrix.clone(),
+        coords,
+    )))
 }

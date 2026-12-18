@@ -1,8 +1,8 @@
 use conjure_cp::{
     ast::Metadata,
     ast::{
-        Atom, DeclarationKind, Expression, Literal, Moo, Name, Reference, ReturnType, SymbolTable,
-        Typeable, eval_constant,
+        Atom, DeclarationKind, Expression, GroundDomain, Literal, Moo, Name, Reference, ReturnType,
+        SymbolTable, Typeable, eval_constant,
     },
     into_matrix_expr, matrix_expr,
     rule_engine::{
@@ -38,18 +38,23 @@ fn expand_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     }
 }
 
-/*
-    Bring bubbles with a non-boolean expression higher up the tree.
-
-    E.g. ((a / b) @ (b != 0)) = c => (a / b = c) @ (b != 0)
-*/
+/// Lift non-Boolean guards to their consumer.
+/// `((a / b) @ (b != 0)) = c ~~> (a / b = c) @ (b != 0)`.
 #[register_rule("Bubble", 8800, [* / Bubble, * / Atomic / Reference])]
 fn bubble_up(expr: &Expression, syms: &SymbolTable) -> ApplicationResult {
-    // do not put root inside a bubble
+    // catchUndefined consumes definedness itself; lifting its bubble would bypass the fallback.
+    // A comprehension may discard this element. Keep its definedness condition
+    // inside the guard until the expander has decided which values contribute.
     //
     // also do not bubble bubbles inside bubbles, as this does nothing productive it just shuffles
     // the conditions around, shuffles them back, then gets stuck in a loop doing this ad infinitum
-    if matches!(expr, Expression::Root(_, _) | Expression::Bubble(_, _, _)) {
+    if matches!(
+        expr,
+        Expression::Root(_, _)
+            | Expression::Comprehension(..)
+            | Expression::Bubble(_, _, _)
+            | Expression::CatchUndefined(_, _, _)
+    ) {
         return Err(RuleNotApplicable);
     }
 
@@ -81,13 +86,14 @@ fn bubble_up(expr: &Expression, syms: &SymbolTable) -> ApplicationResult {
 
     // The value-letting guard walks every referenced name in the subtree, so keep it behind the
     // cheap direct-child check above. Most `bubble_up` attempts fail before this point. Lettings
-    // this call has just followed are exempt: their bubble is the one being lifted.
+    // this call has just followed are exempt: their bubble is the one being lifted. Defined
+    // lettings, including total decision expressions, cannot hide another bubble.
     if expr.universe_bi().iter().any(|x: &Name| {
         !followed_lettings.contains(x)
             && syms.lookup(x).is_some_and(|x| {
                 matches!(
                     &x.kind() as &DeclarationKind,
-                    DeclarationKind::ValueLetting(_, _)
+                    DeclarationKind::ValueLetting(value, _) if eval_constant(value).is_none() && !matches!(value.definedness(), conjure_cp::ast::Definedness::Total)
                 )
             })
     }) {
@@ -117,19 +123,32 @@ fn bubble_up(expr: &Expression, syms: &SymbolTable) -> ApplicationResult {
 /// The inner expression, bubble condition and name of a value letting whose body is a non-boolean
 /// bubble, e.g. `letting a be 2 / 0`.
 fn bubbled_value_letting(reference: &Reference) -> Option<(Expression, Expression, Name)> {
-    let declaration = reference.ptr();
-    let value = declaration.as_value_letting()?;
-    let Expression::Bubble(_, inner, condition) = &*value else {
-        return None;
+    let (inner, guard) = reference.with_alias_body(|body| {
+        let Expression::Bubble(_, inner, condition) = body else {
+            return None;
+        };
+        if inner.return_type() == ReturnType::Bool {
+            return None;
+        }
+        Some((inner.as_ref().clone(), condition.as_ref().clone()))
+    })??;
+    Some((inner, guard, reference.name().clone()))
+}
+
+/// An empty minimum or maximum is undefined, including under `catchUndefined`.
+#[register_rule("Bubble", 6000, [Min, Max])]
+fn empty_extremum_is_undefined(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
+    let (Expression::Min(_, elements) | Expression::Max(_, elements)) = expr else {
+        return Err(RuleNotApplicable);
     };
-    if inner.return_type() == ReturnType::Bool {
-        return None;
+    if !elements.is_empty_matrix_literal() {
+        return Err(RuleNotApplicable);
     }
-    Some((
-        Moo::unwrap_or_clone(Moo::clone(inner)),
-        Moo::unwrap_or_clone(Moo::clone(condition)),
-        reference.name().clone(),
-    ))
+    Ok(RuleEffect::pure(Expression::Bubble(
+        Metadata::new(),
+        Moo::new(0.into()),
+        Moo::new(false.into()),
+    )))
 }
 
 // Bubble applications
@@ -202,25 +221,29 @@ fn mod_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     Err(ApplicationError::RuleNotApplicable)
 }
 
-/// Converts an unsafe pow to a safe pow with a bubble condition.
-///
-/// ```text
-/// a**b => (a ** b) @ ((a!=0 \/ b!=0) /\ b>=0
-/// ```
-///
-/// Pow is only defined when `(a!=0 \/ b!=0) /\ b>=0`, so we add a condition to check for it.
-/// This condition is brought up the tree and expanded into a conjunction with the first
-/// boolean-type expression it is paired with.
-///
+/// `a ** b ~~> SafePow(a,b) @ ((a != 0 \/ b != 0) /\ b >= 0)`.
+/// If no pair has a defined result, use `0 @ false` so the guarded value
+/// needs no auxiliary with an empty domain.
 #[register_rule("Bubble", 6000, [UnsafePow])]
 fn pow_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     if eval_constant(expr).is_some() {
         return Err(RuleNotApplicable);
     }
-    if let Expression::UnsafePow(_, a, b) = expr.clone() {
+    if let Expression::UnsafePow(_, a, b) = expr {
         // bubble bottom up
         if !a.is_safe() || !b.is_safe() {
             return Err(RuleNotApplicable);
+        }
+
+        if expr
+            .domain_of()
+            .is_some_and(|d| matches!(d.as_ground(), Some(GroundDomain::Empty(ReturnType::Int))))
+        {
+            return Ok(RuleEffect::pure(Expression::Bubble(
+                Metadata::new(),
+                Moo::new(0.into()),
+                Moo::new(false.into()),
+            )));
         }
 
         return Ok(RuleEffect::pure(Expression::Bubble(
@@ -234,7 +257,7 @@ fn pow_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
                         Moo::new(matrix_expr![
                             Expression::Neq(
                                 Metadata::new(),
-                                a,
+                                a.clone(),
                                 Moo::new(Atom::Literal(Literal::Int(0)).into()),
                             ),
                             Expression::Neq(
@@ -246,7 +269,7 @@ fn pow_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
                     ),
                     Expression::Geq(
                         Metadata::new(),
-                        b,
+                        b.clone(),
                         Moo::new(Atom::Literal(Literal::Int(0)).into()),
                     ),
                 ]),
@@ -254,4 +277,46 @@ fn pow_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
         )));
     }
     Err(ApplicationError::RuleNotApplicable)
+}
+
+/// An enum endpoint has no predecessor/successor. Preserve that undefinedness until the
+/// surrounding boolean expression (or catchUndefined) consumes it.
+#[register_rule("Bubble", 6000, [Pred, Succ])]
+fn enum_neighbour_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
+    let (Expression::Pred(_, operand) | Expression::Succ(_, operand)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let Some(Literal::EnumVariant(value)) = eval_constant(operand) else {
+        return Err(RuleNotApplicable);
+    };
+    let neighbour = if matches!(expr, Expression::Pred(_, _)) {
+        value.pred()
+    } else {
+        value.succ()
+    };
+    if neighbour.is_some() {
+        return Err(RuleNotApplicable);
+    }
+    Ok(RuleEffect::pure(Expression::Bubble(
+        Metadata::new(),
+        operand.clone(),
+        Moo::new(false.into()),
+    )))
+}
+
+/// `factorial(-1) ~~> 0 @ false`. A negative argument has no factorial.
+/// Leave non-negative values to constant evaluation, including overflow checks.
+#[register_rule("Bubble", 6000, [Factorial])]
+fn negative_factorial(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
+    let Expression::Factorial(_, arg) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if !matches!(eval_constant(arg), Some(Literal::Int(n)) if n < 0) {
+        return Err(RuleNotApplicable);
+    }
+    Ok(RuleEffect::pure(Expression::Bubble(
+        Metadata::new(),
+        Moo::new(0.into()),
+        Moo::new(false.into()),
+    )))
 }

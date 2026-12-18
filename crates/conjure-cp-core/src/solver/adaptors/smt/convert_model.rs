@@ -7,7 +7,7 @@
 //! "Dynamic" or "AST" is used to describe generic Z3 AST values. "Expression" means
 //! a Conjure Oxide [`Expression`] type.
 
-use std::collections::HashSet;
+use crate::collections::{HashSet, HashSetExt};
 
 use itertools::Itertools;
 use z3::ast::*;
@@ -50,10 +50,16 @@ pub fn load_model_impl(
         }
         let (sym, ast, restriction) = var_to_ast(name, &var, int_theory_for(decl))?;
         store.insert(name.clone(), (decl.resolved_domain().unwrap(), ast, sym));
+        // findAux variables are part of the model, but a different assignment of one is not a
+        // different solution.
+        if !decl.is_find_auxiliary() {
+            store.block_solutions_on(name.clone());
+        }
         solver.assert(restriction);
     }
+    let mut lettings = HashSet::new();
     for expr in model.iter() {
-        let bool: Bool = expr_to_ast(store, expr)?;
+        let bool: Bool = expr_to_ast(store, &mut lettings, expr)?;
         solver.assert(bool);
     }
     Ok(())
@@ -97,10 +103,37 @@ fn var_to_ast(
 
 /// Converts a Conjure Oxide Expression to an AST node for Z3.
 /// The generic type parameter lets us cast the result to a specific return type.
-fn expr_to_ast<Out>(store: &SymbolStore, expr: &Expression) -> SolverResult<Out>
+///
+/// `lettings` are the boolean value lettings currently being expanded. Rewriting leaves a use as
+/// a name, so a constraint can still be a reference whose body is a formula. That formula is
+/// converted in place. A cycle among those names is rejected.
+fn expr_to_ast<Out>(
+    store: &SymbolStore,
+    lettings: &mut HashSet<crate::ast::serde::ObjId>,
+    expr: &Expression,
+) -> SolverResult<Out>
 where
     Out: TryFrom<Dynamic, Error: std::fmt::Display>,
 {
+    if let Expression::Atomic(_, Atom::Reference(reference)) = expr
+        && let Some(body) = reference.boolean_formula_letting_body()
+    {
+        let id = reference.id();
+        if !lettings.insert(id.clone()) {
+            return Err(SolverError::ModelInvalid(format!(
+                "cyclic value letting '{}' in a Z3 constraint",
+                reference.name()
+            )));
+        }
+        let ast: SolverResult<Dynamic> = expr_to_ast(store, lettings, &body);
+        lettings.remove(&id);
+        return ast?.try_into().map_err(|err| {
+            SolverError::ModelInvalid(format!(
+                "expression has incorrect type for conversion: {err}"
+            ))
+        });
+    }
+
     let ast = match expr {
         Expression::Atomic(_, atom) => atom_to_ast(store, atom),
 
@@ -112,59 +145,82 @@ where
         // The two sides can be in different integer theories -- that is what a `lia`/`bv`
         // channelling constraint looks like -- so they are brought into a common one first.
         Expression::Eq(_, a, b) => {
-            let [a, b] = aligned_operands(store, [a.as_ref(), b.as_ref()])?;
+            let [a, b] = aligned_operands(store, lettings, [a.as_ref(), b.as_ref()])?;
             Ok(a.eq(b).into())
         }
         Expression::Neq(_, a, b) => {
-            let [a, b] = aligned_operands(store, [a.as_ref(), b.as_ref()])?;
+            let [a, b] = aligned_operands(store, lettings, [a.as_ref(), b.as_ref()])?;
             Ok(a.ne(b).into())
         }
 
         // === Boolean Expressions ===
-        Expression::Not(_, a) => unary_op(store, a, |a: Bool| a.not()),
-        Expression::Imply(_, a, b) => binary_op(store, a, b, |a: Bool, b: Bool| a.implies(b)),
-        Expression::Iff(_, a, b) => binary_op(store, a, b, |a: Bool, b: Bool| a.iff(b)),
-        Expression::Or(_, a) => list_op(store, a, |asts: &[Bool]| Bool::or(asts)),
-        Expression::And(_, a) => list_op(store, a, |asts: &[Bool]| Bool::and(asts)),
+        Expression::Not(_, a) => unary_op(store, lettings, a, |a: Bool| a.not()),
+        Expression::Imply(_, a, b) => {
+            binary_op(store, lettings, a, b, |a: Bool, b: Bool| a.implies(b))
+        }
+        Expression::Iff(_, a, b) => binary_op(store, lettings, a, b, |a: Bool, b: Bool| a.iff(b)),
+        Expression::Or(_, a) => list_op(store, lettings, a, |asts: &[Bool]| Bool::or(asts)),
+        Expression::And(_, a) => list_op(store, lettings, a, |asts: &[Bool]| Bool::and(asts)),
 
         // === Expressions over integers ===
         // Which theory each of these lands in is decided by the operands, not by a setting: a
         // variable represented as a bit-vector drags the operation into the bit-vector theory,
         // and everything else in the operation is converted to match.
-        Expression::Neg(_, a) => {
-            int_unary_op(store, a, |a: Int| a.unary_minus(), |a: BV| a.bvneg())
-        }
+        Expression::Neg(_, a) => int_unary_op(
+            store,
+            lettings,
+            a,
+            |a: Int| a.unary_minus(),
+            |a: BV| a.bvneg(),
+        ),
         Expression::Abs(_, a) => int_unary_op(
             store,
+            lettings,
             a,
             |a: Int| a.lt(Int::from(0)).ite(&a.unary_minus(), &a),
             |a: BV| a.bvslt(BV::from_i64(0, BV_SIZE)).ite(&a.bvneg(), &a),
         ),
         // A Boolean has no theory of its own to follow, so this always produces a mathematical
         // integer; an enclosing bit-vector operation converts it along with everything else.
-        Expression::ToInt(_, a) => {
-            unary_op(store, a, |a: Bool| a.ite(&Int::from(1), &Int::from(0)))
-        }
+        Expression::ToInt(_, a) => unary_op(store, lettings, a, |a: Bool| {
+            a.ite(&Int::from(1), &Int::from(0))
+        }),
 
-        // Essence division floors, which is what Z3's integer `div` and `mod` already do. The
-        // bit-vector theory offers truncating division instead (`bvsdiv` rounds toward zero, and
-        // `bvsrem` takes the dividend's sign), so the two theories would disagree on negative
-        // operands unless the floored forms are built explicitly.
-        Expression::SafeDiv(_, a, b) => {
-            int_binary_op(store, a, b, |a: Int, b: Int| a.div(b), bv_floor_div)
-        }
-        Expression::SafeMod(_, a, b) => {
-            // `bvsmod` already takes the divisor's sign, which is the floored remainder.
-            int_binary_op(
-                store,
-                a,
-                b,
-                |a: Int, b: Int| a.modulo(b),
-                |a: BV, b: BV| a.bvsmod(b),
-            )
-        }
+        // Z3 rounds division down for positive divisors. Negating both operands
+        // preserves the quotient and gives the same rounding for negative divisors.
+        Expression::SafeDiv(_, a, b) => int_binary_op(
+            store,
+            lettings,
+            a,
+            b,
+            |a: Int, b: Int| {
+                let negative = b.lt(0);
+                let numerator = negative.ite(&a.unary_minus(), &a);
+                let denominator = negative.ite(&b.unary_minus(), &b);
+                b.eq(0).ite(&Int::from(0), &numerator.div(denominator))
+            },
+            bv_floor_div,
+        ),
+        Expression::SafeMod(_, a, b) => int_binary_op(
+            store,
+            lettings,
+            a,
+            b,
+            |a: Int, b: Int| {
+                // A nonzero Euclidean remainder lies in (0, |b|). For b < 0,
+                // adding b gives the congruent remainder in (b, 0).
+                let r = a.modulo(&b);
+                let remainder = Bool::and(&[b.lt(0), r.ne(0)]).ite(&Int::add(&[&r, &b]), &r);
+                b.eq(0).ite(&Int::from(0), &remainder)
+            },
+            |a: BV, b: BV| {
+                let zero = BV::from_i64(0, BV_SIZE);
+                b.eq(&zero).ite(&zero, &a.bvsmod(b))
+            },
+        ),
         Expression::Gt(_, a, b) => int_binary_op(
             store,
+            lettings,
             a,
             b,
             |a: Int, b: Int| a.gt(b),
@@ -172,6 +228,7 @@ where
         ),
         Expression::Lt(_, a, b) => int_binary_op(
             store,
+            lettings,
             a,
             b,
             |a: Int, b: Int| a.lt(b),
@@ -179,6 +236,7 @@ where
         ),
         Expression::Geq(_, a, b) => int_binary_op(
             store,
+            lettings,
             a,
             b,
             |a: Int, b: Int| a.ge(b),
@@ -186,6 +244,7 @@ where
         ),
         Expression::Leq(_, a, b) => int_binary_op(
             store,
+            lettings,
             a,
             b,
             |a: Int, b: Int| a.le(b),
@@ -193,6 +252,7 @@ where
         ),
         Expression::PairwiseSum(_, a, b) => int_binary_op(
             store,
+            lettings,
             a,
             b,
             |a: Int, b: Int| Int::add(&[a, b]),
@@ -200,6 +260,7 @@ where
         ),
         Expression::PairwiseProduct(_, a, b) => int_binary_op(
             store,
+            lettings,
             a,
             b,
             |a: Int, b: Int| Int::mul(&[a, b]),
@@ -210,30 +271,54 @@ where
         // being rewritten into `PairwiseSum` chains beforehand.
         Expression::Sum(_, a) => int_list_op(
             store,
+            lettings,
             a,
             |asts: &[Int]| Int::add(asts),
             |asts: &[BV]| fold_bvs(asts, |a, b| a.bvadd(b)),
         ),
         Expression::Product(_, a) => int_list_op(
             store,
+            lettings,
             a,
             |asts: &[Int]| Int::mul(asts),
             |asts: &[BV]| fold_bvs(asts, |a, b| a.bvmul(b)),
         ),
 
         // Exponentiation has no bit-vector counterpart in Z3, so this one stays integer-only.
-        Expression::SafePow(_, a, b) => binary_op(store, a, b, |a: Int, b: Int| a.power(b)),
+        Expression::SafePow(_, a, b) => {
+            let mut integer = |operand: &Expression| {
+                coerce_to(expr_to_ast(store, lettings, operand)?, Some(IntTheory::Lia))
+                    .as_int()
+                    .ok_or_else(|| {
+                        SolverError::ModelInvalid(format!("expected an integer operand: {operand}"))
+                    })
+            };
+            let base = integer(a)?;
+            let exponent = integer(b)?;
+            let value = if let Some((_, upper)) = bv_bounds(b, &mut HashSet::new()) {
+                bounded_power(&base, &exponent, upper)
+            } else {
+                let power: Dynamic = base.power(&exponent).into();
+                // Older Z3 versions give integer exponentiation a real result sort.
+                power
+                    .as_int()
+                    .or_else(|| power.as_real().map(|r| r.to_int()))
+                    .expect("integer exponentiation has an arithmetic result")
+            };
+            let valid = Bool::and(&[exponent.ge(0), Bool::or(&[base.ne(0), exponent.ne(0)])]);
+            Ok(valid.ite(&value, &Int::from(0)).into())
+        }
 
         // === Expressions involving matrices ===
         // A matrix literal becomes a Z3 array, which is what makes indexing one by a variable
         // work. Components-represented matrices are rebuilt as literal lists during rewriting, so
         // this is the path a variable index into them takes.
         Expression::AbstractLiteral(_, AbstractLiteral::Matrix(elements, index_domain)) => {
-            matrix_literal_to_array(store, elements, index_domain)
+            matrix_literal_to_array(store, lettings, elements, index_domain)
         }
         Expression::SafeIndex(_, m, idxs) => {
-            let arr: Dynamic = expr_to_ast(store, m)?;
-            slice_op(store, idxs, move |idxs: &[Dynamic]| {
+            let arr: Dynamic = expr_to_ast(store, lettings, m)?;
+            slice_op(store, lettings, idxs, move |idxs: &[Dynamic]| {
                 idxs.iter().fold(arr, |cur_arr, idx| {
                     // Array indices are always in the integer theory, whatever the elements are.
                     let idx = coerce_to(idx.clone(), Some(IntTheory::Lia));
@@ -246,17 +331,25 @@ where
         Expression::SmtDistinct(_, a) => {
             let elements = list_elements(a)?;
             let refs: Vec<&Expression> = elements.iter().collect();
-            let asts = aligned_operand_vec(store, &refs)?;
+            let asts = aligned_operand_vec(store, lettings, &refs)?;
             Ok(Dynamic::distinct(&asts).into())
         }
 
         // === Expressions involving sets
-        Expression::In(_, x, s) => binary_op(store, x, s, |x: Dynamic, s: Set| s.member(&x)),
+        Expression::In(_, x, s) => {
+            binary_op(store, lettings, x, s, |x: Dynamic, s: Set| s.member(&x))
+        }
 
         _ => Err(SolverError::ModelFeatureNotImplemented(format!(
             "expression type not implemented: {expr}"
         ))),
     }?;
+
+    if matches!(ast.sort_kind(), SortKind::Bv)
+        && !matches!(expr, Expression::Atomic(..) | Expression::SafeIndex(..))
+    {
+        require_bv_bounds(expr)?;
+    }
 
     ast.try_into().map_err(|err| {
         SolverError::ModelInvalid(format!(
@@ -271,12 +364,13 @@ where
 /// the index domain allows, which `SafeIndex` has already restricted by this point.
 fn matrix_literal_to_array(
     store: &SymbolStore,
+    lettings: &mut HashSet<crate::ast::serde::ObjId>,
     elements: &[Expression],
     index_domain: &DomainPtr,
 ) -> SolverResult<Dynamic> {
     let asts: Vec<Dynamic> = elements
         .iter()
-        .map(|element| expr_to_ast(store, element))
+        .map(|element| expr_to_ast(store, lettings, element))
         .collect::<SolverResult<_>>()?;
 
     let Some(_) = asts.first() else {
@@ -294,7 +388,11 @@ fn matrix_literal_to_array(
             (Some(IntTheory::Bv), _) | (_, IntTheory::Bv) => Some(IntTheory::Bv),
             _ => Some(IntTheory::Lia),
         });
-    let asts: Vec<Dynamic> = asts.into_iter().map(|ast| coerce_to(ast, target)).collect();
+    let asts: Vec<Dynamic> = asts
+        .into_iter()
+        .zip(elements)
+        .map(|(ast, expr)| checked_coerce_to(ast, target, expr))
+        .collect::<SolverResult<_>>()?;
 
     // A plain list is written with an implied, unbounded index domain (`int(1..)`), which cannot
     // be enumerated; its positions are simply one per element.
@@ -321,11 +419,10 @@ fn matrix_literal_to_array(
     Ok(array.into())
 }
 
-/// Floored bit-vector division, matching Essence's `/` and Z3's integer `div`.
+/// Floored bit-vector division, matching Essence's `/`.
 ///
 /// `bvsdiv` truncates toward zero, so it is one too high whenever the operands have opposite signs
-/// and the division is inexact; `bvsmod` takes the divisor's sign, so a non-zero remainder is
-/// exactly the case needing the correction.
+/// and the division has a nonzero remainder.
 fn bv_floor_div(a: BV, b: BV) -> BV {
     let zero = BV::from_i64(0, BV_SIZE);
     let one = BV::from_i64(1, BV_SIZE);
@@ -333,7 +430,25 @@ fn bv_floor_div(a: BV, b: BV) -> BV {
     let remainder = a.bvsrem(&b);
     let signs_differ = a.bvslt(&zero).xor(b.bvslt(&zero));
     let inexact = remainder.eq(&zero).not();
-    Bool::and(&[signs_differ, inexact]).ite(&truncated.bvsub(&one), &truncated)
+    let quotient = Bool::and(&[signs_differ, inexact]).ite(&truncated.bvsub(&one), &truncated);
+    b.eq(&zero).ite(&zero, &quotient)
+}
+
+/// Raises an integer to a bounded non-negative exponent by repeated squaring.
+/// Z3 can return unknown for its native power operator with a symbolic exponent.
+fn bounded_power(base: &Int, exponent: &Int, mut upper: i32) -> Int {
+    let mut result = Int::from(1);
+    let mut factor = base.clone();
+    let mut remaining = exponent.clone();
+    while upper > 0 {
+        result = remaining.modulo(2).eq(1).ite(&(&result * &factor), &result);
+        upper /= 2;
+        if upper > 0 {
+            factor = &factor * &factor;
+            remaining = remaining.div(2);
+        }
+    }
+    result
 }
 
 /// Folds a non-empty slice of bit-vectors with a binary operation.
@@ -369,14 +484,165 @@ fn coerce_to(ast: Dynamic, theory: Option<IntTheory>) -> Dynamic {
     }
 }
 
+/// Reject possible wrapping rather than adding constraints that would discard valid solutions.
+fn require_bv_bounds(expr: &Expression) -> SolverResult<()> {
+    if bv_bounds(expr, &mut HashSet::new()).is_some() {
+        Ok(())
+    } else {
+        Err(SolverError::ModelFeatureNotSupported(format!(
+            "cannot prove signed 32-bit bit-vector arithmetic is overflow-free: {expr}; use the lia representation"
+        )))
+    }
+}
+
+/// Checked bounds for the arithmetic emitted here. General expression domains are insufficient:
+/// division clips unrepresentable results, and some aggregate bounds saturate.
+fn bv_bounds(
+    expr: &Expression,
+    aliases: &mut HashSet<crate::ast::serde::ObjId>,
+) -> Option<(i32, i32)> {
+    if let Expression::Atomic(_, Atom::Reference(reference)) = expr {
+        let id = reference.id();
+        if !aliases.insert(id.clone()) {
+            return None;
+        }
+        let result = reference.with_one_binding(|body| bv_bounds(body, aliases));
+        aliases.remove(&id);
+        if let Some(bounds) = result {
+            return bounds;
+        }
+    }
+    let corners = |a: (i32, i32), b: (i32, i32), op: fn(i32, i32) -> Option<i32>| {
+        let values = [op(a.0, b.0)?, op(a.0, b.1)?, op(a.1, b.0)?, op(a.1, b.1)?];
+        Some((*values.iter().min()?, *values.iter().max()?))
+    };
+    match expr {
+        Expression::Neg(_, a) => {
+            let (lo, hi) = bv_bounds(a, aliases)?;
+            Some((hi.checked_neg()?, lo.checked_neg()?))
+        }
+        Expression::Abs(_, a) => {
+            let (lo, hi) = bv_bounds(a, aliases)?;
+            let (a, b) = (lo.checked_abs()?, hi.checked_abs()?);
+            Some((if lo <= 0 && hi >= 0 { 0 } else { a.min(b) }, a.max(b)))
+        }
+        Expression::PairwiseSum(_, a, b) | Expression::PairwiseProduct(_, a, b) => {
+            let op = if matches!(expr, Expression::PairwiseSum(..)) {
+                i32::checked_add
+            } else {
+                i32::checked_mul
+            };
+            corners(bv_bounds(a, aliases)?, bv_bounds(b, aliases)?, op)
+        }
+        Expression::Sum(_, a) | Expression::Product(_, a) => {
+            let (identity, op) = if matches!(expr, Expression::Sum(..)) {
+                (0, i32::checked_add as fn(i32, i32) -> Option<i32>)
+            } else {
+                (1, i32::checked_mul as fn(i32, i32) -> Option<i32>)
+            };
+            // Match the BV fold order, checking intermediates as well as the final result.
+            list_elements(a)
+                .ok()?
+                .iter()
+                .try_fold((identity, identity), |acc, item| {
+                    corners(acc, bv_bounds(item, aliases)?, op)
+                })
+        }
+        Expression::SafeDiv(_, a, b) => {
+            let (lo, hi) = bv_bounds(a, aliases)?;
+            let (blo, bhi) = bv_bounds(b, aliases)?;
+            let mut results = vec![0]; // Safe division also permits a zero divisor.
+            for divisor in [blo, bhi, -1, 1]
+                .into_iter()
+                .filter(|b| *b != 0 && blo <= *b && *b <= bhi)
+            {
+                for dividend in [lo, hi] {
+                    results.push(floor_div(dividend, divisor)?);
+                }
+            }
+            Some((*results.iter().min()?, *results.iter().max()?))
+        }
+        Expression::SafeMod(_, a, b) => {
+            bv_bounds(a, aliases)?;
+            let (lo, hi) = bv_bounds(b, aliases)?;
+            Some((
+                if lo < 0 { lo.checked_add(1)? } else { 0 },
+                if hi > 0 { hi.checked_sub(1)? } else { 0 },
+            ))
+        }
+        Expression::SafePow(_, base, exponent) => {
+            bv_bounds(base, aliases)?;
+            bv_bounds(exponent, aliases)?;
+            let (lo, hi) = finite_bv_domain_bounds(expr.domain_of()?)?;
+            Some((lo.min(0), hi.max(0)))
+        }
+        Expression::ToInt(..) => Some((0, 1)),
+        Expression::Atomic(..) => finite_bv_domain_bounds(expr.domain_of()?),
+        Expression::SafeIndex(_, matrix, _) => {
+            if let Expression::Atomic(_, Atom::Reference(reference)) = matrix.as_ref()
+                && reference.ptr().as_find().is_some()
+            {
+                let (element, _) = matrix.domain_of()?.as_matrix()?;
+                finite_bv_domain_bounds(element)
+            } else {
+                let bounds = list_elements(matrix)
+                    .ok()?
+                    .iter()
+                    .map(|item| bv_bounds(item, aliases))
+                    .collect::<Option<Vec<_>>>()?;
+                Some((
+                    bounds.iter().map(|b| b.0).min()?,
+                    bounds.iter().map(|b| b.1).max()?,
+                ))
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Return the outer bounds of a finite integer domain.
+fn finite_bv_domain_bounds(domain: DomainPtr) -> Option<(i32, i32)> {
+    let ground = domain.resolve().ok()?;
+    let GroundDomain::Int(ranges, _) = ground.as_ref() else {
+        return None;
+    };
+    let bounds = ranges
+        .iter()
+        .map(|range| Some((*range.low()?, *range.high()?)))
+        .collect::<Option<Vec<_>>>()?;
+    Some((
+        bounds.iter().map(|b| b.0).min()?,
+        bounds.iter().map(|b| b.1).max()?,
+    ))
+}
+
+/// A mathematical-integer operand must also fit before alignment narrows it to a machine word.
+fn checked_coerce_to(
+    ast: Dynamic,
+    theory: Option<IntTheory>,
+    expr: &Expression,
+) -> SolverResult<Dynamic> {
+    if matches!(
+        (theory, ast.sort_kind()),
+        (Some(IntTheory::Bv), SortKind::Int)
+    ) {
+        require_bv_bounds(expr)?;
+    }
+    Ok(coerce_to(ast, theory))
+}
+
 /// Converts every operand and brings any integers among them into a common theory.
 ///
 /// Bit-vectors win: converting a mathematical integer to a machine word is exact for values that
 /// fit, whereas the reverse would have to pick a signedness for values that may have wrapped.
-fn aligned_operand_vec(store: &SymbolStore, exprs: &[&Expression]) -> SolverResult<Vec<Dynamic>> {
+fn aligned_operand_vec(
+    store: &SymbolStore,
+    lettings: &mut HashSet<crate::ast::serde::ObjId>,
+    exprs: &[&Expression],
+) -> SolverResult<Vec<Dynamic>> {
     let asts: Vec<Dynamic> = exprs
         .iter()
-        .map(|expr| expr_to_ast(store, expr))
+        .map(|expr| expr_to_ast(store, lettings, expr))
         .collect::<SolverResult<_>>()?;
 
     let target = asts
@@ -387,16 +653,20 @@ fn aligned_operand_vec(store: &SymbolStore, exprs: &[&Expression]) -> SolverResu
             _ => Some(IntTheory::Lia),
         });
 
-    Ok(asts.into_iter().map(|ast| coerce_to(ast, target)).collect())
+    asts.into_iter()
+        .zip(exprs)
+        .map(|(ast, expr)| checked_coerce_to(ast, target, expr))
+        .collect()
 }
 
 /// [`aligned_operand_vec`] for a fixed number of operands.
 fn aligned_operands<const N: usize>(
     store: &SymbolStore,
+    lettings: &mut HashSet<crate::ast::serde::ObjId>,
     exprs: [&Expression; N],
 ) -> SolverResult<[Dynamic; N]> {
     let refs: Vec<&Expression> = exprs.to_vec();
-    let asts = aligned_operand_vec(store, &refs)?;
+    let asts = aligned_operand_vec(store, lettings, &refs)?;
     asts.try_into().map_err(|_| {
         SolverError::ModelInvalid("wrong number of operands after alignment".to_owned())
     })
@@ -405,6 +675,7 @@ fn aligned_operands<const N: usize>(
 /// Applies whichever of the two operations matches the theory the operand landed in.
 fn int_unary_op<OutInt, OutBv>(
     store: &SymbolStore,
+    lettings: &mut HashSet<crate::ast::serde::ObjId>,
     a: &Expression,
     lia: impl FnOnce(Int) -> OutInt,
     bv: impl FnOnce(BV) -> OutBv,
@@ -413,7 +684,7 @@ where
     OutInt: Into<Dynamic>,
     OutBv: Into<Dynamic>,
 {
-    let ast: Dynamic = expr_to_ast(store, a)?;
+    let ast: Dynamic = expr_to_ast(store, lettings, a)?;
     match int_theory_of(&ast) {
         Some(IntTheory::Bv) => Ok((bv)(ast.as_bv().expect("just checked the sort")).into()),
         _ => Ok((lia)(ast.as_int().ok_or_else(|| {
@@ -426,6 +697,7 @@ where
 /// Applies whichever of the two operations matches the theory the operands were aligned into.
 fn int_binary_op<OutInt, OutBv>(
     store: &SymbolStore,
+    lettings: &mut HashSet<crate::ast::serde::ObjId>,
     a: &Expression,
     b: &Expression,
     lia: impl FnOnce(Int, Int) -> OutInt,
@@ -435,7 +707,7 @@ where
     OutInt: Into<Dynamic>,
     OutBv: Into<Dynamic>,
 {
-    let [a_ast, b_ast] = aligned_operands(store, [a, b])?;
+    let [a_ast, b_ast] = aligned_operands(store, lettings, [a, b])?;
     match int_theory_of(&a_ast) {
         Some(IntTheory::Bv) => Ok((bv)(
             a_ast.as_bv().expect("just checked the sort"),
@@ -456,6 +728,7 @@ where
 /// Applies whichever of the two operations matches the theory the list was aligned into.
 fn int_list_op<OutInt, OutBv>(
     store: &SymbolStore,
+    lettings: &mut HashSet<crate::ast::serde::ObjId>,
     expr: &Expression,
     lia: impl FnOnce(&[Int]) -> OutInt,
     bv: impl FnOnce(&[BV]) -> OutBv,
@@ -466,7 +739,7 @@ where
 {
     let elements = list_elements(expr)?;
     let refs: Vec<&Expression> = elements.iter().collect();
-    let asts = aligned_operand_vec(store, &refs)?;
+    let asts = aligned_operand_vec(store, lettings, &refs)?;
 
     if asts
         .iter()
@@ -493,6 +766,7 @@ where
 /// Interprets an expression as an AST and returns the result of the given operation over it.
 fn unary_op<A, Out>(
     store: &SymbolStore,
+    lettings: &mut HashSet<crate::ast::serde::ObjId>,
     a: &Expression,
     op: impl FnOnce(A) -> Out,
 ) -> SolverResult<Dynamic>
@@ -500,13 +774,14 @@ where
     A: TryFrom<Dynamic, Error: std::fmt::Display>,
     Out: Into<Dynamic>,
 {
-    let a_ast: A = expr_to_ast(store, a)?;
+    let a_ast: A = expr_to_ast(store, lettings, a)?;
     Ok((op)(a_ast).into())
 }
 
 /// Interprets two expressions as ASTs and returns the result of the given operation over them.
 fn binary_op<A, B, Out>(
     store: &SymbolStore,
+    lettings: &mut HashSet<crate::ast::serde::ObjId>,
     a: &Expression,
     b: &Expression,
     op: impl FnOnce(A, B) -> Out,
@@ -516,14 +791,15 @@ where
     B: TryFrom<Dynamic, Error: std::fmt::Display>,
     Out: Into<Dynamic>,
 {
-    let a_ast: A = expr_to_ast(store, a)?;
-    let b_ast: B = expr_to_ast(store, b)?;
+    let a_ast: A = expr_to_ast(store, lettings, a)?;
+    let b_ast: B = expr_to_ast(store, lettings, b)?;
     Ok((op)(a_ast, b_ast).into())
 }
 
 /// Transforms a list expression into separate ASTs and returns the result of the given operation over them.
 fn list_op<A, Out>(
     store: &SymbolStore,
+    lettings: &mut HashSet<crate::ast::serde::ObjId>,
     expr: &Expression,
     op: impl FnOnce(&[A]) -> Out,
 ) -> SolverResult<Dynamic>
@@ -533,7 +809,7 @@ where
 {
     let exprs = list_elements(expr)?;
 
-    slice_op(store, &exprs, op)
+    slice_op(store, lettings, &exprs, op)
 }
 
 /// Extracts the elements of a list-like expression.
@@ -569,7 +845,7 @@ fn list_elements(expr: &Expression) -> SolverResult<Vec<Expression>> {
             ))
         })?;
 
-    let GroundDomain::Matrix(_, index_domains) = subject_domain.as_ref() else {
+    let GroundDomain::Matrix(_, index_domains, _) = subject_domain.as_ref() else {
         return Err(SolverError::ModelFeatureNotImplemented(format!(
             "slice subject must have matrix domain: {expr}"
         )));
@@ -611,6 +887,7 @@ fn list_elements(expr: &Expression) -> SolverResult<Vec<Expression>> {
 /// Transforms a slice of expressions into ASTs and returns the result of the given operation over it.
 fn slice_op<A, Out>(
     store: &SymbolStore,
+    lettings: &mut HashSet<crate::ast::serde::ObjId>,
     exprs: &[Expression],
     op: impl FnOnce(&[A]) -> Out,
 ) -> SolverResult<Dynamic>
@@ -619,7 +896,10 @@ where
     Out: Into<Dynamic>,
 {
     // Result implements FromIter, collecting into either the full collection or an error
-    let asts_res: SolverResult<Vec<_>> = exprs.iter().map(|e| expr_to_ast(store, e)).collect();
+    let asts_res: SolverResult<Vec<_>> = exprs
+        .iter()
+        .map(|e| expr_to_ast(store, lettings, e))
+        .collect();
     let asts = asts_res?;
 
     Ok((op)(asts.as_slice()).into())

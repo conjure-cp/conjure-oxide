@@ -46,7 +46,9 @@ register_representation!(
         pub is_regular: bool,
         /// Whether `partSize` already fixes an exact part size, in which case `regular` is
         /// automatically implied and stating it again would be redundant.
-        pub fixed_part_size: bool
+        pub fixed_part_size: bool,
+        /// Whether the size attributes admit any feasible bounds.
+        pub feasible: bool
     }
     fn init(dom: DomainPtr) -> Result<State<DomainPtr>, ReprInitError> {
         let domain_err = |msg: &str| ReprInitError::UnsupportedDomain(
@@ -66,7 +68,10 @@ register_representation!(
         let max_size = inner_domain
             .length_signed()
             .map_err(|_| domain_err("inner domain must have a known finite size"))?;
-        let (num_parts, part_len, fixed_part_size) = resolve_partition_size_attrs(attr, max_size);
+        let bounds = resolve_partition_size_attrs(attr, max_size);
+        let feasible = bounds.is_some();
+        let (num_parts, part_len) = bounds.unwrap_or((Range::Single(0), Range::Single(0)));
+        let fixed_part_size = matches!(part_len, Range::Single(_));
         let max_num_parts = num_parts.high().copied().unwrap_or(max_size).max(1);
         let max_part_size = part_len.high().copied().unwrap_or(max_size).max(0);
 
@@ -87,10 +92,14 @@ register_representation!(
             max_num_parts,
             part_len,
             is_regular: attr.is_regular,
+            feasible,
             fixed_part_size,
         })
     }
     fn structural(state: &State<DeclarationPtr>) -> Vec<Expression> {
+        if !state.feasible {
+            return vec![Expression::from(false)];
+        }
         let which_part_ref: Expression = Reference::new(state.which_part_decl.clone()).into();
         let part_sizes_ref: Expression = Reference::new(state.part_sizes_decl.clone()).into();
         let num_parts_ref: Expression = Reference::new(state.num_parts_decl.clone()).into();
@@ -158,7 +167,7 @@ register_representation!(
         for value in &all_values {
             let owner = parts
                 .iter()
-                .position(|part| part.iter().any(|v| v.essence_cmp(value).is_eq()))
+                .position(|part| part.iter().any(|v| v.essence_eq(value)))
                 .ok_or_else(|| ReprDownError::BadValue(
                     AbstractLiteral::Partition(parts.clone()).into(),
                     format!("{value} does not appear in any part"),
@@ -195,7 +204,7 @@ register_representation!(
         ));
         let part_sizes_decl = Literal::AbstractLiteral(AbstractLiteral::Matrix(
             part_sizes_vals.into_iter().map(Literal::Int).collect(),
-            Moo::new(GroundDomain::Int(vec![Range::new(Some(1), Some(state.max_num_parts))])),
+            Moo::new(GroundDomain::Int(vec![Range::new(Some(1), Some(state.max_num_parts))], None)),
         ));
 
         Ok(State {
@@ -207,6 +216,7 @@ register_representation!(
             max_num_parts: state.max_num_parts,
             part_len: state.part_len.clone(),
             is_regular: state.is_regular,
+            feasible: state.feasible,
             fixed_part_size: state.fixed_part_size,
         })
     }
@@ -241,7 +251,7 @@ register_representation!(
 /// for a sizeable index domain, and a `bool`-indexed partition (at most 2 elements) is already
 /// handled perfectly well, and more simply, by `PartitionAsSet`.
 fn can_index_matrix(dom: &GroundDomain) -> bool {
-    matches!(dom, GroundDomain::Int(_))
+    matches!(dom, GroundDomain::Int(_, _))
 }
 
 /// `forAll <outer> : &outer_domain [, outer_guard] . outer_body(&outer, <inner-kind> <inner> :

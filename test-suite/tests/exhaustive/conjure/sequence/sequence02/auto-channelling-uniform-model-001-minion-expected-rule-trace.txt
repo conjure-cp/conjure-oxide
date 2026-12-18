@@ -1,0 +1,184 @@
+Model before rewriting:
+
+find x: sequence (maxSize 2) of int(1..3)
+
+--
+
+true
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+true
+new variables:
+  find x#packed_1: int(0..26)
+new constraints:
+  ((x#packed_1 / 9) <= 0) -> ((x#packed_1 / 3) % 3 = 0)
+  ((x#packed_1 / 9) <= 1) -> (x#packed_1 % 3 = 0)
+
+--
+
+(x#packed_1 / 9)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(x#packed_1, 9) @ 9 != 0}
+
+--
+
+x#packed_1 % 3
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(x#packed_1,3) @ 3 != 0}
+
+--
+
+(x#packed_1 / 9)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(x#packed_1, 9) @ 9 != 0}
+
+--
+
+(x#packed_1 / 3)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(x#packed_1, 3) @ 3 != 0}
+
+--
+
+SafeDiv(x#packed_1, 3) % 3
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(x#packed_1, 3),3) @ 3 != 0}
+
+--
+
+(SafeDiv(x#packed_1, 9) <= 1) -> (SafeMod(x#packed_1,3) = 0)
+   ~~> flatten_imply ([("Minion", 4200)])
+(__0) -> (SafeMod(x#packed_1,3) = 0)
+new variables:
+  findAux __0: bool
+new constraints:
+  __0 =aux SafeDiv(x#packed_1, 9) <= 1
+
+--
+
+(__0) -> (SafeMod(x#packed_1,3) = 0)
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(SafeMod(x#packed_1,3) = 0, __0)
+
+--
+
+__0 =aux SafeDiv(x#packed_1, 9) <= 1
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(SafeDiv(x#packed_1, 9) <= 1, __0)
+
+--
+
+(SafeDiv(x#packed_1, 9) <= 0) -> (SafeMod(SafeDiv(x#packed_1, 3),3) = 0)
+   ~~> flatten_imply ([("Minion", 4200)])
+(__1) -> (SafeMod(SafeDiv(x#packed_1, 3),3) = 0)
+new variables:
+  findAux __1: bool
+new constraints:
+  __1 =aux SafeDiv(x#packed_1, 9) <= 0
+
+--
+
+(__1) -> (SafeMod(SafeDiv(x#packed_1, 3),3) = 0)
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(SafeMod(SafeDiv(x#packed_1, 3),3) = 0, __1)
+
+--
+
+__1 =aux SafeDiv(x#packed_1, 9) <= 0
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(SafeDiv(x#packed_1, 9) <= 0, __1)
+
+--
+
+SafeDiv(x#packed_1, 9) <= 1
+   ~~> flatten_generic ([("Minion", 4200)])
+__2 <= 1
+new variables:
+  findAux __2: int(0..2)
+new constraints:
+  __2 =aux SafeDiv(x#packed_1, 9)
+
+--
+
+__2 =aux SafeDiv(x#packed_1, 9)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(x#packed_1, 9, __2)
+
+--
+
+SafeMod(x#packed_1,3) = 0
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(x#packed_1, 3, 0)
+
+--
+
+SafeDiv(x#packed_1, 9) <= 0
+   ~~> flatten_generic ([("Minion", 4200)])
+__3 <= 0
+new variables:
+  findAux __3: int(0..2)
+new constraints:
+  __3 =aux SafeDiv(x#packed_1, 9)
+
+--
+
+__3 =aux SafeDiv(x#packed_1, 9)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(x#packed_1, 9, __3)
+
+--
+
+SafeMod(SafeDiv(x#packed_1, 3),3)
+   ~~> flatten_generic ([("Minion", 4200)])
+SafeMod(__4,3)
+new variables:
+  findAux __4: int(0..8)
+new constraints:
+  __4 =aux SafeDiv(x#packed_1, 3)
+
+--
+
+__4 =aux SafeDiv(x#packed_1, 3)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(x#packed_1, 3, __4)
+
+--
+
+SafeMod(__4,3) = 0
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(__4, 3, 0)
+
+--
+
+__2 <= 1
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(__2, 1, 0)
+
+--
+
+__3 <= 0
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(__3, 0, 0)
+
+--
+
+Final model:
+
+find x: sequence (maxSize 2) of int(1..3)
+find x#packed_1: int(0..26)
+findAux __0: bool
+findAux __1: bool
+findAux __2: int(0..2)
+findAux __3: int(0..2)
+findAux __4: int(0..8)
+
+such that
+
+true,
+ReifyImply(ModEq(__4, 3, 0), __1),
+ReifyImply(ModEq(x#packed_1, 3, 0), __0),
+Reify(Ineq(__2, 1, 0), __0),
+Reify(Ineq(__3, 0, 0), __1),
+DivEq(x#packed_1, 9, __2),
+DivEq(x#packed_1, 9, __3),
+DivEq(x#packed_1, 3, __4)
+

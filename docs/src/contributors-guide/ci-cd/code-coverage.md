@@ -17,7 +17,7 @@ A high level overview is:
 
 1. The project is built and tested using instrumentation based coverage.
 2. Grcov is used to aggregate these reports into `lcov.info` and `html` formats.
-3. The `lcov.info` file can be used with the `lcov` command to generate summaries and get coverage information. This is used to make the summaries in our PR coverage comments.
+3. The `lcov.info` file can be used with the `lcov` command to generate summaries and get coverage information. CI publishes the four line and branch totals in `coverage-totals.txt` for the shared PR comment.
 
 **Reading:**
 
@@ -26,7 +26,7 @@ A high level overview is:
 ### Doc Coverage
 **Text:** This prints a doc coverage table for all crates in the repo:
 ```sh
-RUSTDOCFLAGS='-Z unstable-options --show-coverage' cargo +nightly doc --workspace --no-deps 
+RUSTDOCFLAGS='-Z unstable-options --coverage' cargo +nightly doc --workspace --no-deps
 ```
 
 
@@ -34,7 +34,7 @@ RUSTDOCFLAGS='-Z unstable-options --show-coverage' cargo +nightly doc --workspac
 Although we don't use it yet, we can get doc coverage information as JSON. This will be useful for prettier and more useful output:
 
 ```sh
-RUSTDOCFLAGS='-Z unstable-options --show-coverage --output-format json' cargo +nightly doc --workspace --no-deps 
+RUSTDOCFLAGS='-Z unstable-options --coverage --output-format json' cargo +nightly doc --workspace --no-deps
 ```
 
 **Reading**

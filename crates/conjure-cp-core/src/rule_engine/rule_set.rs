@@ -1,10 +1,10 @@
-use std::collections::{HashMap, HashSet};
 use std::fmt::{Display, Formatter};
 use std::hash::Hash;
 use std::sync::OnceLock;
 
 use log::warn;
 
+use crate::collections::{HashMap, HashMapExt, HashSet, HashSetExt};
 use crate::rule_engine::{Rule, get_all_rules, get_rule_set_by_name};
 use crate::settings::SolverFamily;
 

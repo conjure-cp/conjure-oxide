@@ -77,7 +77,7 @@ export async function runSuite(run, log = () => {}) {
     }
     equal(await ok("find x, y : int(1..5)\nsuch that x < y, x + y = 6\n", solver), [{ x: 1, y: 5 }, { x: 2, y: 4 }]);
     const matrix = await ok("find x : matrix indexed by [int(1..2)] of bool\nsuch that x[1] != x[2]\n", solver);
-    equal(matrix.map(s => `${s.x["1"]},${s.x["2"]}`).sort(), ["false,true", "true,false"]);
+    equal(matrix.map(s => s.x).sort(), [[false, true], [true, false]]);
     equal(await ok("find x : int(1..3)\nsuch that x > 3\n", solver), []);
     assert((await ok(booleans, solver, 1)).length === 1, "solution limit");
     const thousand = await ok("find x : int(1..1001)\n", solver, 1000);
@@ -103,7 +103,6 @@ export async function runSuite(run, log = () => {}) {
   for (const [args, context] of [
     [["solve", "/model.essence", "--solver", "z3"], "not compiled in"],
     [["server-lsp"], "not compiled in"],
-    [["solve", "/model.essence", "--parser", "via-conjure"], "Could not find correct conjure executable"],
     [["unknown-command"], "unrecognized subcommand"],
   ]) {
     const result = await run(args, { "/model.essence": booleans });

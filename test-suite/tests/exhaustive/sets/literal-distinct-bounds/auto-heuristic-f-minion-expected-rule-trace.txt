@@ -1,0 +1,400 @@
+Model before rewriting:
+
+find x: int(1..3)
+find a: set (size 2) of int(1..3)
+find b: set (size 1) of int(1..3)
+
+such that
+
+a = {1,x},
+b = {x}
+
+--
+
+a
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a
+new variables:
+  find a#explicit_1: matrix indexed by [int(1..2)] of int(1..3)
+new constraints:
+  or([2 < 2,([SafeIndex(a#explicit_1,[1]);int(1..)] < [SafeIndex(a#explicit_1,[2]);int(1..)]);int(1..)])
+  or([1 <= 2,SafeIndex(a#explicit_1,[1]) = 1;int(1..)])
+  or([2 <= 2,SafeIndex(a#explicit_1,[2]) = 1;int(1..)])
+
+--
+
+b
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b
+new variables:
+  find b#explicit_1: matrix indexed by [int(1..1)] of int(1..3)
+new constraints:
+  or([1 <= 1,SafeIndex(b#explicit_1,[1]) = 1;int(1..)])
+
+--
+
+a#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a#explicit_1
+new variables:
+  find a#explicit_1#components_1: int(1..3)
+  find a#explicit_1#components_2: int(1..3)
+
+--
+
+a#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a#explicit_1
+
+--
+
+a = {1,x},
+b = {x},
+or([([SafeIndex(a#explicit_1,[1]);int(1..)] < [SafeIndex(a#explicit_1,[2]);int(1..)]);int(1..)]),
+true,
+true,
+true
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+a = {1,x},
+b = {x},
+or([([SafeIndex(a#explicit_1,[1]);int(1..)] < [SafeIndex(a#explicit_1,[2]);int(1..)]);int(1..)]),
+true,
+true,
+true
+new variables:
+  find b#explicit_1#components_1: int(1..3)
+
+--
+
+a = {1,x}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([(a subsetEq {1,x}),({1,x} subsetEq a);int(1..)])
+
+--
+
+(a subsetEq {1,x})
+   ~~> subseteq_explicit ([("ReprGeneral", 9500)])
+and([or([2 < 1,SafeIndex(a#explicit_1,[1]) in {1,x};int(1..)]),or([2 < 2,SafeIndex(a#explicit_1,[2]) in {1,x};int(1..)]);int(1..)])
+
+--
+
+a#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a#explicit_1
+
+--
+
+a#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a#explicit_1
+
+--
+
+and([and([or([SafeIndex(a#explicit_1,[1]) in {1,x};int(1..)]),or([SafeIndex(a#explicit_1,[2]) in {1,x};int(1..)]);int(1..)]),({1,x} subsetEq a);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([or([SafeIndex(a#explicit_1,[1]) in {1,x};int(1..)]),or([SafeIndex(a#explicit_1,[2]) in {1,x};int(1..)]),({1,x} subsetEq a);int(1..)])
+
+--
+
+or([([SafeIndex(a#explicit_1,[1]);int(1..)] < [SafeIndex(a#explicit_1,[2]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+([SafeIndex(a#explicit_1,[1]);int(1..)] < [SafeIndex(a#explicit_1,[2]);int(1..)])
+
+--
+
+b = {x}
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([(b subsetEq {x}),({x} subsetEq b);int(1..)])
+
+--
+
+(b subsetEq {x})
+   ~~> subseteq_explicit ([("ReprGeneral", 9500)])
+and([or([1 < 1,SafeIndex(b#explicit_1,[1]) in {x};int(1..)]);int(1..)])
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+and([or([SafeIndex(b#explicit_1,[1]) in {x};int(1..)]);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+or([SafeIndex(b#explicit_1,[1]) in {x};int(1..)])
+
+--
+
+or([SafeIndex(a#explicit_1,[1]) in {1,x};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+SafeIndex(a#explicit_1,[1]) in {1,x}
+
+--
+
+or([SafeIndex(a#explicit_1,[2]) in {1,x};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+SafeIndex(a#explicit_1,[2]) in {1,x}
+
+--
+
+or([SafeIndex(b#explicit_1,[1]) in {x};int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+SafeIndex(b#explicit_1,[1]) in {x}
+
+--
+
+SafeIndex(a#explicit_1,[1]) in {1,x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([SafeIndex(a#explicit_1,[1]) = 1,SafeIndex(a#explicit_1,[1]) = x;int(1..)])
+
+--
+
+SafeIndex(a#explicit_1,[2]) in {1,x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([SafeIndex(a#explicit_1,[2]) = 1,SafeIndex(a#explicit_1,[2]) = x;int(1..)])
+
+--
+
+SafeIndex(b#explicit_1,[1]) in {x}
+   ~~> membership_in_set_literal ([("Base", 8700)])
+or([SafeIndex(b#explicit_1,[1]) = x;int(1..)])
+
+--
+
+or([SafeIndex(b#explicit_1,[1]) = x;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+SafeIndex(b#explicit_1,[1]) = x
+
+--
+
+({1,x} subsetEq a)
+   ~~> subseteq_set ([("Base", 8700)])
+and([1 in a,x in a;int(1..)])
+
+--
+
+1 in a
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 2,SafeIndex(a#explicit_1,[1]) = 1;int(1..)]),and([2 <= 2,SafeIndex(a#explicit_1,[2]) = 1;int(1..)]);int(1..)])
+
+--
+
+a#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a#explicit_1
+
+--
+
+a#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a#explicit_1
+
+--
+
+x in a
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 2,SafeIndex(a#explicit_1,[1]) = x;int(1..)]),and([2 <= 2,SafeIndex(a#explicit_1,[2]) = x;int(1..)]);int(1..)])
+
+--
+
+a#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a#explicit_1
+
+--
+
+a#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a#explicit_1
+
+--
+
+and([or([SafeIndex(a#explicit_1,[1]) = 1,SafeIndex(a#explicit_1,[1]) = x;int(1..)]),or([SafeIndex(a#explicit_1,[2]) = 1,SafeIndex(a#explicit_1,[2]) = x;int(1..)]),and([or([and([SafeIndex(a#explicit_1,[1]) = 1;int(1..)]),and([SafeIndex(a#explicit_1,[2]) = 1;int(1..)]);int(1..)]),or([and([SafeIndex(a#explicit_1,[1]) = x;int(1..)]),and([SafeIndex(a#explicit_1,[2]) = x;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([or([SafeIndex(a#explicit_1,[1]) = 1,SafeIndex(a#explicit_1,[1]) = x;int(1..)]),or([SafeIndex(a#explicit_1,[2]) = 1,SafeIndex(a#explicit_1,[2]) = x;int(1..)]),or([and([SafeIndex(a#explicit_1,[1]) = 1;int(1..)]),and([SafeIndex(a#explicit_1,[2]) = 1;int(1..)]);int(1..)]),or([and([SafeIndex(a#explicit_1,[1]) = x;int(1..)]),and([SafeIndex(a#explicit_1,[2]) = x;int(1..)]);int(1..)]);int(1..)])
+
+--
+
+and([SafeIndex(a#explicit_1,[1]) = 1;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(a#explicit_1,[1]) = 1
+
+--
+
+and([SafeIndex(a#explicit_1,[2]) = 1;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(a#explicit_1,[2]) = 1
+
+--
+
+and([SafeIndex(a#explicit_1,[1]) = x;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(a#explicit_1,[1]) = x
+
+--
+
+and([SafeIndex(a#explicit_1,[2]) = x;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(a#explicit_1,[2]) = x
+
+--
+
+({x} subsetEq b)
+   ~~> subseteq_set ([("Base", 8700)])
+and([x in b;int(1..)])
+
+--
+
+x in b
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= 1,SafeIndex(b#explicit_1,[1]) = x;int(1..)]);int(1..)])
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+and([or([and([SafeIndex(b#explicit_1,[1]) = x;int(1..)]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+or([and([SafeIndex(b#explicit_1,[1]) = x;int(1..)]);int(1..)])
+
+--
+
+or([and([SafeIndex(b#explicit_1,[1]) = x;int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([SafeIndex(b#explicit_1,[1]) = x;int(1..)])
+
+--
+
+and([SafeIndex(b#explicit_1,[1]) = x;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+SafeIndex(b#explicit_1,[1]) = x
+
+--
+
+SafeIndex(a#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+a#explicit_1#components_1
+
+--
+
+SafeIndex(a#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+a#explicit_1#components_2
+
+--
+
+SafeIndex(b#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_1
+
+--
+
+SafeIndex(b#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_1
+
+--
+
+SafeIndex(a#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+a#explicit_1#components_1
+
+--
+
+SafeIndex(a#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+a#explicit_1#components_2
+
+--
+
+SafeIndex(a#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+a#explicit_1#components_1
+
+--
+
+SafeIndex(a#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+a#explicit_1#components_2
+
+--
+
+SafeIndex(a#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+a#explicit_1#components_1
+
+--
+
+SafeIndex(a#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+a#explicit_1#components_1
+
+--
+
+SafeIndex(a#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+a#explicit_1#components_2
+
+--
+
+SafeIndex(a#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+a#explicit_1#components_2
+
+--
+
+a#explicit_1#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(a#explicit_1#components_1,1)
+
+--
+
+a#explicit_1#components_2 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(a#explicit_1#components_2,1)
+
+--
+
+a#explicit_1#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(a#explicit_1#components_1,1)
+
+--
+
+a#explicit_1#components_2 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(a#explicit_1#components_2,1)
+
+--
+
+([a#explicit_1#components_1;int(1..)] < [a#explicit_1#components_2;int(1..)])
+   ~~> flatten_lex_lt_leq ([("Minion", 2000)])
+FlatLexLt([a#explicit_1#components_1], [a#explicit_1#components_2])
+
+--
+
+Final model:
+
+find x: int(1..3)
+find a: set (representation explicit, size 2) of int(1..3)
+find b: set (representation explicit, size 1) of int(1..3)
+find a#explicit_1: matrix indexed by [int(1..2)] of int(1..3)
+find b#explicit_1: matrix indexed by [int(1..1)] of int(1..3)
+find a#explicit_1#components_1: int(1..3)
+find a#explicit_1#components_2: int(1..3)
+find b#explicit_1#components_1: int(1..3)
+
+such that
+
+and([or([WatchedLiteral(a#explicit_1#components_1,1),a#explicit_1#components_1 = x;int(1..)]),or([WatchedLiteral(a#explicit_1#components_2,1),a#explicit_1#components_2 = x;int(1..)]),or([WatchedLiteral(a#explicit_1#components_1,1),WatchedLiteral(a#explicit_1#components_2,1);int(1..)]),or([a#explicit_1#components_1 = x,a#explicit_1#components_2 = x;int(1..)]);int(1..)]),
+and([b#explicit_1#components_1 = x,b#explicit_1#components_1 = x;int(1..)]),
+FlatLexLt([a#explicit_1#components_1], [a#explicit_1#components_2]),
+true,
+true,
+true
+

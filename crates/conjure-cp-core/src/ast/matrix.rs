@@ -16,6 +16,331 @@ use uniplate::Biplate;
 // = "Shape" operations for matrices and matrix domains =
 // ======================================================
 
+/// Check the number of entries and the common index domains of any rows.
+/// Repeat after parameter binding for axes that are not yet known.
+pub fn validate_literal(axis: &DomainPtr, entries: &[Expr]) -> anyhow::Result<()> {
+    let count = entries.len();
+    if let Ok(domain) = axis.resolve()
+        && let Ok(length) = domain.length()
+        && length != count as u64
+    {
+        anyhow::bail!(
+            "matrix literal has {count} entries but index domain {axis} has {length} values"
+        );
+    }
+    if count > 1 {
+        let mut rows = entries.iter().filter_map(known_row_axes);
+        if let Some(first) = rows.next()
+            && rows.any(|other| !same_index_domains(&first, &other))
+        {
+            anyhow::bail!("matrix rows have different index domains");
+        }
+    }
+    Ok(())
+}
+
+/// Read labels without assuming the enclosing matrix is already rectangular.
+fn known_row_axes(entry: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
+    entry.with_resolved(|row| match row {
+        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(entries, axis)) => {
+            let mut axes = vec![bound_index_domain_from_length(
+                axis.resolve().ok()?,
+                entries.len(),
+            )];
+            if let Some(first) = entries.first()
+                && matches!(first.try_return_type()?, crate::ast::ReturnType::Matrix(_))
+            {
+                axes.extend(known_row_axes(first)?);
+            }
+            Some(axes)
+        }
+        Expr::Atomic(
+            _,
+            Atom::Literal(Literal::AbstractLiteral(row @ AbstractLiteral::Matrix(..))),
+        ) => literal_index_domains(row),
+        Expr::Atomic(_, Atom::Reference(_))
+        | Expr::UnsafeIndex(..)
+        | Expr::SafeIndex(..)
+        | Expr::Image(..)
+        | Expr::RecordField(..)
+        | Expr::UnsafeSlice(..)
+        | Expr::SafeSlice(..)
+        | Expr::Flatten(..)
+        | Expr::DomainAnnotation(..) => {
+            let (_, axes) = row.domain_of()?.as_matrix()?;
+            axes.iter()
+                .map(|axis| {
+                    let ground = axis.resolve().ok()?;
+                    ground.length().ok()?;
+                    Some(ground)
+                })
+                .collect()
+        }
+        _ => None,
+    })?
+}
+
+/// Before rewriting, verify the labels of generated rows under their actual bindings.
+/// Decisions may supply cell values. They cannot determine the shape of a row.
+pub(crate) fn validate_generated_rows(matrix: &Expr) -> anyhow::Result<()> {
+    use super::ReturnType;
+    let needs_check = match matrix {
+        Expr::Comprehension(_, comp) if comp.kind.is_matrix() => {
+            matches!(
+                comp.return_expression.try_return_type(),
+                Some(ReturnType::Matrix(_))
+            )
+        }
+        Expr::AbstractLiteral(_, AbstractLiteral::Matrix(rows, _)) => rows
+            .iter()
+            .any(|row| matches!(row.try_return_type(), Some(ReturnType::Matrix(_)))),
+        _ => false,
+    };
+    if needs_check && generated_shape(matrix, true).is_none() {
+        anyhow::bail!(
+            "Cannot establish common index domains for matrix rows. Use nested sequences for rows of different or decision-dependent lengths."
+        );
+    }
+    if let Expr::Comprehension(_, comp) = matrix {
+        validate_nested_rows(comp)?;
+    }
+    Ok(())
+}
+
+/// A comprehension is a leaf of expression traversal. Check matrices inside
+/// its sources, local lettings, guards and result before folding can hide them.
+fn validate_nested_rows(comp: &super::comprehension::Comprehension) -> anyhow::Result<()> {
+    use super::comprehension::ComprehensionQualifier as Qualifier;
+    let check = |position: usize, expr: &Expr| -> anyhow::Result<()> {
+        let validate = || {
+            let mut result = Ok(());
+            expr.any_expression(|node| {
+                result = validate_generated_rows(node);
+                result.is_err()
+            });
+            result
+        };
+        let Err(error) = validate() else {
+            return Ok(());
+        };
+        // A nested domain can depend on an earlier generator. Retry with
+        // the bindings in scope at this position, including possible rows.
+        if position > 0 {
+            let mut prefix = comp.clone();
+            prefix.qualifiers.truncate(position);
+            if super::eval::visit_comprehension_bindings(&prefix, 0, true, &mut |_| validate().ok())
+                .is_some()
+            {
+                return Ok(());
+            }
+        }
+        Err(error)
+    };
+    for (position, qualifier) in comp.qualifiers.iter().enumerate() {
+        match qualifier {
+            Qualifier::Generator { .. } => {}
+            Qualifier::ExpressionGenerator { ptr } => {
+                if let Some(source) = ptr.as_quantified_expr() {
+                    check(position, &source)?;
+                }
+            }
+            Qualifier::Letting { ptr } => {
+                if let Some(value) = ptr.as_value_letting() {
+                    check(position, &value)?;
+                }
+            }
+            Qualifier::Condition(condition) => check(position, condition)?,
+        }
+    }
+    check(comp.qualifiers.len(), &comp.return_expression)
+}
+
+/// Obtain a row's labels even if an outer guard discarded every binding.
+/// Only use a generated shape when it accounts for every axis of the row.
+pub fn generated_row_axes(row: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
+    bound_index_domains_of_expr(row).or_else(|| {
+        let (_, expected) = row.domain_of()?.as_matrix()?;
+        let axes = generated_shape(row, false)?;
+        (axes.len() == expected.len()).then_some(axes)
+    })
+}
+
+/// Recover the column labels of a comprehension that produced no rows.
+/// Its body can still determine the width independently of the outer binding.
+pub fn empty_comprehension_domain(comp: &super::comprehension::Comprehension) -> Option<DomainPtr> {
+    let domain = comp.domain_of()?;
+    let (cell, mut axes) = domain.as_matrix()?;
+    if axes.len() > 1
+        && axes[1..]
+            .iter()
+            .any(|axis| axis.resolve().is_ok_and(|axis| axis.length().is_err()))
+        && let Some(inner) = generated_row_axes(&comp.return_expression)
+    {
+        axes.truncate(1);
+        axes.extend(inner.into_iter().map(DomainPtr::from));
+    }
+    *axes.first_mut()? = super::Domain::int_ground(vec![]);
+    Some(super::Domain::matrix(cell, axes))
+}
+
+/// Count retained entries without evaluating their values. Compare the whole
+/// shape of each row, including axes after the first one.
+fn generated_shape(matrix: &Expr, outer: bool) -> Option<Vec<Moo<GroundDomain>>> {
+    use super::ReturnType;
+    matrix.with_resolved(|body| {
+        let mut common: Option<Vec<Moo<GroundDomain>>> = None;
+        let mut check = |row: &Expr| {
+            if matches!(row.try_return_type()?, ReturnType::Matrix(_)) {
+                let axes = generated_shape(row, false)?;
+                if let Some(previous) = &common {
+                    if !same_index_domains(previous, &axes) {
+                        return None;
+                    }
+                } else {
+                    common = Some(axes);
+                }
+            }
+            Some(())
+        };
+        let first = match body {
+            Expr::Comprehension(_, comp) if comp.kind.is_matrix() => {
+                use super::comprehension::ComprehensionQualifier as Q;
+                // If the row shape is independent of its binding, we can
+                // iterate a decision matrix without knowing the cell values.
+                // Only the outermost check may count rows a guard can discard.
+                let count = if let Some((0, _, axes)) = comp
+                    .matching_generators(|source| match source {
+                        // Copying a filtered matrix preserves the width of its rows.
+                        // Within another row we still need its exact length.
+                        Expr::Comprehension(_, source_comp) if source_comp.kind.is_matrix() => {
+                            generated_shape(source, outer)
+                        }
+                        _ => known_row_axes(source),
+                    })
+                    .next()
+                    && comp.qualifiers[1..].iter().all(|q| match q {
+                        Q::Letting { .. } => true,
+                        Q::Condition(_) => outer,
+                        _ => false,
+                    })
+                    && check(&comp.return_expression).is_some()
+                {
+                    i32::try_from(axes.first()?.length().ok()?).ok()?
+                } else {
+                    let mut count = 0i32;
+                    super::eval::visit_comprehension_bindings(comp, 0, outer, &mut |row| {
+                        count = count.checked_add(1)?;
+                        check(row)
+                    })?;
+                    count
+                };
+                Moo::new(GroundDomain::Int(vec![Range::Bounded(1, count)], None))
+            }
+            Expr::AbstractLiteral(_, AbstractLiteral::Matrix(rows, axis)) => {
+                for row in rows {
+                    check(row)?;
+                }
+                bound_index_domain_from_length(axis.resolve().ok()?, rows.len())
+            }
+            Expr::UnsafeSlice(_, source, selectors) => {
+                return sliced_axes(generated_shape(source, false)?, selectors);
+            }
+            Expr::TypeAnnotation(_, source, _) | Expr::DomainAnnotation(_, source, _) => {
+                return generated_shape(source, false);
+            }
+            Expr::Flatten(_, None, source) => {
+                let axes = generated_shape(source, false)?;
+                let size = axes
+                    .iter()
+                    .try_fold(1_u64, |n, axis| n.checked_mul(axis.length().ok()?))?;
+                return Some(vec![Moo::new(GroundDomain::Int(
+                    vec![Range::Bounded(1, i32::try_from(size).ok()?)],
+                    None,
+                ))]);
+            }
+            _ => return known_row_axes(body),
+        };
+        let mut axes = vec![first];
+        axes.extend(common.unwrap_or_default());
+        Some(axes)
+    })?
+}
+
+/// Check dense table widths before a redundant constraint can be simplified away.
+/// A parameter may supply either the rows themselves or an axis bound.
+pub fn validate_table_width(inputs: &Expr, rows: &Expr) -> anyhow::Result<()> {
+    let Some(width) = table_row_width(inputs) else {
+        return Ok(());
+    };
+    let check = |n: u64| {
+        if n != width {
+            anyhow::bail!("Expected {width} entries per table row, got {n}");
+        }
+        Ok(())
+    };
+    rows.with_resolved(|body| {
+        match body {
+            Expr::AbstractLiteral(
+                _,
+                AbstractLiteral::Matrix(entries, _) | AbstractLiteral::Set(entries),
+            ) => {
+                for row in entries {
+                    if let Some(n) = table_row_width(row) {
+                        check(n)?;
+                    }
+                }
+            }
+            Expr::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(
+                    AbstractLiteral::Matrix(entries, _) | AbstractLiteral::Set(entries),
+                )),
+            ) => {
+                for row in entries {
+                    if let Literal::AbstractLiteral(
+                        AbstractLiteral::Matrix(cells, _) | AbstractLiteral::Sequence(cells),
+                    ) = row
+                    {
+                        check(cells.len() as u64)?;
+                    }
+                }
+            }
+            Expr::Atomic(_, Atom::Reference(_)) => {
+                if let Some(n) = matrix_axis_length(body, 1) {
+                    check(n)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    })
+    .unwrap_or(Ok(()))
+}
+
+/// Count the labels on an axis only when its bounds are known.
+fn matrix_axis_length(expr: &Expr, axis: usize) -> Option<u64> {
+    let (_, axes) = expr.domain_of()?.as_matrix()?;
+    axes.get(axis)?.resolve().ok()?.length().ok()
+}
+
+/// Read the width through aliases without evaluating decision-valued cells.
+fn table_row_width(row: &Expr) -> Option<u64> {
+    row.with_resolved(|body| match body {
+        Expr::AbstractLiteral(
+            _,
+            AbstractLiteral::Sequence(entries) | AbstractLiteral::Matrix(entries, _),
+        ) => Some(entries.len() as u64),
+        Expr::Atomic(
+            _,
+            Atom::Literal(Literal::AbstractLiteral(
+                AbstractLiteral::Sequence(entries) | AbstractLiteral::Matrix(entries, _),
+            )),
+        ) => Some(entries.len() as u64),
+        Expr::Atomic(_, Atom::Reference(_)) => matrix_axis_length(body, 0),
+        _ => None,
+    })?
+}
+
 /// Given an [AbstractLiteral::Matrix], get its [MatrixShape]
 pub fn shape_of<T: MatrixValue>(matrix: &AbstractLiteral<T>) -> Option<MatrixShape<T::Dom>> {
     // put the dimensions in correct order
@@ -26,6 +351,7 @@ pub fn shape_of<T: MatrixValue>(matrix: &AbstractLiteral<T>) -> Option<MatrixSha
     Some(res)
 }
 
+/// Collect dimensions from the innermost row outwards.
 fn shape_of_inner<T: MatrixValue>(matrix: &AbstractLiteral<T>) -> Option<MatrixShape<T::Dom>> {
     let AbstractLiteral::Matrix(elems, dom) = matrix else {
         return None;
@@ -41,13 +367,14 @@ fn shape_of_inner<T: MatrixValue>(matrix: &AbstractLiteral<T>) -> Option<MatrixS
         });
     };
 
-    // get child shapes and check that they are all the same
-    let fst = elems[0].as_nested_matrix().and_then(shape_of_inner);
+    // The same labels can be written with open or finite ranges. The
+    // literal check compares their labels. Only the dimensions matter here.
+    let fst = elems[0].nested_shape();
     for elem in elems.iter().skip(1) {
         debug_assert_eq!(
-            fst,
-            elem.as_nested_matrix().and_then(shape_of_inner),
-            "Expected matrix elements to be consistent"
+            fst.as_ref().map(|shape| &shape.dims),
+            elem.nested_shape().as_ref().map(|shape| &shape.dims),
+            "Expected matrix rows to have the same dimensions"
         );
     }
 
@@ -86,7 +413,7 @@ pub fn shape_of_matrix_expr(expr: &Expr) -> Option<MatrixShape<DomainPtr>> {
 pub fn shape_of_dom(
     matrix_dom_gd: &GroundDomain,
 ) -> Result<MatrixShape<Moo<GroundDomain>>, DomainOpError> {
-    let GroundDomain::Matrix(_, idx_doms) = matrix_dom_gd else {
+    let GroundDomain::Matrix(_, idx_doms, _) = matrix_dom_gd else {
         return Err(DomainOpError::WrongType);
     };
 
@@ -114,26 +441,55 @@ pub fn shape_of_dom(
 // = Matrix flattening operations =
 // ================================
 
-/// Given a nested matrix, flatten its first `n+1` dimensions into one.
-/// The resulting matrix will be a list because otherwise index domains would get weird, fast...
-/// (unless we want to only support integer indices?)
+/// Merge the first `n+1` axes in row-major order, retaining all later labels.
+///
+/// # Panics
+///
+/// Panics if a nonempty prefix runs out of matrix dimensions.
 pub fn partial_flatten<T: MatrixValue>(n: usize, matrix: AbstractLiteral<T>) -> AbstractLiteral<T> {
+    try_partial_flatten(n, matrix).unwrap_or_else(|| bug!("Invalid matrix flatten depth"))
+}
+
+/// Remove one level of nesting per step. Keeping the unmerged rows intact
+/// preserves their labels and distinguishes empty rows from no rows.
+pub(super) fn try_partial_flatten<T: MatrixValue>(
+    n: usize,
+    matrix: AbstractLiteral<T>,
+) -> Option<AbstractLiteral<T>> {
     if n == 0 {
-        return matrix;
+        return Some(matrix);
     }
+    let AbstractLiteral::Matrix(mut rows, _) = matrix else {
+        return None;
+    };
+    for _ in 0..n {
+        if rows.is_empty() {
+            break;
+        }
+        let mut merged = Vec::new();
+        for row in rows {
+            let AbstractLiteral::Matrix(cells, _) = row.into_nested_matrix().ok()? else {
+                return None;
+            };
+            merged.extend(cells);
+        }
+        rows = merged;
+    }
+    Some(AbstractLiteral::matrix_implied_indices(rows))
+}
 
-    let shape = shape_of(&matrix).unwrap_or_else(|| bug!("Expected a matrix, got: {matrix}"));
-    debug_assert!(
-        n > 0 && n < shape.dims.len(),
-        "Invalid number of dimensions to flatten"
-    );
-    let new_strides = Vec::from(&shape.strides[n..]);
-
-    let flattened = flatten_owned(matrix).collect_vec();
-    let res = unflatten_list(&flattened, &new_strides);
-
-    res.into_nested_matrix()
-        .unwrap_or_else(|e| bug!("Not a matrix: {e}"))
+/// Get the realised index labels in each dimension of a literal matrix.
+pub fn literal_index_domains(matrix: &AbstractLiteral<Literal>) -> Option<Vec<Moo<GroundDomain>>> {
+    let mut axes = Vec::new();
+    let mut row = matrix;
+    while let AbstractLiteral::Matrix(entries, axis) = row {
+        axes.push(bound_index_domain_from_length(axis.clone(), entries.len()));
+        let Some(Literal::AbstractLiteral(inner)) = entries.first() else {
+            break;
+        };
+        row = inner;
+    }
+    (!axes.is_empty()).then_some(axes)
 }
 
 /// Flattens a multi-dimensional matrix into a one-dimensional slice of its elements.
@@ -188,7 +544,7 @@ fn flatten_owned_inner<T: MatrixValue>(elems: Vec<T>) -> impl Iterator<Item = T>
 // = Matrix "unflattening" operations =
 // ====================================
 
-/// "Un-flatten" a slice of elements into a Matrix with the given index domains
+/// Rebuild a row-major matrix with its original index domains, including empty axes.
 pub fn unflatten_matrix<T: MatrixValue>(
     elems: &[T],
     index_domains: &[T::Dom],
@@ -201,15 +557,23 @@ pub fn unflatten_matrix<T: MatrixValue>(
         return T::from(AbstractLiteral::Matrix(Vec::from(elems), dom));
     }
 
-    let mut inners = Vec::<T>::with_capacity(stride);
-    let mut i_start: usize = 0;
-    while i_start < elems.len() {
-        let next = i_start + stride;
-        let elem = unflatten_matrix(&elems[i_start..next], &index_domains[1..], &strides[1..]);
-        inners.push(elem);
-        i_start = next;
-    }
-    T::from(AbstractLiteral::Matrix(inners, dom))
+    let inner = |row: &[T]| unflatten_matrix(row, &index_domains[1..], &strides[1..]);
+    let rows = if stride == 0 {
+        // Empty rows have no flat elements to count. Their index domain gives the row count.
+        let domain: DomainPtr = dom.clone().into();
+        let len = domain
+            .resolve()
+            .and_then(|domain| domain.len_usize())
+            .unwrap_or_else(|error| bug!("Cannot reconstruct an empty matrix axis: {error}"));
+        if len == 0 {
+            vec![]
+        } else {
+            vec![inner(&[]); len]
+        }
+    } else {
+        elems.chunks(stride).map(inner).collect()
+    };
+    T::from(AbstractLiteral::Matrix(rows, dom))
 }
 
 /// Same transformation as [unflatten_matrix], but all index domains become `int(1..)`
@@ -273,7 +637,7 @@ pub fn resolved_index_domains(
 /// ```
 /// use std::collections::HashSet;
 /// use conjure_cp_core::ast::{GroundDomain,Moo,Range,Literal,matrix};
-/// let index_domains = vec![Moo::new(GroundDomain::Bool),Moo::new(GroundDomain::Int(vec![Range::Bounded(1,2)]))];
+/// let index_domains = vec![Moo::new(GroundDomain::Bool),Moo::new(GroundDomain::Int(vec![Range::Bounded(1,2)], None))];
 ///
 /// let expected_indices = HashSet::from([
 ///   vec![Literal::Bool(false),Literal::Int(1)],
@@ -329,13 +693,8 @@ pub fn num_elements(index_domains: &[Moo<GroundDomain>]) -> Result<u64, DomainOp
 pub fn flatten_enumerate(
     matrix: AbstractLiteral<Literal>,
 ) -> impl Iterator<Item = (Vec<Literal>, Literal)> {
-    let shape = shape_of(&matrix).unwrap_or_else(|| bug!("Expected matrix, got: {matrix}"));
-    let index_domains: Vec<Moo<GroundDomain>> = shape
-        .idx_doms
-        .into_iter()
-        .zip(shape.dims)
-        .map(|(domain, len)| bound_index_domain_from_length(domain, len))
-        .collect();
+    let index_domains =
+        literal_index_domains(&matrix).unwrap_or_else(|| bug!("Expected matrix, got: {matrix}"));
     izip!(enumerate_indices(index_domains), flatten_owned(matrix))
 }
 
@@ -358,24 +717,23 @@ pub fn enumerate_index_union_indices(
     try_enumerate_indices(idx_domains)
 }
 
-/// Given index domains for a multi-dimensional matrix and
-/// the nth index in the flattened matrix, find the coordinates in the original matrix
-pub fn flat_index_to_full_index(index_domains: &[Moo<GroundDomain>], index: u64) -> Vec<Literal> {
-    let mut remaining = index;
-    let mut multipliers = vec![1; index_domains.len()];
-
-    for i in (1..index_domains.len()).rev() {
-        multipliers[i - 1] = multipliers[i] * index_domains[i].as_ref().length().unwrap();
+/// Convert a one-based position in `flatten(m)` to the original index labels.
+/// Divide from the innermost axis outwards so the product of the lengths
+/// never needs to fit in a machine integer.
+pub fn flat_index_to_full_index(
+    index_domains: &[Moo<GroundDomain>],
+    index: i32,
+) -> Option<Vec<Literal>> {
+    let mut remaining = u64::try_from(index).ok()?.checked_sub(1)?;
+    let mut labels = Vec::with_capacity(index_domains.len());
+    for domain in index_domains.iter().rev() {
+        let len = domain.length().ok()?;
+        let position = usize::try_from(remaining.checked_rem(len)?).ok()?;
+        remaining /= len;
+        labels.push(domain.values().ok()?.nth(position)?);
     }
-
-    let mut coords = Vec::new();
-    for m in multipliers.iter() {
-        // adjust for 1-based indexing
-        coords.push(((remaining / m + 1) as i32).into());
-        remaining %= *m;
-    }
-
-    coords
+    labels.reverse();
+    (remaining == 0).then_some(labels)
 }
 
 /// Gets concrete index domains for a matrix expression.
@@ -384,29 +742,174 @@ pub fn flat_index_to_full_index(index_domains: &[Moo<GroundDomain>], index: u64)
 /// the literal's realised size in that dimension. For non-literals, this falls back to the
 /// expression's resolved domain.
 pub fn bound_index_domains_of_expr(expr: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
+    expr.with_resolved(bound_index_domains_of_value)?
+}
+
+/// Rewriting a named comprehension can expose a list with an implied
+/// upper bound, possibly inside a definedness guard. Neither the alias
+/// nor the guard changes the labels of the list.
+fn bound_index_domains_of_value(expr: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
+    if let Expr::Bubble(_, value, _) = expr {
+        return bound_index_domains_of_expr(value);
+    }
     let dom = expr.domain_of().and_then(|dom| dom.resolve().ok())?;
-    let GroundDomain::Matrix(_, index_domains) = dom.as_ref() else {
+    let GroundDomain::Matrix(_, index_domains, _) = dom.as_ref() else {
         return None;
     };
 
-    let Some(dimension_lengths) = expr_matrix_dimension_lengths(expr) else {
-        return Some(index_domains.clone());
+    // A literal may contain a row expression with no literal children.
+    // A generator over a column may be visited before a named row expands.
+    // Use the same proof of its width as the rectangularity check.
+    if expr.is_matrix_literal()
+        && let Some(axes) = known_row_axes(expr).or_else(|| generated_shape(expr, false))
+        && axes.len() == index_domains.len()
+    {
+        return Some(axes);
+    }
+    // Folding an empty comprehension can leave the provisional int(1..)
+    // on its annotation. The literal fixes the row count. The annotation
+    // still supplies the labels on the remaining axes.
+    if expr.is_empty_matrix_literal()
+        && let [first, rest @ ..] = index_domains.as_slice()
+        && first.length().is_err()
+        && rest.iter().all(|axis| axis.length().is_ok())
+    {
+        let mut axes = index_domains.clone();
+        axes[0] = bound_index_domain_from_length(first.clone(), 0);
+        return Some(axes);
+    }
+    // A slice can inherit an open list axis from a generated row.
+    // Recover its actual labels once the row has expanded.
+    if index_domains.iter().any(|axis| axis.length().is_err()) {
+        match expr {
+            // A generator binds one row. The expanded source can supply
+            // the row's actual labels even when its inferred axis is open.
+            Expr::Atomic(_, Atom::Reference(reference)) => {
+                let source = reference.ptr().as_quantified_expr()?;
+                let mut axes = bound_index_domains_of_expr(&source)
+                    .or_else(|| generated_shape(&source, true))?;
+                if axes.len() != index_domains.len() + 1 {
+                    return None;
+                }
+                axes.remove(0);
+                return Some(axes);
+            }
+            Expr::SafeSlice(_, source, selectors) => {
+                return retained_domains(bound_index_domains_of_expr(source)?, selectors);
+            }
+            Expr::UnsafeSlice(_, source, selectors) => {
+                return sliced_axes(bound_index_domains_of_expr(source)?, selectors);
+            }
+            _ => return None,
+        }
+    }
+    Some(index_domains.clone())
+}
+
+/// Compare the labels of every realised axis, as for nested matrix literals.
+/// An empty axis has no rows in which to observe any subsequent labels.
+pub fn same_index_domains(lhs: &[Moo<GroundDomain>], rhs: &[Moo<GroundDomain>]) -> bool {
+    for (a, b) in lhs.iter().zip(rhs) {
+        if !super::literals::matrix_index::compare(a, b).is_eq() {
+            return false;
+        }
+        if a.length() == Ok(0) {
+            return true;
+        }
+    }
+    lhs.len() == rhs.len()
+}
+
+/// Keep each open axis with its original labels restricted by the slice.
+fn sliced_axes(
+    axes: Vec<Moo<GroundDomain>>,
+    selectors: &[super::SliceIndex],
+) -> Option<Vec<Moo<GroundDomain>>> {
+    if axes.len() != selectors.len() {
+        return None;
+    }
+    selectors
+        .iter()
+        .zip(axes)
+        .filter(|(selector, _)| selector.index().is_none())
+        .map(|(selector, axis)| selector.restrict(&axis))
+        .collect()
+}
+
+/// Select the index domains retained by the open dimensions of a slice.
+pub(super) fn retained_domains<T>(domains: Vec<T>, indices: &[Option<Expr>]) -> Option<Vec<T>> {
+    (domains.len() == indices.len()).then(|| {
+        domains
+            .into_iter()
+            .zip(indices)
+            .filter_map(|(domain, index)| index.is_none().then_some(domain))
+            .collect()
+    })
+}
+
+/// Filter a constant slice by its retained labels, without renumbering them.
+pub(super) fn restrict_literal(
+    value: &Literal,
+    selectors: &[&super::SliceIndex],
+) -> Option<Literal> {
+    let Some((selector, rest)) = selectors.split_first() else {
+        return Some(value.clone());
     };
+    let AbstractLiteral::Matrix(entries, domain) = value.as_nested_matrix()? else {
+        return None;
+    };
+    let axis = bound_index_domain_from_length(domain.clone(), entries.len());
+    let restricted = selector.restrict(&axis)?;
+    let mut kept = Vec::new();
+    for (label, entry) in axis.values().ok()?.zip(entries) {
+        if restricted.contains(&label).ok()? {
+            kept.push(restrict_literal(entry, rest)?);
+        }
+    }
+    Some(AbstractLiteral::Matrix(kept, restricted).into())
+}
 
-    assert_eq!(
-        index_domains.len(),
-        dimension_lengths.len(),
-        "matrix literal domain rank should match its realised rank"
-    );
+/// Slice a matrix literal at constant indices, keeping the domain of each open axis.
+pub fn slice_literal<T: MatrixValue>(subject: &T, indices: &[Option<Expr>]) -> Option<T> {
+    let indices = indices
+        .iter()
+        .map(|index| match index {
+            Some(index) => super::eval_constant(index).map(Some),
+            None => Some(None),
+        })
+        .collect::<Option<Vec<_>>>()?;
+    slice_at(subject, &indices)
+}
 
-    Some(
-        index_domains
+/// Descend through fixed indices and rebuild every open axis in order.
+fn slice_at<T: MatrixValue>(subject: &T, indices: &[Option<Literal>]) -> Option<T> {
+    let Some((index, rest)) = indices.split_first() else {
+        return Some(subject.clone());
+    };
+    let AbstractLiteral::Matrix(elements, domain) = subject.as_nested_matrix()? else {
+        return None;
+    };
+    if let Some(index) = index {
+        let ground = Into::<DomainPtr>::into(domain.clone()).resolve().ok()?;
+        let position = match ground.values() {
+            Ok(mut values) => values.position(|value| value.essence_eq(index))?,
+            Err(_) if matches!(ground.as_ref(), GroundDomain::Int(ranges, _) if ranges.as_slice() == [Range::UnboundedR(1)]) =>
+            {
+                let Literal::Int(index) = index else {
+                    return None;
+                };
+                usize::try_from(index.checked_sub(1)?).ok()?
+            }
+            Err(_) => return None,
+        };
+        slice_at(elements.get(position)?, rest)
+    } else {
+        let rows = elements
             .iter()
-            .cloned()
-            .zip(dimension_lengths)
-            .map(|(domain, len)| bound_index_domain_from_length(domain, len))
-            .collect(),
-    )
+            .map(|e| slice_at(e, rest))
+            .collect::<Option<Vec<_>>>()?;
+        Some(AbstractLiteral::Matrix(rows, domain.clone()).into())
+    }
 }
 
 /// This is the same as `m[x]` except when `m` is of the forms:
@@ -421,29 +924,25 @@ pub fn bound_index_domains_of_expr(expr: &Expr) -> Option<Vec<Moo<GroundDomain>>
 pub fn safe_index_optimised(m: Expr, idx: Literal) -> Option<Expr> {
     match m {
         Expr::SafeSlice(_, mat, idxs) => {
-            // TODO: support >1 slice index (i.e. multidimensional slices)
-
             let mut idxs = idxs;
-            let (slice_idx, _) = idxs.iter().find_position(|opt| opt.is_none())?;
-            let _ = idxs[slice_idx].replace(idx.into());
-
-            let Some(idxs) = idxs.into_iter().collect::<Option<Vec<_>>>() else {
-                todo!("slice expression should not contain more than one unspecified index")
-            };
-
-            Some(Expr::SafeIndex(Metadata::new(), mat, idxs))
+            *idxs.iter_mut().find(|index| index.is_none())? = Some(idx.into());
+            if idxs.iter().any(Option::is_none) {
+                Some(Expr::SafeSlice(Metadata::new(), mat, idxs))
+            } else {
+                Some(Expr::SafeIndex(
+                    Metadata::new(),
+                    mat,
+                    idxs.into_iter().flatten().collect(),
+                ))
+            }
         }
         Expr::Flatten(_, None, inner) => {
-            // Similar to indexed_flatten_matrix rule, but we don't care about out of bounds here
             let Literal::Int(index) = idx else {
                 return None;
             };
 
             let index_domains = bound_index_domains_of_expr(inner.as_ref())?;
-            if index_domains.iter().any(|domain| domain.length().is_err()) {
-                return None;
-            }
-            let flat_index = flat_index_to_full_index(&index_domains, (index - 1) as u64);
+            let flat_index = flat_index_to_full_index(&index_domains, index)?;
             let flat_index: Vec<Expr> = flat_index.into_iter().map(Into::into).collect();
 
             Some(Expr::SafeIndex(Metadata::new(), inner, flat_index))
@@ -460,27 +959,49 @@ pub fn safe_index_optimised(m: Expr, idx: Literal) -> Option<Expr> {
 // = Internal helpers =
 // ====================
 
-/// If this is a matrix expression, get sizes along its dimensions
-#[inline]
-fn expr_matrix_dimension_lengths(expr: &Expr) -> Option<Vec<usize>> {
-    Some(shape_of_matrix_expr(expr)?.dims)
-}
-
-/// Cap unbounded integer index domains to the given matrix dimension length.
-#[inline]
-fn bound_index_domain_from_length(mut domain: Moo<GroundDomain>, len: usize) -> Moo<GroundDomain> {
-    match Moo::make_mut(&mut domain) {
-        GroundDomain::Int(ranges) if ranges.len() == 1 && len > 0 => {
-            ranges[0] = match &ranges[0] {
-                Range::UnboundedR(start) => Range::Bounded(*start, start + (len as i32 - 1)),
-                Range::Unbounded | Range::UnboundedL(_) => Range::Bounded(1, len as i32),
-                Range::Bounded(low, high) => Range::Bounded(*low, *high),
-                Range::Single(value) => Range::Single(*value),
-            };
-            domain
-        }
-        _ => domain,
+/// Bound an open integer axis to the labels used by a matrix literal.
+pub(crate) fn bound_index_domain_from_length(
+    domain: Moo<GroundDomain>,
+    len: usize,
+) -> Moo<GroundDomain> {
+    let GroundDomain::Int(ranges, representation) = domain.as_ref() else {
+        return domain;
+    };
+    if ranges.iter().all(Range::is_finite) {
+        return domain;
     }
+
+    // A single axis without a lower bound uses the usual one-based list indices.
+    let ranges = match ranges.as_slice() {
+        [Range::Unbounded | Range::UnboundedL(_)] => vec![Range::UnboundedR(1)],
+        ranges if ranges.iter().all(|r| r.low().is_some()) => {
+            let nonempty = ranges
+                .iter()
+                .filter(|r| !r.is_empty())
+                .cloned()
+                .collect_vec();
+            Range::squeeze(&nonempty)
+        }
+        _ => return domain,
+    };
+    let mut remaining = len as u64;
+    let mut bounded = Vec::new();
+    for range in ranges.iter().sorted_by_key(|r| r.low()) {
+        if remaining == 0 {
+            break;
+        }
+        let low = *range.low().expect("integer axis has a lower bound");
+        let high = range.high().copied().unwrap_or(i32::MAX);
+        if low <= high {
+            let count = remaining.min((i64::from(high) - i64::from(low) + 1) as u64);
+            bounded.push(Range::Bounded(
+                low,
+                (i64::from(low) + count as i64 - 1) as i32,
+            ));
+            remaining -= count;
+        }
+    }
+    Moo::new(GroundDomain::Int(bounded, representation.clone()))
 }
 
 /// Things that can appear inside a matrix.
@@ -490,6 +1011,11 @@ fn bound_index_domain_from_length(mut domain: Moo<GroundDomain>, len: usize) -> 
 pub trait MatrixValue:
     AbstractLiteralValue + Sized + From<AbstractLiteral<Self>> + Biplate<AbstractLiteral<Self>>
 {
+    /// Shape in inner-to-outer order, including rows folded into constants.
+    fn nested_shape(&self) -> Option<MatrixShape<Self::Dom>> {
+        self.as_nested_matrix().and_then(shape_of_inner)
+    }
+
     /// If this element is a nested matrix, return a reference to it
     fn as_nested_matrix(&self) -> Option<&AbstractLiteral<Self>>;
     /// If this element is a nested matrix, consume it and return the matrix
@@ -515,6 +1041,15 @@ impl MatrixValue for Literal {
 }
 
 impl MatrixValue for Expr {
+    fn nested_shape(&self) -> Option<MatrixShape<DomainPtr>> {
+        match self {
+            Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(row))) => {
+                shape_of_inner(row).map(Into::into)
+            }
+            _ => self.as_nested_matrix().and_then(shape_of_inner),
+        }
+    }
+
     #[inline]
     fn as_nested_matrix(&self) -> Option<&AbstractLiteral<Expr>> {
         match self {

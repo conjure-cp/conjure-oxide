@@ -1,0 +1,63 @@
+Model before rewriting:
+
+find a: matrix indexed by [int(2..3)] of int(1..2)
+find b: matrix indexed by [int(1..2)] of int(1..2)
+
+such that
+
+a != b
+
+--
+
+a
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a
+new variables:
+  find a#components_1: int(1..2)
+  find a#components_2: int(1..2)
+
+--
+
+a != b
+   ~~> uniform_repr_in_comparison_op ([("ReprGeneral", 10100)])
+a != b
+new variables:
+  find b#components_1: int(1..2)
+  find b#components_2: int(1..2)
+
+--
+
+a != b
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+a != b
+new variables:
+  find a#components_1#lia_1: int(1..2)
+  find a#components_2#lia_1: int(1..2)
+  find b#components_1#lia_1: int(1..2)
+  find b#components_2#lia_1: int(1..2)
+
+--
+
+a != b
+   ~~> flatten_matrix_eq_neq ([("Base", 3000)])
+true
+
+--
+
+Final model:
+
+find a: matrix indexed by [int(2..3)] of int(1..2)
+find b: matrix indexed by [int(1..2)] of int(1..2)
+find a#components_1: int(1..2)
+find a#components_2: int(1..2)
+find b#components_1: int(1..2)
+find b#components_2: int(1..2)
+find a#components_1#lia_1: int(1..2)
+find a#components_2#lia_1: int(1..2)
+find b#components_1#lia_1: int(1..2)
+find b#components_2#lia_1: int(1..2)
+
+such that
+
+true
+

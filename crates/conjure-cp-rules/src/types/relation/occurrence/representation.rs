@@ -191,7 +191,7 @@ register_representation!(
 );
 
 fn can_index_matrix(dom: &GroundDomain) -> bool {
-    matches!(dom, GroundDomain::Bool | GroundDomain::Int(_))
+    matches!(dom, GroundDomain::Bool | GroundDomain::Int(_, _))
 }
 
 /// Builds the dense (nested) matrix literal for a relation's tuple list: cell `[v1,...,vN]` is
@@ -208,13 +208,9 @@ fn tuples_to_matrix_literal(
 
     let flat: Vec<Literal> = enumerate_indices(inner_domains.to_vec())
         .map(|index| {
-            let present = tuples.iter().any(|tuple| {
-                tuple.len() == index.len()
-                    && tuple
-                        .iter()
-                        .zip(&index)
-                        .all(|(a, b)| a.essence_cmp(b).is_eq())
-            });
+            let present = tuples
+                .iter()
+                .any(|tuple| Literal::slice_essence_eq(tuple, &index));
             Literal::Bool(present)
         })
         .collect();

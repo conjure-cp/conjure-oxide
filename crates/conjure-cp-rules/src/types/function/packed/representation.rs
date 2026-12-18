@@ -40,7 +40,9 @@ register_representation!(
         /// The codomain value at a one-based `domain_values` position.
         ///
         /// Meaningless where the function defines nothing, so every use is guarded by
-        /// [`State::defined_expr`] at the same position.
+        /// [`State::defined_expr`] at the same position. It must still be well defined there:
+        /// flattening hoists the lookup out of that guard into a top-level element constraint,
+        /// so an out-of-bounds index would make every undefined position unsatisfiable.
         pub fn value_expr(&self, index: i32) -> Expression {
             let digit = self.digit_expr(index);
             let offset = i32::from(self.partial);
@@ -51,13 +53,16 @@ register_representation!(
                     shift => essence_expr!(&digit + &shift),
                 };
             }
-            let values = self
-                .values
-                .iter()
+            // A partial function's digit 0 means "undefined"; pad the lookup with a filler entry
+            // in front so that digit indexes it in bounds, and `digit + 1` serves both cases.
+            let filler = self.values.first().filter(|_| self.partial);
+            let values = filler
+                .into_iter()
+                .chain(self.values.iter())
                 .cloned()
                 .map(Expression::from)
                 .collect::<Vec<_>>();
-            let position = essence_expr!(&digit + 1 - &offset);
+            let position = essence_expr!(&digit + 1);
             Expression::SafeIndex(
                 Metadata::new(),
                 Moo::new(into_matrix_expr!(values)),
@@ -103,11 +108,8 @@ register_representation!(
         pub fn encode(&self, pairs: &[(Literal, Literal)]) -> Option<i32> {
             let offset = i32::from(self.partial);
             let mut digits = Vec::with_capacity(self.places.len());
-            for key in self.domain_values.iter() {
-                let Some((_, value)) = pairs
-                    .iter()
-                    .find(|(candidate, _)| candidate.essence_cmp(key).is_eq())
-                else {
+            for image in crate::types::function::images_in_domain_order(&self.domain_values, pairs).ok()? {
+                let Some(value) = image else {
                     if !self.partial {
                         return None;
                     }
@@ -118,7 +120,7 @@ register_representation!(
                 let digit = self
                     .values
                     .iter()
-                    .position(|candidate| candidate.essence_cmp(&value).is_eq())?;
+                    .position(|candidate| candidate.essence_eq(&value))?;
                 digits.push(i32::try_from(digit).ok()? + offset);
             }
             digits
@@ -213,7 +215,7 @@ register_representation!(
 
         if injective {
             // Two positions may share a value only where at least one of them defines nothing,
-            // so guard pairwise by definedness rather than reaching for a plain allDiff: an
+            // so guard pairwise by definedness rather than reaching for a plain allDifferent: an
             // undefined digit is not a value that has to differ from anything.
             for i in 1..=n {
                 for j in (i + 1)..=n {

@@ -1,0 +1,11 @@
+language Essence 1.3
+find x, y, exception : (bool, (bool, int(-2,3)))
+find ordinary, allowed, repeated, negative, fixed : bool
+such that
+  allDifferentExcept([x,y,(false, (false, -2))], exception),
+  ordinary <-> allDifferent([x,y]),
+  allowed <-> allDifferentExcept([x,y], exception),
+  repeated <-> allDifferentExcept([x,x,y], exception),
+  negative <-> !allDifferent([x,y]),
+  fixed <-> allDifferentExcept([x,y], (false, (false, -2))),
+  allDifferentExcept([x,y], exception) \/ !allDifferent([x,y])
