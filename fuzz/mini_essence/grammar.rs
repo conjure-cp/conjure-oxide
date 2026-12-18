@@ -46,7 +46,8 @@ pub enum Stmt {
 #[derive(Debug)]
 pub enum DeclStmt {
     FindStmt(Vec<Var>, Domain), 
-    GivenStmt(Vec<Var>, Domain),
+    // ermmm can givens be used without a parameter file...? unclear
+    // GivenStmt(Vec<Var>, Domain),
     // TODO: eventually if we want to fuzz with params, add letting statments
 }
 
@@ -79,11 +80,11 @@ fn gen_declaration(u: &mut Unstructured, global_vars: &mut Vec<Var>) -> arbitrar
     let domain : Domain = u.arbitrary()?;
 
     // create and return a declarations statement
-    if u.arbitrary()? {
+    // if u.arbitrary()? {
         Ok(DeclStmt::FindStmt(local_vars, domain))
-    } else {
-        Ok(DeclStmt::GivenStmt(local_vars, domain))
-    }
+    // } else {
+        // Ok(DeclStmt::GivenStmt(local_vars, domain))
+    // }
 }
 
 

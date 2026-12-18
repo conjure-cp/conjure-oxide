@@ -37,17 +37,17 @@ impl DeclStmt {
                 format!("find {} : {}", variables, domain.transform())
             },
             
-            Self::GivenStmt(vars, domain) => {
-                let mut variables = String::new();
-                variables.push_str(vars[0].var());
-                if vars.len() > 1 {
-                    for var in vars.iter().skip(1) {
-                        variables.push_str(" ,");
-                        variables.push_str(var.var());
-                    }
-                }
-                format!("given {} : {}", variables, domain.transform())
-            },
+            // Self::GivenStmt(vars, domain) => {
+            //     let mut variables = String::new();
+            //     variables.push_str(vars[0].var());
+            //     if vars.len() > 1 {
+            //         for var in vars.iter().skip(1) {
+            //             variables.push_str(" ,");
+            //             variables.push_str(var.var());
+            //         }
+            //     }
+            //     format!("given {} : {}", variables, domain.transform())
+            // },
         }
     }
 }
