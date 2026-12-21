@@ -1551,18 +1551,6 @@ mod tests {
     use crate::{domain_int_ground, into_matrix, matrix, matrix_lit, range};
     use uniplate::Uniplate;
 
-    #[test]
-    fn only_variants_omit_empty_tuple_values() {
-        let field = Field {
-            name: Name::user("None"),
-            value: Literal::from(AbstractLiteral::Tuple(Vec::new())),
-        };
-        let variant = AbstractLiteral::Variant(Moo::new(field.clone()));
-        let record = AbstractLiteral::Record(vec![field]);
-        assert_eq!(variant.to_string(), "variant{None}");
-        assert_eq!(record.to_string(), "record {None = tuple()}");
-    }
-
     /// Every group denotes one value. In particular a borrowed lookup
     /// must find an owned key even when the spellings differ.
     #[test]

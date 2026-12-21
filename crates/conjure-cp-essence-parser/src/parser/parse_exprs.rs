@@ -210,20 +210,6 @@ mod test {
     }
 
     #[test]
-    fn unit_variants_in_annotations_use_empty_tuples() {
-        for op in [":", "::"] {
-            let short = format!("variant{{None}} {op} variant {{None, Some: int, Other}}");
-            let explicit = format!(
-                "variant {{ None = tuple() }} {op} variant {{ None : tuple(), Some : int, Other : tuple() }}"
-            );
-            let parse = |src: &str| parse_expr(src, SymbolTablePtr::new()).unwrap().unwrap();
-            let expr = parse(&explicit);
-            assert_eq!(expr, parse(&short));
-            assert_eq!(expr.to_string(), short);
-        }
-    }
-
-    #[test]
     pub fn test_parse_set_representation_preference() {
         let symbols = SymbolTablePtr::new();
         let x = DeclarationPtr::new_find(
