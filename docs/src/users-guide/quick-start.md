@@ -118,7 +118,8 @@ find task : variant { Assigned : int(1..2), Unassigned }
 `Unassigned` is shorthand for `Unassigned : tuple()`. The empty tuple
 has exactly one value, so there are three possible values for `task`.
 We can test whether the task is unassigned with `active(task,Unassigned)`.
-In a solution this value is written as `variant { Unassigned = tuple() }`.
+In a solution we write `variant { Unassigned }`, which is shorthand for
+`variant { Unassigned = tuple() }`.
 
 ## Enums and matrices in simplified JSON
 

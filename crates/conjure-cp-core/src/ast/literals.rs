@@ -514,9 +514,20 @@ pub trait AbstractLiteralValue:
 
     /// Whether this domain indexes a list of the given length.
     fn has_implied_list_domain(domain: &Self::Dom, len: usize) -> bool;
+
+    /// Whether the value is literally `tuple()`, so a variant can omit it.
+    fn is_empty_tuple(&self) -> bool;
 }
 impl AbstractLiteralValue for Expression {
     type Dom = DomainPtr;
+
+    fn is_empty_tuple(&self) -> bool {
+        match self {
+            Expression::AbstractLiteral(_, AbstractLiteral::Tuple(items)) => items.is_empty(),
+            Expression::Atomic(_, Atom::Literal(literal)) => literal.is_empty_tuple(),
+            _ => false,
+        }
+    }
 
     fn implied_list_domain(_len: usize) -> Self::Dom {
         GroundDomain::Int(vec![Range::UnboundedR(1)], None).into()
@@ -531,6 +542,10 @@ impl AbstractLiteralValue for Expression {
 }
 impl AbstractLiteralValue for Literal {
     type Dom = Moo<GroundDomain>;
+
+    fn is_empty_tuple(&self) -> bool {
+        matches!(self, Literal::AbstractLiteral(AbstractLiteral::Tuple(items)) if items.is_empty())
+    }
 
     fn implied_list_domain(len: usize) -> Self::Dom {
         let last = i32::try_from(len).expect("list length must fit an Essence index");
@@ -1033,6 +1048,9 @@ where
                     .join(",");
                 write!(f, "function({entries_str})")
             }
+            AbstractLiteral::Variant(entry) if entry.value.is_empty_tuple() => {
+                write!(f, "variant{{{}}}", entry.name)
+            }
             AbstractLiteral::Variant(entry) => {
                 write!(f, "variant{{{} = {}}}", entry.name, entry.value)
             }
@@ -1532,6 +1550,18 @@ mod tests {
     use crate::ast::{DeclarationPtr, Metadata, Name};
     use crate::{domain_int_ground, into_matrix, matrix, matrix_lit, range};
     use uniplate::Uniplate;
+
+    #[test]
+    fn only_variants_omit_empty_tuple_values() {
+        let field = Field {
+            name: Name::user("None"),
+            value: Literal::from(AbstractLiteral::Tuple(Vec::new())),
+        };
+        let variant = AbstractLiteral::Variant(Moo::new(field.clone()));
+        let record = AbstractLiteral::Record(vec![field]);
+        assert_eq!(variant.to_string(), "variant{None}");
+        assert_eq!(record.to_string(), "record {None = tuple()}");
+    }
 
     /// Every group denotes one value. In particular a borrowed lookup
     /// must find an owned key even when the spellings differ.

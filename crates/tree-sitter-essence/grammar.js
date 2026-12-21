@@ -214,7 +214,7 @@ module.exports = grammar ({
       "}"
     ),
 
-    // A variant alternative without a domain is shorthand for `name : tuple()`.
+    // A bare variant alternative has the empty tuple as its domain or value.
     unit_variant: $ => field("name", $.identifier),
 
     set_domain: $ => seq(
@@ -1020,7 +1020,7 @@ module.exports = grammar ({
     variant: $ => seq(
       "variant",
       "{",
-      field("name_value_pair", $.name_value_pair),
+      field("name_value_pair", choice($.name_value_pair, $.unit_variant)),
       "}"
     ),
 
