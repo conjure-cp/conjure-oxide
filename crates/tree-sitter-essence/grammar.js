@@ -210,9 +210,12 @@ module.exports = grammar ({
       "variant",
       optional(seq("(", field("representation", $.representation_attribute), ")")),
       "{",
-      commaSep1(field("name_domain_pair", $.name_domain_pair)),
+      commaSep1(choice(field("name_domain_pair", $.name_domain_pair), $.unit_variant)),
       "}"
     ),
+
+    // A variant alternative without a domain is shorthand for `name : tuple()`.
+    unit_variant: $ => field("name", $.identifier),
 
     set_domain: $ => seq(
         "set",
@@ -1171,7 +1174,7 @@ module.exports = grammar ({
       "variant",
       optional(seq("(", field("representation", $.representation_attribute), ")")),
       "{",
-      commaSep1(field("name_domain_pair", $.annotation_name_domain_pair)),
+      commaSep1(choice(field("name_domain_pair", $.annotation_name_domain_pair), $.unit_variant)),
       "}"
     ),
 
