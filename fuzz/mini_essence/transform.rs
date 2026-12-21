@@ -37,18 +37,19 @@ impl DeclStmt {
                 format!("find {} : {}", variables, domain.transform())
             },
             
+            Self::LettingStmt(vars, domain) => {
+                let mut variables = String::new();
+                variables.push_str(vars[0].var());
+                if vars.len() > 1 {
+                    for var in vars.iter().skip(1) {
+                        variables.push_str(" ,");
+                        variables.push_str(var.var());
+                    }
+                }
+                format!("letting {} be {}", variables, domain.transform())
+            },
+
             // TODO: add back in given statements once parameters are added
-            // Self::GivenStmt(vars, domain) => {
-            //     let mut variables = String::new();
-            //     variables.push_str(vars[0].var());
-            //     if vars.len() > 1 {
-            //         for var in vars.iter().skip(1) {
-            //             variables.push_str(" ,");
-            //             variables.push_str(var.var());
-            //         }
-            //     }
-            //     format!("given {} : {}", variables, domain.transform())
-            // },
         }
     }
 }

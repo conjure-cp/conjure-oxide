@@ -45,9 +45,9 @@ pub enum Stmt {
 #[derive(Debug)]
 pub enum DeclStmt {
     FindStmt(Vec<Var>, Domain), 
+    LettingStmt(Vec<Var>, Domain)
     // TODO: eventually if we want to fuzz with params, add letting and given statments
     // GivenStmt(Vec<Var>, Domain),
-    // LettingStmt(Vec<Var>, Domain)
 }
 
 // Constraint Statements
@@ -77,8 +77,11 @@ fn gen_declaration(u: &mut Unstructured, global_vars: &mut Vec<Var>) -> arbitrar
     }
     // create a domain
     let domain : Domain = u.arbitrary()?;
-
-    Ok(DeclStmt::FindStmt(local_vars, domain))
+    if u.arbitrary()? {
+        Ok(DeclStmt::FindStmt(local_vars, domain))
+    } else {
+        Ok(DeclStmt::LettingStmt(local_vars, domain))
+    }
 }
 
 
