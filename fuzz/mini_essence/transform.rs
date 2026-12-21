@@ -21,7 +21,7 @@ impl Stmt {
     }
 }
 
-// TODO: iter through the vectors and format them as strings
+
 impl DeclStmt {
     fn transform(&self) -> String {
         match self {

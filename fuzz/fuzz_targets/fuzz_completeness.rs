@@ -12,8 +12,10 @@ use crate::mini_essence::grammar::Problem;
 
 fuzz_target!(|data: Problem| {
     let source = data.transform();
+    
     // line can be uncommented to see string representations of the models that are being generated
     // print!("{}", source.as_str());
+
     let pipeline = Pipeline::new(Config {
         comprehension_expander: QuantifiedExpander::Native,
         ..Default::default()
