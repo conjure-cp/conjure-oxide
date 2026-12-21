@@ -41,23 +41,22 @@ pub enum Stmt {
 }
 
 
-// TODO: write functions to produce arbitrary versions of thee statements
 // Declaration Statements
 #[derive(Debug)]
 pub enum DeclStmt {
     FindStmt(Vec<Var>, Domain), 
-    // ermmm can givens be used without a parameter file...? unclear
+    // TODO: eventually if we want to fuzz with params, add letting and given statments
     // GivenStmt(Vec<Var>, Domain),
-    // TODO: eventually if we want to fuzz with params, add letting statments
+    // LettingStmt(Vec<Var>, Domain)
 }
 
 // Constraint Statements
 #[derive(Debug)]
 pub enum ConstraintStmt {
-    // TODO: fix so where only references statements that are not decision variables
-    // WhereStmt(Vec<BoolExpr>),
     SuchThatStmt(Vec<BoolExpr>),
-    // TODO: expand to allow for objective and branching statements
+
+    // TODO: expand to allow for objective and branching statements alongside where statements when parameter files are added
+    // WhereStmt(Vec<BoolExpr>),
 }
 
 fn gen_declaration(u: &mut Unstructured, global_vars: &mut Vec<Var>) -> arbitrary::Result<DeclStmt> {
@@ -79,12 +78,7 @@ fn gen_declaration(u: &mut Unstructured, global_vars: &mut Vec<Var>) -> arbitrar
     // create a domain
     let domain : Domain = u.arbitrary()?;
 
-    // create and return a declarations statement
-    // if u.arbitrary()? {
-        Ok(DeclStmt::FindStmt(local_vars, domain))
-    // } else {
-        // Ok(DeclStmt::GivenStmt(local_vars, domain))
-    // }
+    Ok(DeclStmt::FindStmt(local_vars, domain))
 }
 
 
@@ -143,8 +137,6 @@ impl <'a> arbitrary::Arbitrary <'a> for Range {
 pub enum BoolExpr {
     Eq(Var, Expr),
     Neq(Var, Expr),
-    // TODO; expand to add other boolean types
-
 }
 
 fn gen_bool_expr(u: &mut Unstructured, vars: &[Var]) -> arbitrary::Result<BoolExpr> {

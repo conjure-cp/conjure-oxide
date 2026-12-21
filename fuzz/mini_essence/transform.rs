@@ -37,6 +37,7 @@ impl DeclStmt {
                 format!("find {} : {}", variables, domain.transform())
             },
             
+            // TODO: add back in given statements once parameters are added
             // Self::GivenStmt(vars, domain) => {
             //     let mut variables = String::new();
             //     variables.push_str(vars[0].var());
