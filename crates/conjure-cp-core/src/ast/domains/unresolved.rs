@@ -589,7 +589,7 @@ impl UnresolvedDomain {
             UnresolvedDomain::Variant(entries, representation) => {
                 let inners = entries
                     .iter()
-                    .map(|f| format!("{}: {}", f.name, f.value.as_type_string()))
+                    .map(|f| variant_alternative(f, |d| d.as_type_string()))
                     .join(", ");
                 format!(
                     "variant{} {{{inners}}}",
@@ -722,6 +722,20 @@ impl Typeable for UnresolvedDomain {
     }
 }
 
+/// In `variant { None, Some : D }` we can print `None` without resolving `D`.
+fn variant_alternative(
+    field: &FieldUnresolved,
+    render: impl FnOnce(&crate::ast::Domain) -> String,
+) -> String {
+    if matches!(field.value.as_ground(), Some(GroundDomain::Tuple(items, None)) if items.is_empty())
+        || matches!(field.value.as_unresolved(), Some(UnresolvedDomain::Tuple(items, None)) if items.is_empty())
+    {
+        field.name.to_string()
+    } else {
+        format!("{}: {}", field.name, render(&field.value))
+    }
+}
+
 impl Display for FieldUnresolved {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}: {}", self.name, self.value)
@@ -754,7 +768,10 @@ impl Display for UnresolvedDomain {
                 write!(f, "record{attrs} {{{inners}}}",)
             }
             UnresolvedDomain::Variant(entries, representation) => {
-                let inners = entries.iter().map(|t| format!("{}", t)).join(", ");
+                let inners = entries
+                    .iter()
+                    .map(|f| variant_alternative(f, ToString::to_string))
+                    .join(", ");
                 let attrs = representation_attribute(representation);
                 write!(f, "variant{attrs} {{{inners}}}",)
             }

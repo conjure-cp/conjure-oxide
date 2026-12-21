@@ -514,9 +514,21 @@ pub trait AbstractLiteralValue:
 
     /// Whether this domain indexes a list of the given length.
     fn has_implied_list_domain(domain: &Self::Dom, len: usize) -> bool;
+
+    /// Whether the value is literally `tuple()`, so a variant can omit it.
+    fn is_empty_tuple(&self) -> bool;
 }
 impl AbstractLiteralValue for Expression {
     type Dom = DomainPtr;
+
+    /// Keep `variant { None = x }` as written even if `x` denotes `tuple()`.
+    fn is_empty_tuple(&self) -> bool {
+        match self {
+            Expression::AbstractLiteral(_, AbstractLiteral::Tuple(items)) => items.is_empty(),
+            Expression::Atomic(_, Atom::Literal(literal)) => literal.is_empty_tuple(),
+            _ => false,
+        }
+    }
 
     fn implied_list_domain(_len: usize) -> Self::Dom {
         GroundDomain::Int(vec![Range::UnboundedR(1)], None).into()
@@ -531,6 +543,11 @@ impl AbstractLiteralValue for Expression {
 }
 impl AbstractLiteralValue for Literal {
     type Dom = Moo<GroundDomain>;
+
+    /// Only the empty tuple can be omitted from a variant value.
+    fn is_empty_tuple(&self) -> bool {
+        matches!(self, Literal::AbstractLiteral(AbstractLiteral::Tuple(items)) if items.is_empty())
+    }
 
     fn implied_list_domain(len: usize) -> Self::Dom {
         let last = i32::try_from(len).expect("list length must fit an Essence index");
@@ -985,6 +1002,7 @@ where
                 let elems_str: String = elems.iter().map(|x| format!("{x}")).join(",");
                 write!(f, "[{elems_str};{index_domain}]")
             }
+            AbstractLiteral::Tuple(elems) if elems.is_empty() => write!(f, "tuple()"),
             AbstractLiteral::Tuple(elems) if let [only] = elems.as_slice() => {
                 write!(f, "tuple({only})")
             }
@@ -1031,6 +1049,9 @@ where
                     .map(|entry| format!("{} --> {}", entry.0, entry.1))
                     .join(",");
                 write!(f, "function({entries_str})")
+            }
+            AbstractLiteral::Variant(entry) if entry.value.is_empty_tuple() => {
+                write!(f, "variant{{{}}}", entry.name)
             }
             AbstractLiteral::Variant(entry) => {
                 write!(f, "variant{{{} = {}}}", entry.name, entry.value)

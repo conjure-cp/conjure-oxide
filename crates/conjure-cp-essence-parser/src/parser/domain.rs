@@ -542,6 +542,7 @@ fn parse_record_domain(
     )))
 }
 
+/// An alternative with no explicit domain has domain `tuple()`.
 fn parse_variant_domain(
     ctx: &mut ParseContext,
     variant_domain: Node,
@@ -556,11 +557,16 @@ fn parse_variant_domain(
             return Ok(None);
         };
         let name = Name::user(&ctx.source_code[name_node.start_byte()..name_node.end_byte()]);
-        let Some(domain_node) = field!(recover, ctx, entry, "domain") else {
-            return Ok(None);
-        };
-        let Some(value) = parse_domain(ctx, domain_node)? else {
-            return Ok(None);
+        let value = if entry.kind() == "unit_variant" {
+            Domain::tuple(Vec::new())
+        } else {
+            let Some(domain_node) = field!(recover, ctx, entry, "domain") else {
+                return Ok(None);
+            };
+            let Some(value) = parse_domain(ctx, domain_node)? else {
+                return Ok(None);
+            };
+            value
         };
         entries.push(Field { name, value });
     }

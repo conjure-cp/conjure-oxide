@@ -106,6 +106,21 @@ such that globalCardinality(x, function(i --> x[i] | i : int(0..n-1)))
 
 Matrix comparisons use lexicographic order. The same change applies to `>` and `>=`.
 
+## Omitting the domain of a variant alternative
+
+Suppose we can assign a task to one of two workers or leave it unassigned.
+Only the first alternative needs a worker number.
+
+```essence
+find task : variant { Assigned : int(1..2), Unassigned }
+```
+
+`Unassigned` is shorthand for `Unassigned : tuple()`. The empty tuple
+has exactly one value, so there are three possible values for `task`.
+We can test whether the task is unassigned with `active(task,Unassigned)`.
+In a solution we write `variant { Unassigned }`, which is shorthand for
+`variant { Unassigned = tuple() }`.
+
 ## Enums and matrices in simplified JSON
 
 Suppose we have the following model in `costs.essence`.

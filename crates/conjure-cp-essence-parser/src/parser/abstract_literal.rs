@@ -4,7 +4,7 @@ use crate::field;
 use crate::parser::ParseContext;
 use crate::parser::domain::parse_domain;
 use crate::util::{TypecheckingContext, named_children};
-use conjure_cp_core::ast::{AbstractLiteral, Domain, DomainPtr, Expression};
+use conjure_cp_core::ast::{AbstractLiteral, Domain, DomainPtr, Expression, Metadata};
 use conjure_cp_core::{domain_int, range};
 use tree_sitter::Node;
 
@@ -165,6 +165,7 @@ fn typecheck_abstract_literal(ctx: &mut ParseContext, node: &Node) -> bool {
     false
 }
 
+/// Parse `variant { None }` as `variant { None = tuple() }`.
 fn parse_variant(
     ctx: &mut ParseContext,
     node: &Node,
@@ -178,18 +179,23 @@ fn parse_variant(
     let name = conjure_cp_core::ast::Name::user(
         &ctx.source_code[name_node.start_byte()..name_node.end_byte()],
     );
-    let Some(value_node) = field!(recover, ctx, pair, "value") else {
-        return Ok(None);
-    };
-    let saved_context = ctx.typechecking_context;
-    let saved_inner_context = ctx.inner_typechecking_context;
-    ctx.typechecking_context = ctx.inner_typechecking_context;
-    ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-    let value = parse_expression(ctx, value_node)?;
-    ctx.typechecking_context = saved_context;
-    ctx.inner_typechecking_context = saved_inner_context;
-    let Some(value) = value else {
-        return Ok(None);
+    let value = if pair.kind() == "unit_variant" {
+        Expression::AbstractLiteral(Metadata::new(), AbstractLiteral::Tuple(Vec::new()))
+    } else {
+        let Some(value_node) = field!(recover, ctx, pair, "value") else {
+            return Ok(None);
+        };
+        let saved_context = ctx.typechecking_context;
+        let saved_inner_context = ctx.inner_typechecking_context;
+        ctx.typechecking_context = ctx.inner_typechecking_context;
+        ctx.inner_typechecking_context = TypecheckingContext::Unknown;
+        let value = parse_expression(ctx, value_node)?;
+        ctx.typechecking_context = saved_context;
+        ctx.inner_typechecking_context = saved_inner_context;
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        value
     };
     Ok(Some(AbstractLiteral::Variant(
         conjure_cp_core::ast::Moo::new(conjure_cp_core::ast::records::Field { name, value }),

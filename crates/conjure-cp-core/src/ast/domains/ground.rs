@@ -2033,7 +2033,7 @@ impl GroundDomain {
             GroundDomain::Variant(entries, representation) => {
                 let inners = entries
                     .iter()
-                    .map(|f| format!("{}: {}", f.name, f.value.as_type_string()))
+                    .map(|f| variant_alternative(f, |d| d.as_type_string()))
                     .join(", ");
                 format!(
                     "variant{} {{{inners}}}",
@@ -2167,6 +2167,18 @@ impl Typeable for GroundDomain {
     }
 }
 
+/// Print `None : tuple()` as `None`. Keep the domain if it specifies a representation.
+fn variant_alternative(
+    field: &FieldGround,
+    render: impl FnOnce(&GroundDomain) -> String,
+) -> String {
+    if matches!(field.value.as_ref(), GroundDomain::Tuple(items, None) if items.is_empty()) {
+        field.name.to_string()
+    } else {
+        format!("{}: {}", field.name, render(&field.value))
+    }
+}
+
 impl Display for FieldGround {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}: {}", self.name, self.value)
@@ -2195,7 +2207,10 @@ impl Display for GroundDomain {
                 write!(f, "record{attrs} {{{inners}}}",)
             }
             GroundDomain::Variant(entries, representation) => {
-                let inners = entries.iter().map(|t| format!("{}", t)).join(", ");
+                let inners = entries
+                    .iter()
+                    .map(|f| variant_alternative(f, ToString::to_string))
+                    .join(", ");
                 let attrs = representation_attribute(representation);
                 write!(f, "variant{attrs} {{{inners}}}",)
             }
