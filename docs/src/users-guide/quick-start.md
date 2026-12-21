@@ -91,13 +91,38 @@ find x : matrix indexed by [int(0..n-1)] of int(0..n-1)
 such that globalCardinality(x, function(i --> x[i] | i : int(0..n-1)))
 ```
 
-### Updating older models
+## Matching part of a row
+
+Suppose we want either `x = 2` and `z = 4`, or `y = 5`. We can give
+`shortTable` a set of partial functions, one for each alternative.
+
+```essence
+find x, y, z : int(1..5)
+such that
+    shortTable(sequence(x,y,z), {
+        function(1 --> 2, 3 --> 4),
+        function(2 --> 5)
+    })
+```
+
+Each function maps positions, starting at 1, to the required values.
+The positions must be known when we generate the solver model. The
+values can be decision variables.
+The first row leaves position 2 unconstrained. The second leaves positions
+1 and 3 unconstrained. An empty function matches every input, whereas
+an empty set of rows matches none.
+
+We can also supply the rows as a parameter of domain
+`set of function int(1..3) --> int(1..5)`.
+
+## Updating older models
 
 | Old spelling | Write instead |
 | --- | --- |
 | `gcc(xs, [3,5], [2,1])` or `gccweak(xs, [3,5], [2,1])` | `globalCardinality(xs, function(3 --> 2, 5 --> 1))` |
 | `atleast(xs, [2,1], [3,5])` | `atLeast(xs, function(3 --> 2, 5 --> 1))` |
 | `atmost(xs, [2,1], [3,5])` | `atMost(xs, function(3 --> 2, 5 --> 1))` |
+| `shortTable(xs, {{(1,2),(3,4)}})` | `shortTable(xs, {function(1 --> 2, 3 --> 4)})` |
 | `allDiff(xs)` | `allDifferent(xs)` |
 | `allDiffExcept(xs, 0)` | `allDifferentExcept(xs, 0)` |
 | `negative_table(xs, rows)` | `negativeTable(xs, rows)` |

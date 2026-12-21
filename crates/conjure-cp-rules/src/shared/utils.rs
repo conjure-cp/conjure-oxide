@@ -128,28 +128,6 @@ pub fn table_rows(expr: &Expr) -> Option<Vec<Expr>> {
     }
 }
 
-/// Read a sparse row of tuple pairs; sets permit different row sizes without ragged matrices.
-pub fn short_table_row_entries(expr: &Expr) -> Option<Vec<Expr>> {
-    let (entries, is_set) = match table_operand(expr) {
-        Expr::AbstractLiteral(_, AbstractLiteral::Set(entries)) => (entries, true),
-        Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Set(entries)))) => {
-            (entries.into_iter().map(Expr::from).collect(), true)
-        }
-        expr => (table_ordered_entries(&expr)?, false),
-    };
-    if !is_set {
-        return Some(entries);
-    }
-    // Repeated members of a set must not become repeated position assignments.
-    let mut unique = Vec::with_capacity(entries.len());
-    for entry in entries {
-        if !unique.contains(&entry) {
-            unique.push(entry);
-        }
-    }
-    Some(unique)
-}
-
 pub fn as_eq_or_neq(expr: &Expr) -> Result<(&Expr, &Expr, bool), ApplicationError> {
     match expr {
         Expr::Eq(_, left, right) => Ok((left.as_ref(), right.as_ref(), false)),
@@ -837,24 +815,23 @@ fn unpack_compound_literal_digit(digit: &Expr, values: &[Literal]) -> Option<Exp
     }
 }
 
-/// Validate sparse tuple assignments and convert Essence positions to zero-based offsets.
+/// Short rows map one-based input positions to values. Omitted keys are wildcards.
 pub(crate) fn checked_short_table_row(expr: &Expr, width: usize) -> Option<Vec<(usize, Expr)>> {
     let mut positions = HashSet::new();
-    short_table_row_entries(expr)?
-        .into_iter()
-        .map(|pair| {
-            let entries = tuple_expr_entries(&pair)?;
-            let [position, value] = entries.as_slice() else {
-                return None;
-            };
-            let Literal::Int(position) = conjure_cp::ast::eval_constant(position)? else {
-                return None;
-            };
-            let position = usize::try_from(position.checked_sub(1)?).ok()?;
-            if position >= width || !positions.insert(position) {
-                return None;
-            }
-            Some((position, value.clone()))
-        })
-        .collect()
+    let mut row = Vec::new();
+    for (key, value) in conjure_cp::ast::eval::function_mappings(expr)? {
+        let Literal::Int(position) = conjure_cp::ast::eval_constant(&key)? else {
+            return None;
+        };
+        let index = usize::try_from(position.checked_sub(1)?).ok()?;
+        if index >= width {
+            return None;
+        }
+        if positions.insert(index) {
+            row.push((index, value));
+        } else if !row.contains(&(index, value)) {
+            return None;
+        }
+    }
+    Some(row)
 }

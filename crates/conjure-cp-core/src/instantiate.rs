@@ -187,6 +187,9 @@ fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
                 Expression::Table(_, inputs, rows) | Expression::NegativeTable(_, inputs, rows) => {
                     crate::ast::matrix::validate_table_width(inputs, rows)
                 }
+                Expression::ShortTable(_, inputs, rows) => {
+                    crate::ast::matrix::validate_short_table(inputs, rows)
+                }
                 Expression::Comprehension(_, comp) if comp.kind.is_matrix() => {
                     crate::ast::matrix::validate_generated_rows(expr)
                 }
