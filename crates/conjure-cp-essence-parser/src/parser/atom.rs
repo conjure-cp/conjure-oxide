@@ -275,9 +275,8 @@ pub(super) fn matrix_operand_type(expr: &Expression) -> Option<ReturnType> {
     })?
 }
 
-/// A dense table compares an ordered row with the inputs, one cell at a time.
-/// The sparse rows of shortTable have a different shape.
-fn dense_table_error(inputs: &Expression, rows: &Expression) -> Option<String> {
+/// Dense rows are ordered collections. Sparse rows map positions to input values.
+fn table_error(inputs: &Expression, rows: &Expression, sparse: bool) -> Option<String> {
     let input_type = match matrix_operand_type(inputs)? {
         ReturnType::Matrix(t) | ReturnType::Sequence(t) => *t,
         ReturnType::Unknown => return None,
@@ -287,6 +286,20 @@ fn dense_table_error(inputs: &Expression, rows: &Expression) -> Option<String> {
             ));
         }
     };
+    if sparse {
+        let expected = ReturnType::Set(Box::new(ReturnType::Function(
+            Box::new(ReturnType::Int),
+            Box::new(input_type),
+        )));
+        if !type_accepts(&expected, &matrix_operand_type(rows)?) {
+            return Some(format!(
+                "shortTable expects {expected}. Use {{function(position --> value, ...), ...}}."
+            ));
+        }
+        return conjure_cp_core::ast::matrix::validate_short_table(inputs, rows)
+            .err()
+            .map(|error| error.to_string());
+    }
     let row_type = match matrix_operand_type(rows)? {
         ReturnType::Matrix(t) | ReturnType::Set(t) => *t,
         ReturnType::Unknown => return None,
@@ -354,9 +367,7 @@ fn parse_table(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>
 
     ctx.typechecking_context = saved_context;
 
-    if node.kind() != "short_table"
-        && let Some(error) = dense_table_error(&variables, &rows)
-    {
+    if let Some(error) = table_error(&variables, &rows, node.kind() == "short_table") {
         ctx.record_error(RecoverableParseError::new(error, Some(rows_node.range())));
         return Ok(None);
     }

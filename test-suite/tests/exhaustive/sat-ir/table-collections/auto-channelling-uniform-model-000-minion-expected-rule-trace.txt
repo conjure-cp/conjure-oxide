@@ -7,10 +7,10 @@ such that
 
 table(sequence(x,y), {sequence(1,2),sequence(2,1),sequence(3,3)}),
 negativeTable(sequence(x,y), {sequence(3,3)}),
-shortTable(sequence(x,y), {{(1,1)},{(2,1)}}),
+shortTable(sequence(x,y), {function(1 --> 1),function(2 --> 1)}),
 !(table(sequence(x), {})),
 negativeTable(sequence(x), {}),
-shortTable(sequence(x), {{}}),
+shortTable(sequence(x), {function()}),
 !(shortTable(sequence(x), {}))
 
 --
@@ -71,7 +71,7 @@ FlatTable([x, y], [[3, 3]], true)
 
 --
 
-shortTable(sequence(x,y), {{(1,1)},{(2,1)}})
+shortTable(sequence(x,y), {function(1 --> 1),function(2 --> 1)})
    ~~> flatten_short_table ([("Minion", 4050)])
 FlatShortTable([x, y], [[(0, 1)], [(1, 1)]])
 
@@ -83,7 +83,7 @@ FlatTable([x], [], true)
 
 --
 
-shortTable(sequence(x), {{}})
+shortTable(sequence(x), {function()})
    ~~> flatten_short_table ([("Minion", 4050)])
 FlatShortTable([x], [[]])
 

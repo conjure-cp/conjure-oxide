@@ -266,6 +266,42 @@ fn generated_shape(matrix: &Expr, outer: bool) -> Option<Vec<Moo<GroundDomain>>>
     })?
 }
 
+/// Check positions as soon as the mappings and the input width are known.
+/// As with dense tables, either can be supplied by a parameter.
+pub fn validate_short_table(inputs: &Expr, rows: &Expr) -> anyhow::Result<()> {
+    let width = table_row_width(inputs);
+    let check = |row: &Expr| -> anyhow::Result<()> {
+        let Some(mappings) = super::eval::function_mappings(row) else {
+            return Ok(());
+        };
+        for (key, _) in mappings {
+            if let Some(Literal::Int(i)) = super::eval_constant(&key) {
+                if i < 1 {
+                    anyhow::bail!("shortTable positions start at 1, got {i}");
+                }
+                if let Some(n) = width
+                    && i as u64 > n
+                {
+                    anyhow::bail!("shortTable position {i} exceeds the input width {n}");
+                }
+            }
+        }
+        Ok(())
+    };
+    rows.with_resolved(|body| match body {
+        Expr::AbstractLiteral(_, AbstractLiteral::Set(entries)) => {
+            entries.iter().try_for_each(check)
+        }
+        Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Set(entries)))) => {
+            entries
+                .iter()
+                .try_for_each(|row| check(&Expr::from(row.clone())))
+        }
+        _ => Ok(()),
+    })
+    .unwrap_or(Ok(()))
+}
+
 /// Check dense table widths before a redundant constraint can be simplified away.
 /// A parameter may supply either the rows themselves or an axis bound.
 pub fn validate_table_width(inputs: &Expr, rows: &Expr) -> anyhow::Result<()> {

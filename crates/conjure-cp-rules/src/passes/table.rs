@@ -1,7 +1,5 @@
 //! Canonical modelling collections for table constraints.
-use crate::shared::utils::{
-    short_table_row_entries, table_operand, table_ordered_entries, table_rows,
-};
+use crate::shared::utils::{table_operand, table_ordered_entries, table_rows};
 use conjure_cp::ast::{
     AbstractLiteral, Atom, Expression as Expr, Literal, Metadata, Moo, SymbolTable,
 };
@@ -34,7 +32,7 @@ fn is_collection(expr: &Expr, set: bool) -> bool {
     )
 }
 
-/// Inputs are sequences; relations are sets of sequence rows or sparse sets of tuple pairs.
+/// Normalise inputs and dense rows to sequences. Sparse rows are already functions.
 #[register_rule("Base", 25000, [Table, NegativeTable, ShortTable])]
 fn normalise_table_collections(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let (meta, inputs, rows, sparse) = match expr {
@@ -56,6 +54,16 @@ fn normalise_table_collections(expr: &Expr, _: &SymbolTable) -> ApplicationResul
             ),
         ))
     };
+    if sparse {
+        if !changed_inputs {
+            return Err(RuleNotApplicable);
+        }
+        return Ok(RuleEffect::pure(Expr::ShortTable(
+            meta.clone(),
+            inputs,
+            rows.clone(),
+        )));
+    }
     let row_value = table_operand(rows);
     let entries = table_rows(&row_value).ok_or(RuleNotApplicable)?;
     let mut changed_rows = !is_collection(&row_value, true);
@@ -63,23 +71,14 @@ fn normalise_table_collections(expr: &Expr, _: &SymbolTable) -> ApplicationResul
         .into_iter()
         .map(|row| {
             let value = table_operand(&row);
-            if is_collection(&value, sparse) {
+            if is_collection(&value, false) {
                 return Ok(row);
             }
             changed_rows = true;
-            let entries = if sparse {
-                short_table_row_entries(&value)
-            } else {
-                table_ordered_entries(&value)
-            }
-            .ok_or(RuleNotApplicable)?;
+            let entries = table_ordered_entries(&value).ok_or(RuleNotApplicable)?;
             Ok(Expr::AbstractLiteral(
                 Metadata::new(),
-                if sparse {
-                    AbstractLiteral::Set(entries)
-                } else {
-                    AbstractLiteral::Sequence(entries)
-                },
+                AbstractLiteral::Sequence(entries),
             ))
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -97,7 +96,6 @@ fn normalise_table_collections(expr: &Expr, _: &SymbolTable) -> ApplicationResul
     Ok(RuleEffect::pure(match expr {
         Expr::Table(..) => Expr::Table(meta.clone(), inputs, new_rows),
         Expr::NegativeTable(..) => Expr::NegativeTable(meta.clone(), inputs, new_rows),
-        Expr::ShortTable(..) => Expr::ShortTable(meta.clone(), inputs, new_rows),
         _ => unreachable!(),
     }))
 }

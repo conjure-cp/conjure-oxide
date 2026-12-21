@@ -537,8 +537,8 @@ pub enum Expression {
     #[compatible(JsonInput)]
     NegativeTable(Metadata, Moo<Expression>, Moo<Expression>),
 
-    /// `shortTable(sequence(x1, x2, ...), {{(position, value), ...}, ...})` uses one-based positions.
-    /// Omitted positions are wildcards; each sparse row and the relation itself are sets.
+    /// `shortTable(sequence(x1, x2, ...), {function(position --> value, ...), ...})` uses one-based positions.
+    /// Each row is a partial function. Omitted positions are wildcards.
     ShortTable(Metadata, Moo<Expression>, Moo<Expression>),
 
     /// Minion table relation with scalar inputs and numeric rows; the flag forbids matching rows.
