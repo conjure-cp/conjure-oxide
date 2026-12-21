@@ -722,6 +722,7 @@ impl Typeable for UnresolvedDomain {
     }
 }
 
+/// In `variant { None, Some : D }` we can print `None` without resolving `D`.
 fn variant_alternative(
     field: &FieldUnresolved,
     render: impl FnOnce(&crate::ast::Domain) -> String,

@@ -2167,6 +2167,7 @@ impl Typeable for GroundDomain {
     }
 }
 
+/// Print `None : tuple()` as `None`. Keep the domain if it specifies a representation.
 fn variant_alternative(
     field: &FieldGround,
     render: impl FnOnce(&GroundDomain) -> String,

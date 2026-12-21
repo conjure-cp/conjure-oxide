@@ -165,6 +165,7 @@ fn typecheck_abstract_literal(ctx: &mut ParseContext, node: &Node) -> bool {
     false
 }
 
+/// Parse `variant { None }` as `variant { None = tuple() }`.
 fn parse_variant(
     ctx: &mut ParseContext,
     node: &Node,

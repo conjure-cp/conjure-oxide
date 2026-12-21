@@ -542,6 +542,7 @@ fn parse_record_domain(
     )))
 }
 
+/// An alternative with no explicit domain has domain `tuple()`.
 fn parse_variant_domain(
     ctx: &mut ParseContext,
     variant_domain: Node,

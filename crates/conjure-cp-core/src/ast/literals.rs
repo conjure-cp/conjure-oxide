@@ -521,6 +521,7 @@ pub trait AbstractLiteralValue:
 impl AbstractLiteralValue for Expression {
     type Dom = DomainPtr;
 
+    /// Keep `variant { None = x }` as written even if `x` denotes `tuple()`.
     fn is_empty_tuple(&self) -> bool {
         match self {
             Expression::AbstractLiteral(_, AbstractLiteral::Tuple(items)) => items.is_empty(),
@@ -543,6 +544,7 @@ impl AbstractLiteralValue for Expression {
 impl AbstractLiteralValue for Literal {
     type Dom = Moo<GroundDomain>;
 
+    /// Only the empty tuple can be omitted from a variant value.
     fn is_empty_tuple(&self) -> bool {
         matches!(self, Literal::AbstractLiteral(AbstractLiteral::Tuple(items)) if items.is_empty())
     }
