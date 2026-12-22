@@ -166,6 +166,7 @@ pub(super) fn restrict(domain: &mut D, hint: &D) {
     if domain == hint {
         return;
     }
+    let optional = matches!(hint, D::Variant(fields, _) if fields.len() > 1);
     match (domain, hint) {
         // An empty literal has no element type. Keep the declared type but make
         // the support finite, including for a set of unrestricted integers.
@@ -176,8 +177,16 @@ pub(super) fn restrict(domain: &mut D, hint: &D) {
         (D::Tuple(a, _), D::Tuple(b, _)) => restrict_fields(a, b),
         (D::Record(a, _), D::Record(b, _)) | (D::Variant(a, _), D::Variant(b, _)) => {
             for field in a {
-                if let Some(other) = b.iter().find(|f| f.name == field.name) {
-                    restrict(Moo::make_mut(&mut field.value), &other.value);
+                if let Some(other) = b.iter().find(|f| f.name == field.name)
+                    && field.value != other.value
+                {
+                    // Equality can hold through a different tag. A literal with
+                    // a single alternative selects its tag unconditionally.
+                    let mut value = field.value.clone();
+                    restrict(Moo::make_mut(&mut value), &other.value);
+                    if !optional || value.has_known_padding() {
+                        field.value = value;
+                    }
                 }
             }
         }

@@ -530,6 +530,31 @@ impl GroundDomain {
         }
     }
 
+    /// Can an inactive variant alternative still supply a padding value?
+    /// Check structural bounds without enumerating values or counting
+    /// combinations. A negative answer also covers inconclusive bounds.
+    pub(crate) fn has_known_padding(&self) -> bool {
+        match self {
+            Self::Bool | Self::EnumeratedType(..) | Self::UnnamedType(..) => true,
+            Self::Int(ranges, _) => ranges.iter().any(|r| !r.is_empty()),
+            Self::Tuple(fields, _) => fields.iter().all(|f| f.has_known_padding()),
+            Self::Record(fields, _) | Self::Variant(fields, _) => {
+                fields.iter().all(|f| f.value.has_known_padding())
+            }
+            Self::Matrix(inner, ..) => inner.has_known_padding(),
+            Self::Sequence(attr, inner) if attr.jectivity == JectivityAttr::None => {
+                attr.size.contains(&0) || inner.has_known_padding()
+            }
+            Self::Set(attr, inner) => {
+                let minimum = i64::from(attr.size.low().copied().unwrap_or(0));
+                minimum == 0
+                    || crate::ast::collection_domains::ground_capacity(inner)
+                        .is_some_and(|n| n >= minimum)
+            }
+            _ => self.sole_empty_collection().is_some(),
+        }
+    }
+
     /// A zero size bound can determine a collection without enumerating its component domains.
     pub(crate) fn sole_empty_collection(&self) -> Option<AbstractLiteral<Literal>> {
         let (size, empty) = match self {
