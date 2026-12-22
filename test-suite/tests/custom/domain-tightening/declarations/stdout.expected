@@ -1,0 +1,127 @@
+attributes.essence
+find f: function int(1..3) --> int(1..3)
+find r: relation of (int(1..3) * int(1..3))
+such that
+f = function(1 --> 1),
+total(f),
+r = relation((1,1)),
+reflexive(r)
+disjunction.essence
+find x: int(2, 8)
+such that
+or([x = 2,x = 8;int(1..)])
+enumeration.essence
+letting Colour be new type enum {red, blue, green}
+find c: Colour(red, green)
+find flag: bool
+such that
+c in {red,green},
+flag = true
+extrema.essence
+find x: int(-1..2)
+find y: int(-3, 3)
+find z: int(-12..20)
+find s: set (maxSize 4) of int(-3..5)
+letting a be sum([product([-3,x;int(1..)]),1;int(1..)])
+such that
+a >= -6,
+a <= 5,
+|y| = 3,
+z = sum(s),
+min(s) >= -3,
+max(s) < 6
+functions.essence
+find f: function (maxSize 2) int(2..3) --> int(-2, 5)
+find g: function (size 4, total) int(1..4) --> int(1..4)
+such that
+(defined(f) subsetEq {2,3}),
+(range(f) subsetEq {-2,5}),
+(defined(g) subsetEq {1,2,3})
+intervals.essence
+find x: int(-7..-3, 5..9)
+find y: int(-7..-3, 5..9)
+such that
+x >= -7,
+x <= 9,
+y = x
+literals.essence
+find p: partition (numParts 2, minPartSize 1, maxPartSize 3) from int(1..4)
+find s: set (size 2) of int(1, 5)
+find m: mset (size 3) of int(1, 5)
+find f: function (size 2) int(2..3) --> int(4)
+letting values be {5,1,5}
+letting alias be values
+such that
+p = partition({1,2,4}, {3}),
+s = alias,
+m = mset(5,1,5),
+f = function(2 --> 4,3 --> 4)
+matrix.essence
+letting D be domain int(1..3, 1000000000)
+find a: matrix indexed by [int(1..3, 1000000000)] of int(1, 4)
+find b: matrix indexed by [D] of int(1..5)
+such that
+and([ a[i] in {1,4} | i : D ]),
+and([ b[i] = 3 | i : int(1..2) ])
+membership.essence
+find x: set (minSize 1, maxSize 2) of int(-3, 2, 10)
+find y: set (minSize 1, maxSize 2) of int(-3, 2, 10)
+find i: int(-3, 2, 10)
+find q: sequence (minSize 1, maxSize 2) of int(1..4)
+such that
+i in x,
+(y supsetEq x),
+|q| = |x|,
+|y| <= 2,
+(y subsetEq {-3,2,10})
+sequences.essence
+find s: sequence (maxSize 3) of int(1..3)
+find t: sequence (size 4) of int(1..3)
+such that
+|s| = 4,
+|t| = 4
+sizes.essence
+find r: relation (size 2) of (int(1..3) * int(1..3))
+find f: function (size 2) int(1..4) --> int(1..3)
+find m: mset (maxSize 3) of int(1..4)
+find p: partition (numParts 2) from int(1..4)
+find perm: permutation (numMoved 3) of int(1..4)
+such that
+|r| = 2,
+|f| = |r|,
+|m| <= 3,
+|parts(p)| = 2,
+|perm| = 3
+structures.essence
+find t: tuple (int(1, 6), bool)
+find v: variant {a: int(3), b: bool}
+find r: record {n: int(1, 6), flag: bool}
+find a: matrix indexed by [int(1..2)] of int(5, 9)
+such that
+t[1] in {1,6},
+r[n] = t[1],
+v = variant{a = 3},
+a = [5,9;int(1..2)]
+subsequence.essence
+find s: sequence (minSize 3, maxSize 4) of int(1..5)
+find t: sequence (minSize 3, maxSize 4) of int(1..5)
+such that
+s subsequence t
+subset.essence
+find x: set (minSize 2, maxSize 3) of int(-5, -2, 0, 3)
+find y: set (minSize 3, maxSize 4) of int(-5, -2, 0, 3)
+such that
+(x subset y),
+(y subsetEq {-5,-2,0,3})
+universals.essence
+find s: set of int(-6, 4)
+find r: relation of (int(2) * int(-6, 4))
+such that
+and([ i in {-6,4} | i <- s ]),
+and([ and([row[1] = 2,row[2] in s;int(1..)]) | row <- r ])
+unnamed.essence
+letting U be new type of size 4
+find x: U
+find s: set (minSize 1) of U
+such that
+x in s
