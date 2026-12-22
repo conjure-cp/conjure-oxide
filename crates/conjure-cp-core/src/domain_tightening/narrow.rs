@@ -3,8 +3,43 @@
 //! attributes and contradictions. Never change the meaning of a declared universe.
 
 use crate::ast::{
-    AbstractLiteral, GroundDomain as D, JectivityAttr, Literal, Moo, PartialityAttr, Range,
+    AbstractLiteral, DeclarationPtr, GroundDomain as D, JectivityAttr, Literal, Moo,
+    PartialityAttr, Range, Typeable,
 };
+
+/// A collection of size zero needs no element values. Make its support finite
+/// before a representation tries to enumerate it, even for an explicit size.
+pub(super) fn compact_empty_collection(decl: &DeclarationPtr) {
+    let Some(var) = decl.as_find() else { return };
+    let Some(domain) = var.domain.as_ground() else {
+        return;
+    };
+    if var.element_domains.is_some() || domain.sole_empty_collection().is_none() {
+        return;
+    }
+    let mut new = domain.clone();
+    let clear = |inner: &mut Moo<D>| {
+        *inner = Moo::new(match inner.as_ref() {
+            D::Int(_, repr) => D::Int(Vec::new(), repr.clone()),
+            _ => D::Empty(inner.return_type()),
+        });
+    };
+    match &mut new {
+        D::Sequence(_, inner) | D::Set(_, inner) | D::MSet(_, inner) => clear(inner),
+        D::Function(_, keys, values) => {
+            clear(keys);
+            clear(values);
+        }
+        D::Relation(_, columns) => columns.iter_mut().for_each(clear),
+        _ => return,
+    }
+    if new != *domain {
+        drop(var);
+        if let Some(mut var) = decl.clone().as_find_mut() {
+            var.domain = new.into();
+        }
+    }
+}
 
 /// Locate the attribute constrained by cardinality, including moved points.
 pub(super) fn size_mut(domain: &mut D) -> Option<&mut Range> {
@@ -136,10 +171,7 @@ pub(super) fn restrict(domain: &mut D, hint: &D) {
         // the support finite, including for a set of unrestricted integers.
         (D::Int(ranges, _), D::Empty(_)) => ranges.clear(),
         (D::Int(a, _), D::Int(b, _)) => {
-            let overlap = Range::intersection(a, b);
-            if b.is_empty() || !overlap.is_empty() {
-                *a = overlap;
-            }
+            *a = Range::intersection(a, b);
         }
         (D::Tuple(a, _), D::Tuple(b, _)) => restrict_fields(a, b),
         (D::Record(a, _), D::Record(b, _)) | (D::Variant(a, _), D::Variant(b, _)) => {

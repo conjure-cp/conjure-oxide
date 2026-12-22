@@ -531,7 +531,7 @@ impl GroundDomain {
     }
 
     /// A zero size bound can determine a collection without enumerating its component domains.
-    fn sole_empty_collection(&self) -> Option<AbstractLiteral<Literal>> {
+    pub(crate) fn sole_empty_collection(&self) -> Option<AbstractLiteral<Literal>> {
         let (size, empty) = match self {
             Self::Set(attrs, _) => (&attrs.size, AbstractLiteral::Set(vec![])),
             Self::MSet(attrs, _) => (&attrs.size, AbstractLiteral::MSet(vec![])),

@@ -49,6 +49,11 @@ pub fn tighten_domains_from_constraints(model: &mut Model) {
         pass.propagate(constraints[i]);
     }
     matrix::tighten(&constraints);
+    for (_, decl) in model.symbols().iter_local() {
+        if !pass.fixed_universes.contains(&decl.id()) {
+            narrow::compact_empty_collection(decl);
+        }
+    }
     if pass.contradiction {
         model.add_constraint(Expr::from(false));
     }
@@ -105,7 +110,7 @@ struct Pass {
     queued: Vec<bool>,
     /// The constraint whose dependencies are currently being recorded.
     current: usize,
-    /// An empty element domain conflicts with a positive minimum size.
+    /// An asserted membership or positive size requires a nonempty element domain.
     contradiction: bool,
     /// Constraints that read each declaration, including through aliases.
     readers: HashMap<ObjId, IndexSet<usize>>,
@@ -175,6 +180,13 @@ impl Pass {
                 if let Some(collection) = self.domain(y)
                     && let Some(inner) = support(&collection)
                 {
+                    // A universal body can be vacuously true on an empty source.
+                    if self.element.is_none()
+                        && self.axis.is_none()
+                        && matches!(inner.as_ref(), D::Empty(_))
+                    {
+                        self.contradiction = true;
+                    }
                     self.narrow(x, &inner);
                     self.size(y, &Range::UnboundedR(1));
                 }
