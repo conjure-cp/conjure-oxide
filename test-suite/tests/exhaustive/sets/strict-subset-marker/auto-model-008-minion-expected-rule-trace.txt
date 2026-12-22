@@ -66,50 +66,14 @@ a != b
 --
 
 b = a
-   ~~> eq_to_subset_eq ([("Base", 8800)])
-and([(b subsetEq a),(a subsetEq b);int(1..)])
+   ~~> eq_packed ([("ReprGeneral", 9500)])
+b#packed_1 = a#packed_1
 
 --
 
-(b subsetEq a)
-   ~~> subseteq_packed ([("ReprGeneral", 9500)])
-and([or([!((b#packed_1 / 1) % 2 = 1),1 in a;int(1..)]),or([!((b#packed_1 / 2) % 2 = 1),2 in a;int(1..)]);int(1..)])
-
---
-
-(a subsetEq b)
-   ~~> subseteq_packed ([("ReprGeneral", 9500)])
-and([or([!((a#packed_1 / 1) % 2 = 1),1 in b;int(1..)]),or([!((a#packed_1 / 2) % 2 = 1),2 in b;int(1..)]);int(1..)])
-
---
-
-1 in a
-   ~~> membership_packed ([("ReprGeneral", 9500)])
-(a#packed_1 / 1) % 2 = 1
-
---
-
-2 in a
-   ~~> membership_packed ([("ReprGeneral", 9500)])
-(a#packed_1 / 2) % 2 = 1
-
---
-
-1 in b
-   ~~> membership_packed ([("ReprGeneral", 9500)])
-(b#packed_1 / 1) % 2 = 1
-
---
-
-2 in b
-   ~~> membership_packed ([("ReprGeneral", 9500)])
-(b#packed_1 / 2) % 2 = 1
-
---
-
-and([and([or([!((b#packed_1 / 1) % 2 = 1),(a#packed_1 / 1) % 2 = 1;int(1..)]),or([!((b#packed_1 / 2) % 2 = 1),(a#packed_1 / 2) % 2 = 1;int(1..)]);int(1..)]),and([or([!((a#packed_1 / 1) % 2 = 1),(b#packed_1 / 1) % 2 = 1;int(1..)]),or([!((a#packed_1 / 2) % 2 = 1),(b#packed_1 / 2) % 2 = 1;int(1..)]);int(1..)]);int(1..)])
-   ~~> normalise_associative_commutative ([("Base", 8900)])
-and([or([!((b#packed_1 / 1) % 2 = 1),(a#packed_1 / 1) % 2 = 1;int(1..)]),or([!((b#packed_1 / 2) % 2 = 1),(a#packed_1 / 2) % 2 = 1;int(1..)]),or([!((a#packed_1 / 1) % 2 = 1),(b#packed_1 / 1) % 2 = 1;int(1..)]),or([!((a#packed_1 / 2) % 2 = 1),(b#packed_1 / 2) % 2 = 1;int(1..)]);int(1..)])
+!(b#packed_1 = a#packed_1)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+b#packed_1 != a#packed_1
 
 --
 
@@ -182,102 +146,6 @@ and([or([!((b#packed_1 / 1) % 2 = 1),(a#packed_1 / 1) % 2 = 1;int(1..)]),or([!((
 (a#packed_1 / 2)
    ~~> div_to_bubble ([("Bubble", 6000)])
 {SafeDiv(a#packed_1, 2) @ 2 != 0}
-
---
-
-(a#packed_1 / 1)
-   ~~> div_to_bubble ([("Bubble", 6000)])
-{SafeDiv(a#packed_1, 1) @ 1 != 0}
-
---
-
-(a#packed_1 / 2)
-   ~~> div_to_bubble ([("Bubble", 6000)])
-{SafeDiv(a#packed_1, 2) @ 2 != 0}
-
---
-
-(b#packed_1 / 1)
-   ~~> div_to_bubble ([("Bubble", 6000)])
-{SafeDiv(b#packed_1, 1) @ 1 != 0}
-
---
-
-(b#packed_1 / 2)
-   ~~> div_to_bubble ([("Bubble", 6000)])
-{SafeDiv(b#packed_1, 2) @ 2 != 0}
-
---
-
-(b#packed_1 / 1)
-   ~~> div_to_bubble ([("Bubble", 6000)])
-{SafeDiv(b#packed_1, 1) @ 1 != 0}
-
---
-
-(b#packed_1 / 2)
-   ~~> div_to_bubble ([("Bubble", 6000)])
-{SafeDiv(b#packed_1, 2) @ 2 != 0}
-
---
-
-(a#packed_1 / 1)
-   ~~> div_to_bubble ([("Bubble", 6000)])
-{SafeDiv(a#packed_1, 1) @ 1 != 0}
-
---
-
-(a#packed_1 / 2)
-   ~~> div_to_bubble ([("Bubble", 6000)])
-{SafeDiv(a#packed_1, 2) @ 2 != 0}
-
---
-
-SafeDiv(b#packed_1, 1) % 2
-   ~~> mod_to_bubble ([("Bubble", 6000)])
-{SafeMod(SafeDiv(b#packed_1, 1),2) @ 2 != 0}
-
---
-
-SafeDiv(b#packed_1, 2) % 2
-   ~~> mod_to_bubble ([("Bubble", 6000)])
-{SafeMod(SafeDiv(b#packed_1, 2),2) @ 2 != 0}
-
---
-
-SafeDiv(a#packed_1, 1) % 2
-   ~~> mod_to_bubble ([("Bubble", 6000)])
-{SafeMod(SafeDiv(a#packed_1, 1),2) @ 2 != 0}
-
---
-
-SafeDiv(a#packed_1, 2) % 2
-   ~~> mod_to_bubble ([("Bubble", 6000)])
-{SafeMod(SafeDiv(a#packed_1, 2),2) @ 2 != 0}
-
---
-
-SafeDiv(a#packed_1, 1) % 2
-   ~~> mod_to_bubble ([("Bubble", 6000)])
-{SafeMod(SafeDiv(a#packed_1, 1),2) @ 2 != 0}
-
---
-
-SafeDiv(a#packed_1, 2) % 2
-   ~~> mod_to_bubble ([("Bubble", 6000)])
-{SafeMod(SafeDiv(a#packed_1, 2),2) @ 2 != 0}
-
---
-
-SafeDiv(b#packed_1, 1) % 2
-   ~~> mod_to_bubble ([("Bubble", 6000)])
-{SafeMod(SafeDiv(b#packed_1, 1),2) @ 2 != 0}
-
---
-
-SafeDiv(b#packed_1, 2) % 2
-   ~~> mod_to_bubble ([("Bubble", 6000)])
-{SafeMod(SafeDiv(b#packed_1, 2),2) @ 2 != 0}
 
 --
 
@@ -362,108 +230,6 @@ SafeMod(SafeDiv(a#packed_1, 1),2) != 1
 !(SafeMod(SafeDiv(a#packed_1, 2),2) = 1)
    ~~> negated_eq_to_neq ([("Base", 8800)])
 SafeMod(SafeDiv(a#packed_1, 2),2) != 1
-
---
-
-!(SafeMod(SafeDiv(b#packed_1, 1),2) = 1)
-   ~~> negated_eq_to_neq ([("Base", 8800)])
-SafeMod(SafeDiv(b#packed_1, 1),2) != 1
-
---
-
-!(SafeMod(SafeDiv(b#packed_1, 2),2) = 1)
-   ~~> negated_eq_to_neq ([("Base", 8800)])
-SafeMod(SafeDiv(b#packed_1, 2),2) != 1
-
---
-
-!(SafeMod(SafeDiv(a#packed_1, 1),2) = 1)
-   ~~> negated_eq_to_neq ([("Base", 8800)])
-SafeMod(SafeDiv(a#packed_1, 1),2) != 1
-
---
-
-!(SafeMod(SafeDiv(a#packed_1, 2),2) = 1)
-   ~~> negated_eq_to_neq ([("Base", 8800)])
-SafeMod(SafeDiv(a#packed_1, 2),2) != 1
-
---
-
-!(and([or([SafeMod(SafeDiv(b#packed_1, 1),2) != 1,SafeMod(SafeDiv(a#packed_1, 1),2) = 1;int(1..)]),or([SafeMod(SafeDiv(b#packed_1, 2),2) != 1,SafeMod(SafeDiv(a#packed_1, 2),2) = 1;int(1..)]),or([SafeMod(SafeDiv(a#packed_1, 1),2) != 1,SafeMod(SafeDiv(b#packed_1, 1),2) = 1;int(1..)]),or([SafeMod(SafeDiv(a#packed_1, 2),2) != 1,SafeMod(SafeDiv(b#packed_1, 2),2) = 1;int(1..)]);int(1..)]))
-   ~~> distribute_not_over_and ([("Base", 8400)])
-or([!(or([SafeMod(SafeDiv(b#packed_1, 1),2) != 1,SafeMod(SafeDiv(a#packed_1, 1),2) = 1;int(1..)])),!(or([SafeMod(SafeDiv(b#packed_1, 2),2) != 1,SafeMod(SafeDiv(a#packed_1, 2),2) = 1;int(1..)])),!(or([SafeMod(SafeDiv(a#packed_1, 1),2) != 1,SafeMod(SafeDiv(b#packed_1, 1),2) = 1;int(1..)])),!(or([SafeMod(SafeDiv(a#packed_1, 2),2) != 1,SafeMod(SafeDiv(b#packed_1, 2),2) = 1;int(1..)]));int(1..)])
-
---
-
-!(or([SafeMod(SafeDiv(b#packed_1, 1),2) != 1,SafeMod(SafeDiv(a#packed_1, 1),2) = 1;int(1..)]))
-   ~~> distribute_not_over_or ([("Base", 8400)])
-and([!(SafeMod(SafeDiv(b#packed_1, 1),2) != 1),!(SafeMod(SafeDiv(a#packed_1, 1),2) = 1);int(1..)])
-
---
-
-!(SafeMod(SafeDiv(b#packed_1, 1),2) != 1)
-   ~~> negated_neq_to_eq ([("Base", 8800)])
-SafeMod(SafeDiv(b#packed_1, 1),2) = 1
-
---
-
-!(SafeMod(SafeDiv(a#packed_1, 1),2) = 1)
-   ~~> negated_eq_to_neq ([("Base", 8800)])
-SafeMod(SafeDiv(a#packed_1, 1),2) != 1
-
---
-
-!(or([SafeMod(SafeDiv(b#packed_1, 2),2) != 1,SafeMod(SafeDiv(a#packed_1, 2),2) = 1;int(1..)]))
-   ~~> distribute_not_over_or ([("Base", 8400)])
-and([!(SafeMod(SafeDiv(b#packed_1, 2),2) != 1),!(SafeMod(SafeDiv(a#packed_1, 2),2) = 1);int(1..)])
-
---
-
-!(SafeMod(SafeDiv(b#packed_1, 2),2) != 1)
-   ~~> negated_neq_to_eq ([("Base", 8800)])
-SafeMod(SafeDiv(b#packed_1, 2),2) = 1
-
---
-
-!(SafeMod(SafeDiv(a#packed_1, 2),2) = 1)
-   ~~> negated_eq_to_neq ([("Base", 8800)])
-SafeMod(SafeDiv(a#packed_1, 2),2) != 1
-
---
-
-!(or([SafeMod(SafeDiv(a#packed_1, 1),2) != 1,SafeMod(SafeDiv(b#packed_1, 1),2) = 1;int(1..)]))
-   ~~> distribute_not_over_or ([("Base", 8400)])
-and([!(SafeMod(SafeDiv(a#packed_1, 1),2) != 1),!(SafeMod(SafeDiv(b#packed_1, 1),2) = 1);int(1..)])
-
---
-
-!(SafeMod(SafeDiv(a#packed_1, 1),2) != 1)
-   ~~> negated_neq_to_eq ([("Base", 8800)])
-SafeMod(SafeDiv(a#packed_1, 1),2) = 1
-
---
-
-!(SafeMod(SafeDiv(b#packed_1, 1),2) = 1)
-   ~~> negated_eq_to_neq ([("Base", 8800)])
-SafeMod(SafeDiv(b#packed_1, 1),2) != 1
-
---
-
-!(or([SafeMod(SafeDiv(a#packed_1, 2),2) != 1,SafeMod(SafeDiv(b#packed_1, 2),2) = 1;int(1..)]))
-   ~~> distribute_not_over_or ([("Base", 8400)])
-and([!(SafeMod(SafeDiv(a#packed_1, 2),2) != 1),!(SafeMod(SafeDiv(b#packed_1, 2),2) = 1);int(1..)])
-
---
-
-!(SafeMod(SafeDiv(a#packed_1, 2),2) != 1)
-   ~~> negated_neq_to_eq ([("Base", 8800)])
-SafeMod(SafeDiv(a#packed_1, 2),2) = 1
-
---
-
-!(SafeMod(SafeDiv(b#packed_1, 2),2) = 1)
-   ~~> negated_eq_to_neq ([("Base", 8800)])
-SafeMod(SafeDiv(b#packed_1, 2),2) != 1
 
 --
 
@@ -755,19 +521,19 @@ DivEq(a#packed_1, 2, __19)
 
 --
 
-SafeMod(SafeDiv(b#packed_1, 2),2)
+SafeMod(SafeDiv(b#packed_1, 1),2)
    ~~> flatten_generic ([("Minion", 4200)])
 SafeMod(__20,2)
 new variables:
-  findAux __20: int(0..1)
+  findAux __20: int(0..3)
 new constraints:
-  __20 =aux SafeDiv(b#packed_1, 2)
+  __20 =aux SafeDiv(b#packed_1, 1)
 
 --
 
-__20 =aux SafeDiv(b#packed_1, 2)
+__20 =aux SafeDiv(b#packed_1, 1)
    ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(b#packed_1, 2, __20)
+DivEq(b#packed_1, 1, __20)
 
 --
 
@@ -777,241 +543,25 @@ ModEq(__20, 2, 1)
 
 --
 
-SafeMod(SafeDiv(b#packed_1, 1),2)
+SafeMod(SafeDiv(b#packed_1, 2),2)
    ~~> flatten_generic ([("Minion", 4200)])
 SafeMod(__21,2)
 new variables:
-  findAux __21: int(0..3)
+  findAux __21: int(0..1)
 new constraints:
-  __21 =aux SafeDiv(b#packed_1, 1)
+  __21 =aux SafeDiv(b#packed_1, 2)
 
 --
 
-__21 =aux SafeDiv(b#packed_1, 1)
+__21 =aux SafeDiv(b#packed_1, 2)
    ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(b#packed_1, 1, __21)
+DivEq(b#packed_1, 2, __21)
 
 --
 
 SafeMod(__21,2) = 1
    ~~> introduce_modeq ([("Minion", 4200)])
 ModEq(__21, 2, 1)
-
---
-
-SafeMod(SafeDiv(a#packed_1, 1),2) != 1
-   ~~> flatten_generic ([("Minion", 4200)])
-__22 != 1
-new variables:
-  findAux __22: int(0..1)
-new constraints:
-  __22 =aux SafeMod(SafeDiv(a#packed_1, 1),2)
-
---
-
-SafeMod(SafeDiv(a#packed_1, 1),2)
-   ~~> flatten_generic ([("Minion", 4200)])
-SafeMod(__23,2)
-new variables:
-  findAux __23: int(0..3)
-new constraints:
-  __23 =aux SafeDiv(a#packed_1, 1)
-
---
-
-__22 =aux SafeMod(__23,2)
-   ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__23, 2, __22)
-
---
-
-__23 =aux SafeDiv(a#packed_1, 1)
-   ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(a#packed_1, 1, __23)
-
---
-
-SafeMod(SafeDiv(a#packed_1, 2),2) != 1
-   ~~> flatten_generic ([("Minion", 4200)])
-__24 != 1
-new variables:
-  findAux __24: int(0..1)
-new constraints:
-  __24 =aux SafeMod(SafeDiv(a#packed_1, 2),2)
-
---
-
-SafeMod(SafeDiv(a#packed_1, 2),2)
-   ~~> flatten_generic ([("Minion", 4200)])
-SafeMod(__25,2)
-new variables:
-  findAux __25: int(0..1)
-new constraints:
-  __25 =aux SafeDiv(a#packed_1, 2)
-
---
-
-__24 =aux SafeMod(__25,2)
-   ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__25, 2, __24)
-
---
-
-__25 =aux SafeDiv(a#packed_1, 2)
-   ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(a#packed_1, 2, __25)
-
---
-
-SafeMod(SafeDiv(b#packed_1, 1),2) != 1
-   ~~> flatten_generic ([("Minion", 4200)])
-__26 != 1
-new variables:
-  findAux __26: int(0..1)
-new constraints:
-  __26 =aux SafeMod(SafeDiv(b#packed_1, 1),2)
-
---
-
-SafeMod(SafeDiv(b#packed_1, 1),2)
-   ~~> flatten_generic ([("Minion", 4200)])
-SafeMod(__27,2)
-new variables:
-  findAux __27: int(0..3)
-new constraints:
-  __27 =aux SafeDiv(b#packed_1, 1)
-
---
-
-__26 =aux SafeMod(__27,2)
-   ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__27, 2, __26)
-
---
-
-__27 =aux SafeDiv(b#packed_1, 1)
-   ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(b#packed_1, 1, __27)
-
---
-
-SafeMod(SafeDiv(b#packed_1, 2),2) != 1
-   ~~> flatten_generic ([("Minion", 4200)])
-__28 != 1
-new variables:
-  findAux __28: int(0..1)
-new constraints:
-  __28 =aux SafeMod(SafeDiv(b#packed_1, 2),2)
-
---
-
-SafeMod(SafeDiv(b#packed_1, 2),2)
-   ~~> flatten_generic ([("Minion", 4200)])
-SafeMod(__29,2)
-new variables:
-  findAux __29: int(0..1)
-new constraints:
-  __29 =aux SafeDiv(b#packed_1, 2)
-
---
-
-__28 =aux SafeMod(__29,2)
-   ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__29, 2, __28)
-
---
-
-__29 =aux SafeDiv(b#packed_1, 2)
-   ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(b#packed_1, 2, __29)
-
---
-
-SafeMod(SafeDiv(b#packed_1, 1),2)
-   ~~> flatten_generic ([("Minion", 4200)])
-SafeMod(__30,2)
-new variables:
-  findAux __30: int(0..3)
-new constraints:
-  __30 =aux SafeDiv(b#packed_1, 1)
-
---
-
-__30 =aux SafeDiv(b#packed_1, 1)
-   ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(b#packed_1, 1, __30)
-
---
-
-SafeMod(__30,2) = 1
-   ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__30, 2, 1)
-
---
-
-SafeMod(SafeDiv(b#packed_1, 2),2)
-   ~~> flatten_generic ([("Minion", 4200)])
-SafeMod(__31,2)
-new variables:
-  findAux __31: int(0..1)
-new constraints:
-  __31 =aux SafeDiv(b#packed_1, 2)
-
---
-
-__31 =aux SafeDiv(b#packed_1, 2)
-   ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(b#packed_1, 2, __31)
-
---
-
-SafeMod(__31,2) = 1
-   ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__31, 2, 1)
-
---
-
-SafeMod(SafeDiv(a#packed_1, 1),2)
-   ~~> flatten_generic ([("Minion", 4200)])
-SafeMod(__32,2)
-new variables:
-  findAux __32: int(0..3)
-new constraints:
-  __32 =aux SafeDiv(a#packed_1, 1)
-
---
-
-__32 =aux SafeDiv(a#packed_1, 1)
-   ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(a#packed_1, 1, __32)
-
---
-
-SafeMod(__32,2) = 1
-   ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__32, 2, 1)
-
---
-
-SafeMod(SafeDiv(a#packed_1, 2),2)
-   ~~> flatten_generic ([("Minion", 4200)])
-SafeMod(__33,2)
-new variables:
-  findAux __33: int(0..1)
-new constraints:
-  __33 =aux SafeDiv(a#packed_1, 2)
-
---
-
-__33 =aux SafeDiv(a#packed_1, 2)
-   ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(a#packed_1, 2, __33)
-
---
-
-SafeMod(__33,2) = 1
-   ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__33, 2, 1)
 
 --
 
@@ -1041,24 +591,12 @@ findAux __16: int(0..1)
 findAux __17: int(0..3)
 findAux __18: int(0..1)
 findAux __19: int(0..1)
-findAux __20: int(0..1)
-findAux __21: int(0..3)
-findAux __22: int(0..1)
-findAux __23: int(0..3)
-findAux __24: int(0..1)
-findAux __25: int(0..1)
-findAux __26: int(0..1)
-findAux __27: int(0..3)
-findAux __28: int(0..1)
-findAux __29: int(0..1)
-findAux __30: int(0..3)
-findAux __31: int(0..1)
-findAux __32: int(0..3)
-findAux __33: int(0..1)
+findAux __20: int(0..3)
+findAux __21: int(0..1)
 
 such that
 
-and([or([__16 != 1,ModEq(__21, 2, 1);int(1..)]),or([__18 != 1,ModEq(__20, 2, 1);int(1..)]),or([and([ModEq(__30, 2, 1),__22 != 1;int(1..)]),and([ModEq(__31, 2, 1),__24 != 1;int(1..)]),and([ModEq(__32, 2, 1),__26 != 1;int(1..)]),and([ModEq(__33, 2, 1),__28 != 1;int(1..)]);int(1..)]);int(1..)]),
+and([or([__16 != 1,ModEq(__20, 2, 1);int(1..)]),or([__18 != 1,ModEq(__21, 2, 1);int(1..)]),b#packed_1 != a#packed_1;int(1..)]),
 and([SumGeq([__4, __5], 0),SumLeq([__6, __7], 1);int(1..)]),
 and([SumGeq([__0, __1], 1),SumLeq([__2, __3], 2);int(1..)]),
 ModEq(__15, 2, __0),
@@ -1081,18 +619,6 @@ ModEq(__17, 2, __16),
 DivEq(a#packed_1, 1, __17),
 ModEq(__19, 2, __18),
 DivEq(a#packed_1, 2, __19),
-DivEq(b#packed_1, 2, __20),
-DivEq(b#packed_1, 1, __21),
-ModEq(__23, 2, __22),
-DivEq(a#packed_1, 1, __23),
-ModEq(__25, 2, __24),
-DivEq(a#packed_1, 2, __25),
-ModEq(__27, 2, __26),
-DivEq(b#packed_1, 1, __27),
-ModEq(__29, 2, __28),
-DivEq(b#packed_1, 2, __29),
-DivEq(b#packed_1, 1, __30),
-DivEq(b#packed_1, 2, __31),
-DivEq(a#packed_1, 1, __32),
-DivEq(a#packed_1, 2, __33)
+DivEq(b#packed_1, 1, __20),
+DivEq(b#packed_1, 2, __21)
 
