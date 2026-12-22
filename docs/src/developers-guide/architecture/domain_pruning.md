@@ -1,62 +1,103 @@
-# Domain Pruning
-## The Project
-In Conjure-Oxide when we convert Essence-level domains into lower-level domains for the solver they can often be blown-up necessarily large, which negatively impacts solver performance.
+# Domain pruning
 
-We can see an example of this in the following Essence code:<br>
+Before the first rewrite rule runs, `tighten_domains_from_constraints` in
+`crates/conjure-cp-core/src/domain_tightening.rs` looks for necessary conditions on decision
+variables. This can make an infinite domain finite in time for representation selection.
+
+```essence
+given nums : set of int
+find x : set of int
+such that x subsetEq nums, |x| > 0, sum(x) = 0
 ```
-find a : set (maxSize 2) of int(1..10)
-find b : set of int(1..1000)
-such that b subset a
+
+With `letting nums be {-7,-3,-2,9000,5,8}`, every member of `x` must be one of those
+six integers. The declaration becomes
+
+```essence
+find x : set (minSize 1, maxSize 6) of int(-7, -3..-2, 5, 8, 9000)
 ```
-<br>
-Instead of being treated as a set of maximum size 1000, we can deduce that `b` has a maximum size of 1.
 
-> Domain Pruning is the process of shrinking the domain of an expression, by inferring the tightest bounds placed on the domain by that expression. 
+The original constraints stay in the model. For example, if `nums` were a decision
+variable, the two sets could have the same element domain and still violate the
+subset constraint. Keeping a predicate such as `x % 2 = 0` also avoids representing
+a large interval as millions of singletons.
 
-There is lot of domain pruning that can be done at an Essence level, making it a very interesting project. This has the potential to make measurable improvements to Conjure-Oxide in a way that goes beyond Conjure, and is the first step in an Essence-level solver.
+## Propagation
 
-## How Would It Work
-To calculate the tightest domains, we suggest creating an arc-consistency-style algorithm. This can be run between parsing and rule rewriting, to infer the minimal domains of all variables before they are expanded. The algorithm would iterate over constraints, stored as expressions in Conjure-Oxide, and refine the internal variable’s domains. Not all constraints in Conjure-Oxide are binary, and so a form of generalised arc consistency might be necessary. Once the domains have been refined any constraints also containing the newly changed variable must be rechecked.
+The pass starts with asserted conjuncts. It records which declarations each
+constraint reads and revisits those constraints when a declaration changes.
+For example, `x = y + 1` and `y in {3,5}` imply `x` is between 4 and 6 even
+when the equality appears first. An implication gives no unconditional bound on
+its consequent. A universal constraint on elements can narrow their domain,
+but the collection might be empty, so it cannot impose a bound on an unrelated find.
 
-## What Are The Current Roadblocks
-Currently all expressions contain the domain of the result of the expression. The first task and a current roadblock would be to propagate this expression domain to the internal variables involved. Conjure-Oxide does not currently use the expression domains in any way when it comes to rewriting.
+Each update intersects the inferred restriction with the declaration, preserving
+representation preferences. A bound on function keys can narrow a partial function.
+A total function must keep its declared domain because every key requires a mapping.
+Boolean and unnamed types have no syntax for restricting the domain to a single value.
+Their constraints remain available to the solver.
 
-A final roadblock for this project is how to test it. In specific cases, where you know pruning has occurred, you can use Conjure-Oxide Pretty’s `expression-domains` option to view all domains in the model. However, for a more comprehensive testing you need a large number of test cases. One consideration was using a LLM to generate these cases. As of Dec-2025 the free AI models included in APIs were not capable of doing this at scale. 
+Integer operations use sorted, disjoint ranges with optional endpoints. The pass
+drops an arithmetic bound if it overflows. For `n` initial conjuncts, it processes
+at most `16 * n` queue entries. This keeps cycles such as `x < y, y <= x` from
+forcing a scan across a huge interval.
 
-## What Has Been Done So Far
-To aid with explainability and debugging while tightening the domains, an option has been added to Conjure-Oxide Pretty to print out the domains of all expressions as a trace. This can be accessed using `--output-format=expression-domains` and when combined with custom tests can effectively test the domain pruning.
+The pass can infer a uniform bound on all matrix elements symbolically. For
+individual cell sizes, it materialises at most 4096 index tuples and requires
+consistent sizes for every cell before specialising the matrix.
 
-Before work on the consistency algorithm could have began it was important that the domain of expressions is actually fully-tightened. This will allow for maximum inference. As such, all work up to this point has been focused on tightening the domains returned from the `Expression::domain_of()` function.
+## Inspecting the result
 
-### Set Operators
-The intersect and union set expressions have been tightened, such that both the domain and the set attributes which are returned are optimal.
+The first model in a rule trace shows the declarations after tightening. To see
+the subset-sum example, run the following from the repository root.
 
-### Function Operators
-The operators on functions have a lot of potential to be tightened due to them resulting in sets and functions. These operators include `defined`, `range`, `imageSet`, `preimage`, and `restrict`. For a function domain we can infer information from both its attributes and the length of its domain and codomain. 
-
-To understand this, consider the defined operator, which results in a set of all domain values defined for the function. This has the domain of a set containing the same domain as the function. However, we can infer a tighter set domain using set attributes. For this operator, the size attributes of the function directly map to the set. We consider the partiality and jectivity attributes.
-
-For example:
-- If the function is total we know the size of the set will be the size of the function’s domain;
-- If the function is injective we know we cannot exceed the size of the codomain, because every domain element must map to a different codomain element;
-- If the function is surjective or bijective then the size of the set must be either at least the size of the codomain or exactly equal to it respectively, so every codomain element is defined.
-
-Whilst these conditions are specific to defined as an operator, similarly logic is applied to all other function operators. All partiality and jectivity inference is based around the length of the domain / codomain, and so can only be done if the domain is ground.
-
-There is however, one currently known limitation, so the results are not always completely minimal. We cannot guarantee a domain is ground and the lengths are known, so there are specific cases where we could infer simple bounds based on domain size, but the added complexity is not worth it in individual parts of the code. In these cases, the size is left as UnboundedR. Instead of adding these extra checks, I propose a separate small project could be to add the inferred domain size of a function as size attributes to that function, when the domain lengths are first known as ground. This means we do not need to separately check the domain size every time.
-
-### Sequence Operators
-There are 2 operators for Sequences (`Subsequence`, `Substring`), and booth return booleans. They are both of the form `s sub.. t`, where `s` must occur in `t`. You can conclude that either a `Subsequence` or `Substring` is definitively false if `s` is strictly larger than `t`, but as of writing this documentation there is no mechanism to 'restrict' the domain of a boolean to being strictly true or false.
-
-When it becomes possible to alter the domains of children of an expression, `s` and `t` may be able to trim each others domains. Take the following example:
+```sh
+case_dir=test-suite/tests/exhaustive/optimisations/domain-tightening/subset-sum
+conjure-oxide solve "$case_dir/input.essence" "$case_dir/input.param" \
+    --no-run-solver --rule-trace trace.txt
+sed '/^--$/q' trace.txt
 ```
-find s : sequence (minSize 3, maxSize 5) ...
-find t : sequence (minSize 2, maxSize 4) ...
-s subsequence t
-```
-- You can alter the attribute of `s` such that it has a maximum size of 4 (it cannot be longer than `t`)
-- You can alter the attributes of `t` such that it has a minimum size of 3 (it cannot be shorter than `s`)
-This was quickly attempted in [PR #1786](https://github.com/conjure-cp/conjure-oxide/pull/1786) just for experimentation, but was abandoned because there was not a clear way of mutating the state inside the `Moo` - after all, the Moo exists to stop that from happening. 
 
-### Cardinality Operator
-One other operator which can be tightened is the cardinality operator. As opposed to returning an unbounded integer, we can make inferences on the maximum size of a type using its attributes and domain length. This inference is also limited by the domains being ground. When the domains are ground, we can get an exact length for matrices, and a tightened bound for the size of set, multisets, relations and functions using their attributes.
+The exhaustive cases in `test-suite/tests/exhaustive/optimisations/domain-tightening`
+check complete solution sets. The custom cases in `test-suite/tests/custom/domain-tightening`
+check the trace, the representations of individual matrix rows and the handling of large ranges.
+
+## Expression domains
+
+Forward inference computes a domain for an expression from its operands.
+Use `conjure-oxide pretty --output-format expression-domains input.essence`
+to inspect these domains.
+
+### Sets and functions
+
+For a set intersection, common elements must belong to both element domains.
+For a union, either domain can supply a member. The bounds on the result also
+depend on the cardinalities of the operands and their possible overlap.
+
+For a function `f`, the cardinality of `defined(f)` is the number of mappings.
+A total function uses every key. An injection uses at most as many keys as
+there are possible images. A surjection needs at least one key per possible
+image. A bijection satisfies both conditions. If different keys can share an
+image, the size of `range(f)` can be smaller than the number of mappings.
+
+### Sequence operators
+
+Both `s subsequence t` and `s substring t` imply `|s| <= |t|`.
+The pass propagates this inequality in both directions and restricts the
+possible values of elements of `s` to those allowed in `t`.
+
+```essence
+find s : sequence (minSize 3, maxSize 5) of int(1..10)
+find t : sequence (minSize 2, maxSize 4) of int(1..5)
+such that s subsequence t
+```
+
+Both sequences now have length 3 or 4 and take values in `int(1..5)`.
+
+### Cardinality
+
+The size of a matrix counts entries on its first axis. A set cannot be larger
+than its element domain, and a relation cannot have more rows than the product
+of its column capacities. Multisets need an occurrence bound or an explicit
+size bound to obtain a finite maximum from a nonempty finite element domain.
+When a capacity is unknown, explicit size bounds still apply.
