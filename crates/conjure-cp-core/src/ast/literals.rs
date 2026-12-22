@@ -161,6 +161,25 @@ impl Literal {
         Some(AbstractLiteral::Permutation(cycles).into())
     }
 
+    /// Compute Essence cardinality without copying the collection. Repeated
+    /// set members, relation rows and mappings each count once.
+    pub(crate) fn cardinality(&self) -> Option<i32> {
+        let Self::AbstractLiteral(collection) = self else {
+            return None;
+        };
+        let n = match collection {
+            AbstractLiteral::Matrix(items, _)
+            | AbstractLiteral::Sequence(items)
+            | AbstractLiteral::MSet(items) => items.len(),
+            AbstractLiteral::Set(items) => distinct_literal_count(items),
+            AbstractLiteral::Function(entries) => mapping_count(entries)?,
+            AbstractLiteral::Relation(rows) => relation_count(rows),
+            AbstractLiteral::Permutation(cycles) => moved_point_count(cycles),
+            _ => return None,
+        };
+        i32::try_from(n).ok()
+    }
+
     /// Remove repetitions in the outer collection before iteration or lowering.
     /// Keep the order of already distinct inputs. Equal keys with different
     /// images remain visible to function validation. Multiplicity is significant

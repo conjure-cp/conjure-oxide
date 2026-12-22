@@ -1563,22 +1563,7 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             let count = values.iter().filter(|v| v.essence_eq(&member)).count();
             i32::try_from(count).ok().map(Lit::Int)
         }
-        Expr::Card(_, collection) => {
-            let Lit::AbstractLiteral(collection) = eval_constant(collection)? else {
-                return None;
-            };
-            let length = match collection {
-                AbstractLiteral::Set(values)
-                | AbstractLiteral::MSet(values)
-                | AbstractLiteral::Sequence(values)
-                | AbstractLiteral::Matrix(values, _) => values.len(),
-                AbstractLiteral::Function(entries) => super::literals::mapping_count(&entries)?,
-                AbstractLiteral::Relation(rows) => super::literals::relation_count(&rows),
-                AbstractLiteral::Permutation(cycles) => super::literals::moved_point_count(&cycles),
-                _ => return None,
-            };
-            i32::try_from(length).ok().map(Lit::Int)
-        }
+        Expr::Card(_, collection) => eval_constant(collection)?.cardinality().map(Lit::Int),
         Expr::FlatLexLt(_, a, b) => {
             let lt = atoms_pairs_op::<i32, _>(a, b, |pairs, (a_len, b_len)| {
                 pairs
