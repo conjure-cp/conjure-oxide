@@ -347,7 +347,16 @@ impl Pass {
                 self.narrow(p, &domain);
             }
         } else if let Some(mut domain) = self.domain(expr) {
-            limit_size(&mut domain, bound);
+            // Carry a forced zero through to the declaration even if an earlier
+            // constraint already required an element. Only a find can turn that
+            // conflict into an unconditional contradiction.
+            if bound.high().is_some_and(|&n| n <= 0)
+                && let Some(size) = narrow::size_mut(&mut domain)
+            {
+                *size = Range::Single(0);
+            } else {
+                limit_size(&mut domain, bound);
+            }
             self.narrow(expr, &domain);
         }
     }
@@ -499,8 +508,10 @@ impl Pass {
                 // by all backends. Use the empty collection as a placeholder and
                 // make any conflicting minimum explicit. Only do this for an actual
                 // find: an empty domain nested under an optional value is harmless.
-                if let D::Set(_, inner) | D::MSet(_, inner) | D::Sequence(_, inner) = &new
-                    && matches!(inner.as_ref(), D::Int(ranges, _) if ranges.is_empty())
+                let no_elements = matches!(&new,
+                    D::Set(_, inner) | D::MSet(_, inner) | D::Sequence(_, inner)
+                    if matches!(inner.as_ref(), D::Int(ranges, _) if ranges.is_empty()));
+                if (no_elements || hint.sole_empty_collection().is_some())
                     && let Some(size) = narrow::size_mut(&mut new)
                 {
                     self.contradiction |= !size.contains(&0);
@@ -529,9 +540,11 @@ impl Pass {
                 }
             }
             Expr::Defined(_, x) | Expr::Range(_, x) => {
-                if let Some(mut mapping) = self.domain(x)
-                    && let D::Set(attr, inner) = hint
-                {
+                let D::Set(attr, inner) = hint else { return };
+                // Even a non-injective mapping cannot have entries without images.
+                if attr.size.high() == Some(&0) {
+                    self.size(x, &attr.size);
+                } else if let Some(mut mapping) = self.domain(x) {
                     narrow::restrict_mapping(
                         &mut mapping,
                         matches!(expr, Expr::Defined(..)),
