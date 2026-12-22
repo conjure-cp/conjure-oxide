@@ -37,6 +37,12 @@ A total function must keep its declared domain because every key requires a mapp
 Boolean and unnamed types have no syntax for restricting the domain to a single value.
 Their constraints remain available to the solver.
 
+An empty element domain can still admit an empty collection. For example, if
+`x` is a `set of int(1..)` and `x subsetEq {-2,-1}`, the only solution is
+`x = {}`. The same applies to `|x| = 0`. In both cases the representation
+can skip enumerating the integers. The predicate `i in {}` is false for
+every `i`. Inside a universal quantifier it still permits an empty source.
+
 Integer operations use sorted, disjoint ranges with optional endpoints. The pass
 drops an arithmetic bound if it overflows. For `n` initial conjuncts, it processes
 at most `16 * n` queue entries. This keeps cycles such as `x < y, y <= x` from
