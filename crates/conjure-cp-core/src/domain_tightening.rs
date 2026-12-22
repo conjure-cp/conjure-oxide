@@ -4,6 +4,7 @@
 //! preserves correlations and avoids enumerating values for predicates such as
 //! parity over a large interval.
 
+mod arithmetic;
 mod matrix;
 mod narrow;
 
@@ -448,7 +449,7 @@ impl Pass {
                 D::Function(_, _, inner) | D::Sequence(_, inner) => Some(inner.clone()),
                 _ => None,
             },
-            _ => None,
+            _ => self.arithmetic(expr).map(integer).map(Moo::new),
         }
     }
 
@@ -575,7 +576,11 @@ impl Pass {
                     self.narrow(x, &tuple);
                 }
             }
-            _ => {}
+            _ => {
+                if let Some(bound) = bounds(hint) {
+                    self.backward(expr, &bound);
+                }
+            }
         }
     }
 }
