@@ -112,7 +112,7 @@ pub enum TypecheckingContext {
     Boolean,
     Arithmetic,
     Set,
-    SetOrMatrix,
+    Aggregate,
     MSet,
     Matrix,
     Tuple,
@@ -124,6 +124,37 @@ pub enum TypecheckingContext {
     Relation,
     /// Context is unknown or flexible
     Unknown,
+}
+
+impl TypecheckingContext {
+    /// Expected type in diagnostics for literals and references.
+    pub(super) fn expected(self) -> &'static str {
+        match self {
+            Self::Boolean => "bool",
+            Self::Arithmetic => "int",
+            Self::Set => "set",
+            Self::Aggregate => "set, mset or matrix",
+            Self::MSet => "mset",
+            Self::Matrix => "matrix",
+            Self::Tuple => "tuple",
+            Self::Record => "record",
+            Self::Partition => "partition",
+            Self::Permutation => "permutation",
+            Self::Sequence => "sequence",
+            Self::Function => "function",
+            Self::Relation => "relation",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// Check the outer type before inspecting a collection's elements.
+    pub(super) fn accepts(self, actual: &str) -> bool {
+        match self {
+            Self::Unknown => true,
+            Self::Aggregate => matches!(actual, "set" | "mset" | "matrix"),
+            _ => self.expected() == actual,
+        }
+    }
 }
 
 /// Parse the given source code into a syntax tree using tree-sitter.

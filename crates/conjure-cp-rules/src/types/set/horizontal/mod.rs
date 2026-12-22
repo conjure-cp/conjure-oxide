@@ -16,7 +16,7 @@ use conjure_cp::ast::{Expression, ReturnType, Typeable};
 /// Wait for a matrix element to acquire its representation and for a
 /// partial projection argument to expose its guard. Expanding a set too
 /// soon treats an undefined source as an empty set.
-fn defer_set_lowering(expr: &Expression) -> bool {
+pub(crate) fn defer_set_lowering(expr: &Expression) -> bool {
     expr.with_resolved(|source| match source {
         Expression::SafeIndex(..) | Expression::UnsafeIndex(..) => {
             matches!(source.return_type(), ReturnType::Set(_))

@@ -63,9 +63,9 @@ fn membership_in_set_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
     Ok(expand_membership(member, elements))
 }
 
-/// SAT uses numeric equalities for the constant sets delegated to Minion's native constraint.
-#[register_rule("SAT", 8700, [In])]
-fn membership_in_integer_set_literal_sat(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+/// SAT and SMT use numeric equalities for the sets handled by Minion's native constraint.
+#[register_rule(["SAT", "Smt"], 8700, [In])]
+fn membership_in_integer_set_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::In(_, member, collection) = expr else {
         return Err(RuleNotApplicable);
     };

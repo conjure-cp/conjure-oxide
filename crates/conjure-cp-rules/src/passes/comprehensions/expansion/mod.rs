@@ -6,6 +6,7 @@ mod expand_via_solver;
 mod expand_via_solver_ac;
 mod via_solver_common;
 
+pub(super) use collections::aggregate_entries;
 pub(crate) use collections::{filtered_matrix_items, matrix_generator_items};
 pub use expand_native::expand_native;
 pub use expand_via_solver::expand_via_solver;
@@ -368,16 +369,8 @@ fn exists_quantified_to_finds(expr: &Expr, symbols: &SymbolTable) -> Application
 /// Another use of the same letting, e.g. `product(a)`, can have a different identity.
 #[register_rule("Base", 9011, [And / Atomic, Or / Atomic, Sum / Atomic, Product / Atomic, Min / Atomic, Max / Atomic])]
 fn aggregate_named_comprehension(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    let (kind, input) = match expr {
-        Expr::And(_, input) => (ACOperatorKind::And, input),
-        Expr::Or(_, input) => (ACOperatorKind::Or, input),
-        Expr::Sum(_, input) => (ACOperatorKind::Sum, input),
-        Expr::Product(_, input) => (ACOperatorKind::Product, input),
-        Expr::Min(_, input) => (ACOperatorKind::Min, input),
-        Expr::Max(_, input) => (ACOperatorKind::Max, input),
-        _ => return Err(RuleNotApplicable),
-    };
-    let Expr::Atomic(_, conjure_cp::ast::Atom::Reference(reference)) = input.as_ref() else {
+    let (kind, input) = super::aggregate::operand(expr).ok_or(RuleNotApplicable)?;
+    let Expr::Atomic(_, conjure_cp::ast::Atom::Reference(reference)) = input else {
         return Err(RuleNotApplicable);
     };
     let comprehension = reference
