@@ -180,6 +180,27 @@ impl Literal {
         i32::try_from(n).ok()
     }
 
+    /// Count the distinct parts and bound their sizes using Essence set equality.
+    pub(crate) fn partition_sizes(&self) -> Option<(i32, Range)> {
+        let Self::AbstractLiteral(AbstractLiteral::Partition(parts)) = self else {
+            return None;
+        };
+        let parts = sorted_distinct(parts, |a, b| set_essence_cmp(a, b));
+        let mut min = i32::MAX;
+        let mut max = 0;
+        for part in &parts {
+            let n = i32::try_from(distinct_literal_count(*part)).ok()?;
+            min = min.min(n);
+            max = max.max(n);
+        }
+        let sizes = if parts.is_empty() {
+            Range::Unbounded
+        } else {
+            Range::new(Some(min), Some(max))
+        };
+        Some((i32::try_from(parts.len()).ok()?, sizes))
+    }
+
     /// Remove repetitions in the outer collection before iteration or lowering.
     /// Keep the order of already distinct inputs. Equal keys with different
     /// images remain visible to function validation. Multiplicity is significant
