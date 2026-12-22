@@ -3,7 +3,7 @@ Model before rewriting:
 letting V be domain variant {a: bool, b: int(0, 4)}
 find x: V
 find y1: V
-find y2: V
+find y2: variant {a: bool, b: int(4)}
 find z: V
 find t1: V
 find t2: V
@@ -32,7 +32,7 @@ y2
    ~~> select_representation ([("ReprGeneral", 10000)])
 y2
 new variables:
-  find y2#packed_1: int(0..3)
+  find y2#packed_1: int(0..2)
 
 --
 
@@ -100,7 +100,7 @@ or([and([y1#packed_1 = 0,false = false;int(1..)]),and([y1#packed_1 = 1,false = t
 
 y2 = variant{b = 4}
    ~~> variant_packed_var_eq_lit ([("ReprVariantPacked", 9700)])
-or([and([y2#packed_1 = 2,4 = 0;int(1..)]),and([y2#packed_1 = 3,4 = 4;int(1..)]);int(1..)])
+or([and([y2#packed_1 = 2,4 = 4;int(1..)]);int(1..)])
 
 --
 
@@ -140,9 +140,9 @@ and([y1#packed_1 = 0;int(1..)])
 
 --
 
-or([and([y2#packed_1 = 3;int(1..)]);int(1..)])
+or([and([y2#packed_1 = 2;int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
-and([y2#packed_1 = 3;int(1..)])
+and([y2#packed_1 = 2;int(1..)])
 
 --
 
@@ -164,9 +164,9 @@ y1#packed_1 = 0
 
 --
 
-and([y2#packed_1 = 3;int(1..)])
+and([y2#packed_1 = 2;int(1..)])
    ~~> remove_unit_vector_and ([("Base", 8800)])
-y2#packed_1 = 3
+y2#packed_1 = 2
 
 --
 
@@ -212,9 +212,9 @@ WatchedLiteral(y1#packed_1,0)
 
 --
 
-y2#packed_1 = 3
+y2#packed_1 = 2
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(y2#packed_1,3)
+WatchedLiteral(y2#packed_1,2)
 
 --
 
@@ -253,13 +253,13 @@ Final model:
 letting V be domain variant {a: bool, b: int(0, 4)}
 find x: V
 find y1: V
-find y2: V
+find y2: variant {a: bool, b: int(4)}
 find z: V
 find t1: V
 find t2: V
 find someInt: int(0)
 find y1#packed_1: int(0..3)
-find y2#packed_1: int(0..3)
+find y2#packed_1: int(0..2)
 find x#packed_1: int(0..3)
 find z#packed_1: int(0..3)
 find t1#packed_1: int(0..3)
@@ -269,7 +269,7 @@ such that
 
 WatchedLiteral(x#packed_1,1),
 WatchedLiteral(y1#packed_1,0),
-WatchedLiteral(y2#packed_1,3),
+WatchedLiteral(y2#packed_1,2),
 x#packed_1 = z#packed_1,
 WatchedLiteral(t1#packed_1,2),
 or([and([WatchedLiteral(t2#packed_1,2),WatchedLiteral(t1#packed_1,2);int(1..)]),and([WatchedLiteral(t2#packed_1,3),WatchedLiteral(t1#packed_1,3);int(1..)]);int(1..)])

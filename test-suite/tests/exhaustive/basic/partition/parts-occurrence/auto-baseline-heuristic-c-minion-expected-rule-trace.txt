@@ -1,6 +1,6 @@
 Model before rewriting:
 
-find p: partition (representation occurrence) from int(0..1)
+find p: partition (representation occurrence, minNumParts 1, maxNumParts 2) from int(0..1)
 find n: int(1..2)
 find b: bool
 
@@ -15,7 +15,7 @@ p
    ~~> select_representation ([("ReprGeneral", 10000)])
 p
 new variables:
-  find p#occurrence_1: int(0..2)
+  find p#occurrence_1: int(1..2)
   find p#occurrence_2: matrix indexed by [int(0..1)] of int(1..2)
   find p#occurrence_3: matrix indexed by [int(1..2)] of int(0..2)
 new constraints:
@@ -902,10 +902,10 @@ WatchedLiteral(__12,false)
 
 Final model:
 
-find p: partition (representation occurrence) from int(0..1)
+find p: partition (representation occurrence, minNumParts 1, maxNumParts 2) from int(0..1)
 find n: int(1..2)
 find b: bool
-find p#occurrence_1: int(0..2)
+find p#occurrence_1: int(1..2)
 find p#occurrence_2: matrix indexed by [int(0..1)] of int(1..2)
 find p#occurrence_3: matrix indexed by [int(1..2)] of int(0..2)
 find p#occurrence_2#components_1: int(1..2)

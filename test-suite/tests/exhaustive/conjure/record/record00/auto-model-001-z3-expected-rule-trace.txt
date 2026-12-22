@@ -1,9 +1,9 @@
 Model before rewriting:
 
 letting R be domain record {a: bool, b: int(0..9)}
-find x: R
-find y: R
-find z: R
+find x: record {a: bool, b: int(3)}
+find y: record {a: bool, b: int(4)}
+find z: record {a: bool, b: int(4)}
 
 such that
 
@@ -19,7 +19,7 @@ y
 y
 new variables:
   find y#components_1: bool
-  find y#components_2: int(0..9)
+  find y#components_2: int(4)
 
 --
 
@@ -34,7 +34,7 @@ z
 z
 new variables:
   find z#components_1: bool
-  find z#components_2: int(0..9)
+  find z#components_2: int(4)
 
 --
 
@@ -43,29 +43,23 @@ x
 x
 new variables:
   find x#components_1: bool
-  find x#components_2: int(0..9)
-
---
-
-x
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x
+  find x#components_2: int(3)
 
 --
 
 x[a] = true,
-x[b] = 3,
+true,
 y = record {a = false,b = 4},
 y = z
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 x[a] = true,
-x[b] = 3,
+true,
 y = record {a = false,b = 4},
 y = z
 new variables:
-  find x#components_2#lia_1: int(0..9)
-  find y#components_2#lia_1: int(0..9)
-  find z#components_2#lia_1: int(0..9)
+  find x#components_2#lia_1: int(3)
+  find y#components_2#bv_1: int(4)
+  find z#components_2#bv_1: int(4)
 
 --
 
@@ -75,39 +69,9 @@ x#components_1
 
 --
 
-x[b]
-   ~~> record_components_field ([("ReprGeneral", 9500)])
-x#components_2
-
---
-
-x#components_2
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#components_2
-
---
-
-x#components_2
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-x#components_2#lia_1
-
---
-
 y = record {a = false,b = 4}
    ~~> record_components_var_eq_lit ([("ReprGeneral", 9400)])
 and([y#components_1 = false,y#components_2 = 4;int(1..)])
-
---
-
-y#components_2
-   ~~> select_representation ([("ReprGeneral", 10000)])
-y#components_2
-
---
-
-y#components_2
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-y#components_2#lia_1
 
 --
 
@@ -130,37 +94,43 @@ z#components_2
 --
 
 z#components_2
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-z#components_2#lia_1
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+z#components_2#bv_1
 
 --
 
 y#components_2
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-y#components_2#lia_1
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+y#components_2#bv_1
+
+--
+
+and([y#components_1 = false;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+y#components_1 = false
 
 --
 
 Final model:
 
 letting R be domain record {a: bool, b: int(0..9)}
-find x: R
-find y: R
-find z: R
+find x: record {a: bool, b: int(3)}
+find y: record {a: bool, b: int(4)}
+find z: record {a: bool, b: int(4)}
 find y#components_1: bool
-find y#components_2: int(0..9)
+find y#components_2: int(4)
 find z#components_1: bool
-find z#components_2: int(0..9)
+find z#components_2: int(4)
 find x#components_1: bool
-find x#components_2: int(0..9)
-find y#components_2#lia_1: int(0..9)
-find z#components_2#lia_1: int(0..9)
-find x#components_2#lia_1: int(0..9)
+find x#components_2: int(3)
+find y#components_2#bv_1: int(4)
+find z#components_2#bv_1: int(4)
+find x#components_2#lia_1: int(3)
 
 such that
 
 x#components_1,
-x#components_2#lia_1 = 3,
-and([y#components_1 = false,y#components_2#lia_1 = 4;int(1..)]),
-and([y#components_1 = z#components_1,y#components_2#lia_1 = z#components_2#lia_1;int(1..)])
+true,
+y#components_1 = false,
+and([y#components_1 = z#components_1,y#components_2#bv_1 = z#components_2#bv_1;int(1..)])
 

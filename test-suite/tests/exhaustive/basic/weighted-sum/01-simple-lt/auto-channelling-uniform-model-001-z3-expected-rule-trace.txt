@@ -1,8 +1,8 @@
 Model before rewriting:
 
-find x: int(2..4)
-find y: int(2..4)
-find z: int(2..4)
+find x: int(2)
+find y: int(2)
+find z: int(2..3)
 
 such that
 
@@ -14,7 +14,7 @@ z
    ~~> select_representation ([("ReprGeneral", 10000)])
 z
 new variables:
-  find z#lia_1: int(2..4)
+  find z#lia_1: int(2..3)
 
 --
 
@@ -22,7 +22,7 @@ x
    ~~> select_representation ([("ReprGeneral", 10000)])
 x
 new variables:
-  find x#lia_1: int(2..4)
+  find x#lia_1: int(2)
 
 --
 
@@ -30,7 +30,7 @@ y
    ~~> select_representation ([("ReprGeneral", 10000)])
 y
 new variables:
-  find y#lia_1: int(2..4)
+  find y#lia_1: int(2)
 
 --
 
@@ -60,12 +60,12 @@ sum([product([2,x#lia_1;int(1..)]),product([3,y#lia_1;int(1..)]),z#lia_1;int(1..
 
 Final model:
 
-find x: int(2..4)
-find y: int(2..4)
-find z: int(2..4)
-find z#lia_1: int(2..4)
-find x#lia_1: int(2..4)
-find y#lia_1: int(2..4)
+find x: int(2)
+find y: int(2)
+find z: int(2..3)
+find z#lia_1: int(2..3)
+find x#lia_1: int(2)
+find y#lia_1: int(2)
 
 such that
 

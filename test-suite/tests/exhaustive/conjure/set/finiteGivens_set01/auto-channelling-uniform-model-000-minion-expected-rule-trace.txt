@@ -1,21 +1,15 @@
 Model before rewriting:
 
 letting a be {4,7,2}
-find x: int(0..100)
-find y: int(0..100)
-find z: int(0..100)
+find x: int(3)
+find y: int(2, 4, 7)
+find z: int(2, 4, 7)
 
 such that
 
 x = |a|,
 y = min(a),
 z = max(a)
-
---
-
-x = 3
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x,3)
 
 --
 
@@ -34,13 +28,13 @@ WatchedLiteral(z,7)
 Final model:
 
 letting a be {4,7,2}
-find x: int(0..100)
-find y: int(0..100)
-find z: int(0..100)
+find x: int(3)
+find y: int(2, 4, 7)
+find z: int(2, 4, 7)
 
 such that
 
-WatchedLiteral(x,3),
+true,
 WatchedLiteral(y,2),
 WatchedLiteral(z,7)
 

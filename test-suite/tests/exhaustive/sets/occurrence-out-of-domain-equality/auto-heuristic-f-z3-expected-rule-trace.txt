@@ -1,6 +1,6 @@
 Model before rewriting:
 
-find x: set (representation occurrence) of int(1..2)
+find x: set (representation occurrence, size 1) of int(1..2)
 
 such that
 
@@ -15,18 +15,18 @@ new variables:
   find x#occurrence_1: bool
   find x#occurrence_2: bool
 new constraints:
-  and([sum([toInt(x#occurrence_1),toInt(x#occurrence_2);int(1..)]) >= 0,sum([toInt(x#occurrence_1),toInt(x#occurrence_2);int(1..)]) <= 2;int(1..)])
+  sum([toInt(x#occurrence_1),toInt(x#occurrence_2);int(1..)]) = 1
 
 --
 
 Final model:
 
-find x: set (representation occurrence) of int(1..2)
+find x: set (representation occurrence, size 1) of int(1..2)
 find x#occurrence_1: bool
 find x#occurrence_2: bool
 
 such that
 
 false,
-and([sum([toInt(x#occurrence_1),toInt(x#occurrence_2);int(1..)]) >= 0,sum([toInt(x#occurrence_1),toInt(x#occurrence_2);int(1..)]) <= 2;int(1..)])
+sum([toInt(x#occurrence_1),toInt(x#occurrence_2);int(1..)]) = 1
 

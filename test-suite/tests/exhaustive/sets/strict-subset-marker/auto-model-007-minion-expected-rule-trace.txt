@@ -1,0 +1,684 @@
+Model before rewriting:
+
+find a: set (maxSize 1) of int(1..2)
+find b: set (minSize 1, maxSize 2) of int(1..2)
+
+such that
+
+(a subset b)
+
+--
+
+a
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a
+new variables:
+  find a#packed_1: int(0..3)
+new constraints:
+  and([sum([(a#packed_1 / 1) % 2,(a#packed_1 / 2) % 2;int(1..)]) >= 0,sum([(a#packed_1 / 1) % 2,(a#packed_1 / 2) % 2;int(1..)]) <= 1;int(1..)])
+
+--
+
+b
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b
+new variables:
+  find b#occurrence_1: bool
+  find b#occurrence_2: bool
+new constraints:
+  and([sum([toInt(b#occurrence_1),toInt(b#occurrence_2);int(1..)]) >= 1,sum([toInt(b#occurrence_1),toInt(b#occurrence_2);int(1..)]) <= 2;int(1..)])
+
+--
+
+(a subset b)
+   ~~> subset_to_subset_eq_neq ([("Base", 8700)])
+and([(a subsetEq b),a != b;int(1..)])
+
+--
+
+(a subsetEq b)
+   ~~> subseteq_packed ([("ReprGeneral", 9500)])
+and([or([!((a#packed_1 / 1) % 2 = 1),1 in b;int(1..)]),or([!((a#packed_1 / 2) % 2 = 1),2 in b;int(1..)]);int(1..)])
+
+--
+
+1 in b
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+b#occurrence_1
+
+--
+
+2 in b
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+b#occurrence_2
+
+--
+
+and([and([or([!((a#packed_1 / 1) % 2 = 1),b#occurrence_1;int(1..)]),or([!((a#packed_1 / 2) % 2 = 1),b#occurrence_2;int(1..)]);int(1..)]),a != b;int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([or([!((a#packed_1 / 1) % 2 = 1),b#occurrence_1;int(1..)]),or([!((a#packed_1 / 2) % 2 = 1),b#occurrence_2;int(1..)]),a != b;int(1..)])
+
+--
+
+a != b
+   ~~> neq_not_eq_sets ([("Base", 8700)])
+!(b = a)
+
+--
+
+b = a
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([(b subsetEq a),(a subsetEq b);int(1..)])
+
+--
+
+(b subsetEq a)
+   ~~> subseteq_occurrence ([("ReprGeneral", 9500)])
+and([or([!(b#occurrence_1),1 in a;int(1..)]),or([!(b#occurrence_2),2 in a;int(1..)]);int(1..)])
+
+--
+
+(a subsetEq b)
+   ~~> subseteq_packed ([("ReprGeneral", 9500)])
+and([or([!((a#packed_1 / 1) % 2 = 1),1 in b;int(1..)]),or([!((a#packed_1 / 2) % 2 = 1),2 in b;int(1..)]);int(1..)])
+
+--
+
+1 in a
+   ~~> membership_packed ([("ReprGeneral", 9500)])
+(a#packed_1 / 1) % 2 = 1
+
+--
+
+2 in a
+   ~~> membership_packed ([("ReprGeneral", 9500)])
+(a#packed_1 / 2) % 2 = 1
+
+--
+
+1 in b
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+b#occurrence_1
+
+--
+
+2 in b
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+b#occurrence_2
+
+--
+
+and([and([or([!(b#occurrence_1),(a#packed_1 / 1) % 2 = 1;int(1..)]),or([!(b#occurrence_2),(a#packed_1 / 2) % 2 = 1;int(1..)]);int(1..)]),and([or([!((a#packed_1 / 1) % 2 = 1),b#occurrence_1;int(1..)]),or([!((a#packed_1 / 2) % 2 = 1),b#occurrence_2;int(1..)]);int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([or([!(b#occurrence_1),(a#packed_1 / 1) % 2 = 1;int(1..)]),or([!(b#occurrence_2),(a#packed_1 / 2) % 2 = 1;int(1..)]),or([!((a#packed_1 / 1) % 2 = 1),b#occurrence_1;int(1..)]),or([!((a#packed_1 / 2) % 2 = 1),b#occurrence_2;int(1..)]);int(1..)])
+
+--
+
+(a#packed_1 / 1)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(a#packed_1, 1) @ 1 != 0}
+
+--
+
+(a#packed_1 / 2)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(a#packed_1, 2) @ 2 != 0}
+
+--
+
+(a#packed_1 / 1)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(a#packed_1, 1) @ 1 != 0}
+
+--
+
+(a#packed_1 / 2)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(a#packed_1, 2) @ 2 != 0}
+
+--
+
+(a#packed_1 / 1)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(a#packed_1, 1) @ 1 != 0}
+
+--
+
+(a#packed_1 / 2)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(a#packed_1, 2) @ 2 != 0}
+
+--
+
+(a#packed_1 / 1)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(a#packed_1, 1) @ 1 != 0}
+
+--
+
+(a#packed_1 / 2)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(a#packed_1, 2) @ 2 != 0}
+
+--
+
+(a#packed_1 / 1)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(a#packed_1, 1) @ 1 != 0}
+
+--
+
+(a#packed_1 / 2)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(a#packed_1, 2) @ 2 != 0}
+
+--
+
+SafeDiv(a#packed_1, 1) % 2
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(a#packed_1, 1),2) @ 2 != 0}
+
+--
+
+SafeDiv(a#packed_1, 2) % 2
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(a#packed_1, 2),2) @ 2 != 0}
+
+--
+
+SafeDiv(a#packed_1, 1) % 2
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(a#packed_1, 1),2) @ 2 != 0}
+
+--
+
+SafeDiv(a#packed_1, 2) % 2
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(a#packed_1, 2),2) @ 2 != 0}
+
+--
+
+SafeDiv(a#packed_1, 1) % 2
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(a#packed_1, 1),2) @ 2 != 0}
+
+--
+
+SafeDiv(a#packed_1, 2) % 2
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(a#packed_1, 2),2) @ 2 != 0}
+
+--
+
+SafeDiv(a#packed_1, 1) % 2
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(a#packed_1, 1),2) @ 2 != 0}
+
+--
+
+SafeDiv(a#packed_1, 2) % 2
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(a#packed_1, 2),2) @ 2 != 0}
+
+--
+
+SafeDiv(a#packed_1, 1) % 2
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(a#packed_1, 1),2) @ 2 != 0}
+
+--
+
+SafeDiv(a#packed_1, 2) % 2
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(a#packed_1, 2),2) @ 2 != 0}
+
+--
+
+!(SafeMod(SafeDiv(a#packed_1, 1),2) = 1)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+SafeMod(SafeDiv(a#packed_1, 1),2) != 1
+
+--
+
+!(SafeMod(SafeDiv(a#packed_1, 2),2) = 1)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+SafeMod(SafeDiv(a#packed_1, 2),2) != 1
+
+--
+
+!(SafeMod(SafeDiv(a#packed_1, 1),2) = 1)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+SafeMod(SafeDiv(a#packed_1, 1),2) != 1
+
+--
+
+!(SafeMod(SafeDiv(a#packed_1, 2),2) = 1)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+SafeMod(SafeDiv(a#packed_1, 2),2) != 1
+
+--
+
+!(and([or([!(b#occurrence_1),SafeMod(SafeDiv(a#packed_1, 1),2) = 1;int(1..)]),or([!(b#occurrence_2),SafeMod(SafeDiv(a#packed_1, 2),2) = 1;int(1..)]),or([SafeMod(SafeDiv(a#packed_1, 1),2) != 1,b#occurrence_1;int(1..)]),or([SafeMod(SafeDiv(a#packed_1, 2),2) != 1,b#occurrence_2;int(1..)]);int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(or([!(b#occurrence_1),SafeMod(SafeDiv(a#packed_1, 1),2) = 1;int(1..)])),!(or([!(b#occurrence_2),SafeMod(SafeDiv(a#packed_1, 2),2) = 1;int(1..)])),!(or([SafeMod(SafeDiv(a#packed_1, 1),2) != 1,b#occurrence_1;int(1..)])),!(or([SafeMod(SafeDiv(a#packed_1, 2),2) != 1,b#occurrence_2;int(1..)]));int(1..)])
+
+--
+
+!(or([!(b#occurrence_1),SafeMod(SafeDiv(a#packed_1, 1),2) = 1;int(1..)]))
+   ~~> distribute_not_over_or ([("Base", 8400)])
+and([!(!(b#occurrence_1)),!(SafeMod(SafeDiv(a#packed_1, 1),2) = 1);int(1..)])
+
+--
+
+!(SafeMod(SafeDiv(a#packed_1, 1),2) = 1)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+SafeMod(SafeDiv(a#packed_1, 1),2) != 1
+
+--
+
+!(or([!(b#occurrence_2),SafeMod(SafeDiv(a#packed_1, 2),2) = 1;int(1..)]))
+   ~~> distribute_not_over_or ([("Base", 8400)])
+and([!(!(b#occurrence_2)),!(SafeMod(SafeDiv(a#packed_1, 2),2) = 1);int(1..)])
+
+--
+
+!(SafeMod(SafeDiv(a#packed_1, 2),2) = 1)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+SafeMod(SafeDiv(a#packed_1, 2),2) != 1
+
+--
+
+!(or([SafeMod(SafeDiv(a#packed_1, 1),2) != 1,b#occurrence_1;int(1..)]))
+   ~~> distribute_not_over_or ([("Base", 8400)])
+and([!(SafeMod(SafeDiv(a#packed_1, 1),2) != 1),!(b#occurrence_1);int(1..)])
+
+--
+
+!(SafeMod(SafeDiv(a#packed_1, 1),2) != 1)
+   ~~> negated_neq_to_eq ([("Base", 8800)])
+SafeMod(SafeDiv(a#packed_1, 1),2) = 1
+
+--
+
+!(or([SafeMod(SafeDiv(a#packed_1, 2),2) != 1,b#occurrence_2;int(1..)]))
+   ~~> distribute_not_over_or ([("Base", 8400)])
+and([!(SafeMod(SafeDiv(a#packed_1, 2),2) != 1),!(b#occurrence_2);int(1..)])
+
+--
+
+!(SafeMod(SafeDiv(a#packed_1, 2),2) != 1)
+   ~~> negated_neq_to_eq ([("Base", 8800)])
+SafeMod(SafeDiv(a#packed_1, 2),2) = 1
+
+--
+
+!(!(b#occurrence_1))
+   ~~> remove_double_negation ([("Base", 8400)])
+b#occurrence_1
+
+--
+
+!(!(b#occurrence_2))
+   ~~> remove_double_negation ([("Base", 8400)])
+b#occurrence_2
+
+--
+
+sum([SafeMod(SafeDiv(a#packed_1, 1),2),SafeMod(SafeDiv(a#packed_1, 2),2);int(1..)]) >= 0
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([__0, __1], 0)
+new variables:
+  findAux __0: int(0..1)
+  findAux __1: int(0..1)
+new constraints:
+  __0 =aux SafeMod(SafeDiv(a#packed_1, 1),2)
+  __1 =aux SafeMod(SafeDiv(a#packed_1, 2),2)
+
+--
+
+sum([SafeMod(SafeDiv(a#packed_1, 1),2),SafeMod(SafeDiv(a#packed_1, 2),2);int(1..)]) <= 1
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumLeq([__2, __3], 1)
+new variables:
+  findAux __2: int(0..1)
+  findAux __3: int(0..1)
+new constraints:
+  __2 =aux SafeMod(SafeDiv(a#packed_1, 1),2)
+  __3 =aux SafeMod(SafeDiv(a#packed_1, 2),2)
+
+--
+
+sum([toInt(b#occurrence_1),toInt(b#occurrence_2);int(1..)]) >= 1
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([b#occurrence_1, b#occurrence_2], 1)
+
+--
+
+sum([toInt(b#occurrence_1),toInt(b#occurrence_2);int(1..)]) <= 2
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumLeq([b#occurrence_1, b#occurrence_2], 2)
+
+--
+
+SafeMod(SafeDiv(a#packed_1, 2),2)
+   ~~> flatten_generic ([("Minion", 4200)])
+SafeMod(__4,2)
+new variables:
+  findAux __4: int(0..1)
+new constraints:
+  __4 =aux SafeDiv(a#packed_1, 2)
+
+--
+
+__1 =aux SafeMod(__4,2)
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(__4, 2, __1)
+
+--
+
+__4 =aux SafeDiv(a#packed_1, 2)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(a#packed_1, 2, __4)
+
+--
+
+SafeMod(SafeDiv(a#packed_1, 1),2)
+   ~~> flatten_generic ([("Minion", 4200)])
+SafeMod(__5,2)
+new variables:
+  findAux __5: int(0..3)
+new constraints:
+  __5 =aux SafeDiv(a#packed_1, 1)
+
+--
+
+__2 =aux SafeMod(__5,2)
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(__5, 2, __2)
+
+--
+
+__5 =aux SafeDiv(a#packed_1, 1)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(a#packed_1, 1, __5)
+
+--
+
+SafeMod(SafeDiv(a#packed_1, 2),2)
+   ~~> flatten_generic ([("Minion", 4200)])
+SafeMod(__6,2)
+new variables:
+  findAux __6: int(0..1)
+new constraints:
+  __6 =aux SafeDiv(a#packed_1, 2)
+
+--
+
+__3 =aux SafeMod(__6,2)
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(__6, 2, __3)
+
+--
+
+__6 =aux SafeDiv(a#packed_1, 2)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(a#packed_1, 2, __6)
+
+--
+
+SafeMod(SafeDiv(a#packed_1, 1),2)
+   ~~> flatten_generic ([("Minion", 4200)])
+SafeMod(__7,2)
+new variables:
+  findAux __7: int(0..3)
+new constraints:
+  __7 =aux SafeDiv(a#packed_1, 1)
+
+--
+
+__0 =aux SafeMod(__7,2)
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(__7, 2, __0)
+
+--
+
+__7 =aux SafeDiv(a#packed_1, 1)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(a#packed_1, 1, __7)
+
+--
+
+SafeMod(SafeDiv(a#packed_1, 2),2) != 1
+   ~~> flatten_generic ([("Minion", 4200)])
+__8 != 1
+new variables:
+  findAux __8: int(0..1)
+new constraints:
+  __8 =aux SafeMod(SafeDiv(a#packed_1, 2),2)
+
+--
+
+SafeMod(SafeDiv(a#packed_1, 2),2)
+   ~~> flatten_generic ([("Minion", 4200)])
+SafeMod(__9,2)
+new variables:
+  findAux __9: int(0..1)
+new constraints:
+  __9 =aux SafeDiv(a#packed_1, 2)
+
+--
+
+__8 =aux SafeMod(__9,2)
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(__9, 2, __8)
+
+--
+
+__9 =aux SafeDiv(a#packed_1, 2)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(a#packed_1, 2, __9)
+
+--
+
+SafeMod(SafeDiv(a#packed_1, 1),2) != 1
+   ~~> flatten_generic ([("Minion", 4200)])
+__10 != 1
+new variables:
+  findAux __10: int(0..1)
+new constraints:
+  __10 =aux SafeMod(SafeDiv(a#packed_1, 1),2)
+
+--
+
+SafeMod(SafeDiv(a#packed_1, 1),2)
+   ~~> flatten_generic ([("Minion", 4200)])
+SafeMod(__11,2)
+new variables:
+  findAux __11: int(0..3)
+new constraints:
+  __11 =aux SafeDiv(a#packed_1, 1)
+
+--
+
+__10 =aux SafeMod(__11,2)
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(__11, 2, __10)
+
+--
+
+__11 =aux SafeDiv(a#packed_1, 1)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(a#packed_1, 1, __11)
+
+--
+
+SafeMod(SafeDiv(a#packed_1, 1),2) != 1
+   ~~> flatten_generic ([("Minion", 4200)])
+__12 != 1
+new variables:
+  findAux __12: int(0..1)
+new constraints:
+  __12 =aux SafeMod(SafeDiv(a#packed_1, 1),2)
+
+--
+
+SafeMod(SafeDiv(a#packed_1, 1),2)
+   ~~> flatten_generic ([("Minion", 4200)])
+SafeMod(__13,2)
+new variables:
+  findAux __13: int(0..3)
+new constraints:
+  __13 =aux SafeDiv(a#packed_1, 1)
+
+--
+
+__12 =aux SafeMod(__13,2)
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(__13, 2, __12)
+
+--
+
+__13 =aux SafeDiv(a#packed_1, 1)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(a#packed_1, 1, __13)
+
+--
+
+SafeMod(SafeDiv(a#packed_1, 2),2) != 1
+   ~~> flatten_generic ([("Minion", 4200)])
+__14 != 1
+new variables:
+  findAux __14: int(0..1)
+new constraints:
+  __14 =aux SafeMod(SafeDiv(a#packed_1, 2),2)
+
+--
+
+SafeMod(SafeDiv(a#packed_1, 2),2)
+   ~~> flatten_generic ([("Minion", 4200)])
+SafeMod(__15,2)
+new variables:
+  findAux __15: int(0..1)
+new constraints:
+  __15 =aux SafeDiv(a#packed_1, 2)
+
+--
+
+__14 =aux SafeMod(__15,2)
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(__15, 2, __14)
+
+--
+
+__15 =aux SafeDiv(a#packed_1, 2)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(a#packed_1, 2, __15)
+
+--
+
+SafeMod(SafeDiv(a#packed_1, 1),2)
+   ~~> flatten_generic ([("Minion", 4200)])
+SafeMod(__16,2)
+new variables:
+  findAux __16: int(0..3)
+new constraints:
+  __16 =aux SafeDiv(a#packed_1, 1)
+
+--
+
+__16 =aux SafeDiv(a#packed_1, 1)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(a#packed_1, 1, __16)
+
+--
+
+SafeMod(__16,2) = 1
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(__16, 2, 1)
+
+--
+
+SafeMod(SafeDiv(a#packed_1, 2),2)
+   ~~> flatten_generic ([("Minion", 4200)])
+SafeMod(__17,2)
+new variables:
+  findAux __17: int(0..1)
+new constraints:
+  __17 =aux SafeDiv(a#packed_1, 2)
+
+--
+
+__17 =aux SafeDiv(a#packed_1, 2)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(a#packed_1, 2, __17)
+
+--
+
+SafeMod(__17,2) = 1
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(__17, 2, 1)
+
+--
+
+!(b#occurrence_1)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(b#occurrence_1,false)
+
+--
+
+!(b#occurrence_2)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(b#occurrence_2,false)
+
+--
+
+Final model:
+
+find a: set (representation packed, maxSize 1) of int(1..2)
+find b: set (representation occurrence, minSize 1, maxSize 2) of int(1..2)
+find a#packed_1: int(0..3)
+find b#occurrence_1: bool
+find b#occurrence_2: bool
+findAux __0: int(0..1)
+findAux __1: int(0..1)
+findAux __2: int(0..1)
+findAux __3: int(0..1)
+findAux __4: int(0..1)
+findAux __5: int(0..3)
+findAux __6: int(0..1)
+findAux __7: int(0..3)
+findAux __8: int(0..1)
+findAux __9: int(0..1)
+findAux __10: int(0..1)
+findAux __11: int(0..3)
+findAux __12: int(0..1)
+findAux __13: int(0..3)
+findAux __14: int(0..1)
+findAux __15: int(0..1)
+findAux __16: int(0..3)
+findAux __17: int(0..1)
+
+such that
+
+and([or([__10 != 1,b#occurrence_1;int(1..)]),or([__8 != 1,b#occurrence_2;int(1..)]),or([and([b#occurrence_1,__12 != 1;int(1..)]),and([b#occurrence_2,__14 != 1;int(1..)]),and([ModEq(__16, 2, 1),WatchedLiteral(b#occurrence_1,false);int(1..)]),and([ModEq(__17, 2, 1),WatchedLiteral(b#occurrence_2,false);int(1..)]);int(1..)]);int(1..)]),
+and([SumGeq([__0, __1], 0),SumLeq([__2, __3], 1);int(1..)]),
+and([SumGeq([b#occurrence_1, b#occurrence_2], 1),SumLeq([b#occurrence_1, b#occurrence_2], 2);int(1..)]),
+ModEq(__7, 2, __0),
+ModEq(__4, 2, __1),
+ModEq(__5, 2, __2),
+ModEq(__6, 2, __3),
+DivEq(a#packed_1, 2, __4),
+DivEq(a#packed_1, 1, __5),
+DivEq(a#packed_1, 2, __6),
+DivEq(a#packed_1, 1, __7),
+ModEq(__9, 2, __8),
+DivEq(a#packed_1, 2, __9),
+ModEq(__11, 2, __10),
+DivEq(a#packed_1, 1, __11),
+ModEq(__13, 2, __12),
+DivEq(a#packed_1, 1, __13),
+ModEq(__15, 2, __14),
+DivEq(a#packed_1, 2, __15),
+DivEq(a#packed_1, 1, __16),
+DivEq(a#packed_1, 2, __17)
+

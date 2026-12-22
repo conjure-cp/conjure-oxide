@@ -1,6 +1,6 @@
 Model before rewriting:
 
-find x: set (maxSize 2) of int(1..2)
+find x: set (minSize 1, maxSize 2) of int(1..2)
 
 such that
 
@@ -14,7 +14,7 @@ x
 new variables:
   find x#packed_1: int(0..3)
 new constraints:
-  and([sum([(x#packed_1 / 1) % 2,(x#packed_1 / 2) % 2;int(1..)]) >= 0,sum([(x#packed_1 / 1) % 2,(x#packed_1 / 2) % 2;int(1..)]) <= 2;int(1..)])
+  and([sum([(x#packed_1 / 1) % 2,(x#packed_1 / 2) % 2;int(1..)]) >= 1,sum([(x#packed_1 / 1) % 2,(x#packed_1 / 2) % 2;int(1..)]) <= 2;int(1..)])
 
 --
 
@@ -84,9 +84,9 @@ SafeDiv(x#packed_1, 2) % 2
 
 --
 
-sum([SafeMod(SafeDiv(x#packed_1, 1),2),SafeMod(SafeDiv(x#packed_1, 2),2);int(1..)]) >= 0
+sum([SafeMod(SafeDiv(x#packed_1, 1),2),SafeMod(SafeDiv(x#packed_1, 2),2);int(1..)]) >= 1
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-SumGeq([__0, __1], 0)
+SumGeq([__0, __1], 1)
 new variables:
   findAux __0: int(0..1)
   findAux __1: int(0..1)
@@ -220,7 +220,7 @@ DivEq(x#packed_1, 1, __8)
 
 Final model:
 
-find x: set (representation packed, maxSize 2) of int(1..2)
+find x: set (representation packed, minSize 1, maxSize 2) of int(1..2)
 find x#packed_1: int(0..3)
 findAux __0: int(0..1)
 findAux __1: int(0..1)
@@ -235,7 +235,7 @@ findAux __8: int(0..3)
 such that
 
 ModEq(__4, 2, 1),
-and([SumGeq([__0, __1], 0),SumLeq([__2, __3], 2);int(1..)]),
+and([SumGeq([__0, __1], 1),SumLeq([__2, __3], 2);int(1..)]),
 ModEq(__8, 2, __0),
 ModEq(__5, 2, __1),
 ModEq(__6, 2, __2),

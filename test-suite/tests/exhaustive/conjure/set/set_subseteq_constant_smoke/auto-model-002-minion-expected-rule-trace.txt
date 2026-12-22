@@ -1,6 +1,6 @@
 Model before rewriting:
 
-find y: set of int(1..5)
+find y: set (minSize 2) of int(1..5)
 
 such that
 
@@ -14,7 +14,7 @@ y
 new variables:
   find y#packed_1: int(0..31)
 new constraints:
-  and([sum([(y#packed_1 / 1) % 2,(y#packed_1 / 2) % 2,(y#packed_1 / 4) % 2,(y#packed_1 / 8) % 2,(y#packed_1 / 16) % 2;int(1..)]) >= 0,sum([(y#packed_1 / 1) % 2,(y#packed_1 / 2) % 2,(y#packed_1 / 4) % 2,(y#packed_1 / 8) % 2,(y#packed_1 / 16) % 2;int(1..)]) <= 5;int(1..)])
+  and([sum([(y#packed_1 / 1) % 2,(y#packed_1 / 2) % 2,(y#packed_1 / 4) % 2,(y#packed_1 / 8) % 2,(y#packed_1 / 16) % 2;int(1..)]) >= 2,sum([(y#packed_1 / 1) % 2,(y#packed_1 / 2) % 2,(y#packed_1 / 4) % 2,(y#packed_1 / 8) % 2,(y#packed_1 / 16) % 2;int(1..)]) <= 5;int(1..)])
 
 --
 
@@ -180,9 +180,9 @@ SafeDiv(y#packed_1, 16) % 2
 
 --
 
-sum([SafeMod(SafeDiv(y#packed_1, 1),2),SafeMod(SafeDiv(y#packed_1, 2),2),SafeMod(SafeDiv(y#packed_1, 4),2),SafeMod(SafeDiv(y#packed_1, 8),2),SafeMod(SafeDiv(y#packed_1, 16),2);int(1..)]) >= 0
+sum([SafeMod(SafeDiv(y#packed_1, 1),2),SafeMod(SafeDiv(y#packed_1, 2),2),SafeMod(SafeDiv(y#packed_1, 4),2),SafeMod(SafeDiv(y#packed_1, 8),2),SafeMod(SafeDiv(y#packed_1, 16),2);int(1..)]) >= 2
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-SumGeq([__0, __1, __2, __3, __4], 0)
+SumGeq([__0, __1, __2, __3, __4], 2)
 new variables:
   findAux __0: int(0..1)
   findAux __1: int(0..1)
@@ -482,7 +482,7 @@ ModEq(__21, 2, 1)
 
 Final model:
 
-find y: set (representation packed) of int(1..5)
+find y: set (representation packed, minSize 2) of int(1..5)
 find y#packed_1: int(0..31)
 findAux __0: int(0..1)
 findAux __1: int(0..1)
@@ -510,7 +510,7 @@ findAux __21: int(0..31)
 such that
 
 and([ModEq(__21, 2, 1),ModEq(__20, 2, 1);int(1..)]),
-and([SumGeq([__0, __1, __2, __3, __4], 0),SumLeq([__5, __6, __7, __8, __9], 5);int(1..)]),
+and([SumGeq([__0, __1, __2, __3, __4], 2),SumLeq([__5, __6, __7, __8, __9], 5);int(1..)]),
 ModEq(__19, 2, __0),
 ModEq(__10, 2, __1),
 ModEq(__11, 2, __2),

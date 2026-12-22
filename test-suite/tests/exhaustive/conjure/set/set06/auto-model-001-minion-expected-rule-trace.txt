@@ -1,6 +1,6 @@
 Model before rewriting:
 
-find x: set (maxSize 4) of int(1..4)
+find x: set (minSize 1, maxSize 4) of int(1..4)
 
 such that
 
@@ -19,7 +19,7 @@ new variables:
   find x#occurrence_3: bool
   find x#occurrence_4: bool
 new constraints:
-  and([sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4);int(1..)]) >= 0,sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4);int(1..)]) <= 4;int(1..)])
+  and([sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4);int(1..)]) >= 1,sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4);int(1..)]) <= 4;int(1..)])
 
 --
 
@@ -53,9 +53,9 @@ x#occurrence_3
 
 --
 
-sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4);int(1..)]) >= 0
+sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4);int(1..)]) >= 1
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-SumGeq([x#occurrence_1, x#occurrence_2, x#occurrence_3, x#occurrence_4], 0)
+SumGeq([x#occurrence_1, x#occurrence_2, x#occurrence_3, x#occurrence_4], 1)
 
 --
 
@@ -67,7 +67,7 @@ SumLeq([x#occurrence_1, x#occurrence_2, x#occurrence_3, x#occurrence_4], 4)
 
 Final model:
 
-find x: set (representation occurrence, maxSize 4) of int(1..4)
+find x: set (representation occurrence, minSize 1, maxSize 4) of int(1..4)
 find x#occurrence_1: bool
 find x#occurrence_2: bool
 find x#occurrence_3: bool
@@ -78,5 +78,5 @@ such that
 x#occurrence_1,
 x#occurrence_2,
 x#occurrence_3,
-and([SumGeq([x#occurrence_1, x#occurrence_2, x#occurrence_3, x#occurrence_4], 0),SumLeq([x#occurrence_1, x#occurrence_2, x#occurrence_3, x#occurrence_4], 4);int(1..)])
+and([SumGeq([x#occurrence_1, x#occurrence_2, x#occurrence_3, x#occurrence_4], 1),SumLeq([x#occurrence_1, x#occurrence_2, x#occurrence_3, x#occurrence_4], 4);int(1..)])
 

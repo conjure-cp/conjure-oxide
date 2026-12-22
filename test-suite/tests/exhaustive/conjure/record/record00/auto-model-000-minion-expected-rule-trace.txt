@@ -1,9 +1,9 @@
 Model before rewriting:
 
 letting R be domain record {a: bool, b: int(0..9)}
-find x: R
-find y: R
-find z: R
+find x: record {a: bool, b: int(3)}
+find y: record {a: bool, b: int(4)}
+find z: record {a: bool, b: int(4)}
 
 such that
 
@@ -19,7 +19,7 @@ y
 y
 new variables:
   find y#components_1: bool
-  find y#components_2: int(0..9)
+  find y#components_2: int(4)
 
 --
 
@@ -34,7 +34,7 @@ z
 z
 new variables:
   find z#components_1: bool
-  find z#components_2: int(0..9)
+  find z#components_2: int(4)
 
 --
 
@@ -43,25 +43,13 @@ x
 x
 new variables:
   find x#components_1: bool
-  find x#components_2: int(0..9)
-
---
-
-x
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x
+  find x#components_2: int(3)
 
 --
 
 x[a]
    ~~> record_components_field ([("ReprGeneral", 9500)])
 x#components_1
-
---
-
-x[b]
-   ~~> record_components_field ([("ReprGeneral", 9500)])
-x#components_2
 
 --
 
@@ -77,9 +65,9 @@ and([y#components_1 = z#components_1,y#components_2 = z#components_2;int(1..)])
 
 --
 
-x#components_2 = 3
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x#components_2,3)
+and([y#components_1 = false;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+y#components_1 = false
 
 --
 
@@ -89,29 +77,23 @@ WatchedLiteral(y#components_1,false)
 
 --
 
-y#components_2 = 4
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(y#components_2,4)
-
---
-
 Final model:
 
 letting R be domain record {a: bool, b: int(0..9)}
-find x: R
-find y: R
-find z: R
+find x: record {a: bool, b: int(3)}
+find y: record {a: bool, b: int(4)}
+find z: record {a: bool, b: int(4)}
 find y#components_1: bool
-find y#components_2: int(0..9)
+find y#components_2: int(4)
 find z#components_1: bool
-find z#components_2: int(0..9)
+find z#components_2: int(4)
 find x#components_1: bool
-find x#components_2: int(0..9)
+find x#components_2: int(3)
 
 such that
 
 x#components_1,
-WatchedLiteral(x#components_2,3),
-and([WatchedLiteral(y#components_1,false),WatchedLiteral(y#components_2,4);int(1..)]),
+true,
+WatchedLiteral(y#components_1,false),
 and([y#components_1 = z#components_1,y#components_2 = z#components_2;int(1..)])
 

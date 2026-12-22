@@ -1,6 +1,6 @@
 Model before rewriting:
 
-find t: tuple (tuple (int(7..8), bool), int(13, 17))
+find t: tuple (tuple (int(7), bool), int(13, 17))
 
 such that
 
@@ -12,7 +12,7 @@ t
    ~~> select_representation ([("ReprGeneral", 10000)])
 t
 new variables:
-  find t#components_1: tuple (int(7..8), bool)
+  find t#components_1: tuple (int(7), bool)
   find t#components_2: int(13, 17)
 
 --
@@ -21,7 +21,7 @@ t[1] = (7,false)
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 t[1] = (7,false)
 new variables:
-  find t#components_1#packed_1: int(0..3)
+  find t#components_1#packed_1: int(0..1)
 
 --
 
@@ -57,10 +57,10 @@ WatchedLiteral(t#components_1#packed_1,0)
 
 Final model:
 
-find t: tuple (tuple (int(7..8), bool), int(13, 17))
-find t#components_1: tuple (int(7..8), bool)
+find t: tuple (tuple (int(7), bool), int(13, 17))
+find t#components_1: tuple (int(7), bool)
 find t#components_2: int(13, 17)
-find t#components_1#packed_1: int(0..3)
+find t#components_1#packed_1: int(0..1)
 
 such that
 

@@ -1,7 +1,7 @@
 Model before rewriting:
 
 letting a be sequence(1,1,2)
-find b: sequence (maxSize 2) of int(1..3)
+find b: sequence (maxSize 2) of int(1..2)
 
 such that
 
@@ -13,7 +13,7 @@ b
    ~~> select_representation ([("ReprGeneral", 10000)])
 b
 new variables:
-  find b#explicit_1: matrix indexed by [int(1..2)] of int(1..3)
+  find b#explicit_1: matrix indexed by [int(1..2)] of int(1..2)
   find b#explicit_2: int(0..2)
 new constraints:
   or([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)])
@@ -39,8 +39,8 @@ b#explicit_1
    ~~> select_representation ([("ReprGeneral", 10000)])
 b#explicit_1
 new variables:
-  find b#explicit_1#components_1: int(1..3)
-  find b#explicit_1#components_2: int(1..3)
+  find b#explicit_1#components_1: int(1..2)
+  find b#explicit_1#components_2: int(1..2)
 
 --
 
@@ -58,8 +58,8 @@ b subsequence sequence(1,1,2),
 or([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]),
 or([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)])
 new variables:
-  find b#explicit_1#components_1#bv_1: int(1..3)
-  find b#explicit_1#components_2#bv_1: int(1..3)
+  find b#explicit_1#components_1#bv_1: int(1..2)
+  find b#explicit_1#components_2#bv_1: int(1..2)
 
 --
 
@@ -588,14 +588,14 @@ b#explicit_1#components_1#bv_1
 Final model:
 
 letting a be sequence(1,1,2)
-find b: sequence (maxSize 2) of int(1..3)
-find b#explicit_1: matrix indexed by [int(1..2)] of int(1..3)
+find b: sequence (maxSize 2) of int(1..2)
+find b#explicit_1: matrix indexed by [int(1..2)] of int(1..2)
 find b#explicit_2: int(0..2)
 find b#explicit_2#lia_1: int(0..2)
-find b#explicit_1#components_1: int(1..3)
-find b#explicit_1#components_2: int(1..3)
-find b#explicit_1#components_1#bv_1: int(1..3)
-find b#explicit_1#components_2#bv_1: int(1..3)
+find b#explicit_1#components_1: int(1..2)
+find b#explicit_1#components_2: int(1..2)
+find b#explicit_1#components_1#bv_1: int(1..2)
+find b#explicit_1#components_2#bv_1: int(1..2)
 
 such that
 

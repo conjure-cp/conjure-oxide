@@ -1,7 +1,7 @@
 Model before rewriting:
 
 find m: matrix indexed by [int(1..5)] of int(1..5)
-find x: int(1..2)
+find x: int(1)
 find y: int(1..2)
 
 such that
@@ -11,10 +11,10 @@ and([ m[x] = x | x : int(1..5), y < 5, x < 4 ])
 
 --
 
-x = 1,
+true,
 and([ m[x] = x | x : int(1..5), y < 5, x < 4 ])
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-x = 1,
+true,
 and([ m[x] = x | x : int(1..5), y < 5, x < 4 ])
 new variables:
   find m#components_1: int(1..5)
@@ -22,12 +22,6 @@ new variables:
   find m#components_3: int(1..5)
   find m#components_4: int(1..5)
   find m#components_5: int(1..5)
-
---
-
-x = 1
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x,1)
 
 --
 
@@ -178,7 +172,7 @@ Ineq(y, 4, 0)
 Final model:
 
 find m: matrix indexed by [int(1..5)] of int(1..5)
-find x: int(1..2)
+find x: int(1)
 find y: int(1..2)
 find m#components_1: int(1..5)
 find m#components_2: int(1..5)
@@ -191,7 +185,7 @@ findAux __2: bool
 
 such that
 
-WatchedLiteral(x,1),
+true,
 and([ReifyImply(WatchedLiteral(m#components_1,1), __0),ReifyImply(WatchedLiteral(m#components_2,2), __1),ReifyImply(WatchedLiteral(m#components_3,3), __2);int(1..)]),
 Reify(Ineq(y, 4, 0), __0),
 Reify(Ineq(y, 4, 0), __1),
