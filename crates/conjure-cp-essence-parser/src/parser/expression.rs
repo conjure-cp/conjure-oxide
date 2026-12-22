@@ -247,10 +247,6 @@ fn parse_arithmetic_expression(
         }
         "exponent" | "product_expr" | "sum_expr" => parse_binary_expression(ctx, &inner),
         "list_combining_expr_arith" => {
-            // list-combining arithmetic operators accept either set or matrix operands
-            ctx.typechecking_context = TypecheckingContext::SetOrMatrix;
-
-            // set inner context to arithmetic to ensure elements of list are arithmetic expressions
             ctx.inner_typechecking_context = TypecheckingContext::Arithmetic;
             parse_list_combining_expression(ctx, &inner)
         }
@@ -334,10 +330,6 @@ fn parse_boolean_expression(
         "and_expr" | "or_expr" => parse_boolean_chain(ctx, inner),
         "implication" | "iff_expr" => parse_binary_expression(ctx, &inner),
         "list_combining_expr_bool" => {
-            // list-combining boolean operators accept either set or matrix operands
-            ctx.typechecking_context = TypecheckingContext::SetOrMatrix;
-
-            // set inner context to boolean to ensure elements of list are boolean expressions
             ctx.inner_typechecking_context = TypecheckingContext::Boolean;
             parse_list_combining_expression(ctx, &inner)
         }
@@ -458,8 +450,7 @@ fn parse_list_combining_expression(
     let Some(arg_node) = field!(recover, ctx, node, "arg") else {
         return Ok(None);
     };
-    // While parsing inner, the typechecking context is SetOrMatrix
-    // The inner context is either Boolean or Arithmetic so the elements of the set/matrix are typechecked correctly.
+    ctx.typechecking_context = TypecheckingContext::Aggregate;
     let Some(inner) = parse_expression(ctx, arg_node)? else {
         return Ok(None);
     };
@@ -467,6 +458,21 @@ fn parse_list_combining_expression(
     let invalid = match matrix_operand_type(&inner) {
         Some(ReturnType::Matrix(element)) if matches!(*element, ReturnType::Matrix(_)) => {
             Some("a matrix of rows")
+        }
+        Some(ReturnType::Set(element) | ReturnType::MSet(element)) => {
+            let expected = if ctx.inner_typechecking_context == TypecheckingContext::Boolean {
+                ReturnType::Bool
+            } else {
+                ReturnType::Int
+            };
+            if !type_accepts(&expected, &element) {
+                ctx.record_error(RecoverableParseError::new(
+                    format!("{operator_str} expects elements of type {expected}, got {element}"),
+                    Some(arg_node.range()),
+                ));
+                return Ok(None);
+            }
+            None
         }
         Some(ReturnType::Int | ReturnType::Bool) => Some("a scalar"),
         _ => None,

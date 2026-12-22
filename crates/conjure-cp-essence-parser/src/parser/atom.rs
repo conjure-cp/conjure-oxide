@@ -1555,24 +1555,6 @@ fn typecheck_variable(
     let domain = decl.domain()?;
     let ground_domain = domain.resolve().ok()?;
 
-    // Determine what type is expected
-    let expected = match context {
-        TypecheckingContext::Boolean => "bool",
-        TypecheckingContext::Arithmetic => "int",
-        TypecheckingContext::Set => "set",
-        TypecheckingContext::SetOrMatrix => "set or matrix",
-        TypecheckingContext::MSet => "mset",
-        TypecheckingContext::Matrix => "matrix",
-        TypecheckingContext::Tuple => "tuple",
-        TypecheckingContext::Record => "record",
-        TypecheckingContext::Partition => "partition",
-        TypecheckingContext::Permutation => "permutation",
-        TypecheckingContext::Sequence => "sequence",
-        TypecheckingContext::Function => "function",
-        TypecheckingContext::Relation => "relation",
-        TypecheckingContext::Unknown => return None, // shouldn't reach here
-    };
-
     // Determine what type we actually have
     let actual = match ground_domain.as_ref() {
         GroundDomain::Empty(_) => "empty",
@@ -1593,17 +1575,16 @@ fn typecheck_variable(
         GroundDomain::Permutation(_, _) => "permutation",
     };
 
-    // If types match, no error
-    if expected == actual
-        || (context == TypecheckingContext::SetOrMatrix && matches!(actual, "set" | "matrix"))
-    {
+    if context.accepts(actual) {
         return None;
     }
 
     // Otherwise, report the type mismatch
     Some(format!(
         "Type error: {}\n\tExpected: {}\n\tGot: {}",
-        raw_name, expected, actual
+        raw_name,
+        context.expected(),
+        actual
     ))
 }
 
@@ -1656,23 +1637,6 @@ fn parse_constant(ctx: &mut ParseContext, node: &Node) -> Result<Option<Literal>
 
     // Type check the constant against the expected context
     if ctx.typechecking_context != TypecheckingContext::Unknown {
-        let expected = match ctx.typechecking_context {
-            TypecheckingContext::Boolean => "bool",
-            TypecheckingContext::Arithmetic => "int",
-            TypecheckingContext::Set => "set",
-            TypecheckingContext::SetOrMatrix => "set or matrix",
-            TypecheckingContext::MSet => "mset",
-            TypecheckingContext::Matrix => "matrix",
-            TypecheckingContext::Tuple => "tuple",
-            TypecheckingContext::Record => "record",
-            TypecheckingContext::Partition => "partition",
-            TypecheckingContext::Permutation => "permutation",
-            TypecheckingContext::Sequence => "sequence",
-            TypecheckingContext::Function => "function",
-            TypecheckingContext::Relation => "relation",
-            TypecheckingContext::Unknown => "",
-        };
-
         let actual = match &lit {
             Literal::Bool(_) => "bool",
             Literal::Int(_) => "int",
@@ -1681,11 +1645,13 @@ fn parse_constant(ctx: &mut ParseContext, node: &Node) -> Result<Option<Literal>
             Literal::AbstractLiteral(_) => return Ok(None), // Abstract literals aren't type-checked here
         };
 
-        if expected != actual {
+        if !ctx.typechecking_context.accepts(actual) {
             ctx.record_error(RecoverableParseError::new(
                 format!(
                     "Type error: {}\n\tExpected: {}\n\tGot: {}",
-                    raw_value, expected, actual
+                    raw_value,
+                    ctx.typechecking_context.expected(),
+                    actual
                 ),
                 Some(node.range()),
             ));

@@ -156,6 +156,30 @@ impl Entries {
         )
     }
 
+    /// Use the first active copy of a set member for sums and products.
+    /// Repetitions do not change a Boolean aggregate or an extremum.
+    fn aggregate(&self, op: Op, value: &Expr) -> Option<Expr> {
+        let skip = super::via_solver_common::min_max_skip_value(value, Some(op)).ok()?;
+        let result = fold(
+            op,
+            self.items.iter().enumerate().map(|(i, [g, v])| {
+                if let Some(bound) = &skip {
+                    op.make_min_max_skip_operation(g.clone(), v.clone(), bound.clone())
+                } else if matches!(op, Op::Sum | Op::Product) {
+                    op.make_skip_operation(self.present(i), v.clone())
+                } else {
+                    op.make_skip_operation(g.clone(), v.clone())
+                }
+            }),
+        );
+        Some(if skip.is_some() {
+            let any = fold(Op::Or, self.items.iter().map(|[g, _]| g.clone()));
+            Expr::Bubble(Metadata::new(), Moo::new(result), Moo::new(any))
+        } else {
+            result
+        })
+    }
+
     /// Keep multiplicities when iterating over a multiset or sequence.
     fn matches<'a>(&'a self, needle: &'a Expr) -> impl Iterator<Item = Expr> + 'a {
         self.items
@@ -633,6 +657,42 @@ fn matrix_items(
     })
 }
 
+/// Literal entries and filtered comprehensions already carry their values.
+/// Keep the original guards so set duplicates are removed after filtering.
+pub(crate) fn aggregate_entries(
+    op: Op,
+    source: &Expr,
+    symbols: &SymbolTable,
+) -> Option<RuleEffect> {
+    let mut updated = None;
+    let result = source.with_resolved(|body| match body {
+        Expr::AbstractLiteral(_, AbstractLiteral::Set(items))
+            if matches!(op, Op::Sum | Op::Product) =>
+        {
+            let xs = Entries::literal(Kind::Set, items.iter().cloned());
+            Some(xs.protect(xs.aggregate(op, body)?))
+        }
+        Expr::AbstractLiteral(
+            _,
+            AbstractLiteral::Set(items)
+            | AbstractLiteral::MSet(items)
+            | AbstractLiteral::Sequence(items),
+        ) => Some(fold(op, items.iter().cloned())),
+        _ => {
+            let xs = Entries::filtered(body, symbols, &mut updated, false)?;
+            let value = match body {
+                Expr::Comprehension(_, comp) => &comp.return_expression,
+                _ => body,
+            };
+            Some(xs.protect(xs.aggregate(op, value)?))
+        }
+    })??;
+    Some(match updated {
+        Some(symbols) => RuleEffect::with_symbols(result, symbols),
+        None => RuleEffect::pure(result),
+    })
+}
+
 /// Membership and cardinality inspect whole entries, including rows.
 /// `sum([i | i : int(1..2), i <= x][2..]) ~~> 2 * toInt(x >= 2)`.
 fn consume_filtered_matrix(expr: &Expr, source: &Expr, symbols: &SymbolTable) -> ApplicationResult {
@@ -674,29 +734,9 @@ fn consume_filtered_matrix(expr: &Expr, source: &Expr, symbols: &SymbolTable) ->
         Expr::In(_, v, _) => fold(Op::Or, xs.matches(v)),
         Expr::Card(..) => count(xs.items.iter().map(|[g, _]| g.clone())),
         _ => {
-            let op = match expr {
-                Expr::Min(..) => Op::Min,
-                Expr::Max(..) => Op::Max,
-                _ => expr.to_ac_operator_kind().ok_or(RuleNotApplicable)?,
-            };
-            let skip =
-                super::via_solver_common::min_max_skip_value(&comp.return_expression, Some(op))
-                    .map_err(|_| RuleNotApplicable)?;
-            let result = fold(
-                op,
-                xs.items.iter().map(|[g, v]| match &skip {
-                    Some(bound) => {
-                        op.make_min_max_skip_operation(g.clone(), v.clone(), bound.clone())
-                    }
-                    None => op.make_skip_operation(g.clone(), v.clone()),
-                }),
-            );
-            if skip.is_some() {
-                let any = fold(Op::Or, xs.items.iter().map(|[g, _]| g.clone()));
-                Expr::Bubble(Metadata::new(), Moo::new(result), Moo::new(any))
-            } else {
-                result
-            }
+            let (op, _) = super::super::aggregate::operand(expr).ok_or(RuleNotApplicable)?;
+            xs.aggregate(op, &comp.return_expression)
+                .ok_or(RuleNotApplicable)?
         }
     };
     Ok(RuleEffect::with_symbols(xs.protect(result), symbols))
@@ -846,31 +886,6 @@ fn consume_filtered_collection(expr: &Expr, symbols: &SymbolTable) -> Applicatio
             } else {
                 equal
             })
-        }
-        Expr::Sum(_, c) | Expr::Product(_, c) | Expr::And(_, c) | Expr::Or(_, c) => {
-            let op = expr.to_ac_operator_kind().ok_or(RuleNotApplicable)?;
-            let xs = match c.as_ref() {
-                Expr::AbstractLiteral(_, AbstractLiteral::Set(items)) => {
-                    Entries::literal(Kind::Set, items.iter().cloned())
-                }
-                Expr::AbstractLiteral(_, AbstractLiteral::MSet(items)) => {
-                    Entries::literal(Kind::MSet, items.iter().cloned())
-                }
-                Expr::AbstractLiteral(_, AbstractLiteral::Sequence(items)) => {
-                    Entries::literal(Kind::Sequence, items.iter().cloned())
-                }
-                _ => entries(c)?,
-            };
-            if !matches!(xs.kind, Kind::Set | Kind::MSet | Kind::Sequence) {
-                return Err(RuleNotApplicable);
-            }
-            fold(
-                op,
-                xs.items
-                    .iter()
-                    .enumerate()
-                    .map(|(i, [_, v])| op.make_skip_operation(xs.present(i), v.clone())),
-            )
         }
         _ => return Err(RuleNotApplicable),
     };

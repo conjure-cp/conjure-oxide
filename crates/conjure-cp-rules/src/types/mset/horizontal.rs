@@ -269,7 +269,7 @@ fn multiset_operation(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 }
 
 /// `[f(x) | x <- a union b] ~~> [f(x) | x : D, i : int(1..maxSize), i <= freq(a union b,x)]`.
-#[register_rule("Minion", 8800, [Comprehension])]
+#[register_rule("Base", 8800, [Comprehension])]
 fn multiset_operation_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     crate::passes::comprehensions::membership::lower_membership_generator(expr, |source| {
         matches!(

@@ -1,3 +1,4 @@
+use conjure_cp::ast::ac_operators::ACOperatorKind;
 use conjure_cp::ast::comprehension::ComprehensionQualifier;
 use conjure_cp::ast::{Atom, Metadata, ReturnType};
 use conjure_cp::ast::{Expression as Expr, Moo, SymbolTable};
@@ -15,7 +16,14 @@ fn union_set(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Comprehension(_, comp) = expr else {
         return Err(RuleNotApplicable);
     };
-    if !comp.kind.is_matrix() {
+    // A minimum or maximum needs one presence check for the whole union.
+    // Splitting would require both branches to contribute a value.
+    if !comp.kind.is_matrix()
+        || matches!(
+            comp.skip_operator,
+            Some(ACOperatorKind::Min | ACOperatorKind::Max)
+        )
+    {
         return Err(RuleNotApplicable);
     }
     let (_, gen_decl, (a, b)) = comp

@@ -1,6 +1,6 @@
 use conjure_cp::ast::{
-    Expression as Expr, Metadata, Moo, ReturnType, SymbolTable, SymbolTablePtr, Typeable,
-    ac_operators::ACOperatorKind, comprehension::ComprehensionBuilder,
+    Expression as Expr, Metadata, Moo, ReturnType, SymbolTable, Typeable,
+    ac_operators::ACOperatorKind,
 };
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
@@ -24,23 +24,12 @@ fn cardinality_set_expression(expr: &Expr, scope: &SymbolTable) -> ApplicationRe
         return Err(RuleNotApplicable);
     }
 
-    let mut parent_scope = scope.clone();
-    let name = parent_scope.gen_sym();
-    let parent = SymbolTablePtr::new();
-    *parent.write() = parent_scope;
-    let builder = ComprehensionBuilder::new(parent);
-    let mut comprehension = builder
-        .expression_generator(name, source.as_ref().clone())
-        .with_return_value(1.into());
-    comprehension.skip_operator = Some(ACOperatorKind::Sum);
-
-    Ok(RuleEffect::pure(Expr::Sum(
-        Metadata::new(),
-        Moo::new(Expr::Comprehension(
-            Metadata::new(),
-            Moo::new(comprehension),
-        )),
-    )))
+    crate::passes::comprehensions::aggregate::over_members(
+        scope,
+        source,
+        ACOperatorKind::Sum,
+        |_| 1.into(),
+    )
 }
 
 /// Count the first occurrence of each value when a common universe cannot be enumerated.
