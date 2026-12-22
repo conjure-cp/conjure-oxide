@@ -89,6 +89,17 @@ impl Sat {
         }
     }
 
+    /// Encode a known contradiction with one empty clause, even if some finds
+    /// have no Boolean representation.
+    fn load_contradiction(&mut self) {
+        let mut inst = SatInstance::new();
+        inst.add_clause(Clause::new());
+        self.decision_refs = Some(Vec::new());
+        self.auxiliary_refs = Some(Vec::new());
+        self.var_map = Some(BTreeMap::new());
+        self.model_inst = Some(inst);
+    }
+
     /// Sets the seed used by the SAT solver's random search behaviour.
     ///
     /// With BatSat, only zero (the default settings) is supported; other values
@@ -630,12 +641,7 @@ impl SolverAdaptor for Sat {
             .iter()
             .any(|constraint| *constraint == false.into())
         {
-            let mut inst = SatInstance::new();
-            inst.add_clause(Clause::new());
-            self.decision_refs = Some(Vec::new());
-            self.auxiliary_refs = Some(Vec::new());
-            self.var_map = Some(BTreeMap::new());
-            self.model_inst = Some(inst);
+            self.load_contradiction();
             return Ok(());
         }
 
@@ -662,6 +668,16 @@ impl SolverAdaptor for Sat {
                     "Cannot resolve domain of decision variable '{name}': {error}"
                 ))
             })?;
+
+            // An empty find has no possible value or encoding. This can arise
+            // after tightening `x in {}`, even if false is already a SAT decision.
+            // An empty element domain inside a collection still allows the empty collection.
+            if matches!(domain.as_ref(), GroundDomain::Empty(_))
+                || matches!(domain.as_ref(), GroundDomain::Int(ranges, _) if ranges.iter().all(|r| r.is_empty()))
+            {
+                self.load_contradiction();
+                return Ok(());
+            }
 
             // Everything reaching the solver must be Boolean by now. Integers are encoded into
             // Booleans by their representation, and a declaration that has one was skipped above.
