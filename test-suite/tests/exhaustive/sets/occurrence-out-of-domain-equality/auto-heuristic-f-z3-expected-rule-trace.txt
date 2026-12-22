@@ -1,32 +1,31 @@
 Model before rewriting:
 
-find x: set (representation occurrence, size 1) of int(1..2)
+find x: set (representation occurrence, size 0) of int()
 
 such that
 
-x = {3}
+x = {3},
+false
 
 --
 
+false,
 false
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+false,
 false
-new variables:
-  find x#occurrence_1: bool
-  find x#occurrence_2: bool
 new constraints:
-  sum([toInt(x#occurrence_1),toInt(x#occurrence_2);int(1..)]) = 1
+  sum([;int(1..)]) = 0
 
 --
 
 Final model:
 
-find x: set (representation occurrence, size 1) of int(1..2)
-find x#occurrence_1: bool
-find x#occurrence_2: bool
+find x: set (representation occurrence, size 0) of int()
 
 such that
 
 false,
-sum([toInt(x#occurrence_1),toInt(x#occurrence_2);int(1..)]) = 1
+false,
+true
 

@@ -1,10 +1,20 @@
 Model before rewriting:
 
-find x: set (representation occurrence, size 1) of int(1..2)
+find x: set (representation occurrence, size 0) of int()
 
 such that
 
-x = {3}
+x = {3},
+false
+
+--
+
+false,
+false
+   ~~> select_asserted_boolean ([("SAT", 18000)])
+false
+new SAT encoding decisions:
+  assert(false) using tseitin
 
 --
 
@@ -19,35 +29,22 @@ new SAT encoding decisions:
 true
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 true
-new variables:
-  find x#occurrence_1: bool
-  find x#occurrence_2: bool
 new constraints:
-  sum([toInt(x#occurrence_1),toInt(x#occurrence_2);int(1..)]) = 1
-
---
-
-true,
-sum([toInt(x#occurrence_1),toInt(x#occurrence_2);int(1..)]) = 1
-   ~~> select_cardinality ([("SAT", 20000)])
-true
-new SAT encoding decisions:
-  count(x#occurrence_1, x#occurrence_2) Exactly 1 using None
+  sum([;int(1..)]) = 0
 
 --
 
 Final model:
 
-find x: set (representation occurrence, size 1) of int(1..2)
-find x#occurrence_1: bool
-find x#occurrence_2: bool
+find x: set (representation occurrence, size 0) of int()
 
 such that
 
+true,
 true
 
 sat encoding decisions:
 
 assert(false) using tseitin,
-count(x#occurrence_1, x#occurrence_2) Exactly 1 using Some(EncodingSelection { algorithm: RustsatTotalizer, provenance: Heuristic })
+assert(false) using tseitin
 
