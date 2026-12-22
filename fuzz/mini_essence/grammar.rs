@@ -1,3 +1,4 @@
+use std::fmt::Debug;
 use arbitrary::{Arbitrary, Unstructured};
 // Entrypoint of the fuzzer, each set of random bits will be converted into a "Problem" and then this will be converted into appropriate strings
 
@@ -46,7 +47,7 @@ pub enum Stmt {
 pub enum DeclStmt {
     FindStmt(Vec<Var>, Domain), 
     LettingStmt(Vec<Var>, Domain)
-    // TODO: eventually if we want to fuzz with params, add letting and given statments
+    // TODO: eventually if we want to fuzz with params, add given statments
     // GivenStmt(Vec<Var>, Domain),
 }
 
@@ -111,8 +112,8 @@ fn gen_constraint(u: &mut Unstructured, vars: &[Var]) -> arbitrary::Result<Const
 #[derive(Arbitrary, Debug)]
 pub enum Domain{
     Bool, 
-    Int, 
-    IntRange(Vec<Range>)
+    // Int, //for some reason this doesn't work...... :///
+    IntRange(Vec<Range>)  // TODO Add limitation to integers so that they are between -2**62+1 to 2**62-1
     // eventually allow for more domains
 }
 

@@ -76,7 +76,7 @@ impl Domain {
     fn transform(&self) -> String {
         match self {
             Self::Bool => "bool".to_string(),
-            Self::Int => "int".to_string(),
+            // Self::Int => "int".to_string(),
             Self::IntRange(range) => {
                 let mut ranges = String::new();
                 if range.len() == 0 {
