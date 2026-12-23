@@ -102,8 +102,9 @@ fn does_solution_dominate(
 
 /// Removes solutions that are dominated by another solution in the result set.
 fn retroactively_prune_dominated(
-    solutions: Vec<BTreeMap<Name, Literal>>,
+    solutions: &[BTreeMap<Name, Literal>],
     dominance_expression: &Expression,
+    limit: Option<usize>,
 ) -> Vec<BTreeMap<Name, Literal>> {
     solutions
         .iter()
@@ -112,13 +113,9 @@ fn retroactively_prune_dominated(
             let dominated = solutions.iter().enumerate().any(|(j, candidate)| {
                 i != j && does_solution_dominate(dominance_expression, candidate, solution)
             });
-
-            if dominated {
-                None
-            } else {
-                Some(solution.clone())
-            }
+            (!dominated).then(|| solution.clone())
         })
+        .take(limit.unwrap_or(usize::MAX))
         .collect()
 }
 
@@ -140,6 +137,7 @@ fn validate_solution_collection_options(model: &Model, num_sols: i32) -> Result<
 #[derive(Clone, Debug)]
 pub struct SolutionOptions {
     /// Positive solution limit, or zero to enumerate all solutions.
+    /// For dominance relations the limit counts undominated solutions.
     /// Optimisation requires a limit of one.
     pub number_of_solutions: i32,
     /// Retain every improving optimisation solution instead of only the optimum.
@@ -242,45 +240,22 @@ pub fn get_solutions_with_timings(
     let all_solutions_ref = Arc::new(Mutex::<Vec<BTreeMap<Name, Literal>>>::new(vec![]));
     let all_solutions_ref_2 = all_solutions_ref.clone();
 
+    // A later candidate can dominate any of the first n. Only ordinary satisfaction
+    // searches can stop as soon as the requested number of assignments is found.
+    let limit = usize::try_from(num_sols).ok().filter(|&n| n > 0);
+    let search_limit = limit.filter(|_| !is_optimisation && dominance_expression.is_none());
+
     let search_started_at = Instant::now();
-    let solver = if is_optimisation {
-        solver
-            .solve(Box::new(move |sols| {
-                let mut all_solutions = (*all_solutions_ref_2).lock().unwrap();
-                let solution = sols.into_iter().collect();
-                if keep_intermediate_solutions {
-                    all_solutions.push(solution);
-                } else {
-                    all_solutions.clear();
-                    all_solutions.push(solution);
-                }
-                true
-            }))
-            .map_err(|err| anyhow::anyhow!("solver failed while collecting solutions: {err}"))?
-    } else if num_sols > 0 {
-        // Get num_sols solutions
-        let sols_left = Mutex::new(num_sols);
-
-        solver
-            .solve(Box::new(move |sols| {
-                let mut all_solutions = (*all_solutions_ref_2).lock().unwrap();
-                all_solutions.push(sols.into_iter().collect());
-                let mut sols_left = sols_left.lock().unwrap();
-                *sols_left -= 1;
-
-                *sols_left != 0
-            }))
-            .map_err(|err| anyhow::anyhow!("solver failed while collecting solutions: {err}"))?
-    } else {
-        // Get all solutions
-        solver
-            .solve(Box::new(move |sols| {
-                let mut all_solutions = (*all_solutions_ref_2).lock().unwrap();
-                all_solutions.push(sols.into_iter().collect());
-                true
-            }))
-            .map_err(|err| anyhow::anyhow!("solver failed while collecting solutions: {err}"))?
-    };
+    let solver = solver
+        .solve(Box::new(move |sols| {
+            let mut all_solutions = all_solutions_ref_2.lock().unwrap();
+            if is_optimisation && !keep_intermediate_solutions {
+                all_solutions.clear();
+            }
+            all_solutions.push(sols.into_iter().collect());
+            search_limit.is_none_or(|n| all_solutions.len() < n)
+        }))
+        .map_err(|err| anyhow::anyhow!("solver failed while collecting solutions: {err}"))?;
 
     let search_time_s = search_started_at.elapsed().as_secs_f64();
     let processing_started_at = Instant::now();
@@ -295,9 +270,7 @@ pub fn get_solutions_with_timings(
     // Stopping after a requested finite number of satisfaction solutions is intentional. Every
     // other incomplete search -- notably a solver timeout or interrupt while proving UNSAT -- must
     // not be accepted as a complete (possibly empty) solution set.
-    let requested_limit_reached = !is_optimisation
-        && num_sols > 0
-        && sols.len() >= usize::try_from(num_sols).unwrap_or(usize::MAX);
+    let requested_limit_reached = search_limit.is_some_and(|n| sols.len() >= n);
     if let SearchStatus::Incomplete(reason) = search_status
         && !requested_limit_reached
     {
@@ -387,7 +360,7 @@ pub fn get_solutions_with_timings(
 
     if let Some(dominance_expression) = dominance_expression.as_ref() {
         let pre_prune_len = sols.len();
-        let pruned = retroactively_prune_dominated(sols.clone(), dominance_expression);
+        let pruned = retroactively_prune_dominated(sols, dominance_expression, limit);
         let post_prune_len = pruned.len();
 
         tracing::info!(
@@ -448,8 +421,11 @@ mod tests {
         let mut sol_false = BTreeMap::new();
         sol_false.insert(x, Literal::Int(0));
 
-        let pruned =
-            retroactively_prune_dominated(vec![sol_true, sol_false.clone()], &dominance_expression);
+        let pruned = retroactively_prune_dominated(
+            &[sol_true, sol_false.clone()],
+            &dominance_expression,
+            None,
+        );
 
         assert_eq!(pruned, vec![sol_false]);
     }

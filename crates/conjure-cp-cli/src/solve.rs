@@ -92,6 +92,8 @@ pub struct Args {
     pub no_run_solver: bool,
 
     /// Number of solutions to return. Use a positive integer, or `all`.
+    /// With a dominance relation, search completes before this limit is
+    /// applied to the undominated solutions.
     #[arg(
         long,
         short = 'n',
