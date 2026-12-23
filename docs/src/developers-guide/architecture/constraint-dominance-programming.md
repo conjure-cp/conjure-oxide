@@ -6,13 +6,23 @@
 ## What CDP Means in Conjure Oxide
 In Conjure Oxide, **Constraint Dominance Programming (CDP)** is used to enumerate solutions while filtering out those that are dominated by other solutions under a user-defined dominance relation.
 
-At a high level:
+**The modeller must supply a strict partial order on feasible assignments.**
+No assignment may dominate itself, and dominance must be transitive.
+Conjure assumes these properties without checking them. Otherwise the
+behaviour is undefined.
+
+For example, `x != fromSolution(x)` lets 1 dominate 2 and 2 dominate 1.
+Finding 1 first can block 2 before the solver discovers that 2 dominates 1.
+
+The search and solution collection stages work together.
 
 1. Solve the model and obtain a solution.
 2. Add a new constraint that blocks any future solution dominated by that solution.
-3. Continue until no more solutions remain (or the user stops search).
+3. Continue until the search is complete.
+4. Remove earlier candidates dominated by later ones and return up to the requested number of undominated solutions.
 
-This is how we obtain a set of non-dominated solutions (Pareto-optimal w.r.t. the chosen dominance relation).
+Transitivity makes the second step safe. If `a` blocks `b`, anything
+dominated by `b` is also dominated by `a`.
 
 ## Language Additions
 
@@ -122,7 +132,9 @@ This path required dedicated mid-search injection support and robust handling ar
 
 ## CLI and Tracing Notes
 - `--rule-trace-cdp` controls whether solver-time CDP rewrites are included in rule traces.
-- The CLI solution pipeline still applies a final dominance-pruning pass over collected solutions as a safety net.
+- `--number-of-solutions` limits the undominated solutions returned. Even
+  with `-n 1`, a later assignment may dominate the first candidate, so
+  the solver completes the search before the final pruning pass.
 
 ## Related Minion Follow-Ups
 In addition to core CDP support, related Minion work included:
