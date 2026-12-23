@@ -104,9 +104,9 @@ fn var_to_ast(
 /// Converts a Conjure Oxide Expression to an AST node for Z3.
 /// The generic type parameter lets us cast the result to a specific return type.
 ///
-/// `lettings` are the boolean value lettings currently being expanded. Rewriting leaves a use as
-/// a name, so a constraint can still be a reference whose body is a formula. That formula is
-/// converted in place. A cycle among those names is rejected.
+/// A letting can still name a scalar expression. For example, once the
+/// denominator is known to be non-zero, a division can be left in the
+/// declaration. Convert it in place, using `lettings` to reject cycles.
 fn expr_to_ast<Out>(
     store: &SymbolStore,
     lettings: &mut HashSet<crate::ast::serde::ObjId>,
@@ -116,7 +116,16 @@ where
     Out: TryFrom<Dynamic, Error: std::fmt::Display>,
 {
     if let Expression::Atomic(_, Atom::Reference(reference)) = expr
-        && let Some(body) = reference.boolean_formula_letting_body()
+        && let Some(body) = reference
+            .with_alias_body(|body| {
+                (!matches!(body, Expression::Atomic(..))
+                    && matches!(
+                        body.try_return_type(),
+                        Some(ReturnType::Bool | ReturnType::Int)
+                    ))
+                .then(|| body.clone())
+            })
+            .flatten()
     {
         let id = reference.id();
         if !lettings.insert(id.clone()) {

@@ -228,6 +228,29 @@ small. At 5 we omit the last term altogether. At 6 we include it
 and 12 is outside the domain, so the sum is undefined. We can use
 `catchUndefined` around the sum to supply a value in that case.
 
+## Value lettings
+
+How many solutions does the following model have?
+
+```essence
+find x, y : int(0..3)
+letting z be x/y
+```
+
+There are 12. Each letting must have a value, even if we never use
+its name. Here the declaration of `z` requires `y != 0`. Adding
+`catchUndefined(z, 0)` somewhere else is too late.
+
+What if we want all 16 assignments? We can write
+`letting z be catchUndefined(x/y, 0)`. We also get 16 assignments
+with `letting b be x/y = 1`. When `y = 0` the comparison is false,
+so we have a value for `b`.
+
+The same rule applies to collections. In
+`letting xs be [1/(6-i) | i : int(1..6), i <= x]` we need a value
+for every entry we keep. We can have `x = 5` since we leave out
+the last entry.
+
 ## Empty records
 
 How many solutions does this model have?

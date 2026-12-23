@@ -1899,6 +1899,21 @@ fn lower_branching(model: &mut Model) -> Result<(), RewriteError> {
     Ok(())
 }
 
+/// Require the right hand side of every source value letting to be defined.
+/// Do this before introducing any refinement temporaries. A partial value
+/// named by the rewriter still belongs to its original Boolean context.
+fn require_defined_lettings(model: &mut Model) {
+    let mut checks = Vec::new();
+    for (name, decl) in model.symbols().iter_local() {
+        if matches!(name, Name::User(_))
+            && let crate::ast::DeclarationKind::ValueLetting(value, _) = &*decl.kind()
+        {
+            value.require_value(&mut checks);
+        }
+    }
+    model.add_constraints(checks);
+}
+
 /// Rewrites a model by applying rules in priority order, trying enclosing expressions before their
 /// descendants at each priority.
 pub fn rewrite_model<'a>(
@@ -1958,7 +1973,9 @@ pub fn rewrite_model<'a>(
             crate::ast::eval::check_constant_operands(&value)?;
         }
     }
-    let mut model = introduce_objective_auxiliary(model.clone())?;
+    let mut model = model.clone();
+    require_defined_lettings(&mut model);
+    let mut model = introduce_objective_auxiliary(model)?;
     if rule_sets.iter().any(|rules| rules.name == "SAT")
         && let Some(objective) = &model.objective
         && !model
@@ -3408,6 +3425,38 @@ mod tests {
 
     fn int_lit(value: i32) -> Expr {
         Expr::Atomic(Metadata::new(), Atom::Literal(Literal::Int(value)))
+    }
+
+    #[test]
+    fn only_the_source_letting_requires_a_value() {
+        use crate::ast::DeclarationKind;
+
+        let mut model = Model::new(Default::default());
+        let division = Expr::UnsafeDiv(Metadata::new(), Moo::new(int_lit(1)), Moo::new(int_lit(0)));
+        model
+            .add_symbol(DeclarationPtr::new(
+                Name::user("i"),
+                DeclarationKind::TemporaryValueLetting(division.clone()),
+            ))
+            .unwrap();
+        model
+            .add_symbol(DeclarationPtr::new_value_letting(
+                Name::Machine(0),
+                division.clone(),
+            ))
+            .unwrap();
+        require_defined_lettings(&mut model);
+        assert!(model.constraints().is_empty());
+
+        model
+            .add_symbol(DeclarationPtr::new_value_letting(Name::user("z"), division))
+            .unwrap();
+        require_defined_lettings(&mut model);
+        assert_eq!(model.constraints().len(), 1);
+        assert_eq!(
+            crate::ast::eval_constant(&model.constraints()[0]),
+            Some(Literal::Bool(false))
+        );
     }
 
     fn bool_lit(value: bool) -> Expr {

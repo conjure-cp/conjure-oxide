@@ -145,6 +145,14 @@ fn partition_eq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     if !is_partition(x) || !is_partition(y) {
         return Err(RuleNotApplicable);
     }
+    // A literal compared with itself can still have overlapping parts.
+    if x == y
+        && let Some(parts) = literal_parts(x)
+        && parts.iter().flatten().all(Expr::is_safe_resolving_lettings)
+        && let Some(valid) = parts_guard(&parts)
+    {
+        return Ok(RuleEffect::pure(valid));
+    }
     Ok(RuleEffect::pure(Expr::Eq(
         Metadata::new(),
         Moo::new(Expr::Parts(Metadata::new(), x.clone())),
