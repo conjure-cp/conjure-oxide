@@ -402,6 +402,15 @@ pub(crate) fn try_rewrite_value_letting_once<O: RuleAttemptObserver>(
 /// Represents errors that can occur during the model rewriting process.
 #[derive(Debug, Error)]
 pub enum RewriteError {
+    /// A search variable or generator still has no finite domain.
+    #[error(
+        "Cannot establish a finite domain for `{binding}` after tightening: `{domain}`{reason}"
+    )]
+    UnboundedDomain {
+        binding: String,
+        domain: String,
+        reason: &'static str,
+    },
     /// Minion needs a finite scalar domain for a computed search variable.
     #[error("Cannot determine a finite scalar domain for branching expression `{0}`")]
     BranchingDomainUnavailable(String),

@@ -11,13 +11,14 @@ use crate::ast::{
 /// before a representation tries to enumerate it, even for an explicit size.
 pub(super) fn compact_empty_collection(decl: &DeclarationPtr) {
     let Some(var) = decl.as_find() else { return };
-    let Some(domain) = var.domain.as_ground() else {
+    // The size can be supplied by a parameter, e.g. set (size n) of int.
+    let Ok(domain) = var.domain.resolve() else {
         return;
     };
     if var.element_domains.is_some() || domain.sole_empty_collection().is_none() {
         return;
     }
-    let mut new = domain.clone();
+    let mut new = domain.as_ref().clone();
     let clear = |inner: &mut Moo<D>| {
         *inner = Moo::new(match inner.as_ref() {
             D::Int(_, repr) => D::Int(Vec::new(), repr.clone()),

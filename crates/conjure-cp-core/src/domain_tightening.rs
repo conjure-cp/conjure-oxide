@@ -5,6 +5,7 @@
 //! parity over a large interval.
 
 mod arithmetic;
+pub(crate) mod finite;
 mod matrix;
 mod narrow;
 
@@ -78,6 +79,9 @@ fn fixed_universes(model: &Model) -> HashSet<ObjId> {
         }
     };
     model.root().for_each_expression(&mut inspect);
+    if let Some(objective) = &model.objective {
+        objective.expression.for_each_expression(&mut inspect);
+    }
     for (_, decl) in model.symbols().iter_local() {
         if let Some(body) = decl.as_value_letting() {
             body.for_each_expression(&mut inspect);

@@ -236,6 +236,7 @@ pub fn validate_instantiation_conditions(model: &mut Model) -> anyhow::Result<()
     // The library can also receive a model constructed without the parser.
     for condition in model.instantiation_conditions() {
         check_where_category(condition)?;
+        crate::domain_tightening::finite::check_generators(condition)?;
     }
     validate_instantiated_literals(model)?;
     for condition in model.take_instantiation_conditions() {

@@ -1980,6 +1980,10 @@ pub fn rewrite_model<'a>(
     }
     let mut model = model.clone();
     require_defined_lettings(&mut model);
+    // A computed objective such as x+1 can need the newly established
+    // bounds of x before we can give its auxiliary a domain.
+    tighten_domains_from_constraints(&mut model);
+    crate::domain_tightening::finite::check_finite_domains(&model)?;
     let mut model = introduce_objective_auxiliary(model)?;
     if rule_sets.iter().any(|rules| rules.name == "SAT")
         && let Some(objective) = &model.objective
@@ -2000,7 +2004,6 @@ pub fn rewrite_model<'a>(
             crate::ast::Moo::new(objective.expression.clone()),
         ));
     }
-    tighten_domains_from_constraints(&mut model);
     if minion {
         lower_branching(&mut model)?;
         crate::objective::lower_dominance_components(&mut model);

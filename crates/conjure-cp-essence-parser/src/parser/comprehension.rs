@@ -197,7 +197,9 @@ fn parse_generator_domain(
     let Some(domain) = parse_domain(&mut inner, node)? else {
         return Ok(None);
     };
-    if !domain.has_finite_bounds() {
+    // A parameter may force a collection to be empty. Check symbolic
+    // domains after instantiation, with the decision declarations.
+    if !domain.has_finite_bounds() && domain.resolve().is_ok() {
         ctx.record_error(RecoverableParseError::new(
             format!(
                 "Generator domain must be finite: {}",

@@ -137,6 +137,7 @@ impl Domain {
             }
             UnresolvedDomain::Sequence(attrs, inner) => {
                 zero_max(&attrs.size)
+                    || crate::ast::collection_domains::capacity(inner) == Some(0)
                     || ((attrs.size.high().is_some()
                         || matches!(
                             attrs.jectivity,
