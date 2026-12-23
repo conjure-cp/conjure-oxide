@@ -1,9 +1,26 @@
 //! Materialise linear operands through equalities handled by the selected PB provider.
-use conjure_cp::ast::{Expression as Expr, Metadata, Moo, Reference, SATIntEncoding, SymbolTable};
+use conjure_cp::ast::{
+    Atom, Expression as Expr, Metadata, Moo, Reference, SATIntEncoding, SymbolTable,
+};
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 use uniplate::Uniplate;
+
+/// `letting n be sum(xs)` lets us write `n = y ~~> sum(xs) = y`.
+/// Expose the sum at each use so the SAT encoder can also see exact uses.
+#[register_rule("SAT", 10050, [Atomic / Reference])]
+fn inline_named_sum(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Atomic(_, Atom::Reference(reference)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    reference
+        .with_alias_body(|body| match body {
+            Expr::Sum(..) => Ok(RuleEffect::pure(body.clone())),
+            _ => Err(RuleNotApplicable),
+        })
+        .ok_or(RuleNotApplicable)?
+}
 
 /// Leave linear comparisons intact; only circuits need an intermediate represented value.
 #[register_rule("SAT", 9450, [Root])]

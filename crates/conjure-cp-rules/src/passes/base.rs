@@ -12,6 +12,15 @@ use ApplicationError::RuleNotApplicable;
 
 register_rule_set!("Base", ());
 
+/// `min([2, sum([2147483647,1])]) ~~> 2`. A minimum or threshold
+/// only needs a capped total when non-negative terms may overflow.
+#[register_rule("Base", 19010, [Min, Eq, Neq, Geq, Gt, Lt, Leq])]
+fn saturate_sum(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    expr.saturate_sum()
+        .map(RuleEffect::pure)
+        .ok_or(RuleNotApplicable)
+}
+
 /// Introduce a variable equal to the least element of the list.
 #[register_rule("Base", 6000, [Min])]
 fn min_to_var(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
