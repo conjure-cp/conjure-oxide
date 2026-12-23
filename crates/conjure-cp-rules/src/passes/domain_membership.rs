@@ -101,6 +101,45 @@ fn domain_membership(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
             inner,
         )));
     }
+    if let Some(fields) = domain.as_tuple() {
+        let mut checks = Vec::with_capacity(fields.len());
+        for (i, field) in fields.iter().enumerate() {
+            let index = i32::try_from(i + 1).map_err(|_| RuleNotApplicable)?;
+            let item = Expr::SafeIndex(Metadata::new(), value.clone(), vec![index.into()]);
+            checks.push(Expr::InDomain(
+                Metadata::new(),
+                Moo::new(item),
+                field.clone(),
+            ));
+        }
+        return Ok(RuleEffect::pure(Expr::And(
+            Metadata::new(),
+            Moo::new(into_matrix_expr!(checks)),
+        )));
+    }
+    if let Some((fields, variant)) = domain
+        .as_record()
+        .map(|x| (x, false))
+        .or_else(|| domain.as_variant().map(|x| (x, true)))
+    {
+        let checks: Vec<_> = fields
+            .iter()
+            .map(|f| {
+                let field = Expr::RecordField(Metadata::new(), value.clone(), f.name.clone());
+                let test = Expr::InDomain(Metadata::new(), Moo::new(field), f.value.clone());
+                if variant {
+                    let active = Expr::Active(Metadata::new(), value.clone(), f.name.clone());
+                    Expr::Imply(Metadata::new(), Moo::new(active), Moo::new(test))
+                } else {
+                    test
+                }
+            })
+            .collect();
+        return Ok(RuleEffect::pure(Expr::And(
+            Metadata::new(),
+            Moo::new(into_matrix_expr!(checks)),
+        )));
+    }
     let target = domain.resolve().map_err(|_| RuleNotApplicable)?;
     let result = match target.as_ref() {
         GroundDomain::Bool => true.into(),
@@ -109,37 +148,6 @@ fn domain_membership(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
             set_membership(value, attributes.size.clone().into(), inner.clone().into())
         }
         GroundDomain::Int(..) => return Err(RuleNotApplicable),
-        GroundDomain::Tuple(fields, _) => {
-            let mut checks = Vec::with_capacity(fields.len());
-            for (i, field) in fields.iter().enumerate() {
-                let index = i32::try_from(i + 1).map_err(|_| RuleNotApplicable)?;
-                let item = Expr::SafeIndex(Metadata::new(), value.clone(), vec![index.into()]);
-                checks.push(Expr::InDomain(
-                    Metadata::new(),
-                    Moo::new(item),
-                    field.clone().into(),
-                ));
-            }
-            Expr::And(Metadata::new(), Moo::new(into_matrix_expr!(checks)))
-        }
-        GroundDomain::Record(fields, _) | GroundDomain::Variant(fields, _) => {
-            let variant = matches!(target.as_ref(), GroundDomain::Variant(..));
-            let checks: Vec<_> = fields
-                .iter()
-                .map(|f| {
-                    let field = Expr::RecordField(Metadata::new(), value.clone(), f.name.clone());
-                    let test =
-                        Expr::InDomain(Metadata::new(), Moo::new(field), f.value.clone().into());
-                    if variant {
-                        let active = Expr::Active(Metadata::new(), value.clone(), f.name.clone());
-                        Expr::Imply(Metadata::new(), Moo::new(active), Moo::new(test))
-                    } else {
-                        test
-                    }
-                })
-                .collect();
-            Expr::And(Metadata::new(), Moo::new(into_matrix_expr!(checks)))
-        }
         _ => {
             let target_size = target.length().ok();
             let source = value
