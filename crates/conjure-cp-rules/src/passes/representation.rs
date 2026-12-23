@@ -30,8 +30,9 @@ register_rule_set!("ReprGeneral", ("Base"), |_| true);
 /// Select the representation in a type annotation, including the type
 /// left after lowering a domain annotation to a bubble.
 ///
-/// Example: `1 in (x :: set (representation packed) of int)` selects the packed representation for this use of `x`.
-/// Using different representations at different call sites requires channelling (`--channelling yes`).
+/// `1 in (x :: set (representation packed) of int) ~~> 1 in x` with the
+/// packed representation for this reference, if it is applicable. Using
+/// different representations at different sites requires `--channelling yes`.
 #[register_rule("ReprGeneral", 10200, [In, TypeAnnotation])]
 fn select_representation_from_annotation(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     match expr {

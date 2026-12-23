@@ -480,9 +480,17 @@ fn expanded_matrix(
     let mut entries = Entries::new(Kind::Sequence, expand_guarded_entries(comp, symbols)?);
     // Expansion pairs each value with its guard. Folding that tuple can
     // remove the only remaining evidence of the cell type on an empty row.
+    // The open list domain int(1..) describes the source comprehension.
+    // The expanded empty row has no indices.
     for [_, value] in &mut entries.items {
         if value.is_empty_matrix_literal()
-            && let Some(domain) = comp.return_expression.domain_of()
+            && let Some(domain) = comp
+                .return_expression
+                .with_resolved(|row| match row {
+                    Expr::Comprehension(_, c) => matrix::empty_comprehension_domain(c),
+                    _ => row.domain_of(),
+                })
+                .flatten()
         {
             *value = Expr::DomainAnnotation(Metadata::new(), Moo::new(value.clone()), domain);
         }
