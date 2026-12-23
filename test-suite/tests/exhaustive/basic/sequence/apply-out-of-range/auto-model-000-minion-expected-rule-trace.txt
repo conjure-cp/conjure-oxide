@@ -47,19 +47,19 @@ x#explicit_1
 
 x#explicit_1[y]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(x#explicit_1,[y]) @ __inDomain(y,int(1..2))}
+{SafeIndex(x#explicit_1,[y]) @ y in int(1..2)}
 
 --
 
-{SafeIndex(x#explicit_1,[y]) @ __inDomain(y,int(1..2))} = 1
+{SafeIndex(x#explicit_1,[y]) @ y in int(1..2)} = 1
    ~~> bubble_up ([("Bubble", 8800)])
-{SafeIndex(x#explicit_1,[y]) = 1 @ __inDomain(y,int(1..2))}
+{SafeIndex(x#explicit_1,[y]) = 1 @ y in int(1..2)}
 
 --
 
-{SafeIndex(x#explicit_1,[y]) = 1 @ __inDomain(y,int(1..2))}
+{SafeIndex(x#explicit_1,[y]) = 1 @ y in int(1..2)}
    ~~> expand_bubble ([("Bubble", 8900)])
-and([SafeIndex(x#explicit_1,[y]) = 1,__inDomain(y,int(1..2));int(1..)])
+and([SafeIndex(x#explicit_1,[y]) = 1,y in int(1..2);int(1..)])
 
 --
 
@@ -115,7 +115,7 @@ FlatMinEq([y, 2], __0)
 
 --
 
-__inDomain(y,int(1..2))
+y in int(1..2)
    ~~> introduce_wininterval_set_from_indomain ([("Minion", 4400)])
 __minion_w_inintervalset(y,[1,2])
 

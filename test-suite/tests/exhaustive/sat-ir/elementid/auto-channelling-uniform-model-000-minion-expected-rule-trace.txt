@@ -63,25 +63,25 @@ SafeIndex([0,3,1,2,4;int(0..4)],[j])
 
 m[i]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(m,[i]) @ __inDomain(i,int(-2, 3))}
+{SafeIndex(m,[i]) @ i in int(-2, 3)}
 
 --
 
-catchUndefined({SafeIndex(m,[i]) @ __inDomain(i,int(-2, 3))}, i)
+catchUndefined({SafeIndex(m,[i]) @ i in int(-2, 3)}, i)
    ~~> catch_undefined_bubble ([("Base", 8800)])
-[i,SafeIndex(m,[i]);int(0..1)][toInt(__inDomain(i,int(-2, 3)))]
+[i,SafeIndex(m,[i]);int(0..1)][toInt(i in int(-2, 3))]
 
 --
 
-[i,SafeIndex(m,[i]);int(0..1)][toInt(__inDomain(i,int(-2, 3)))]
+[i,SafeIndex(m,[i]);int(0..1)][toInt(i in int(-2, 3))]
    ~~> index_to_bubble ([("Bubble", 6000)])
-SafeIndex([i,SafeIndex(m,[i]);int(0..1)],[toInt(__inDomain(i,int(-2, 3)))])
+SafeIndex([i,SafeIndex(m,[i]);int(0..1)],[toInt(i in int(-2, 3))])
 
 --
 
-SafeIndex([i,SafeIndex(m,[i]);int(0..1)],[toInt(__inDomain(i,int(-2, 3)))])
+SafeIndex([i,SafeIndex(m,[i]);int(0..1)],[toInt(i in int(-2, 3))])
    ~~> shift_matrix_literal_index ([("Base", 5000)])
-SafeIndex([i,SafeIndex(m,[i]);int(1..)],[sum([toInt(__inDomain(i,int(-2, 3))),1;int(1..)])])
+SafeIndex([i,SafeIndex(m,[i]);int(1..)],[sum([toInt(i in int(-2, 3)),1;int(1..)])])
 
 --
 
@@ -91,7 +91,7 @@ SafeIndex([m#components_1,m#components_2;int(1..)],[sum([product([1,__0;int(1..)
 new variables:
   findAux __0: int(0..1)
 new constraints:
-  or([and([i = -2,__0 = 0;int(1..)]),and([i = 3,__0 = 1;int(1..)]),!(__inDomain(i,int(-2, 3)));int(1..)])
+  or([and([i = -2,__0 = 0;int(1..)]),and([i = 3,__0 = 1;int(1..)]),!(i in int(-2, 3));int(1..)])
 
 --
 
@@ -145,7 +145,7 @@ and([SumLeq([1, j], __2),SumGeq([1, j], __2);int(1..)])
 
 --
 
-__inDomain(i,int(-2, 3))
+i in int(-2, 3)
    ~~> introduce_wininterval_set_from_indomain ([("Minion", 4400)])
 __minion_w_inintervalset(i,[-2,-2,3,3])
 
@@ -175,7 +175,7 @@ WatchedLiteral(__0,1)
 
 --
 
-__inDomain(i,int(-2, 3))
+i in int(-2, 3)
    ~~> introduce_wininterval_set_from_indomain ([("Minion", 4400)])
 __minion_w_inintervalset(i,[-2,-2,3,3])
 

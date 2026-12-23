@@ -74,19 +74,31 @@ b#bv_1
 
 m[sum([a#bv_1,b#bv_1;int(1..)])]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(m,[sum([a#bv_1,b#bv_1;int(1..)])]) @ __inDomain(sum([a#bv_1,b#bv_1;int(1..)]),int(1..2))}
+{SafeIndex(m,[sum([a#bv_1,b#bv_1;int(1..)])]) @ sum([a#bv_1,b#bv_1;int(1..)]) in int(1..2)}
 
 --
 
-{SafeIndex(m,[sum([a#bv_1,b#bv_1;int(1..)])]) @ __inDomain(sum([a#bv_1,b#bv_1;int(1..)]),int(1..2))} = c#bv_1
+sum([a#bv_1,b#bv_1;int(1..)]) in int(1..2)
+   ~~> domain_membership ([("Base", 18510)])
+and([sum([a#bv_1,b#bv_1;int(1..)]) >= 1,sum([a#bv_1,b#bv_1;int(1..)]) <= 2;int(1..)])
+
+--
+
+{SafeIndex(m,[sum([a#bv_1,b#bv_1;int(1..)])]) @ and([sum([a#bv_1,b#bv_1;int(1..)]) >= 1,sum([a#bv_1,b#bv_1;int(1..)]) <= 2;int(1..)])} = c#bv_1
    ~~> bubble_up ([("Bubble", 8800)])
-{SafeIndex(m,[sum([a#bv_1,b#bv_1;int(1..)])]) = c#bv_1 @ __inDomain(sum([a#bv_1,b#bv_1;int(1..)]),int(1..2))}
+{SafeIndex(m,[sum([a#bv_1,b#bv_1;int(1..)])]) = c#bv_1 @ and([sum([a#bv_1,b#bv_1;int(1..)]) >= 1,sum([a#bv_1,b#bv_1;int(1..)]) <= 2;int(1..)])}
 
 --
 
-{SafeIndex(m,[sum([a#bv_1,b#bv_1;int(1..)])]) = c#bv_1 @ __inDomain(sum([a#bv_1,b#bv_1;int(1..)]),int(1..2))}
+{SafeIndex(m,[sum([a#bv_1,b#bv_1;int(1..)])]) = c#bv_1 @ and([sum([a#bv_1,b#bv_1;int(1..)]) >= 1,sum([a#bv_1,b#bv_1;int(1..)]) <= 2;int(1..)])}
    ~~> expand_bubble ([("Bubble", 8900)])
-and([SafeIndex(m,[sum([a#bv_1,b#bv_1;int(1..)])]) = c#bv_1,__inDomain(sum([a#bv_1,b#bv_1;int(1..)]),int(1..2));int(1..)])
+and([SafeIndex(m,[sum([a#bv_1,b#bv_1;int(1..)])]) = c#bv_1,and([sum([a#bv_1,b#bv_1;int(1..)]) >= 1,sum([a#bv_1,b#bv_1;int(1..)]) <= 2;int(1..)]);int(1..)])
+
+--
+
+and([SafeIndex(m,[sum([a#bv_1,b#bv_1;int(1..)])]) = c#bv_1,and([sum([a#bv_1,b#bv_1;int(1..)]) >= 1,sum([a#bv_1,b#bv_1;int(1..)]) <= 2;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([SafeIndex(m,[sum([a#bv_1,b#bv_1;int(1..)])]) = c#bv_1,sum([a#bv_1,b#bv_1;int(1..)]) >= 1,sum([a#bv_1,b#bv_1;int(1..)]) <= 2;int(1..)])
 
 --
 
@@ -183,24 +195,6 @@ __0 = sum([a#bv_1,b#bv_1;int(1..)])
 __0
    ~~> smt_int_bv_variable ([("Smt", 9500)])
 __0#bv_1
-
---
-
-__inDomain(sum([a#bv_1,b#bv_1;int(1..)]),int(1..2))
-   ~~> flatten_indomain ([("Smt", 1000)])
-or([and([sum([a#bv_1,b#bv_1;int(1..)]) >= 1,sum([a#bv_1,b#bv_1;int(1..)]) <= 2;int(1..)]);int(1..)])
-
---
-
-or([and([sum([a#bv_1,b#bv_1;int(1..)]) >= 1,sum([a#bv_1,b#bv_1;int(1..)]) <= 2;int(1..)]);int(1..)])
-   ~~> remove_unit_vector_or ([("Base", 8800)])
-and([sum([a#bv_1,b#bv_1;int(1..)]) >= 1,sum([a#bv_1,b#bv_1;int(1..)]) <= 2;int(1..)])
-
---
-
-and([SafeIndex([m#components_1#bv_1,m#components_2#bv_1;int(1..)],[__0#bv_1]) = c#bv_1,and([sum([a#bv_1,b#bv_1;int(1..)]) >= 1,sum([a#bv_1,b#bv_1;int(1..)]) <= 2;int(1..)]);int(1..)])
-   ~~> normalise_associative_commutative ([("Base", 8900)])
-and([SafeIndex([m#components_1#bv_1,m#components_2#bv_1;int(1..)],[__0#bv_1]) = c#bv_1,sum([a#bv_1,b#bv_1;int(1..)]) >= 1,sum([a#bv_1,b#bv_1;int(1..)]) <= 2;int(1..)])
 
 --
 
