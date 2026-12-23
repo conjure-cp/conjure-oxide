@@ -173,6 +173,29 @@ two axes. The literal on its own tells us nothing about the rows.
 
 ## Domain annotations
 
+What is the difference between `a : D` and `a in D`? The first
+gives us the value of `a`, provided it belongs to `D`. The second
+asks a question. Its answer is a Boolean.
+
+Try the following two constraints in turn with `find b : bool`.
+
+```essence
+such that (b : bool)
+```
+
+```essence
+such that b in bool
+```
+
+The first model has one solution. Both `true` and `false` are in
+the domain, so the constraint is just `b`. The second model has
+two solutions. In particular `false in bool` is true.
+
+With `find x : int(1..6)`, `x : Vertex` is still an integer.
+We can use it in a comparison, as in `(x : Vertex) = 3`.
+If all we want to ask is whether `x` is a vertex we can write
+`such that x in Vertex`.
+
 `x : Vertex` also requires `x` to be in the domain `Vertex`. Where
 does this constraint go?
 
