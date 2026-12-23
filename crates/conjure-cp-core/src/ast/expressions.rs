@@ -2250,7 +2250,14 @@ impl CategoryOf for Expression {
 
 impl Display for Expression {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        self.fmt_operand(f, Operand::AtLeast(Precedence::Top))
+        // A bare annotation is an operand, but cannot stand alone in a
+        // letting, a literal element or a comprehension. Operators pass
+        // their own precedence to fmt_operand when the brackets can go.
+        let parent = match self {
+            Self::TypeAnnotation(..) | Self::DomainAnnotation(..) => Operand::Parenthesised,
+            _ => Operand::AtLeast(Precedence::Top),
+        };
+        self.fmt_operand(f, parent)
     }
 }
 

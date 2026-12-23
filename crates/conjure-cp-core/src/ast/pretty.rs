@@ -22,14 +22,7 @@ use itertools::Itertools;
 ///
 /// Each `Expression` is printed using its underlying `Display` implementation.
 pub fn pretty_expressions_as_top_level(expressions: &[Expression]) -> String {
-    expressions
-        .iter()
-        .map(|x| match x {
-            // An annotation used as the whole constraint is a parenthesised atom.
-            Expression::TypeAnnotation(..) | Expression::DomainAnnotation(..) => format!("({x})"),
-            _ => format!("{x}"),
-        })
-        .join(",\n")
+    expressions.iter().map(|x| format!("{x}")).join(",\n")
 }
 
 /// Pretty-print semantic SAT encoding decisions.
