@@ -226,6 +226,12 @@ fn parse_into_model(
                     let Some(expr) = parse_expression(&mut ctx, condition)? else {
                         continue;
                     };
+                    if let Err(error) = conjure_cp_core::instantiate::check_where_category(&expr) {
+                        ctx.record_error(RecoverableParseError::new(
+                            error.to_string(),
+                            Some(condition.range()),
+                        ));
+                    }
                     model.add_instantiation_condition(expr);
                 }
             }
