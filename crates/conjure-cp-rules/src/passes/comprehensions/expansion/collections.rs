@@ -1,5 +1,6 @@
 //! Consumers of collections whose size depends on a decision variable.
 mod matrix_comparison;
+mod rows;
 
 use super::expand_guarded_entries;
 use conjure_cp::{
@@ -16,6 +17,19 @@ use conjure_cp::{
         ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
     },
 };
+
+/// The whole source must be defined, including unselected entries.
+fn protect(result: Expr, checks: &[Expr]) -> Expr {
+    if checks.is_empty() {
+        result
+    } else {
+        Expr::Bubble(
+            Metadata::new(),
+            Moo::new(result),
+            Moo::new(fold(Op::And, checks.iter().cloned())),
+        )
+    }
+}
 
 /// Each entry retains its guard until the consumer decides how to skip it.
 struct Entries {
@@ -148,16 +162,7 @@ impl Entries {
 
     /// Pass the collection's definedness to the enclosing expression.
     fn protect(&self, result: Expr) -> Expr {
-        let checks = &self.checks;
-        if checks.is_empty() {
-            result
-        } else {
-            Expr::Bubble(
-                Metadata::new(),
-                Moo::new(result),
-                Moo::new(fold(Op::And, checks.iter().cloned())),
-            )
-        }
+        protect(result, &self.checks)
     }
 
     /// Include the first active copy of each set element or relation row.
@@ -263,8 +268,19 @@ impl Entries {
         let Literal::Int(position) = eval_constant(key)? else {
             return None;
         };
-        let index = usize::try_from(position).ok()?.checked_sub(1)?;
-        let [guard, value] = self.items.get(index)?;
+        let index = usize::try_from(position)
+            .ok()
+            .and_then(|n| n.checked_sub(1));
+        let Some([guard, value]) = index.and_then(|i| self.items.get(i)) else {
+            // Filtering can only shorten the list. Keep a value of the
+            // right type under a false guard for an impossible position.
+            let dummy = self.items.first()?[1].clone();
+            return Some(Expr::Bubble(
+                Metadata::new(),
+                Moo::new(dummy),
+                Moo::new(false.into()),
+            ));
+        };
         let (mut previous, upper) = bound(&self.items.first()?[0])?;
         for [condition, _] in &self.items[1..] {
             let (n, limit) = bound(condition)?;
@@ -687,6 +703,9 @@ pub(crate) fn matrix_generator_items(
     symbols: &SymbolTable,
 ) -> Option<FilteredMatrix> {
     let mut views = Vec::new();
+    if let Some(cells) = rows::flattened(source, symbols) {
+        return Some(cells);
+    }
     let comp = matrix_comprehension(source, &mut views)?;
     matrix_items(comp, views, symbols)
 }
@@ -782,12 +801,26 @@ fn consume_filtered_matrix(expr: &Expr, source: &Expr, symbols: &SymbolTable) ->
         return Ok(RuleEffect::pure(xs.protect(result)));
     }
     let mut views = Vec::new();
+    if !matches!(expr, Expr::Min(..) | Expr::Max(..))
+        && let Some(cells) = rows::flattened(source, symbols)
+    {
+        // Avoid building and expanding an intermediate comprehension.
+        // Only extrema need a bound on its return expression.
+        let xs = Entries {
+            kind: Kind::Sequence,
+            items: cells.items,
+            checks: cells.checks,
+        };
+        return consume_entries(expr, xs, source, cells.symbols);
+    }
     let comp = filtered_matrix(source, &mut views).ok_or(RuleNotApplicable)?;
     // Leave plain aggregates to their expanders, except for partial extrema.
+    // A projected row only acquires its operator here, after parsing.
     // Keep the guard alongside the value until the skip value is in place.
     let partial_extremum = matches!(expr, Expr::Min(..) | Expr::Max(..))
         && !comp.return_expression.is_safe_resolving_lettings();
     if matches!(source, Expr::Comprehension(..))
+        && comp.skip_operator.is_some()
         && !partial_extremum
         && !matches!(expr, Expr::In(..) | Expr::Card(..))
     {
@@ -795,6 +828,15 @@ fn consume_filtered_matrix(expr: &Expr, source: &Expr, symbols: &SymbolTable) ->
     }
     let mut symbols = symbols.clone();
     let xs = retained_entries(&comp, views, &mut symbols).ok_or(RuleNotApplicable)?;
+    consume_entries(expr, xs, &comp.return_expression, symbols)
+}
+
+fn consume_entries(
+    expr: &Expr,
+    xs: Entries,
+    item: &Expr,
+    symbols: SymbolTable,
+) -> ApplicationResult {
     if !matches!(expr, Expr::In(..) | Expr::Card(..))
         && xs
             .items
@@ -808,8 +850,7 @@ fn consume_filtered_matrix(expr: &Expr, source: &Expr, symbols: &SymbolTable) ->
         Expr::Card(..) => count(xs.items.iter().map(|[g, _]| g.clone())),
         _ => {
             let (op, _) = super::super::aggregate::operand(expr).ok_or(RuleNotApplicable)?;
-            xs.aggregate(op, &comp.return_expression)
-                .ok_or(RuleNotApplicable)?
+            xs.aggregate(op, item).ok_or(RuleNotApplicable)?
         }
     };
     Ok(RuleEffect::with_symbols(xs.protect(result), symbols))

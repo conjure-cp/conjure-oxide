@@ -207,6 +207,19 @@ fn indexed_source(
             Some(filter),
         ));
     }
+    // Iterating over rows of a literal only needs the outer labels.
+    // The common width can still depend on a decision.
+    if let Some(index) = source.with_resolved(|value| {
+        let (rows, axis) = value.unwrap_matrix_unchecked_ref()?;
+        let axis = conjure_cp::ast::matrix::bound_index_domain_from_length(
+            axis.resolve().ok()?,
+            rows.len(),
+        );
+        axis.length().ok()?;
+        Some(axis)
+    })? {
+        return Some((source.clone(), index.into(), None));
+    }
     let indices = conjure_cp::ast::matrix::bound_index_domains_of_expr(source)?;
     let index = indices.first()?;
     index.length().ok()?;
