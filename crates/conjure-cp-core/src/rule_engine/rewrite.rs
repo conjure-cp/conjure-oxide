@@ -1903,6 +1903,11 @@ fn lower_branching(model: &mut Model) -> Result<(), RewriteError> {
 /// Do this before introducing any refinement temporaries. A partial value
 /// named by the rewriter still belongs to its original Boolean context.
 fn require_defined_lettings(model: &mut Model) {
+    // A temporary model for a comprehension shares its local declarations.
+    // Their definedness tests already occur as guards in qualifier order.
+    if model.symbols().parent().is_some() {
+        return;
+    }
     let mut checks = Vec::new();
     for (name, decl) in model.symbols().iter_local() {
         if matches!(name, Name::User(_))

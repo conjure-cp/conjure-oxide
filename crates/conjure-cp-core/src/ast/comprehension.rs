@@ -242,11 +242,41 @@ impl Typeable for Comprehension {
     }
 }
 
+/// A local letting filters the current binding. Use the same definedness
+/// test as a model-level declaration, here as a comprehension condition.
+fn local_guard(value: &Expression) -> Option<Expression> {
+    use super::{Literal, Metadata, Moo, eval_constant};
+    let mut conditions = Vec::new();
+    value.require_value(&mut conditions);
+    conditions.retain(|e| !matches!(eval_constant(e), Some(Literal::Bool(true))));
+    match conditions.len() {
+        0 => None,
+        1 => conditions.pop(),
+        _ => Some(Expression::And(
+            Metadata::new(),
+            Moo::new(crate::into_matrix_expr![conditions]),
+        )),
+    }
+}
+
 impl Display for Comprehension {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The parser will add this condition again when reading the letting.
+        let mut implicit = None;
         let generators_and_guards = self
             .qualifiers
             .iter()
+            .filter(|q| {
+                let guard = implicit.take();
+                match q {
+                    ComprehensionQualifier::Letting { ptr } => {
+                        implicit = ptr.as_value_letting().and_then(|v| local_guard(&v));
+                        true
+                    }
+                    ComprehensionQualifier::Condition(e) => guard.as_ref() != Some(e),
+                    _ => true,
+                }
+            })
             .map(|qualifier| match qualifier {
                 ComprehensionQualifier::Generator { ptr } => {
                     let domain = ptr.domain().expect("generator declaration has domain");
@@ -324,10 +354,14 @@ impl ComprehensionBuilder {
 
     /// Bind a name in qualifier order without introducing another generator.
     pub fn letting(mut self, name: Name, value: Expression) -> Self {
+        let guard = local_guard(&value);
         let ptr = DeclarationPtr::new_value_letting(name, value);
         self.symbols.write().insert(ptr.clone());
         self.qualifiers
             .push(ComprehensionQualifier::Letting { ptr });
+        if let Some(guard) = guard {
+            self = self.guard(guard);
+        }
         self
     }
 
