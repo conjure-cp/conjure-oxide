@@ -387,7 +387,7 @@ module.exports = grammar ({
 
     set_literal: $ => seq(
       "{",
-      optional(field("element", commaSep1(choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.atom)))),
+      optional(field("element", commaSep1(choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.annotation_expr, $.atom)))),
       "}"
     ),
 

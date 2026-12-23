@@ -171,6 +171,40 @@ For matrices we also check the number of axes. For instance
 `[] :: matrix indexed by [int,int] of int` for an empty matrix with
 two axes. The literal on its own tells us nothing about the rows.
 
+## Domain annotations
+
+`x : Vertex` also requires `x` to be in the domain `Vertex`. Where
+does this constraint go?
+
+```essence
+letting Vertex be domain int(1..5)
+letting edges be {{1,2}, {2,6}}
+find x : int(1..6)
+such that !({x : Vertex, 2 : Vertex} in edges)
+```
+
+We can write the constraint out in full.
+
+```essence
+such that !(x in Vertex /\ 2 in Vertex /\ {x,2} in edges)
+```
+
+In particular, 6 is a solution. The annotated value is undefined
+when we use 6 as a vertex, so the membership test is false. We
+negate the whole test, including the conditions on the vertices.
+
+What if the annotated expression occurs in a comprehension?
+
+```essence
+find x : int(1..6)
+such that sum([((2*i) : int(1..10)) | i : int(1..6), i <= x]) >= 30
+```
+
+The only solution is 5. For smaller values of `x` the sum is too
+small. At 5 we omit the last term altogether. At 6 we include it
+and 12 is outside the domain, so the sum is undefined. We can use
+`catchUndefined` around the sum to supply a value in that case.
+
 ## Empty records
 
 How many solutions does this model have?

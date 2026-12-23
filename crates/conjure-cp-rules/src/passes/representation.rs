@@ -27,11 +27,12 @@ use uniplate::Uniplate;
 // Applies for all solvers
 register_rule_set!("ReprGeneral", ("Base"), |_| true);
 
-/// Select a representation named in a `: domain` or `:: type` annotation.
+/// Select the representation in a type annotation, including the type
+/// left after lowering a domain annotation to a bubble.
 ///
 /// Example: `1 in (x :: set (representation packed) of int)` selects the packed representation for this use of `x`.
 /// Using different representations at different call sites requires channelling (`--channelling yes`).
-#[register_rule("ReprGeneral", 10200, [In, TypeAnnotation, DomainAnnotation])]
+#[register_rule("ReprGeneral", 10200, [In, TypeAnnotation])]
 fn select_representation_from_annotation(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     match expr {
         Expr::In(meta, left, right) => {
@@ -46,7 +47,7 @@ fn select_representation_from_annotation(expr: &Expr, _: &SymbolTable) -> Applic
                 symbols,
             ))
         }
-        Expr::TypeAnnotation(_, _, _) | Expr::DomainAnnotation(_, _, _) => {
+        Expr::TypeAnnotation(_, _, _) => {
             let Some((selected, symbols, constraints)) = select_repr_from_annotated_expr(expr)?
             else {
                 return Err(RuleNotApplicable);
@@ -62,9 +63,7 @@ fn select_repr_from_annotated_expr(
     expr: &Expr,
 ) -> Result<Option<(Expr, SymbolTable, Vec<Expr>)>, conjure_cp::rule_engine::ApplicationError> {
     let (inner, domain) = match expr {
-        Expr::TypeAnnotation(_, inner, domain) | Expr::DomainAnnotation(_, inner, domain) => {
-            (inner, domain)
-        }
+        Expr::TypeAnnotation(_, inner, domain) => (inner, domain),
         _ => return Ok(None),
     };
 

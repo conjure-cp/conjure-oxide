@@ -169,6 +169,9 @@ impl Expression {
             }
             // These operations are total once their operands are total. Leave other
             // forms for the rules that expose their value and definedness condition.
+            Self::DomainAnnotation(..) if super::eval_constant(self).is_none() => {
+                Definedness::Unknown
+            }
             Self::AbstractLiteral(..)
             | Self::TypeAnnotation(..)
             | Self::DomainAnnotation(..)
