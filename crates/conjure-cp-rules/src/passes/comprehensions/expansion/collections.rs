@@ -766,7 +766,7 @@ fn original_position(entries: &mut Entries, key: &Expr, views: Vec<View>) -> Opt
 /// For a decision-dependent guard, select by the count of retained entries so far.
 /// `[v | i : D, g][k] ~~> image(sequence(v | i : D, g), k)`.
 /// For one candidate row, `[r | i : int(1), g][1,..] ~~> [r][toInt(g),..]`.
-#[register_rule("Minion", 8901, [UnsafeIndex, UnsafeSlice])]
+#[register_rule("Base", 8901, [UnsafeIndex, UnsafeSlice])]
 fn index_filtered_matrix(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let (source, key, remaining, columns) = match expr {
         Expr::UnsafeIndex(_, source, indices) => {
@@ -803,7 +803,7 @@ fn index_filtered_matrix(expr: &Expr, symbols: &SymbolTable) -> ApplicationResul
 /// `preImage(function(k --> v),y) ~~> {k | v = y}` when the mapping is defined.
 /// `x in {f(i) | i : D, g(i)} ~~> or([g(i) /\ x = f(i) | i : D])`.
 /// `freq(mset(i | i : D, g(i)), x) ~~> sum([toInt(g(i) /\ x = i) | i : D])`.
-#[register_rule("Minion", 8901, [In, Freq, Card, Image, Eq, Neq, Sum, Product, And, Or, Min, Max])]
+#[register_rule("Base", 8901, [In, Freq, Card, Image, Eq, Neq, Sum, Product, And, Or, Min, Max])]
 fn consume_filtered_collection(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     if let Expr::Sum(_, source)
     | Expr::Product(_, source)

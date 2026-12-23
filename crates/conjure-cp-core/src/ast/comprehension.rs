@@ -394,6 +394,16 @@ fn is_quantified_guard(
     quantified_variables: &BTreeSet<Name>,
     guard: &Expression,
 ) -> bool {
+    // A decision in a domain bound is outside the name traversal. A
+    // temporary solver for the generators must leave this test to the caller.
+    if guard.any_expression(|expr| {
+        matches!(expr,
+            Expression::InDomain(_, _, domain) | Expression::DomainAnnotation(_, _, domain)
+                if domain.decision_dependency().is_some()
+        )
+    }) {
+        return false;
+    }
     guard.universe_bi().iter().all(|name| {
         quantified_variables.contains(name)
             || symbols
