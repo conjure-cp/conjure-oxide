@@ -198,7 +198,7 @@ mod test {
             domain_annotation,
             Expression::DomainAnnotation(_, _, _)
         ));
-        assert_eq!(domain_annotation.to_string(), "x : int(1..3)");
+        assert_eq!(domain_annotation.to_string(), "(x : int(1..3))");
 
         let type_annotation = parse_expr("x :: int", symbols.clone()).unwrap().unwrap();
         assert!(matches!(
@@ -206,7 +206,7 @@ mod test {
             Expression::TypeAnnotation(_, _, _)
         ));
         assert_eq!(type_annotation.return_type(), ReturnType::Int);
-        assert_eq!(type_annotation.to_string(), "x :: int");
+        assert_eq!(type_annotation.to_string(), "(x :: int)");
     }
 
     #[test]
@@ -238,7 +238,7 @@ mod test {
         .unwrap();
         assert_eq!(
             type_ann.to_string(),
-            "x :: set (representation occurrence) of int"
+            "(x :: set (representation occurrence) of int)"
         );
         let Expression::TypeAnnotation(_, _, ty_domain) = type_ann else {
             panic!("expected type annotation");
@@ -310,7 +310,7 @@ mod test {
         let terms = (*terms).clone().unwrap_list().unwrap();
         assert_eq!(terms.len(), 2);
         assert!(matches!(terms[1], Expression::DomainAnnotation(_, _, _)));
-        assert_eq!(terms[1].to_string(), "1 : int");
+        assert_eq!(terms[1].to_string(), "(1 : int)");
 
         let symbols = SymbolTablePtr::new();
         let x = DeclarationPtr::new_find(
