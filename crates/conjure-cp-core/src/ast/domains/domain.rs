@@ -113,31 +113,42 @@ impl Domain {
             }
         };
         let zero_max = |size: &Range<IntVal>| matches!(size.high(), Some(IntVal::Const(0)));
+        let empty = |d: &DomainPtr| d.resolve().is_ok_and(|d| d.is_known_empty());
+        let only_empty = || {
+            self.resolve()
+                .is_ok_and(|d| d.sole_empty_collection().is_some())
+        };
         match domain {
             UnresolvedDomain::Int(ranges, _) => ranges.iter().all(Range::is_finite),
             UnresolvedDomain::IntFromValues(_)
             | UnresolvedDomain::EnumeratedType(_, _)
             | UnresolvedDomain::UnnamedType(_) => true,
-            UnresolvedDomain::Tuple(fields, _) => fields.iter().all(|d| d.has_finite_bounds()),
-            UnresolvedDomain::Record(fields, _) | UnresolvedDomain::Variant(fields, _) => {
+            UnresolvedDomain::Tuple(fields, _) => {
+                fields.iter().all(|d| d.has_finite_bounds()) || fields.iter().any(empty)
+            }
+            UnresolvedDomain::Record(fields, _) => {
+                fields.iter().all(|field| field.value.has_finite_bounds())
+                    || fields.iter().any(|field| empty(&field.value))
+            }
+            UnresolvedDomain::Variant(fields, _) => {
                 fields.iter().all(|field| field.value.has_finite_bounds())
             }
             UnresolvedDomain::Matrix(inner, indices, _) => {
-                inner.has_finite_bounds() && indices.iter().all(|d| d.has_finite_bounds())
+                indices.iter().all(|d| d.has_finite_bounds())
+                    && (inner.has_finite_bounds() || indices.iter().any(empty))
             }
             UnresolvedDomain::Set(attrs, inner) => {
                 zero_max(&attrs.size) || inner.has_finite_bounds()
             }
             UnresolvedDomain::MSet(attrs, inner) => {
-                zero_max(&attrs.size)
-                    || zero_max(&attrs.occurrence)
-                    || crate::ast::collection_domains::capacity(inner) == Some(0)
+                empty(inner)
+                    || ((zero_max(&attrs.size) || zero_max(&attrs.occurrence)) && only_empty())
                     || ((attrs.size.high().is_some() || attrs.occurrence.high().is_some())
                         && inner.has_finite_bounds())
             }
             UnresolvedDomain::Sequence(attrs, inner) => {
-                zero_max(&attrs.size)
-                    || crate::ast::collection_domains::capacity(inner) == Some(0)
+                empty(inner)
+                    || (zero_max(&attrs.size) && only_empty())
                     || ((attrs.size.high().is_some()
                         || matches!(
                             attrs.jectivity,
@@ -146,11 +157,12 @@ impl Domain {
                         ))
                         && inner.has_finite_bounds())
             }
-            UnresolvedDomain::Function(attrs, from, to) => {
-                zero_max(&attrs.size) || (from.has_finite_bounds() && to.has_finite_bounds())
+            UnresolvedDomain::Function(_, from, to) => {
+                (from.has_finite_bounds() && to.has_finite_bounds()) || only_empty()
             }
             UnresolvedDomain::Relation(attrs, fields) => {
-                zero_max(&attrs.size) || fields.iter().all(|d| d.has_finite_bounds())
+                (zero_max(&attrs.size) && attrs.binary.is_empty())
+                    || fields.iter().all(|d| d.has_finite_bounds())
             }
             UnresolvedDomain::Partition(_, inner) | UnresolvedDomain::Permutation(_, inner) => {
                 inner.has_finite_bounds()

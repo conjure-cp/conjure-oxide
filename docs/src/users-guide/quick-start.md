@@ -308,6 +308,12 @@ minimum would be 1. Conjure rejects the model because it cannot
 establish an upper bound for `x`. The same applies if we write
 `b -> x <= 10` and `b` is free to be false.
 
+How many values are there in `tuple(int(), int)`? None. There is
+no possible first component. There is one value in
+`tuple()`. We can also have an empty matrix, for example
+`matrix indexed by [int()] of int`. We don't need an upper or lower
+bound on the entries as there are no entries.
+
 We need a finite domain for each `find` and `findAux`, even if
 we never use the variable. We also need a finite set of candidates
 for a quantifier or a comprehension. We can still write
