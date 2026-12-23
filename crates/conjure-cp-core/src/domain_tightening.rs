@@ -417,14 +417,11 @@ impl Pass {
                 literal_domain(&eval_constant(expr)?).map(Moo::new)
             }
             Expr::TypeAnnotation(_, x, _) | Expr::DomainAnnotation(_, x, _) => self.domain(x),
-            Expr::Card(_, x) => {
-                if let Expr::Parts(_, p) = x.as_ref()
-                    && let D::Partition(a, _) = self.domain(p)?.as_ref()
-                {
-                    return Some(Moo::new(integer(a.num_parts.clone())));
-                }
-                Some(Moo::new(integer(self.domain(x)?.cardinality_bounds()?)))
-            }
+            Expr::Parts(_, p) => crate::ast::Domain::Ground(self.domain(p)?)
+                .parts_domain()?
+                .resolve()
+                .ok(),
+            Expr::Card(_, x) => Some(Moo::new(integer(self.domain(x)?.cardinality_bounds()?))),
             Expr::Defined(_, x) | Expr::Range(_, x) => {
                 let mapping = self.domain(x)?;
                 let size = mapping.cardinality_bounds()?;

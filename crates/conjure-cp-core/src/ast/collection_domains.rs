@@ -314,6 +314,28 @@ pub(super) fn set_operation_domain(
     Some(represented_set(bounds, inner, representation))
 }
 
+impl Domain {
+    /// Each part of a partition must contain at least one distinct participant.
+    /// This bounds `|parts(p)|` even without a `numParts` attribute. Use the
+    /// same bound when tightening declarations and naming an objective.
+    pub(crate) fn parts_domain(&self) -> Option<DomainPtr> {
+        let (attr, inner) = self.as_partition()?;
+        let mut count = attr.num_parts;
+        if count.high().is_none()
+            && let Ok(n) = inner.length_signed()
+        {
+            count = Range::Bounded(
+                count.low().cloned().unwrap_or(IntVal::Const(0)),
+                IntVal::Const(i64::from(n)),
+            );
+        }
+        Some(Domain::set(
+            SetAttr::new(count),
+            Domain::set(SetAttr::new(attr.part_len), inner),
+        ))
+    }
+}
+
 impl Moo<GroundDomain> {
     /// Bound the size of a collection using the same capacities and attributes
     /// as expression inference. The value domain itself can remain unbounded.

@@ -1498,14 +1498,7 @@ impl Expression {
 
                 Some(Domain::set(SetAttr::new(attr.part_len), inner))
             }
-            Expression::Parts(_, p) => {
-                let (attr, inner) = p.domain_of()?.as_partition()?;
-
-                Some(Domain::set(
-                    SetAttr::new(attr.num_parts.clone()),
-                    Domain::set(SetAttr::new(attr.part_len), inner),
-                ))
-            }
+            Expression::Parts(_, p) => p.domain_of()?.parts_domain(),
             Expression::Freq(_, multiset, _) => {
                 let (attrs, inner) = multiset.domain_of()?.as_mset()?;
                 let size = mset_size(&attrs, &inner);
