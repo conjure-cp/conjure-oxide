@@ -1,7 +1,8 @@
 use crate::guard;
 use crate::shared::utils::{as_eq_or_neq, collect_eq_or_neq};
 use conjure_cp::ast::{
-    AbstractLiteral, Atom, Expression as Expr, Literal, SymbolTable, records::Field,
+    AbstractLiteral, Atom, Expression as Expr, Literal, Metadata, Moo, ReturnType, SymbolTable,
+    records::Field,
 };
 use conjure_cp::bug_assert;
 use conjure_cp::rule_engine::ApplicationError::RuleNotApplicable;
@@ -89,10 +90,43 @@ fn record_literal_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     Ok(Reduction::pure(field.value))
 }
 
+/// `[record {f = a}, record {f = b}][i].f ~~> [a,b][i]`.
+/// Preserve the original index labels. Project only scalar fields of
+/// defined records so no other field loses a definedness condition.
+#[register_rule("Base", 8750, [RecordField / SafeIndex])]
+fn indexed_record_literal_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    guard!(
+        let Expr::RecordField(_, subject, field) = expr &&
+        let Expr::SafeIndex(meta, matrix, indices) = subject.as_ref() &&
+        indices.len() == 1 &&
+        matches!(expr.try_return_type(), Some(ReturnType::Bool | ReturnType::Int)) &&
+        matrix.is_safe_resolving_lettings() &&
+        let Some((rows, labels)) = matrix.as_ref().clone().unwrap_matrix_unchecked() &&
+        !rows.is_empty()
+        else { return Err(RuleNotApplicable); }
+    );
+    let values = rows
+        .iter()
+        .map(|row| {
+            record_expr_entries(row)?
+                .into_iter()
+                .find(|f| &f.name == field)
+                .map(|f| f.value)
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or(RuleNotApplicable)?;
+    let column = Expr::AbstractLiteral(Metadata::new(), AbstractLiteral::Matrix(values, labels));
+    Ok(Reduction::pure(Expr::SafeIndex(
+        meta.clone(),
+        Moo::new(column),
+        indices.clone(),
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use conjure_cp::ast::{Metadata, Moo, Name};
+    use conjure_cp::ast::Name;
     use conjure_cp::range;
     use conjure_cp::rule_engine::get_rule_by_name;
     use uniplate::Uniplate;

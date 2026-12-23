@@ -357,6 +357,44 @@ There is just one solution, `variant { None }`. We know that
 With `Some : record { x : int(1..0) }` we still have one solution.
 With `Some : record {}` we have two, since `record {}` has one value.
 
+## Selecting a field
+
+Suppose that when a task is assigned we want to know the worker and
+the days they will be working on it.
+
+```essence
+find task : variant {
+    Assigned : record { worker : int(1..2), days : set of int(1..7) },
+    Unassigned
+}
+such that task.Assigned.worker = 1
+```
+
+We can still write `task[Assigned][worker]`. Both expressions are
+undefined when the task is unassigned. If `days` were a matrix we
+could write `task.Assigned.days[2]` to get its second entry.
+
+Which dot ends a quantifier?
+
+```essence
+forAll x in a.b . c
+forAll x in a . b.c
+```
+
+In the first case we quantify over `a.b` and in the second over `a`.
+A selection dot touches both the expression and the field name.
+Leave a space on at least one side of the separator. A line break
+or a comment counts too. This applies after a guard and to `sum`,
+`min` and `max` as well.
+
+```essence
+forAll x in G.vertices, x.selected . x.weight > 0
+sum x in G.vertices . x.weight
+```
+
+If you have `forAll x in xs.P(x)` in an existing model, write
+`forAll x in xs . P(x)`. Ranges such as `int(1..7)` are unchanged.
+
 ## Enums and matrices in simplified JSON
 
 Suppose we have the following model in `costs.essence`.

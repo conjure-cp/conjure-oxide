@@ -107,6 +107,63 @@ fn pretty_expression_annotation(
     format!("{expr} {operator} {annotation}")
 }
 
+/// Quantifiers are stored as operators on comprehensions. Use the shorter
+/// syntax when the generator and guard can be written that way. In particular,
+/// `forAll x in a.b . x.c` needs a gap at the separator, never at a selection.
+pub(super) fn quantified(expr: &Expression) -> Option<String> {
+    use super::{
+        AbstractLiteral as A, Atom, Expression as E,
+        ac_operators::ACOperatorKind as Op,
+        comprehension::{ComprehensionKind, ComprehensionQualifier as Q},
+    };
+    let (word, op, source) = match expr {
+        E::And(_, x) => ("forAll", Op::And, x),
+        E::Or(_, x) => ("exists", Op::Or, x),
+        E::Sum(_, x) => ("sum", Op::Sum, x),
+        E::Min(_, x) => ("min", Op::Min, x),
+        E::Max(_, x) => ("max", Op::Max, x),
+        _ => return None,
+    };
+    let E::Comprehension(_, c) = source.as_ref() else {
+        return None;
+    };
+    if c.kind != ComprehensionKind::Matrix || c.skip_operator != Some(op) {
+        return None;
+    }
+    let (generator, guard) = match c.qualifiers.as_slice() {
+        [g] => (g, String::new()),
+        [g, Q::Condition(p)] if matches!(op, Op::And | Op::Or) => (g, format!(", {p}")),
+        _ => return None,
+    };
+    let binding = match generator {
+        Q::Generator { ptr } => format!("{} : {}", ptr.name(), ptr.domain()?),
+        Q::ExpressionGenerator { ptr } => {
+            let source = ptr.as_quantified_expr()?;
+            // Keep the comprehension syntax for sources outside quantifierCollection.
+            match &*source {
+                E::Atomic(_, Atom::Reference(_))
+                | E::RecordField(..)
+                | E::UnsafeIndex(..)
+                | E::UnsafeSlice(..)
+                | E::Comprehension(..)
+                | E::Flatten(..)
+                | E::Parts(..)
+                | E::Party(..)
+                | E::Participants(..)
+                | E::AbstractLiteral(
+                    _,
+                    A::Matrix(..) | A::Set(..) | A::Tuple(..) | A::Record(..),
+                ) => {}
+                _ => return None,
+            }
+            format!("{} in {source}", ptr.name())
+        }
+        _ => return None,
+    };
+    let body = &c.return_expression;
+    Some(format!("{word} {binding}{guard} . {body}"))
+}
+
 /// Binding strength of the outermost operator in the printed Essence expression.
 /// The order follows the native grammar. Calls and delimited expressions bind as atoms.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

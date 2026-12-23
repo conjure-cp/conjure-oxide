@@ -80,11 +80,11 @@ module.exports = grammar ({
 
     FALSE: $ => "false",
 
-    identifier: ($) => {
-      const emoji =
-        "\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?(\\u200D\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?)*";
-      return new RegExp(`([a-zA-Z_]|${emoji})([a-zA-Z0-9_]|${emoji})*'*`, "u");
-    },
+    identifier: $ => identifierPattern(),
+
+    // A selection dot touches both operands. A single immediate token
+    // distinguishes `xs.p` from either `xs .p` or `xs. p` in a quantifier.
+    field_selector: $ => token.immediate(seq(".", identifierPattern())),
 
     //meta-variable (aka template argument)
     metavar: $ => seq("&", field("identifier", $.identifier)),
@@ -760,7 +760,7 @@ module.exports = grammar ({
       ),
       // A comma here is unambiguous: the variable list has already ended at `in` or `:`.
       optional(seq(",", field("guard", choice($.bool_expr, $.comparison_expr, $.atom)))),
-      ".",
+      field("separator", "."),
       field("expression", choice($.bool_expr, $.comparison_expr, $.atom))
     )),
 
@@ -774,7 +774,7 @@ module.exports = grammar ({
         seq("in", field("collection", quantifierCollection($))),
         seq(":", field("domain", $.domain))
       ),
-      ".",
+      field("separator", "."),
       field("expression", choice($.arithmetic_expr, $.atom))
     )),
 
@@ -1038,10 +1038,11 @@ module.exports = grammar ({
     ),
 
     index_or_slice: $ => prec.left(seq(
-      field("collection", choice($.identifier, $.from_solution, $.sub_atom_expr, $.catch_undefined_expr, $.tuple, $.matrix, $.comprehension, $.record, $.flatten, $.index_or_slice, $.apply_expr, $.image_expr)),
-      "[",
-      field("indices", $.indices),
-      "]"
+      field("collection", choice($.identifier, $.from_solution, $.sub_atom_expr, $.catch_undefined_expr, $.tuple, $.matrix, $.comprehension, $.record, $.variant, $.flatten, $.index_or_slice, $.apply_expr, $.image_expr)),
+      choice(
+        seq("[", field("indices", $.indices), "]"),
+        field("selection", $.field_selector)
+      )
     )),
 
     // TODO: add unary set operation support (powerSet)
@@ -1353,6 +1354,12 @@ function inlineDomains($) {
     field("partition_domain", $.partition_domain),
     field("permutation_domain", $.permutation_domain),
   ];
+}
+
+function identifierPattern() {
+  const emoji =
+    "\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?(\\u200D\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?)*";
+  return new RegExp(`([a-zA-Z_]|${emoji})([a-zA-Z0-9_]|${emoji})*'*`, "u");
 }
 
 function quantifierCollection($) {
