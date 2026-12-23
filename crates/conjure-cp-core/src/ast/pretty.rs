@@ -84,7 +84,26 @@ fn pretty_expression_annotation(
     operator: &str,
     annotation: impl Display,
 ) -> String {
-    let expr = Operand::Above(Precedence::Annotation).display(expr);
+    // An annotation has a narrower grammar than an operand in an
+    // arithmetic expression. Even a call such as product([2,i]) needs
+    // parentheses here, despite binding more tightly than the colon.
+    use Expression as E;
+    let operand = match expr {
+        E::Atomic(_, super::Atom::Literal(super::Literal::Int(n))) if *n < 0 => {
+            Operand::Parenthesised
+        }
+        E::Atomic(..)
+        | E::AbstractLiteral(..)
+        | E::Comprehension(..)
+        | E::Metavar(..)
+        | E::RecordField(..)
+        | E::UnsafeIndex(..)
+        | E::UnsafeSlice(..)
+        | E::Flatten(..)
+        | E::ElementId(..) => Operand::Above(Precedence::Annotation),
+        _ => Operand::Parenthesised,
+    };
+    let expr = operand.display(expr);
     format!("{expr} {operator} {annotation}")
 }
 
@@ -232,14 +251,14 @@ mod tests {
     }
 
     #[test]
-    fn domain_annotation_does_not_parenthesise_unary_or_atom_lhs() {
+    fn domain_annotation_parenthesises_cardinality_but_not_an_atom() {
         let x = atom("x");
         let card = Expression::Card(Metadata::new(), Moo::new(x.clone()));
 
         assert_eq!(pretty_expression_domain_annotation(&x, "int"), "x : int");
         assert_eq!(
             pretty_expression_domain_annotation(&card, "int"),
-            "|x| : int"
+            "(|x|) : int"
         );
     }
 
