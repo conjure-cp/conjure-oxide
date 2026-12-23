@@ -60,3 +60,51 @@ letting indexed be [(j,v) | (j,v) <- odds]
 ```
 
 Here `indexed` is `[(1,1),(2,3),(3,5)]`.
+
+## A decision in a generator domain
+
+Suppose we want the first `k` squares and we are choosing `k` ourselves.
+
+```essence
+find k : int(0..4)
+letting xs be [i*i | i : int(1..k)]
+such that |xs| = 3, sum(xs) = 14
+```
+
+Either constraint on its own gives us `k = 3`. We get `[1,4,9]` for
+`xs`. If we replace both constraints by `xs[3] = 9`, we get 3 and 4.
+We need at least three entries for the third one to be 9.
+
+How can we generate the entries without knowing `k`? We know all the
+values we might have to try for `i`. We can write the same letting as
+
+```essence
+letting xs be [i*i | i : int(1..4), i <= k]
+```
+
+We need a finite set of candidates before rewriting starts. We test
+each candidate for membership in the original domain. If `k = 0` we
+keep none of them. The length and the sum are both 0.
+
+The same rule applies to quantifiers. These two constraints on `k`
+are equivalent.
+
+```essence
+forAll i : int(1..k) . i*i <= 9
+forAll i : int(1..4) . i <= k -> i*i <= 9
+```
+
+For `exists` we use conjunction.
+
+```essence
+exists i : int(1..k) . i*i = 9
+exists i : int(1..4) . i <= k /\ i*i = 9
+```
+
+At `k = 0` the universal quantifier is true and the existential one
+is false. What if the domain is `int(1..(6/k))`? At `k = 0` the
+comparison `i <= 6/k` is false for every candidate. Again the range
+is empty.
+
+We still need to know the exact index domain when we declare a matrix
+with `find`.

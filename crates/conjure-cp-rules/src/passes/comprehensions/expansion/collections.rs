@@ -4,12 +4,12 @@ mod matrix_comparison;
 use super::expand_guarded_entries;
 use conjure_cp::{
     ast::{
-        AbstractLiteral, Domain, DomainPtr, Expression as Expr, GroundDomain, Metadata, Moo, Range,
-        ReturnType, SliceIndex, SymbolTable,
+        AbstractLiteral, Domain, DomainPtr, Expression as Expr, GroundDomain, Literal, Metadata,
+        Moo, Range, ReturnType, SliceIndex, SymbolTable,
         ac_operators::ACOperatorKind as Op,
         comprehension::{Comprehension, ComprehensionKind as Kind, ComprehensionQualifier},
         eval::mapping_agreement,
-        matrix,
+        eval_constant, matrix,
     },
     essence_expr, into_matrix_expr,
     rule_engine::{
@@ -241,9 +241,54 @@ impl Entries {
         self.select(key, &[])
     }
 
+    /// In `[v(i) | i : int(1..h), i <= k][j]` at a fixed position,
+    /// `v(j)` is present iff `j <= k`. Detect a prefix after expansion so
+    /// we also cover sparse candidate labels. Preserve checks on the whole list.
+    fn prefix_entry(&self, key: &Expr) -> Option<Expr> {
+        fn bound(mut guard: &Expr) -> Option<(i32, &Expr)> {
+            while let Expr::And(_, terms) = guard {
+                let [term] = terms.unwrap_list_ref()? else {
+                    return None;
+                };
+                guard = term;
+            }
+            let Expr::Leq(_, lo, hi) = guard else {
+                return None;
+            };
+            let Literal::Int(n) = eval_constant(lo)? else {
+                return None;
+            };
+            Some((n, hi))
+        }
+        let Literal::Int(position) = eval_constant(key)? else {
+            return None;
+        };
+        let index = usize::try_from(position).ok()?.checked_sub(1)?;
+        let [guard, value] = self.items.get(index)?;
+        let (mut previous, upper) = bound(&self.items.first()?[0])?;
+        for [condition, _] in &self.items[1..] {
+            let (n, limit) = bound(condition)?;
+            if n < previous || limit != upper {
+                return None;
+            }
+            previous = n;
+        }
+        Some(self.protect(Expr::Bubble(
+            Metadata::new(),
+            Moo::new(value.clone()),
+            Moo::new(guard.clone()),
+        )))
+    }
+
     /// Select from the fixed candidate list. A row slice uses the same
     /// one-based position, including zero for a missing row.
     fn select(&self, key: &Expr, columns: &[SliceIndex]) -> Option<Expr> {
+        if self.kind == Kind::Sequence
+            && columns.is_empty()
+            && let Some(value) = self.prefix_entry(key)
+        {
+            return Some(value);
+        }
         let mappings = self.mappings()?;
         let mut indices = Vec::new();
         let mut values = Vec::new();

@@ -5,38 +5,11 @@ use conjure_cp::ast::{
     Reference, SymbolTable, SymbolTablePtr, ac_operators::ACOperatorKind,
     comprehension::ComprehensionBuilder, eval_constant,
 };
+use conjure_cp::domain_tightening::candidates::integer_membership;
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 use conjure_cp::{bug, into_matrix_expr, matrix_expr};
-
-/// `x in int(1..k, 7) ~~> (x >= 1 /\ x <= k) \/ x = 7`.
-/// Use the same test for a find widened to a finite superset. An unbounded
-/// range requires only definedness, even when x is a partial expression.
-pub(super) fn integer_membership(value: Moo<Expr>, ranges: Vec<Range<IntVal>>) -> Expr {
-    let bound =
-        |v| Moo::new(Expr::try_from(v).unwrap_or_else(|e| bug!("invalid integer bound: {e}")));
-    let lower = |v| Expr::Geq(Metadata::new(), value.clone(), bound(v));
-    let upper = |v| Expr::Leq(Metadata::new(), value.clone(), bound(v));
-    let mut alternatives = ranges
-        .into_iter()
-        .map(|range| match range {
-            Range::Single(n) => Expr::Eq(Metadata::new(), value.clone(), bound(n)),
-            Range::Bounded(lo, hi) => Expr::And(
-                Metadata::new(),
-                Moo::new(matrix_expr![lower(lo), upper(hi)]),
-            ),
-            Range::UnboundedR(lo) => lower(lo),
-            Range::UnboundedL(hi) => upper(hi),
-            Range::Unbounded => Expr::Eq(Metadata::new(), value.clone(), value.clone()),
-        })
-        .collect::<Vec<_>>();
-    match alternatives.len() {
-        0 => false.into(),
-        1 => alternatives.remove(0),
-        _ => Expr::Or(Metadata::new(), Moo::new(into_matrix_expr!(alternatives))),
-    }
-}
 
 /// `s in set (size k) of D ~~> |s| = k /\ forAll x in s . x in D`.
 /// Iterate over members, avoiding enumeration of the power set.

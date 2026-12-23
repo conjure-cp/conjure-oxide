@@ -5,7 +5,9 @@
 //! parity over a large interval.
 
 mod arithmetic;
+pub mod candidates;
 pub(crate) mod finite;
+mod generators;
 mod matrix;
 mod narrow;
 

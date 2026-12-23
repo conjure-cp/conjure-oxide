@@ -187,14 +187,12 @@ impl GeneratorBindings {
     }
 }
 
-/// Parse a finite domain whose bounds are independent of decisions.
+/// Check ground generators now. Bounds that use a decision are checked after tightening.
 fn parse_generator_domain(
     ctx: &mut ParseContext,
     node: Node,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut inner = ctx.with_new_symbols(ctx.symbols.clone());
-    inner.in_generator_domain = true;
-    let Some(domain) = parse_domain(&mut inner, node)? else {
+    let Some(domain) = parse_domain(ctx, node)? else {
         return Ok(None);
     };
     // A parameter may force a collection to be empty. Check symbolic
