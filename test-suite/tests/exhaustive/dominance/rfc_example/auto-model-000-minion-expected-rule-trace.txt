@@ -52,22 +52,6 @@ total_carbon = sum([ carbon_footprint[i] | i : int(1..10), selected[i] ])
 
 --
 
-sum([ toInt(selected[i]) | i : int(1..10) ]) >= 2
-   ~~> flatten_generic ([("Minion", 4200)])
-__0 >= 2
-new variables:
-  findAux __0: int(0..10)
-new constraints:
-  __0 =aux sum([ toInt(selected[i]) | i : int(1..10) ])
-
---
-
-__0 >= 2
-   ~~> geq_to_ineq ([("Minion", 4100)])
-Ineq(2, __0, 0)
-
---
-
 [ toInt(selected[i]) | i : int(1..10) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
 [toInt(selected#components_1),toInt(selected#components_2),toInt(selected#components_3),toInt(selected#components_4),toInt(selected#components_5),toInt(selected#components_6),toInt(selected#components_7),toInt(selected#components_8),toInt(selected#components_9),toInt(selected#components_10);int(1..)]
@@ -146,15 +130,15 @@ toInt(selected#components_10)
 
 --
 
-__0 =aux sum([toInt(selected#components_1),toInt(selected#components_2),toInt(selected#components_3),toInt(selected#components_4),toInt(selected#components_5),toInt(selected#components_6),toInt(selected#components_7),toInt(selected#components_8),toInt(selected#components_9),toInt(selected#components_10);int(1..)])
-   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([selected#components_1, selected#components_10, selected#components_2, selected#components_3, selected#components_4, selected#components_5, selected#components_6, selected#components_7, selected#components_8, selected#components_9], __0),SumGeq([selected#components_1, selected#components_10, selected#components_2, selected#components_3, selected#components_4, selected#components_5, selected#components_6, selected#components_7, selected#components_8, selected#components_9], __0);int(1..)])
-
---
-
 total_cost = sum([product([9,toInt(selected#components_1);int(1..)]),product([4,toInt(selected#components_2);int(1..)]),product([7,toInt(selected#components_3);int(1..)]),product([6,toInt(selected#components_4);int(1..)]),product([3,toInt(selected#components_5);int(1..)]),product([8,toInt(selected#components_6);int(1..)]),product([5,toInt(selected#components_7);int(1..)]),product([2,toInt(selected#components_8);int(1..)]),product([10,toInt(selected#components_9);int(1..)]),toInt(selected#components_10);int(1..)])
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
 and([FlatWeightedSumLeq([(9, selected#components_1), (1, selected#components_10), (4, selected#components_2), (7, selected#components_3), (6, selected#components_4), (3, selected#components_5), (8, selected#components_6), (5, selected#components_7), (2, selected#components_8), (10, selected#components_9)],total_cost),FlatWeightedSumGeq([(9, selected#components_1), (1, selected#components_10), (4, selected#components_2), (7, selected#components_3), (6, selected#components_4), (3, selected#components_5), (8, selected#components_6), (5, selected#components_7), (2, selected#components_8), (10, selected#components_9)],total_cost);int(1..)])
+
+--
+
+sum([toInt(selected#components_1),toInt(selected#components_2),toInt(selected#components_3),toInt(selected#components_4),toInt(selected#components_5),toInt(selected#components_6),toInt(selected#components_7),toInt(selected#components_8),toInt(selected#components_9),toInt(selected#components_10);int(1..)]) >= 2
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([selected#components_1, selected#components_10, selected#components_2, selected#components_3, selected#components_4, selected#components_5, selected#components_6, selected#components_7, selected#components_8, selected#components_9], 2)
 
 --
 
@@ -351,15 +335,13 @@ letting carbon_footprint#components_7 be 5
 letting carbon_footprint#components_8 be 9
 letting carbon_footprint#components_9 be 4
 letting carbon_footprint#components_10 be 10
-findAux __0: int(0..10)
 
 such that
 
-Ineq(2, __0, 0),
+SumGeq([selected#components_1, selected#components_10, selected#components_2, selected#components_3, selected#components_4, selected#components_5, selected#components_6, selected#components_7, selected#components_8, selected#components_9], 2),
 and([FlatWeightedSumLeq([(9, selected#components_1), (1, selected#components_10), (4, selected#components_2), (7, selected#components_3), (6, selected#components_4), (3, selected#components_5), (8, selected#components_6), (5, selected#components_7), (2, selected#components_8), (10, selected#components_9)],total_cost),FlatWeightedSumGeq([(9, selected#components_1), (1, selected#components_10), (4, selected#components_2), (7, selected#components_3), (6, selected#components_4), (3, selected#components_5), (8, selected#components_6), (5, selected#components_7), (2, selected#components_8), (10, selected#components_9)],total_cost);int(1..)]),
 and([FlatWeightedSumLeq([(9, selected#components_1), (1, selected#components_10), (4, selected#components_2), (7, selected#components_3), (6, selected#components_4), (3, selected#components_5), (8, selected#components_6), (5, selected#components_7), (2, selected#components_8), (10, selected#components_9)],total_cost),FlatWeightedSumGeq([(9, selected#components_1), (1, selected#components_10), (4, selected#components_2), (7, selected#components_3), (6, selected#components_4), (3, selected#components_5), (8, selected#components_6), (5, selected#components_7), (2, selected#components_8), (10, selected#components_9)],total_cost);int(1..)]),
-and([FlatWeightedSumLeq([(1, selected#components_1), (10, selected#components_10), (7, selected#components_2), (2, selected#components_3), (6, selected#components_4), (8, selected#components_5), (3, selected#components_6), (5, selected#components_7), (9, selected#components_8), (4, selected#components_9)],total_carbon),FlatWeightedSumGeq([(1, selected#components_1), (10, selected#components_10), (7, selected#components_2), (2, selected#components_3), (6, selected#components_4), (8, selected#components_5), (3, selected#components_6), (5, selected#components_7), (9, selected#components_8), (4, selected#components_9)],total_carbon);int(1..)]),
-and([SumLeq([selected#components_1, selected#components_10, selected#components_2, selected#components_3, selected#components_4, selected#components_5, selected#components_6, selected#components_7, selected#components_8, selected#components_9], __0),SumGeq([selected#components_1, selected#components_10, selected#components_2, selected#components_3, selected#components_4, selected#components_5, selected#components_6, selected#components_7, selected#components_8, selected#components_9], __0);int(1..)])
+and([FlatWeightedSumLeq([(1, selected#components_1), (10, selected#components_10), (7, selected#components_2), (2, selected#components_3), (6, selected#components_4), (8, selected#components_5), (3, selected#components_6), (5, selected#components_7), (9, selected#components_8), (4, selected#components_9)],total_carbon),FlatWeightedSumGeq([(1, selected#components_1), (10, selected#components_10), (7, selected#components_2), (2, selected#components_3), (6, selected#components_4), (8, selected#components_5), (3, selected#components_6), (5, selected#components_7), (9, selected#components_8), (4, selected#components_9)],total_carbon);int(1..)])
 
 dominance relation and([total_cost <= fromSolution(total_cost),total_carbon <= fromSolution(total_carbon),or([total_cost < fromSolution(total_cost),total_carbon < fromSolution(total_carbon);int(1..)]);int(1..)])
 
