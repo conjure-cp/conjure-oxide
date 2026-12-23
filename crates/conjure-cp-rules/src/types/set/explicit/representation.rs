@@ -1,6 +1,5 @@
 use crate::shared::representation_prelude::*;
 use conjure_cp::ast::{Domain, GroundDomain, Moo, Range, Reference};
-use conjure_cp::settings::{SolverFamily, try_current_solver_family};
 use conjure_cp::{domain_int, essence_expr, into_matrix_expr, matrix_expr, range};
 
 /// Adjacent slots can use different layouts under channelling. Order all inner
@@ -174,12 +173,11 @@ register_representation!(
             .ok_or_else(|| domain_err("set inner domain is empty"))?;
         let set_size = (min != max).then(|| domain_int!(min..max));
         let mut elems_matrix = Domain::matrix(inner_dom.clone().into(), vec![domain_int!(1..max)]);
-        // The ordering of two sets needs their individual representations.
-        // A native array of sets leaves [parts[i]] < [parts[j]] cycling
-        // between scalar and lexicographic comparisons in the SMT rules.
-        if matches!(inner_dom.as_ref(), GroundDomain::Set(..))
-            && try_current_solver_family() == Some(SolverFamily::Z3)
-        {
+        // Comparing two set slots needs their individual representations.
+        // With an SMT array, [parts[i]] < [parts[j]] cycles between scalar
+        // and lexicographic comparisons. The state is cached by domain, so
+        // the layout must be the same whichever solver first requested it.
+        if matches!(inner_dom.as_ref(), GroundDomain::Set(..)) {
             elems_matrix = elems_matrix.with_representation_preference("components");
         }
         Ok(State {
