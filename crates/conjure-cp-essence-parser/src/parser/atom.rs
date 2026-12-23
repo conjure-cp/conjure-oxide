@@ -1387,7 +1387,7 @@ fn index_error(
 }
 
 /// Checks the scalar or element type expected by the enclosing expression.
-fn typecheck_result(
+pub(super) fn typecheck_result(
     ctx: &mut ParseContext,
     node: &Node,
     expression: Expression,

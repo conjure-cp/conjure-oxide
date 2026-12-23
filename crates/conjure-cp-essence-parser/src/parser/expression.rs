@@ -1384,7 +1384,16 @@ pub fn parse_annotation_expression(
     } else {
         Expression::DomainAnnotation
     };
-    Ok(Some(annotate(Metadata::new(), Moo::new(left), domain)))
+    // The annotation supplies a type to its operand, but the resulting
+    // value must also fit its context. An integer annotation cannot be
+    // used on its own as a constraint.
+    Ok(super::atom::typecheck_result(
+        ctx,
+        node,
+        annotate(Metadata::new(), Moo::new(left), domain),
+        saved_context,
+        ctx.inner_typechecking_context,
+    ))
 }
 
 fn inferred_context_from_expression(expr: &Expression) -> TypecheckingContext {
