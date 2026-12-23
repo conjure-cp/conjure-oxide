@@ -2750,11 +2750,21 @@ impl Typeable for Expression {
             Expression::DominanceRelation(_, _) => ReturnType::Bool,
             Expression::FromSolution(_, expr) => expr.return_type(),
             Expression::Metavar(_, _) => ReturnType::Unknown,
-            Expression::Atomic(_, Atom::Reference(reference)) => reference
-                .try_domain_of()
-                .map(|domain| domain.return_type())
-                .or_else(|| reference.with_one_binding(|body| body.return_type()))
-                .unwrap_or(ReturnType::Unknown),
+            Expression::Atomic(_, Atom::Reference(reference)) => {
+                // The inferred domain of an empty collection has no element
+                // type. Keep the type supplied at its binding through aliases.
+                if let Some(Some(ty)) = reference.with_alias_body(|body| match body {
+                    Expression::TypeAnnotation(_, _, d) => Some(d.return_type()),
+                    _ => None,
+                }) {
+                    return ty;
+                }
+                reference
+                    .try_domain_of()
+                    .map(|domain| domain.return_type())
+                    .or_else(|| reference.with_one_binding(|body| body.return_type()))
+                    .unwrap_or(ReturnType::Unknown)
+            }
             Expression::Atomic(_, Atom::Literal(literal)) => literal.return_type(),
             Expression::TypeAnnotation(_, _, domain) => domain.return_type(),
             Expression::DomainAnnotation(_, _, domain) => domain.return_type(),

@@ -98,6 +98,19 @@ fn select_repr_from_annotated_expr(
     Ok(Some((re.into(), symbols, constraints)))
 }
 
+/// `e :: T ~~> e` after type checking and representation selection.
+/// An empty matrix still needs the annotation to recover its element type.
+#[register_rule("Base", 10190, [TypeAnnotation])]
+fn erase_type_annotation(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::TypeAnnotation(_, inner, domain) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if domain.has_representation_preference() || inner.is_empty_matrix_literal() {
+        return Err(RuleNotApplicable);
+    }
+    Ok(Reduction::pure(inner.as_ref().clone()))
+}
+
 /// Use a decision variable directly before selecting its representation.
 /// `letting a be x; 0 in a ~~> 0 in x` when x is a find.
 #[register_rule("ReprGeneral", 10100, [Atomic / Reference])]

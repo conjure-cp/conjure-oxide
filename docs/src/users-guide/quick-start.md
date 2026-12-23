@@ -148,6 +148,24 @@ an element of the set. Writing `1 in Edge` would be a type error.
 We can also write the domain directly. Here `x in Vertex` and
 `x in int(1..5)` mean the same thing.
 
+## Type annotations
+
+What is the type of `{}`? We can supply the missing information.
+
+```essence
+letting empty be ({} :: set of int)
+find x : int(1..3)
+such that !(x in empty), (x :: int) = x
+```
+
+All three values of `x` are solutions. A type annotation adds no
+constraint. It can still tell Conjure which representation to use,
+as in `s :: set (representation packed) of int`.
+
+We check the type of the expression in both `e :: T` and `e : D`.
+For example, `letting bad be (5 :: bool)` is a type error even if
+we never use `bad`.
+
 ## Empty records
 
 How many solutions does this model have?

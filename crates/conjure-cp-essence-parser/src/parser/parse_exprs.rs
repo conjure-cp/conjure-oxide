@@ -246,7 +246,7 @@ mod test {
         assert_eq!(ty_domain.representation_preference(), Some("occurrence"));
 
         let nested = parse_expr(
-            "x : set (representation explicit) of set (representation occurrence) of int",
+            "{} : set (representation explicit) of set (representation occurrence) of int",
             symbols,
         )
         .unwrap()
@@ -266,11 +266,8 @@ mod test {
     #[test]
     pub fn test_parse_nested_mset_representation_preference() {
         let symbols = SymbolTablePtr::new();
-        let x = DeclarationPtr::new_find(Name::User("x".into()), Domain::bool());
-        symbols.write().insert(x).unwrap();
-
         let annotation = parse_expr(
-            "x : matrix indexed by [int(1..2)] of record { before: mset (representation repetition, maxSize 6) of int(1..9) }",
+            "[] : matrix indexed by [int(1..2)] of record { before: mset (representation repetition, maxSize 6) of int(1..9) }",
             symbols,
         )
         .unwrap()

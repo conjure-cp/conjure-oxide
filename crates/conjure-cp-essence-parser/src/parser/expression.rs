@@ -719,6 +719,17 @@ fn membership_domain_node<'tree>(ctx: &ParseContext, right: Node<'tree>) -> Opti
     }
 }
 
+/// Give matrices one type layer per axis. Ranges and collection attributes
+/// affect domain membership, but do not enter a type check.
+fn domain_type(domain: &DomainPtr) -> ReturnType {
+    if let Some((element, indices)) = domain.as_matrix() {
+        return indices.iter().fold(domain_type(&element), |ty, _| {
+            ReturnType::Matrix(Box::new(ty))
+        });
+    }
+    domain.return_type()
+}
+
 /// A domain tests a whole value. In particular, for a domain of sets
 /// the left operand must itself be a set.
 fn domain_membership(
@@ -727,8 +738,11 @@ fn domain_membership(
     member: Expression,
     domain: DomainPtr,
 ) -> Result<Option<Expression>, FatalParseError> {
-    let actual = member.try_return_type().unwrap_or(ReturnType::Unknown);
-    let expected = domain.return_type();
+    let actual = matrix_comparison_type(
+        &member,
+        member.try_return_type().unwrap_or(ReturnType::Unknown),
+    );
+    let expected = domain_type(&domain);
     if !type_accepts(&expected, &actual) {
         ctx.record_error(RecoverableParseError::new(
             format!("Cannot test membership of {actual} in a domain of type {expected}"),
@@ -892,15 +906,18 @@ fn parse_unary_expression(
 /// A declared matrix can carry several indices in one domain. A literal has one
 /// matrix constructor per axis. Compare both using one type layer per axis.
 fn matrix_comparison_type(expr: &Expression, inferred: ReturnType) -> ReturnType {
+    if let Expression::TypeAnnotation(_, _, domain) | Expression::DomainAnnotation(_, _, domain) =
+        expr
+    {
+        return domain_type(domain);
+    }
     if !matches!(inferred, ReturnType::Matrix(_)) || expr.is_matrix_literal() {
         return inferred;
     }
-    let Some((element, indices)) = expr.domain_of().and_then(|domain| domain.as_matrix()) else {
-        return inferred;
-    };
-    indices.iter().fold(element.return_type(), |ty, _| {
-        ReturnType::Matrix(Box::new(ty))
-    })
+    expr.domain_of()
+        .as_ref()
+        .map(domain_type)
+        .unwrap_or(inferred)
 }
 
 /// Parse the operands in the type context of their operator.
@@ -1328,58 +1345,46 @@ pub fn parse_annotation_expression(
     };
     let operator_str = &ctx.source_code[operator_node.start_byte()..operator_node.end_byte()];
 
-    match annotation_node.kind() {
-        "type_annotation" => {
-            let Some(type_node) = field!(recover, ctx, &annotation_node, "type") else {
-                return Ok(None);
-            };
-            let Some(domain) = parse_domain(ctx, type_node)? else {
-                return Ok(None);
-            };
-            ctx.add_span_and_doc_hover(
-                &operator_node,
-                operator_str,
-                SymbolKind::Function,
-                None,
-                None,
-            );
-            Ok(Some(Expression::TypeAnnotation(
-                Metadata::new(),
-                Moo::new(left),
-                domain,
-            )))
-        }
-        "domain_annotation" => {
-            let Some(domain_node) = field!(recover, ctx, &annotation_node, "domain") else {
-                return Ok(None);
-            };
-            let Some(domain) = parse_domain(ctx, domain_node)? else {
-                return Ok(None);
-            };
-            ctx.add_span_and_doc_hover(
-                &operator_node,
-                operator_str,
-                SymbolKind::Function,
-                None,
-                None,
-            );
-            Ok(Some(Expression::DomainAnnotation(
-                Metadata::new(),
-                Moo::new(left),
-                domain,
-            )))
-        }
-        _ => {
+    let target = match annotation_node.kind() {
+        "type_annotation" => "type",
+        "domain_annotation" => "domain",
+        other => {
             ctx.record_error(RecoverableParseError::new(
-                format!(
-                    "Unrecognised annotation expression: '{}'",
-                    annotation_node.kind()
-                ),
+                format!("Unrecognised annotation expression: '{other}'"),
                 Some(annotation_node.range()),
             ));
-            Ok(None)
+            return Ok(None);
         }
+    };
+    let Some(domain_node) = field!(recover, ctx, &annotation_node, target) else {
+        return Ok(None);
+    };
+    let Some(domain) = parse_domain(ctx, domain_node)? else {
+        return Ok(None);
+    };
+    let expected = domain_type(&domain);
+    let actual =
+        matrix_comparison_type(&left, left.try_return_type().unwrap_or(ReturnType::Unknown));
+    if !type_accepts(&expected, &actual) {
+        ctx.record_error(RecoverableParseError::new(
+            format!("Type error in {operator_str} annotation: expected {expected}, got {actual}"),
+            Some(annotation_node.range()),
+        ));
+        return Ok(None);
     }
+    ctx.add_span_and_doc_hover(
+        &operator_node,
+        operator_str,
+        SymbolKind::Function,
+        None,
+        None,
+    );
+    let annotate = if target == "type" {
+        Expression::TypeAnnotation
+    } else {
+        Expression::DomainAnnotation
+    };
+    Ok(Some(annotate(Metadata::new(), Moo::new(left), domain)))
 }
 
 fn inferred_context_from_expression(expr: &Expression) -> TypecheckingContext {
