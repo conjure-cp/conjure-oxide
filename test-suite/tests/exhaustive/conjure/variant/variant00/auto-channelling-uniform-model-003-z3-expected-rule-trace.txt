@@ -3,7 +3,7 @@ Model before rewriting:
 letting V be domain variant {a: bool, b: int(0, 4)}
 find x: V
 find y1: V
-find y2: V
+find y2: variant {a: bool, b: int(4)}
 find z: V
 find t1: V
 find t2: V
@@ -32,7 +32,7 @@ y2
    ~~> select_representation ([("ReprGeneral", 10000)])
 y2
 new variables:
-  find y2#packed_1: int(0..3)
+  find y2#packed_1: int(0..2)
 
 --
 
@@ -106,7 +106,7 @@ new variables:
   find t2#packed_1#lia_1: int(0..3)
   find x#packed_1#lia_1: int(0..3)
   find y1#packed_1#lia_1: int(0..3)
-  find y2#packed_1#lia_1: int(0..3)
+  find y2#packed_1#lia_1: int(0..2)
   find z#packed_1#lia_1: int(0..3)
 
 --
@@ -215,7 +215,7 @@ t1#packed_1
 
 y2 = variant{b = 4}
    ~~> variant_packed_var_eq_lit ([("ReprVariantPacked", 9700)])
-or([and([y2#packed_1 = 2,4 = 0;int(1..)]),and([y2#packed_1 = 3,4 = 4;int(1..)]);int(1..)])
+or([and([y2#packed_1 = 2,4 = 4;int(1..)]);int(1..)])
 
 --
 
@@ -315,9 +315,9 @@ and([t1#packed_1#lia_1 = 2;int(1..)])
 
 --
 
-or([and([y2#packed_1#lia_1 = 3;int(1..)]);int(1..)])
+or([and([y2#packed_1#lia_1 = 2;int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
-and([y2#packed_1#lia_1 = 3;int(1..)])
+and([y2#packed_1#lia_1 = 2;int(1..)])
 
 --
 
@@ -339,9 +339,9 @@ t1#packed_1#lia_1 = 2
 
 --
 
-and([y2#packed_1#lia_1 = 3;int(1..)])
+and([y2#packed_1#lia_1 = 2;int(1..)])
    ~~> remove_unit_vector_and ([("Base", 8800)])
-y2#packed_1#lia_1 = 3
+y2#packed_1#lia_1 = 2
 
 --
 
@@ -374,20 +374,20 @@ Final model:
 letting V be domain variant {a: bool, b: int(0, 4)}
 find x: V
 find y1: V
-find y2: V
+find y2: variant {a: bool, b: int(4)}
 find z: V
 find t1: V
 find t2: V
 find someInt: int(0)
 find y1#packed_1: int(0..3)
-find y2#packed_1: int(0..3)
+find y2#packed_1: int(0..2)
 find x#packed_1: int(0..3)
 find z#packed_1: int(0..3)
 find t1#packed_1: int(0..3)
 find t2#packed_1: int(0..3)
 find someInt#lia_1: int(0)
 find y1#packed_1#lia_1: int(0..3)
-find y2#packed_1#lia_1: int(0..3)
+find y2#packed_1#lia_1: int(0..2)
 find x#packed_1#lia_1: int(0..3)
 find z#packed_1#lia_1: int(0..3)
 find t1#packed_1#lia_1: int(0..3)
@@ -397,7 +397,7 @@ such that
 
 x#packed_1#lia_1 = 1,
 y1#packed_1#lia_1 = 0,
-y2#packed_1#lia_1 = 3,
+y2#packed_1#lia_1 = 2,
 x#packed_1#lia_1 = z#packed_1#lia_1,
 t1#packed_1#lia_1 = 2,
 or([and([t2#packed_1#lia_1 = 2,t1#packed_1#lia_1 = 2;int(1..)]),and([t2#packed_1#lia_1 = 3,t1#packed_1#lia_1 = 3;int(1..)]);int(1..)])

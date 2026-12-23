@@ -3,7 +3,7 @@ Model before rewriting:
 letting V be domain variant {a: bool, b: int(0, 4)}
 find x: V
 find y1: V
-find y2: V
+find y2: variant {a: bool, b: int(4)}
 find z: V
 find t1: V
 find t2: V
@@ -39,10 +39,10 @@ y2
 new variables:
   find y2#components_1: int(1..2)
   find y2#components_2: bool
-  find y2#components_3: int(0, 4)
+  find y2#components_3: int(4)
 new constraints:
   (y2#components_1 != 1) -> (y2#components_2 = false)
-  (y2#components_1 != 2) -> (y2#components_3 = 0)
+  (y2#components_1 != 2) -> (y2#components_3 = 4)
 
 --
 
@@ -158,15 +158,15 @@ and([t2#components_1 = 2,t1#components_1 = 2,t1#components_3 = t2#components_3;i
 
 --
 
-y2#components_2 = false
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(y2#components_2,false)
+and([y2#components_1 = 2;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+y2#components_1 = 2
 
 --
 
-y2#components_3 = 0
+y2#components_1 = 2
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(y2#components_3,0)
+WatchedLiteral(y2#components_1,2)
 
 --
 
@@ -230,6 +230,12 @@ WatchedLiteral(y1#components_3,0)
 
 --
 
+y2#components_2 = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(y2#components_2,false)
+
+--
+
 x#components_1 = 1
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
 WatchedLiteral(x#components_1,1)
@@ -245,18 +251,6 @@ WatchedLiteral(y1#components_1,1)
 y1#components_2 = false
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
 WatchedLiteral(y1#components_2,false)
-
---
-
-y2#components_1 = 2
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(y2#components_1,2)
-
---
-
-y2#components_3 = 4
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(y2#components_3,4)
 
 --
 
@@ -278,267 +272,245 @@ WatchedLiteral(t1#components_1,2)
 
 --
 
-(y2#components_1 != 1) -> (WatchedLiteral(y2#components_2,false))
+(x#components_1 != 2) -> (WatchedLiteral(x#components_3,0))
    ~~> flatten_imply ([("Minion", 4200)])
-(__0) -> (WatchedLiteral(y2#components_2,false))
+(__0) -> (WatchedLiteral(x#components_3,0))
 new variables:
   findAux __0: bool
 new constraints:
-  __0 =aux y2#components_1 != 1
+  __0 =aux x#components_1 != 2
 
 --
 
-(__0) -> (WatchedLiteral(y2#components_2,false))
+(__0) -> (WatchedLiteral(x#components_3,0))
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(WatchedLiteral(y2#components_2,false), __0)
+ReifyImply(WatchedLiteral(x#components_3,0), __0)
 
 --
 
-__0 =aux y2#components_1 != 1
+__0 =aux x#components_1 != 2
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(y2#components_1 != 1, __0)
-
---
-
-(x#components_1 != 2) -> (WatchedLiteral(x#components_3,0))
-   ~~> flatten_imply ([("Minion", 4200)])
-(__1) -> (WatchedLiteral(x#components_3,0))
-new variables:
-  findAux __1: bool
-new constraints:
-  __1 =aux x#components_1 != 2
-
---
-
-(__1) -> (WatchedLiteral(x#components_3,0))
-   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(WatchedLiteral(x#components_3,0), __1)
-
---
-
-__1 =aux x#components_1 != 2
-   ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(x#components_1 != 2, __1)
+Reify(x#components_1 != 2, __0)
 
 --
 
 (z#components_1 != 2) -> (WatchedLiteral(z#components_3,0))
    ~~> flatten_imply ([("Minion", 4200)])
-(__2) -> (WatchedLiteral(z#components_3,0))
+(__1) -> (WatchedLiteral(z#components_3,0))
 new variables:
-  findAux __2: bool
+  findAux __1: bool
 new constraints:
-  __2 =aux z#components_1 != 2
+  __1 =aux z#components_1 != 2
 
 --
 
-(__2) -> (WatchedLiteral(z#components_3,0))
+(__1) -> (WatchedLiteral(z#components_3,0))
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(WatchedLiteral(z#components_3,0), __2)
+ReifyImply(WatchedLiteral(z#components_3,0), __1)
 
 --
 
-__2 =aux z#components_1 != 2
+__1 =aux z#components_1 != 2
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(z#components_1 != 2, __2)
+Reify(z#components_1 != 2, __1)
 
 --
 
 (t1#components_1 != 1) -> (WatchedLiteral(t1#components_2,false))
    ~~> flatten_imply ([("Minion", 4200)])
-(__3) -> (WatchedLiteral(t1#components_2,false))
+(__2) -> (WatchedLiteral(t1#components_2,false))
 new variables:
-  findAux __3: bool
+  findAux __2: bool
 new constraints:
-  __3 =aux t1#components_1 != 1
+  __2 =aux t1#components_1 != 1
 
 --
 
-(__3) -> (WatchedLiteral(t1#components_2,false))
+(__2) -> (WatchedLiteral(t1#components_2,false))
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(WatchedLiteral(t1#components_2,false), __3)
+ReifyImply(WatchedLiteral(t1#components_2,false), __2)
 
 --
 
-__3 =aux t1#components_1 != 1
+__2 =aux t1#components_1 != 1
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(t1#components_1 != 1, __3)
+Reify(t1#components_1 != 1, __2)
 
 --
 
 (t2#components_1 != 1) -> (WatchedLiteral(t2#components_2,false))
    ~~> flatten_imply ([("Minion", 4200)])
-(__4) -> (WatchedLiteral(t2#components_2,false))
+(__3) -> (WatchedLiteral(t2#components_2,false))
 new variables:
-  findAux __4: bool
+  findAux __3: bool
 new constraints:
-  __4 =aux t2#components_1 != 1
+  __3 =aux t2#components_1 != 1
 
 --
 
-(__4) -> (WatchedLiteral(t2#components_2,false))
+(__3) -> (WatchedLiteral(t2#components_2,false))
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(WatchedLiteral(t2#components_2,false), __4)
+ReifyImply(WatchedLiteral(t2#components_2,false), __3)
 
 --
 
-__4 =aux t2#components_1 != 1
+__3 =aux t2#components_1 != 1
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(t2#components_1 != 1, __4)
+Reify(t2#components_1 != 1, __3)
 
 --
 
 (y1#components_1 != 1) -> (WatchedLiteral(y1#components_2,false))
    ~~> flatten_imply ([("Minion", 4200)])
-(__5) -> (WatchedLiteral(y1#components_2,false))
+(__4) -> (WatchedLiteral(y1#components_2,false))
+new variables:
+  findAux __4: bool
+new constraints:
+  __4 =aux y1#components_1 != 1
+
+--
+
+(__4) -> (WatchedLiteral(y1#components_2,false))
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(WatchedLiteral(y1#components_2,false), __4)
+
+--
+
+__4 =aux y1#components_1 != 1
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(y1#components_1 != 1, __4)
+
+--
+
+(y2#components_1 != 1) -> (WatchedLiteral(y2#components_2,false))
+   ~~> flatten_imply ([("Minion", 4200)])
+(__5) -> (WatchedLiteral(y2#components_2,false))
 new variables:
   findAux __5: bool
 new constraints:
-  __5 =aux y1#components_1 != 1
+  __5 =aux y2#components_1 != 1
 
 --
 
-(__5) -> (WatchedLiteral(y1#components_2,false))
+(__5) -> (WatchedLiteral(y2#components_2,false))
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(WatchedLiteral(y1#components_2,false), __5)
+ReifyImply(WatchedLiteral(y2#components_2,false), __5)
 
 --
 
-__5 =aux y1#components_1 != 1
+__5 =aux y2#components_1 != 1
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(y1#components_1 != 1, __5)
-
---
-
-(y2#components_1 != 2) -> (WatchedLiteral(y2#components_3,0))
-   ~~> flatten_imply ([("Minion", 4200)])
-(__6) -> (WatchedLiteral(y2#components_3,0))
-new variables:
-  findAux __6: bool
-new constraints:
-  __6 =aux y2#components_1 != 2
-
---
-
-(__6) -> (WatchedLiteral(y2#components_3,0))
-   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(WatchedLiteral(y2#components_3,0), __6)
-
---
-
-__6 =aux y2#components_1 != 2
-   ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(y2#components_1 != 2, __6)
+Reify(y2#components_1 != 1, __5)
 
 --
 
 (z#components_1 != 1) -> (WatchedLiteral(z#components_2,false))
    ~~> flatten_imply ([("Minion", 4200)])
-(__7) -> (WatchedLiteral(z#components_2,false))
+(__6) -> (WatchedLiteral(z#components_2,false))
 new variables:
-  findAux __7: bool
+  findAux __6: bool
 new constraints:
-  __7 =aux z#components_1 != 1
+  __6 =aux z#components_1 != 1
 
 --
 
-(__7) -> (WatchedLiteral(z#components_2,false))
+(__6) -> (WatchedLiteral(z#components_2,false))
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(WatchedLiteral(z#components_2,false), __7)
+ReifyImply(WatchedLiteral(z#components_2,false), __6)
 
 --
 
-__7 =aux z#components_1 != 1
+__6 =aux z#components_1 != 1
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(z#components_1 != 1, __7)
+Reify(z#components_1 != 1, __6)
 
 --
 
 (x#components_1 != 1) -> (WatchedLiteral(x#components_2,false))
    ~~> flatten_imply ([("Minion", 4200)])
-(__8) -> (WatchedLiteral(x#components_2,false))
+(__7) -> (WatchedLiteral(x#components_2,false))
 new variables:
-  findAux __8: bool
+  findAux __7: bool
 new constraints:
-  __8 =aux x#components_1 != 1
+  __7 =aux x#components_1 != 1
 
 --
 
-(__8) -> (WatchedLiteral(x#components_2,false))
+(__7) -> (WatchedLiteral(x#components_2,false))
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(WatchedLiteral(x#components_2,false), __8)
+ReifyImply(WatchedLiteral(x#components_2,false), __7)
 
 --
 
-__8 =aux x#components_1 != 1
+__7 =aux x#components_1 != 1
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(x#components_1 != 1, __8)
+Reify(x#components_1 != 1, __7)
 
 --
 
 (t1#components_1 != 2) -> (WatchedLiteral(t1#components_3,0))
    ~~> flatten_imply ([("Minion", 4200)])
-(__9) -> (WatchedLiteral(t1#components_3,0))
+(__8) -> (WatchedLiteral(t1#components_3,0))
 new variables:
-  findAux __9: bool
+  findAux __8: bool
 new constraints:
-  __9 =aux t1#components_1 != 2
+  __8 =aux t1#components_1 != 2
 
 --
 
-(__9) -> (WatchedLiteral(t1#components_3,0))
+(__8) -> (WatchedLiteral(t1#components_3,0))
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(WatchedLiteral(t1#components_3,0), __9)
+ReifyImply(WatchedLiteral(t1#components_3,0), __8)
 
 --
 
-__9 =aux t1#components_1 != 2
+__8 =aux t1#components_1 != 2
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(t1#components_1 != 2, __9)
+Reify(t1#components_1 != 2, __8)
 
 --
 
 (t2#components_1 != 2) -> (WatchedLiteral(t2#components_3,0))
    ~~> flatten_imply ([("Minion", 4200)])
-(__10) -> (WatchedLiteral(t2#components_3,0))
+(__9) -> (WatchedLiteral(t2#components_3,0))
 new variables:
-  findAux __10: bool
+  findAux __9: bool
 new constraints:
-  __10 =aux t2#components_1 != 2
+  __9 =aux t2#components_1 != 2
 
 --
 
-(__10) -> (WatchedLiteral(t2#components_3,0))
+(__9) -> (WatchedLiteral(t2#components_3,0))
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(WatchedLiteral(t2#components_3,0), __10)
+ReifyImply(WatchedLiteral(t2#components_3,0), __9)
 
 --
 
-__10 =aux t2#components_1 != 2
+__9 =aux t2#components_1 != 2
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(t2#components_1 != 2, __10)
+Reify(t2#components_1 != 2, __9)
 
 --
 
 (y1#components_1 != 2) -> (WatchedLiteral(y1#components_3,0))
    ~~> flatten_imply ([("Minion", 4200)])
-(__11) -> (WatchedLiteral(y1#components_3,0))
+(__10) -> (WatchedLiteral(y1#components_3,0))
 new variables:
-  findAux __11: bool
+  findAux __10: bool
 new constraints:
-  __11 =aux y1#components_1 != 2
+  __10 =aux y1#components_1 != 2
 
 --
 
-(__11) -> (WatchedLiteral(y1#components_3,0))
+(__10) -> (WatchedLiteral(y1#components_3,0))
    ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
-ReifyImply(WatchedLiteral(y1#components_3,0), __11)
+ReifyImply(WatchedLiteral(y1#components_3,0), __10)
 
 --
 
-__11 =aux y1#components_1 != 2
+__10 =aux y1#components_1 != 2
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(y1#components_1 != 2, __11)
+Reify(y1#components_1 != 2, __10)
 
 --
 
@@ -547,7 +519,7 @@ Final model:
 letting V be domain variant {a: bool, b: int(0, 4)}
 find x: V
 find y1: V
-find y2: V
+find y2: variant {a: bool, b: int(4)}
 find z: V
 find t1: V
 find t2: V
@@ -557,7 +529,7 @@ find y1#components_2: bool
 find y1#components_3: int(0, 4)
 find y2#components_1: int(1..2)
 find y2#components_2: bool
-find y2#components_3: int(0, 4)
+find y2#components_3: int(4)
 find x#components_1: int(1..2)
 find x#components_2: bool
 find x#components_3: int(0, 4)
@@ -581,38 +553,36 @@ findAux __7: bool
 findAux __8: bool
 findAux __9: bool
 findAux __10: bool
-findAux __11: bool
 
 such that
 
 and([WatchedLiteral(x#components_1,1),x#components_2;int(1..)]),
 and([WatchedLiteral(y1#components_1,1),WatchedLiteral(y1#components_2,false);int(1..)]),
-and([WatchedLiteral(y2#components_1,2),WatchedLiteral(y2#components_3,4);int(1..)]),
+WatchedLiteral(y2#components_1,2),
 and([x#components_1 = z#components_1,x#components_2 = z#components_2,x#components_3 = z#components_3;int(1..)]),
 and([WatchedLiteral(t1#components_1,2),t1#components_3 = someInt;int(1..)]),
 and([WatchedLiteral(t2#components_1,2),WatchedLiteral(t1#components_1,2),t1#components_3 = t2#components_3;int(1..)]),
-ReifyImply(WatchedLiteral(y1#components_2,false), __5),
-ReifyImply(WatchedLiteral(y1#components_3,0), __11),
-ReifyImply(WatchedLiteral(y2#components_2,false), __0),
-ReifyImply(WatchedLiteral(y2#components_3,0), __6),
-ReifyImply(WatchedLiteral(x#components_2,false), __8),
-ReifyImply(WatchedLiteral(x#components_3,0), __1),
-ReifyImply(WatchedLiteral(z#components_2,false), __7),
-ReifyImply(WatchedLiteral(z#components_3,0), __2),
-ReifyImply(WatchedLiteral(t1#components_2,false), __3),
-ReifyImply(WatchedLiteral(t1#components_3,0), __9),
-ReifyImply(WatchedLiteral(t2#components_2,false), __4),
-ReifyImply(WatchedLiteral(t2#components_3,0), __10),
-Reify(y2#components_1 != 1, __0),
-Reify(x#components_1 != 2, __1),
-Reify(z#components_1 != 2, __2),
-Reify(t1#components_1 != 1, __3),
-Reify(t2#components_1 != 1, __4),
-Reify(y1#components_1 != 1, __5),
-Reify(y2#components_1 != 2, __6),
-Reify(z#components_1 != 1, __7),
-Reify(x#components_1 != 1, __8),
-Reify(t1#components_1 != 2, __9),
-Reify(t2#components_1 != 2, __10),
-Reify(y1#components_1 != 2, __11)
+ReifyImply(WatchedLiteral(y1#components_2,false), __4),
+ReifyImply(WatchedLiteral(y1#components_3,0), __10),
+ReifyImply(WatchedLiteral(y2#components_2,false), __5),
+true,
+ReifyImply(WatchedLiteral(x#components_2,false), __7),
+ReifyImply(WatchedLiteral(x#components_3,0), __0),
+ReifyImply(WatchedLiteral(z#components_2,false), __6),
+ReifyImply(WatchedLiteral(z#components_3,0), __1),
+ReifyImply(WatchedLiteral(t1#components_2,false), __2),
+ReifyImply(WatchedLiteral(t1#components_3,0), __8),
+ReifyImply(WatchedLiteral(t2#components_2,false), __3),
+ReifyImply(WatchedLiteral(t2#components_3,0), __9),
+Reify(x#components_1 != 2, __0),
+Reify(z#components_1 != 2, __1),
+Reify(t1#components_1 != 1, __2),
+Reify(t2#components_1 != 1, __3),
+Reify(y1#components_1 != 1, __4),
+Reify(y2#components_1 != 1, __5),
+Reify(z#components_1 != 1, __6),
+Reify(x#components_1 != 1, __7),
+Reify(t1#components_1 != 2, __8),
+Reify(t2#components_1 != 2, __9),
+Reify(y1#components_1 != 2, __10)
 

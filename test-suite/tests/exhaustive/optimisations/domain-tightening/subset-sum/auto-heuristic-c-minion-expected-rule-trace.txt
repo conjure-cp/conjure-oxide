@@ -1,0 +1,160 @@
+Model before rewriting:
+
+letting nums be {-7,-3,-2,9000,5,8}
+find x: set (minSize 1, maxSize 6) of int(-7, -3..-2, 5, 8, 9000)
+
+such that
+
+(x subsetEq nums),
+|x| > 0,
+sum(x) = 0
+
+--
+
+x
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x
+new variables:
+  find x#occurrence_1: bool
+  find x#occurrence_2: bool
+  find x#occurrence_3: bool
+  find x#occurrence_4: bool
+  find x#occurrence_5: bool
+  find x#occurrence_6: bool
+new constraints:
+  and([sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4),toInt(x#occurrence_5),toInt(x#occurrence_6);int(1..)]) >= 1,sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4),toInt(x#occurrence_5),toInt(x#occurrence_6);int(1..)]) <= 6;int(1..)])
+
+--
+
+x
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x
+
+--
+
+x
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x
+
+--
+
+(x subsetEq {-7,-3,-2,9000,5,8})
+   ~~> subseteq_occurrence ([("ReprGeneral", 9500)])
+and([or([!(x#occurrence_1),-7 in {-7,-3,-2,9000,5,8};int(1..)]),or([!(x#occurrence_2),-3 in {-7,-3,-2,9000,5,8};int(1..)]),or([!(x#occurrence_3),-2 in {-7,-3,-2,9000,5,8};int(1..)]),or([!(x#occurrence_4),5 in {-7,-3,-2,9000,5,8};int(1..)]),or([!(x#occurrence_5),8 in {-7,-3,-2,9000,5,8};int(1..)]),or([!(x#occurrence_6),9000 in {-7,-3,-2,9000,5,8};int(1..)]);int(1..)])
+
+--
+
+|x|
+   ~~> cardinality_occurrence ([("ReprGeneral", 9500)])
+sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4),toInt(x#occurrence_5),toInt(x#occurrence_6);int(1..)])
+
+--
+
+sum(x)
+   ~~> aggregate_collection ([("Base", 8900)])
+sum([ __0 | __0 <- x ])
+
+--
+
+[ __0 | __0 <- x ]
+   ~~> lower_occurrence_set_expression_generator ([("Base", 8640)])
+[ SafeIndex([-7,-3,-2,5,8,9000;int(1..)],[__0]) | __0 : int(1..6), SafeIndex([x#occurrence_1,x#occurrence_2,x#occurrence_3,x#occurrence_4,x#occurrence_5,x#occurrence_6;int(1..)],[__0]) ]
+
+--
+
+sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4),toInt(x#occurrence_5),toInt(x#occurrence_6);int(1..)]) > 0
+   ~~> gt_to_geq ([("Minion", 8400)])
+sum([sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4),toInt(x#occurrence_5),toInt(x#occurrence_6);int(1..)]),-1;int(1..)]) >= 0
+
+--
+
+sum([sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4),toInt(x#occurrence_5),toInt(x#occurrence_6);int(1..)]),-1;int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4),toInt(x#occurrence_5),toInt(x#occurrence_6),-1;int(1..)])
+
+--
+
+sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4),toInt(x#occurrence_5),toInt(x#occurrence_6),-1;int(1..)]) >= 0
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([-1, x#occurrence_1, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6], 0)
+
+--
+
+sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4),toInt(x#occurrence_5),toInt(x#occurrence_6);int(1..)]) >= 1
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([x#occurrence_1, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6], 1)
+
+--
+
+sum([toInt(x#occurrence_1),toInt(x#occurrence_2),toInt(x#occurrence_3),toInt(x#occurrence_4),toInt(x#occurrence_5),toInt(x#occurrence_6);int(1..)]) <= 6
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumLeq([x#occurrence_1, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6], 6)
+
+--
+
+[ SafeIndex([-7,-3,-2,5,8,9000;int(1..)],[__0]) | __0 : int(1..6), SafeIndex([x#occurrence_1,x#occurrence_2,x#occurrence_3,x#occurrence_4,x#occurrence_5,x#occurrence_6;int(1..)],[__0]) ]
+   ~~> expand_comprehension_native ([("Base", 2000)])
+[product([toInt(x#occurrence_1),-7;int(1..)]),product([toInt(x#occurrence_2),-3;int(1..)]),product([toInt(x#occurrence_3),-2;int(1..)]),product([toInt(x#occurrence_4),5;int(1..)]),product([toInt(x#occurrence_5),8;int(1..)]),product([toInt(x#occurrence_6),9000;int(1..)]);int(1..)]
+
+--
+
+product([toInt(x#occurrence_1),-7;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([-7,toInt(x#occurrence_1);int(1..)])
+
+--
+
+product([toInt(x#occurrence_2),-3;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([-3,toInt(x#occurrence_2);int(1..)])
+
+--
+
+product([toInt(x#occurrence_3),-2;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([-2,toInt(x#occurrence_3);int(1..)])
+
+--
+
+product([toInt(x#occurrence_4),5;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([5,toInt(x#occurrence_4);int(1..)])
+
+--
+
+product([toInt(x#occurrence_5),8;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([8,toInt(x#occurrence_5);int(1..)])
+
+--
+
+product([toInt(x#occurrence_6),9000;int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([9000,toInt(x#occurrence_6);int(1..)])
+
+--
+
+sum([product([-7,toInt(x#occurrence_1);int(1..)]),product([-3,toInt(x#occurrence_2);int(1..)]),product([-2,toInt(x#occurrence_3);int(1..)]),product([5,toInt(x#occurrence_4);int(1..)]),product([8,toInt(x#occurrence_5);int(1..)]),product([9000,toInt(x#occurrence_6);int(1..)]);int(1..)]) = 0
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([FlatWeightedSumLeq([(-7, x#occurrence_1), (-3, x#occurrence_2), (-2, x#occurrence_3), (5, x#occurrence_4), (8, x#occurrence_5), (9000, x#occurrence_6)],0),FlatWeightedSumGeq([(-7, x#occurrence_1), (-3, x#occurrence_2), (-2, x#occurrence_3), (5, x#occurrence_4), (8, x#occurrence_5), (9000, x#occurrence_6)],0);int(1..)])
+
+--
+
+Final model:
+
+letting nums be {-7,-3,-2,9000,5,8}
+find x: set (representation occurrence, minSize 1, maxSize 6) of int(-7, -3..-2, 5, 8, 9000)
+find x#occurrence_1: bool
+find x#occurrence_2: bool
+find x#occurrence_3: bool
+find x#occurrence_4: bool
+find x#occurrence_5: bool
+find x#occurrence_6: bool
+
+such that
+
+true,
+SumGeq([-1, x#occurrence_1, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6], 0),
+and([FlatWeightedSumLeq([(-7, x#occurrence_1), (-3, x#occurrence_2), (-2, x#occurrence_3), (5, x#occurrence_4), (8, x#occurrence_5), (9000, x#occurrence_6)],0),FlatWeightedSumGeq([(-7, x#occurrence_1), (-3, x#occurrence_2), (-2, x#occurrence_3), (5, x#occurrence_4), (8, x#occurrence_5), (9000, x#occurrence_6)],0);int(1..)]),
+and([SumGeq([x#occurrence_1, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6], 1),SumLeq([x#occurrence_1, x#occurrence_2, x#occurrence_3, x#occurrence_4, x#occurrence_5, x#occurrence_6], 6);int(1..)])
+

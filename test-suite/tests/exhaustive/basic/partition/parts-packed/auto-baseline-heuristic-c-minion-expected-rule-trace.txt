@@ -1,6 +1,6 @@
 Model before rewriting:
 
-find p: partition (representation packed) from int(0..1)
+find p: partition (representation packed, minNumParts 1, maxNumParts 2) from int(0..1)
 find n: int(1..2)
 find b: bool
 
@@ -16,7 +16,7 @@ p
 p
 new variables:
   find p#packed_1: int(0..3)
-  find p#packed_2: int(0..2)
+  find p#packed_2: int(1..2)
   find p#packed_3: matrix indexed by [int(1..2)] of int(0..2)
 new constraints:
   and([sum([(p#packed_1 / 2),1;int(1..)]) <= p#packed_2,sum([p#packed_1 % 2,1;int(1..)]) <= p#packed_2;int(1..)])
@@ -1328,11 +1328,11 @@ Ineq(2, p#packed_2, 0)
 
 Final model:
 
-find p: partition (representation packed) from int(0..1)
+find p: partition (representation packed, minNumParts 1, maxNumParts 2) from int(0..1)
 find n: int(1..2)
 find b: bool
 find p#packed_1: int(0..3)
-find p#packed_2: int(0..2)
+find p#packed_2: int(1..2)
 find p#packed_3: matrix indexed by [int(1..2)] of int(0..2)
 find p#packed_3#components_1: int(0..2)
 find p#packed_3#components_2: int(0..2)

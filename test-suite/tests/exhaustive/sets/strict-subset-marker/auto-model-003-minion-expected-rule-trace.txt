@@ -1,0 +1,945 @@
+Model before rewriting:
+
+find a: set (maxSize 1) of int(1..2)
+find b: set (minSize 1, maxSize 2) of int(1..2)
+
+such that
+
+(a subset b)
+
+--
+
+a
+   ~~> select_representation ([("ReprGeneral", 10000)])
+a
+new variables:
+  find a#occurrence_1: bool
+  find a#occurrence_2: bool
+new constraints:
+  and([sum([toInt(a#occurrence_1),toInt(a#occurrence_2);int(1..)]) >= 0,sum([toInt(a#occurrence_1),toInt(a#occurrence_2);int(1..)]) <= 1;int(1..)])
+
+--
+
+b
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b
+new variables:
+  find b#explicit_1: matrix indexed by [int(1..2)] of int(1..2)
+  find b#explicit_2: int(1..2)
+new constraints:
+  or([b#explicit_2 < 2,([SafeIndex(b#explicit_1,[1]);int(1..)] < [SafeIndex(b#explicit_1,[2]);int(1..)]);int(1..)])
+  or([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)])
+  or([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)])
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+new variables:
+  find b#explicit_1#components_1: int(1..2)
+  find b#explicit_1#components_2: int(1..2)
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+(a subset b)
+   ~~> subset_to_subset_eq_neq ([("Base", 8700)])
+and([(a subsetEq b),a != b;int(1..)])
+
+--
+
+(a subsetEq b)
+   ~~> subseteq_occurrence ([("ReprGeneral", 9500)])
+and([or([!(a#occurrence_1),1 in b;int(1..)]),or([!(a#occurrence_2),2 in b;int(1..)]);int(1..)])
+
+--
+
+1 in b
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]);int(1..)])
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+2 in b
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]);int(1..)])
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+and([and([or([!(a#occurrence_1),or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]);int(1..)]);int(1..)]),or([!(a#occurrence_2),or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]);int(1..)]);int(1..)]);int(1..)]),a != b;int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([or([!(a#occurrence_1),or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]);int(1..)]);int(1..)]),or([!(a#occurrence_2),or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]);int(1..)]);int(1..)]),a != b;int(1..)])
+
+--
+
+or([!(a#occurrence_1),or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]);int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+or([!(a#occurrence_1),and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]);int(1..)])
+
+--
+
+or([!(a#occurrence_2),or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]);int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+or([!(a#occurrence_2),and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]);int(1..)])
+
+--
+
+a != b
+   ~~> neq_not_eq_sets ([("Base", 8700)])
+!(b = a)
+
+--
+
+b = a
+   ~~> eq_to_subset_eq ([("Base", 8800)])
+and([(b subsetEq a),(a subsetEq b);int(1..)])
+
+--
+
+(b subsetEq a)
+   ~~> subseteq_explicit ([("ReprGeneral", 9500)])
+and([or([b#explicit_2 < 1,SafeIndex(b#explicit_1,[1]) in a;int(1..)]),or([b#explicit_2 < 2,SafeIndex(b#explicit_1,[2]) in a;int(1..)]);int(1..)])
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+(a subsetEq b)
+   ~~> subseteq_occurrence ([("ReprGeneral", 9500)])
+and([or([!(a#occurrence_1),1 in b;int(1..)]),or([!(a#occurrence_2),2 in b;int(1..)]);int(1..)])
+
+--
+
+SafeIndex(b#explicit_1,[1]) in a
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+and([SafeIndex(b#explicit_1,[1]) >= 1,SafeIndex(b#explicit_1,[1]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[1])]);int(1..)])
+
+--
+
+SafeIndex(b#explicit_1,[2]) in a
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+and([SafeIndex(b#explicit_1,[2]) >= 1,SafeIndex(b#explicit_1,[2]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[2])]);int(1..)])
+
+--
+
+1 in b
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]);int(1..)])
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+2 in b
+   ~~> in_explicit ([("ReprGeneral", 9500)])
+or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]);int(1..)])
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+b#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#explicit_1
+
+--
+
+and([and([or([b#explicit_2 < 1,and([SafeIndex(b#explicit_1,[1]) >= 1,SafeIndex(b#explicit_1,[1]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[1])]);int(1..)]);int(1..)]),or([b#explicit_2 < 2,and([SafeIndex(b#explicit_1,[2]) >= 1,SafeIndex(b#explicit_1,[2]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[2])]);int(1..)]);int(1..)]);int(1..)]),and([or([!(a#occurrence_1),or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]);int(1..)]);int(1..)]),or([!(a#occurrence_2),or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]);int(1..)]);int(1..)]);int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([or([b#explicit_2 < 1,and([SafeIndex(b#explicit_1,[1]) >= 1,SafeIndex(b#explicit_1,[1]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[1])]);int(1..)]);int(1..)]),or([b#explicit_2 < 2,and([SafeIndex(b#explicit_1,[2]) >= 1,SafeIndex(b#explicit_1,[2]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[2])]);int(1..)]);int(1..)]),or([!(a#occurrence_1),or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]);int(1..)]);int(1..)]),or([!(a#occurrence_2),or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]);int(1..)]);int(1..)]);int(1..)])
+
+--
+
+or([!(a#occurrence_1),or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]);int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+or([!(a#occurrence_1),and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]);int(1..)])
+
+--
+
+or([!(a#occurrence_2),or([and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]);int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+or([!(a#occurrence_2),and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]);int(1..)])
+
+--
+
+!(and([or([b#explicit_2 < 1,and([SafeIndex(b#explicit_1,[1]) >= 1,SafeIndex(b#explicit_1,[1]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[1])]);int(1..)]);int(1..)]),or([b#explicit_2 < 2,and([SafeIndex(b#explicit_1,[2]) >= 1,SafeIndex(b#explicit_1,[2]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[2])]);int(1..)]);int(1..)]),or([!(a#occurrence_1),and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]);int(1..)]),or([!(a#occurrence_2),and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]);int(1..)]);int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(or([b#explicit_2 < 1,and([SafeIndex(b#explicit_1,[1]) >= 1,SafeIndex(b#explicit_1,[1]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[1])]);int(1..)]);int(1..)])),!(or([b#explicit_2 < 2,and([SafeIndex(b#explicit_1,[2]) >= 1,SafeIndex(b#explicit_1,[2]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[2])]);int(1..)]);int(1..)])),!(or([!(a#occurrence_1),and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]);int(1..)])),!(or([!(a#occurrence_2),and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]);int(1..)]));int(1..)])
+
+--
+
+b#explicit_2 < 2
+   ~~> lt_to_leq ([("Minion", 8400)])
+b#explicit_2 <= sum([2,-1;int(1..)])
+
+--
+
+!(or([b#explicit_2 < 1,and([SafeIndex(b#explicit_1,[1]) >= 1,SafeIndex(b#explicit_1,[1]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[1])]);int(1..)]);int(1..)]))
+   ~~> distribute_not_over_or ([("Base", 8400)])
+and([!(b#explicit_2 < 1),!(and([SafeIndex(b#explicit_1,[1]) >= 1,SafeIndex(b#explicit_1,[1]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[1])]);int(1..)]));int(1..)])
+
+--
+
+!(or([b#explicit_2 < 2,and([SafeIndex(b#explicit_1,[2]) >= 1,SafeIndex(b#explicit_1,[2]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[2])]);int(1..)]);int(1..)]))
+   ~~> distribute_not_over_or ([("Base", 8400)])
+and([!(b#explicit_2 < 2),!(and([SafeIndex(b#explicit_1,[2]) >= 1,SafeIndex(b#explicit_1,[2]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[2])]);int(1..)]));int(1..)])
+
+--
+
+!(or([!(a#occurrence_1),and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]);int(1..)]))
+   ~~> distribute_not_over_or ([("Base", 8400)])
+and([!(!(a#occurrence_1)),!(and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)])),!(and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]));int(1..)])
+
+--
+
+!(or([!(a#occurrence_2),and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)]),and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]);int(1..)]))
+   ~~> distribute_not_over_or ([("Base", 8400)])
+and([!(!(a#occurrence_2)),!(and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)])),!(and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]));int(1..)])
+
+--
+
+!(and([SafeIndex(b#explicit_1,[1]) >= 1,SafeIndex(b#explicit_1,[1]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[1])]);int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(SafeIndex(b#explicit_1,[1]) >= 1),!(SafeIndex(b#explicit_1,[1]) <= 2),!(SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[1])]));int(1..)])
+
+--
+
+!(and([SafeIndex(b#explicit_1,[2]) >= 1,SafeIndex(b#explicit_1,[2]) <= 2,SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[2])]);int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(SafeIndex(b#explicit_1,[2]) >= 1),!(SafeIndex(b#explicit_1,[2]) <= 2),!(SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[SafeIndex(b#explicit_1,[2])]));int(1..)])
+
+--
+
+!(!(a#occurrence_1))
+   ~~> remove_double_negation ([("Base", 8400)])
+a#occurrence_1
+
+--
+
+!(and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 1;int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(1 <= b#explicit_2),!(SafeIndex(b#explicit_1,[1]) = 1);int(1..)])
+
+--
+
+!(SafeIndex(b#explicit_1,[1]) = 1)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+SafeIndex(b#explicit_1,[1]) != 1
+
+--
+
+!(and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 1;int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(2 <= b#explicit_2),!(SafeIndex(b#explicit_1,[2]) = 1);int(1..)])
+
+--
+
+!(SafeIndex(b#explicit_1,[2]) = 1)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+SafeIndex(b#explicit_1,[2]) != 1
+
+--
+
+!(!(a#occurrence_2))
+   ~~> remove_double_negation ([("Base", 8400)])
+a#occurrence_2
+
+--
+
+!(and([1 <= b#explicit_2,SafeIndex(b#explicit_1,[1]) = 2;int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(1 <= b#explicit_2),!(SafeIndex(b#explicit_1,[1]) = 2);int(1..)])
+
+--
+
+!(SafeIndex(b#explicit_1,[1]) = 2)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+SafeIndex(b#explicit_1,[1]) != 2
+
+--
+
+!(and([2 <= b#explicit_2,SafeIndex(b#explicit_1,[2]) = 2;int(1..)]))
+   ~~> distribute_not_over_and ([("Base", 8400)])
+or([!(2 <= b#explicit_2),!(SafeIndex(b#explicit_1,[2]) = 2);int(1..)])
+
+--
+
+!(SafeIndex(b#explicit_1,[2]) = 2)
+   ~~> negated_eq_to_neq ([("Base", 8800)])
+SafeIndex(b#explicit_1,[2]) != 2
+
+--
+
+b#explicit_2 < 1
+   ~~> lt_to_leq ([("Minion", 8400)])
+b#explicit_2 <= sum([1,-1;int(1..)])
+
+--
+
+b#explicit_2 < 2
+   ~~> lt_to_leq ([("Minion", 8400)])
+b#explicit_2 <= sum([2,-1;int(1..)])
+
+--
+
+SafeIndex(b#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_2
+
+--
+
+SafeIndex(b#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_1
+
+--
+
+SafeIndex(b#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_1
+
+--
+
+SafeIndex(b#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_2
+
+--
+
+SafeIndex(b#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_1
+
+--
+
+SafeIndex(b#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_2
+
+--
+
+SafeIndex(b#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_1
+
+--
+
+SafeIndex(b#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_2
+
+--
+
+SafeIndex(b#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_1
+
+--
+
+SafeIndex(b#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_2
+
+--
+
+SafeIndex(b#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_1
+
+--
+
+SafeIndex(b#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_2
+
+--
+
+SafeIndex(b#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_1
+
+--
+
+SafeIndex(b#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_1
+
+--
+
+SafeIndex(b#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_1
+
+--
+
+SafeIndex(b#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_2
+
+--
+
+SafeIndex(b#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_2
+
+--
+
+SafeIndex(b#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+b#explicit_1#components_2
+
+--
+
+sum([toInt(a#occurrence_1),toInt(a#occurrence_2);int(1..)]) >= 0
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumGeq([a#occurrence_1, a#occurrence_2], 0)
+
+--
+
+sum([toInt(a#occurrence_1),toInt(a#occurrence_2);int(1..)]) <= 1
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+SumLeq([a#occurrence_1, a#occurrence_2], 1)
+
+--
+
+b#explicit_1#components_2 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(b#explicit_1#components_2,1)
+
+--
+
+b#explicit_1#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(b#explicit_1#components_1,1)
+
+--
+
+b#explicit_1#components_1 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(b#explicit_1#components_1,2)
+
+--
+
+b#explicit_1#components_2 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(b#explicit_1#components_2,2)
+
+--
+
+b#explicit_1#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(b#explicit_1#components_1,1)
+
+--
+
+b#explicit_1#components_2 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(b#explicit_1#components_2,1)
+
+--
+
+SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[b#explicit_1#components_1])
+   ~~> introduce_element_from_index ([("Minion", 4400)])
+__minion_element_one([a#occurrence_1,a#occurrence_2],b#explicit_1#components_1,true)
+
+--
+
+SafeIndex([a#occurrence_1,a#occurrence_2;int(1..)],[b#explicit_1#components_2])
+   ~~> introduce_element_from_index ([("Minion", 4400)])
+__minion_element_one([a#occurrence_1,a#occurrence_2],b#explicit_1#components_2,true)
+
+--
+
+!(b#explicit_2 <= 0)
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__0)
+new variables:
+  findAux __0: bool
+new constraints:
+  __0 =aux b#explicit_2 <= 0
+
+--
+
+__0 =aux b#explicit_2 <= 0
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(b#explicit_2 <= 0, __0)
+
+--
+
+!(b#explicit_2 <= 1)
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__1)
+new variables:
+  findAux __1: bool
+new constraints:
+  __1 =aux b#explicit_2 <= 1
+
+--
+
+__1 =aux b#explicit_2 <= 1
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(b#explicit_2 <= 1, __1)
+
+--
+
+!(1 <= b#explicit_2)
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__2)
+new variables:
+  findAux __2: bool
+new constraints:
+  __2 =aux 1 <= b#explicit_2
+
+--
+
+__2 =aux 1 <= b#explicit_2
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(1 <= b#explicit_2, __2)
+
+--
+
+!(2 <= b#explicit_2)
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__3)
+new variables:
+  findAux __3: bool
+new constraints:
+  __3 =aux 2 <= b#explicit_2
+
+--
+
+__3 =aux 2 <= b#explicit_2
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(2 <= b#explicit_2, __3)
+
+--
+
+!(1 <= b#explicit_2)
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__4)
+new variables:
+  findAux __4: bool
+new constraints:
+  __4 =aux 1 <= b#explicit_2
+
+--
+
+__4 =aux 1 <= b#explicit_2
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(1 <= b#explicit_2, __4)
+
+--
+
+!(2 <= b#explicit_2)
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__5)
+new variables:
+  findAux __5: bool
+new constraints:
+  __5 =aux 2 <= b#explicit_2
+
+--
+
+__5 =aux 2 <= b#explicit_2
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(2 <= b#explicit_2, __5)
+
+--
+
+!(b#explicit_1#components_1 >= 1)
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__6)
+new variables:
+  findAux __6: bool
+new constraints:
+  __6 =aux b#explicit_1#components_1 >= 1
+
+--
+
+__6 =aux b#explicit_1#components_1 >= 1
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(b#explicit_1#components_1 >= 1, __6)
+
+--
+
+!(b#explicit_1#components_1 <= 2)
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__7)
+new variables:
+  findAux __7: bool
+new constraints:
+  __7 =aux b#explicit_1#components_1 <= 2
+
+--
+
+__7 =aux b#explicit_1#components_1 <= 2
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(b#explicit_1#components_1 <= 2, __7)
+
+--
+
+!(__minion_element_one([a#occurrence_1,a#occurrence_2],b#explicit_1#components_1,true))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__8)
+new variables:
+  findAux __8: bool
+new constraints:
+  __8 =aux __minion_element_one([a#occurrence_1,a#occurrence_2],b#explicit_1#components_1,true)
+
+--
+
+__8 =aux __minion_element_one([a#occurrence_1,a#occurrence_2],b#explicit_1#components_1,true)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(__minion_element_one([a#occurrence_1,a#occurrence_2],b#explicit_1#components_1,true), __8)
+
+--
+
+!(b#explicit_1#components_2 <= 2)
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__9)
+new variables:
+  findAux __9: bool
+new constraints:
+  __9 =aux b#explicit_1#components_2 <= 2
+
+--
+
+__9 =aux b#explicit_1#components_2 <= 2
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(b#explicit_1#components_2 <= 2, __9)
+
+--
+
+!(__minion_element_one([a#occurrence_1,a#occurrence_2],b#explicit_1#components_2,true))
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__10)
+new variables:
+  findAux __10: bool
+new constraints:
+  __10 =aux __minion_element_one([a#occurrence_1,a#occurrence_2],b#explicit_1#components_2,true)
+
+--
+
+__10 =aux __minion_element_one([a#occurrence_1,a#occurrence_2],b#explicit_1#components_2,true)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(__minion_element_one([a#occurrence_1,a#occurrence_2],b#explicit_1#components_2,true), __10)
+
+--
+
+!(b#explicit_1#components_2 >= 1)
+   ~~> flatten_generic ([("Minion", 4200)])
+!(__11)
+new variables:
+  findAux __11: bool
+new constraints:
+  __11 =aux b#explicit_1#components_2 >= 1
+
+--
+
+__11 =aux b#explicit_1#components_2 >= 1
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(b#explicit_1#components_2 >= 1, __11)
+
+--
+
+b#explicit_2 <= 0
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(b#explicit_2, 0, 0)
+
+--
+
+b#explicit_2 <= 1
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(b#explicit_2, 1, 0)
+
+--
+
+1 <= b#explicit_2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(1, b#explicit_2, 0)
+
+--
+
+2 <= b#explicit_2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(2, b#explicit_2, 0)
+
+--
+
+1 <= b#explicit_2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(1, b#explicit_2, 0)
+
+--
+
+2 <= b#explicit_2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(2, b#explicit_2, 0)
+
+--
+
+b#explicit_1#components_1 >= 1
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(1, b#explicit_1#components_1, 0)
+
+--
+
+b#explicit_1#components_1 <= 2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(b#explicit_1#components_1, 2, 0)
+
+--
+
+b#explicit_1#components_2 <= 2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(b#explicit_1#components_2, 2, 0)
+
+--
+
+b#explicit_1#components_2 >= 1
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(1, b#explicit_1#components_2, 0)
+
+--
+
+b#explicit_2 <= 1
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(b#explicit_2, 1, 0)
+
+--
+
+2 <= b#explicit_2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(2, b#explicit_2, 0)
+
+--
+
+1 <= b#explicit_2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(1, b#explicit_2, 0)
+
+--
+
+!(a#occurrence_2)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(a#occurrence_2,false)
+
+--
+
+!(a#occurrence_1)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(a#occurrence_1,false)
+
+--
+
+!(__0)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__0,false)
+
+--
+
+!(__1)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__1,false)
+
+--
+
+1 <= b#explicit_2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(1, b#explicit_2, 0)
+
+--
+
+2 <= b#explicit_2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(2, b#explicit_2, 0)
+
+--
+
+1 <= b#explicit_2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(1, b#explicit_2, 0)
+
+--
+
+2 <= b#explicit_2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(2, b#explicit_2, 0)
+
+--
+
+!(__3)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__3,false)
+
+--
+
+!(__4)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__4,false)
+
+--
+
+!(__5)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__5,false)
+
+--
+
+!(__6)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__6,false)
+
+--
+
+!(__7)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__7,false)
+
+--
+
+!(__8)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__8,false)
+
+--
+
+!(__9)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__9,false)
+
+--
+
+!(__10)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__10,false)
+
+--
+
+!(__2)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__2,false)
+
+--
+
+!(__11)
+   ~~> not_literal_to_wliteral ([("Minion", 4100)])
+WatchedLiteral(__11,false)
+
+--
+
+([b#explicit_1#components_1;int(1..)] < [b#explicit_1#components_2;int(1..)])
+   ~~> flatten_lex_lt_leq ([("Minion", 2000)])
+FlatLexLt([b#explicit_1#components_1], [b#explicit_1#components_2])
+
+--
+
+Final model:
+
+find a: set (representation occurrence, maxSize 1) of int(1..2)
+find b: set (representation explicit, minSize 1, maxSize 2) of int(1..2)
+find a#occurrence_1: bool
+find a#occurrence_2: bool
+find b#explicit_1: matrix indexed by [int(1..2)] of int(1..2)
+find b#explicit_2: int(1..2)
+find b#explicit_1#components_1: int(1..2)
+find b#explicit_1#components_2: int(1..2)
+findAux __0: bool
+findAux __1: bool
+findAux __2: bool
+findAux __3: bool
+findAux __4: bool
+findAux __5: bool
+findAux __6: bool
+findAux __7: bool
+findAux __8: bool
+findAux __9: bool
+findAux __10: bool
+findAux __11: bool
+
+such that
+
+and([or([WatchedLiteral(a#occurrence_1,false),and([Ineq(1, b#explicit_2, 0),WatchedLiteral(b#explicit_1#components_1,1);int(1..)]),and([Ineq(2, b#explicit_2, 0),WatchedLiteral(b#explicit_1#components_2,1);int(1..)]);int(1..)]),or([WatchedLiteral(a#occurrence_2,false),and([Ineq(1, b#explicit_2, 0),WatchedLiteral(b#explicit_1#components_1,2);int(1..)]),and([Ineq(2, b#explicit_2, 0),WatchedLiteral(b#explicit_1#components_2,2);int(1..)]);int(1..)]),or([and([WatchedLiteral(__0,false),or([WatchedLiteral(__6,false),WatchedLiteral(__7,false),WatchedLiteral(__8,false);int(1..)]);int(1..)]),and([WatchedLiteral(__1,false),or([WatchedLiteral(__11,false),WatchedLiteral(__9,false),WatchedLiteral(__10,false);int(1..)]);int(1..)]),and([a#occurrence_1,or([WatchedLiteral(__2,false),b#explicit_1#components_1 != 1;int(1..)]),or([WatchedLiteral(__3,false),b#explicit_1#components_2 != 1;int(1..)]);int(1..)]),and([a#occurrence_2,or([WatchedLiteral(__4,false),b#explicit_1#components_1 != 2;int(1..)]),or([WatchedLiteral(__5,false),b#explicit_1#components_2 != 2;int(1..)]);int(1..)]);int(1..)]);int(1..)]),
+and([SumGeq([a#occurrence_1, a#occurrence_2], 0),SumLeq([a#occurrence_1, a#occurrence_2], 1);int(1..)]),
+or([Ineq(b#explicit_2, 1, 0),FlatLexLt([b#explicit_1#components_1], [b#explicit_1#components_2]);int(1..)]),
+or([Ineq(1, b#explicit_2, 0),WatchedLiteral(b#explicit_1#components_1,1);int(1..)]),
+or([Ineq(2, b#explicit_2, 0),WatchedLiteral(b#explicit_1#components_2,1);int(1..)]),
+Reify(Ineq(b#explicit_2, 0, 0), __0),
+Reify(Ineq(b#explicit_2, 1, 0), __1),
+Reify(Ineq(1, b#explicit_2, 0), __2),
+Reify(Ineq(2, b#explicit_2, 0), __3),
+Reify(Ineq(1, b#explicit_2, 0), __4),
+Reify(Ineq(2, b#explicit_2, 0), __5),
+Reify(Ineq(1, b#explicit_1#components_1, 0), __6),
+Reify(Ineq(b#explicit_1#components_1, 2, 0), __7),
+Reify(__minion_element_one([a#occurrence_1,a#occurrence_2],b#explicit_1#components_1,true), __8),
+Reify(Ineq(b#explicit_1#components_2, 2, 0), __9),
+Reify(__minion_element_one([a#occurrence_1,a#occurrence_2],b#explicit_1#components_2,true), __10),
+Reify(Ineq(1, b#explicit_1#components_2, 0), __11)
+

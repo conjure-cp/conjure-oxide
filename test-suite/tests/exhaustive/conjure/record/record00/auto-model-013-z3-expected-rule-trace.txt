@@ -1,0 +1,154 @@
+Model before rewriting:
+
+letting R be domain record {a: bool, b: int(0..9)}
+find x: record {a: bool, b: int(3)}
+find y: record {a: bool, b: int(4)}
+find z: record {a: bool, b: int(4)}
+
+such that
+
+x[a] = true,
+x[b] = 3,
+y = record {a = false,b = 4},
+y = z
+
+--
+
+y
+   ~~> select_representation ([("ReprGeneral", 10000)])
+y
+new variables:
+  find y#packed_1: int(0..1)
+
+--
+
+y
+   ~~> select_representation ([("ReprGeneral", 10000)])
+y
+
+--
+
+z
+   ~~> select_representation ([("ReprGeneral", 10000)])
+z
+new variables:
+  find z#packed_1: int(0..1)
+
+--
+
+x
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x
+new variables:
+  find x#packed_1: int(0..1)
+
+--
+
+x[a] = true,
+true,
+y = record {a = false,b = 4},
+y = z
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+x[a] = true,
+true,
+y = record {a = false,b = 4},
+y = z
+new variables:
+  find x#packed_1#lia_1: int(0..1)
+  find y#packed_1#lia_1: int(0..1)
+  find z#packed_1#lia_1: int(0..1)
+
+--
+
+x[a] = true
+   ~~> record_packed_field_eq_lit ([("ReprRecordPacked", 9800)])
+or([x#packed_1 = 1;int(1..)])
+
+--
+
+x#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#packed_1
+
+--
+
+y = record {a = false,b = 4}
+   ~~> record_packed_var_eq_lit ([("ReprRecordPacked", 9700)])
+y#packed_1 = 0
+
+--
+
+y#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+y#packed_1
+
+--
+
+y = z
+   ~~> record_packed_var_eq_var ([("ReprRecordPacked", 9700)])
+y#packed_1 = z#packed_1
+
+--
+
+y#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+y#packed_1
+
+--
+
+z#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+z#packed_1
+
+--
+
+y#packed_1
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+y#packed_1#lia_1
+
+--
+
+y#packed_1
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+y#packed_1#lia_1
+
+--
+
+z#packed_1
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+z#packed_1#lia_1
+
+--
+
+x#packed_1
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+x#packed_1#lia_1
+
+--
+
+or([x#packed_1#lia_1 = 1;int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+x#packed_1#lia_1 = 1
+
+--
+
+Final model:
+
+letting R be domain record {a: bool, b: int(0..9)}
+find x: record {a: bool, b: int(3)}
+find y: record {a: bool, b: int(4)}
+find z: record {a: bool, b: int(4)}
+find y#packed_1: int(0..1)
+find z#packed_1: int(0..1)
+find x#packed_1: int(0..1)
+find y#packed_1#lia_1: int(0..1)
+find z#packed_1#lia_1: int(0..1)
+find x#packed_1#lia_1: int(0..1)
+
+such that
+
+x#packed_1#lia_1 = 1,
+true,
+y#packed_1#lia_1 = 0,
+y#packed_1#lia_1 = z#packed_1#lia_1
+

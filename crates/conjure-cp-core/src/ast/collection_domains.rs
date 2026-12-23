@@ -1,7 +1,7 @@
 //! Value-level collection bounds; domain unions remain common type envelopes.
 
 use super::{
-    Domain, DomainPtr, Expression, GroundDomain, IntVal, JectivityAttr, MSetAttr, Range,
+    Domain, DomainPtr, Expression, GroundDomain, IntVal, JectivityAttr, MSetAttr, Moo, Range,
     ReturnType, SetAttr, Typeable,
 };
 
@@ -194,15 +194,7 @@ pub(super) fn overlap_domain(a: &DomainPtr, b: &DomainPtr) -> DomainPtr {
             (GroundDomain::Empty(_), _) => return DomainPtr::from(a_ground),
             (_, GroundDomain::Empty(_)) => return DomainPtr::from(b_ground),
             (GroundDomain::Int(a_ranges, _), GroundDomain::Int(b_ranges, _)) => {
-                let ranges = a_ranges
-                    .iter()
-                    .flat_map(|a| {
-                        b_ranges
-                            .iter()
-                            .filter_map(move |b| Range::minimal(&[a.clone(), b.clone()]).ok())
-                    })
-                    .collect();
-                return Domain::int(ranges);
+                return GroundDomain::Int(Range::intersection(a_ranges, b_ranges), None).into();
             }
             _ => {}
         }
@@ -320,6 +312,19 @@ pub(super) fn set_operation_domain(
         }
     };
     Some(represented_set(bounds, inner, representation))
+}
+
+impl Moo<GroundDomain> {
+    /// Bound the size of a collection using the same capacities and attributes
+    /// as expression inference. The value domain itself can remain unbounded.
+    pub(crate) fn cardinality_bounds(&self) -> Option<Range<i32>> {
+        let domain = DomainPtr::from(self);
+        if let Some((attr, from, to)) = domain.as_function() {
+            super::function_domains::function_size(&attr, &from, &to).range()
+        } else {
+            collection_size(&domain)?.range()
+        }
+    }
 }
 
 #[cfg(test)]

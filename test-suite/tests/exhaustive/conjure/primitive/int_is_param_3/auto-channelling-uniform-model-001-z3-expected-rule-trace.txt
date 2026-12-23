@@ -1,7 +1,7 @@
 Model before rewriting:
 
 letting p be 3
-find x: int(0..4)
+find x: int(3)
 
 such that
 
@@ -9,27 +9,21 @@ x = p
 
 --
 
-x
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x
+true
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+true
 new variables:
-  find x#lia_1: int(0..4)
-
---
-
-x
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-x#lia_1
+  find x#lia_1: int(3)
 
 --
 
 Final model:
 
 letting p be 3
-find x: int(0..4)
-find x#lia_1: int(0..4)
+find x: int(3)
+find x#lia_1: int(3)
 
 such that
 
-x#lia_1 = 3
+true
 
