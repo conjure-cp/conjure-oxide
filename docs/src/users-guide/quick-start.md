@@ -157,6 +157,17 @@ We can test whether the task is unassigned with `active(task,Unassigned)`.
 In a solution we write `variant { Unassigned }`, which is shorthand for
 `variant { Unassigned = tuple() }`.
 
+What if an alternative has no values?
+
+```essence
+find r : variant { None, Some : int(1..0) }
+```
+
+There is just one solution, `variant { None }`. We know that
+`active(r,Some)` is false, and `catchUndefined(r[Some], 7)` gives us 7.
+With `Some : record { x : int(1..0) }` we still have one solution.
+With `Some : record {}` we have two, since `record {}` has one value.
+
 ## Enums and matrices in simplified JSON
 
 Suppose we have the following model in `costs.essence`.

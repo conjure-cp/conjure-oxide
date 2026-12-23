@@ -106,7 +106,8 @@ fn variant_components_var_eq_lit(expr: &Expr, _: &SymbolTable) -> ApplicationRes
             continue;
         };
         let Some(index) = repr.indices.get_by_left(&name).copied() else {
-            continue;
+            // The literal selects an alternative with no possible values here.
+            return Ok(Reduction::pure(Expr::from(neq)));
         };
         let tag = i32::try_from(index + 1).map_err(|_| RuleNotApplicable)?;
         let tag_comparison = eq_or_neq(neq, repr.tag_expr(), Expr::from(tag));
