@@ -1,7 +1,7 @@
 use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::errors::{FatalParseError, RecoverableParseError};
 use crate::parser::ParseContext;
-use crate::parser::atom::{matrix_operand_type, parse_atom, parse_table_operand, type_accepts};
+use crate::parser::atom::{parse_atom, parse_table_operand, type_accepts};
 use crate::parser::comprehension::parse_quantifier_or_aggregate_expr;
 use crate::parser::domain::parse_domain;
 use crate::parser::global_constraints::{
@@ -456,7 +456,7 @@ fn parse_list_combining_expression(
         return Ok(None);
     };
 
-    let invalid = match matrix_operand_type(&inner) {
+    let invalid = match inner.try_return_type() {
         Some(ReturnType::Matrix(element)) if matches!(*element, ReturnType::Matrix(_)) => {
             Some("a matrix of rows")
         }
@@ -719,17 +719,6 @@ fn membership_domain_node<'tree>(ctx: &ParseContext, right: Node<'tree>) -> Opti
     }
 }
 
-/// Give matrices one type layer per axis. Ranges and collection attributes
-/// affect domain membership, but do not enter a type check.
-fn domain_type(domain: &DomainPtr) -> ReturnType {
-    if let Some((element, indices)) = domain.as_matrix() {
-        return indices.iter().fold(domain_type(&element), |ty, _| {
-            ReturnType::Matrix(Box::new(ty))
-        });
-    }
-    domain.return_type()
-}
-
 /// A domain tests a whole value. In particular, for a domain of sets
 /// the left operand must itself be a set.
 fn domain_membership(
@@ -738,11 +727,8 @@ fn domain_membership(
     member: Expression,
     domain: DomainPtr,
 ) -> Result<Option<Expression>, FatalParseError> {
-    let actual = matrix_comparison_type(
-        &member,
-        member.try_return_type().unwrap_or(ReturnType::Unknown),
-    );
-    let expected = domain_type(&domain);
+    let actual = member.try_return_type().unwrap_or(ReturnType::Unknown);
+    let expected = domain.return_type();
     if !type_accepts(&expected, &actual) {
         ctx.record_error(RecoverableParseError::new(
             format!("Cannot test membership of {actual} in a domain of type {expected}"),
@@ -903,23 +889,6 @@ fn parse_unary_expression(
     }
 }
 
-/// A declared matrix can carry several indices in one domain. A literal has one
-/// matrix constructor per axis. Compare both using one type layer per axis.
-fn matrix_comparison_type(expr: &Expression, inferred: ReturnType) -> ReturnType {
-    if let Expression::TypeAnnotation(_, _, domain) | Expression::DomainAnnotation(_, _, domain) =
-        expr
-    {
-        return domain_type(domain);
-    }
-    if !matches!(inferred, ReturnType::Matrix(_)) || expr.is_matrix_literal() {
-        return inferred;
-    }
-    expr.domain_of()
-        .as_ref()
-        .map(domain_type)
-        .unwrap_or(inferred)
-}
-
 /// Parse the operands in the type context of their operator.
 pub fn parse_binary_expression(
     ctx: &mut ParseContext,
@@ -999,14 +968,6 @@ pub fn parse_binary_expression(
             || matches!(right_type, ReturnType::EnumeratedType(_));
         let matrix = matches!(left_type, ReturnType::Matrix(_))
             || matches!(right_type, ReturnType::Matrix(_));
-        let (left_type, right_type) = if matrix {
-            (
-                matrix_comparison_type(&left, left_type),
-                matrix_comparison_type(&right, right_type),
-            )
-        } else {
-            (left_type, right_type)
-        };
         if ((unnamed || enumerated || (ordering && matrix))
             && !type_accepts(&left_type, &right_type))
             || (!ordering
@@ -1362,9 +1323,8 @@ pub fn parse_annotation_expression(
     let Some(domain) = parse_domain(ctx, domain_node)? else {
         return Ok(None);
     };
-    let expected = domain_type(&domain);
-    let actual =
-        matrix_comparison_type(&left, left.try_return_type().unwrap_or(ReturnType::Unknown));
+    let expected = domain.return_type();
+    let actual = left.try_return_type().unwrap_or(ReturnType::Unknown);
     if !type_accepts(&expected, &actual) {
         ctx.record_error(RecoverableParseError::new(
             format!("Type error in {operator_str} annotation: expected {expected}, got {actual}"),

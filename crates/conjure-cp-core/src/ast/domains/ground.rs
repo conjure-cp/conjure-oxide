@@ -2133,8 +2133,8 @@ impl Typeable for GroundDomain {
                 }
                 ReturnType::Variant(entry_types)
             }
-            GroundDomain::Matrix(inner, _idx, _) => {
-                ReturnType::Matrix(Box::new(inner.return_type()))
+            GroundDomain::Matrix(inner, axes, _) => {
+                inner.return_type().with_matrix_axes(axes.len())
             }
             GroundDomain::Sequence(_attr, inner) => {
                 ReturnType::Sequence(Box::new(inner.return_type()))

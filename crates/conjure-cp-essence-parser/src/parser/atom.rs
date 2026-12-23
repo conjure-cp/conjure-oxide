@@ -253,31 +253,9 @@ fn mismatched_flatten_leaf(expr: &Expression, expected: &ReturnType) -> Option<R
     (actual != *expected && actual != ReturnType::Unknown).then_some(actual)
 }
 
-/// Recover the nested type of a matrix literal when a reference, slice or
-/// partial flatten stores all its axes in a single domain.
-pub(super) fn matrix_operand_type(expr: &Expression) -> Option<ReturnType> {
-    expr.with_resolved(|body| {
-        let mut ty = body.try_return_type()?;
-        if matches!(
-            body,
-            Expression::Atomic(_, Atom::Reference(_))
-                | Expression::Flatten(_, Some(_), _)
-                | Expression::UnsafeSlice(..)
-                | Expression::SafeSlice(..)
-        ) && matches!(ty, ReturnType::Matrix(_))
-            && let Some((_, axes)) = body.domain_of().and_then(|domain| domain.as_matrix())
-        {
-            for _ in axes.iter().skip(1) {
-                ty = ReturnType::Matrix(Box::new(ty));
-            }
-        }
-        Some(ty)
-    })?
-}
-
 /// Dense rows are ordered collections. Sparse rows map positions to input values.
 fn table_error(inputs: &Expression, rows: &Expression, sparse: bool) -> Option<String> {
-    let input_type = match matrix_operand_type(inputs)? {
+    let input_type = match inputs.try_return_type()? {
         ReturnType::Matrix(t) | ReturnType::Sequence(t) => *t,
         ReturnType::Unknown => return None,
         other => {
@@ -291,7 +269,7 @@ fn table_error(inputs: &Expression, rows: &Expression, sparse: bool) -> Option<S
             Box::new(ReturnType::Int),
             Box::new(input_type),
         )));
-        if !type_accepts(&expected, &matrix_operand_type(rows)?) {
+        if !type_accepts(&expected, &rows.try_return_type()?) {
             return Some(format!(
                 "shortTable expects {expected}. Use {{function(position --> value, ...), ...}}."
             ));
@@ -300,7 +278,7 @@ fn table_error(inputs: &Expression, rows: &Expression, sparse: bool) -> Option<S
             .err()
             .map(|error| error.to_string());
     }
-    let row_type = match matrix_operand_type(rows)? {
+    let row_type = match rows.try_return_type()? {
         ReturnType::Matrix(t) | ReturnType::Set(t) => *t,
         ReturnType::Unknown => return None,
         other => {
@@ -1295,13 +1273,32 @@ fn index_error(
         match subject {
             ReturnType::Matrix(_) => {
                 if offset != 0 {
-                    // A tuple's return type does not retain the nested matrix's axes.
+                    // Recovering axis labels through a tuple projection requires its domain.
                     break;
                 }
-                let Some((_, axes)) = collection.domain_of().and_then(|d| d.as_matrix()) else {
-                    break;
-                };
-                if axes.len() != indices.len() {
+                // An empty literal only supplies a label for its outer axis.
+                // A type annotation can tell us how many more axes there are.
+                let matrix = collection
+                    .with_resolved(|body| match body {
+                        Expression::TypeAnnotation(_, value, domain)
+                            if value.is_empty_matrix_literal() =>
+                        {
+                            domain.as_matrix()
+                        }
+                        _ => None,
+                    })
+                    .flatten()
+                    .or_else(|| collection.domain_of().and_then(|d| d.as_matrix()));
+                // A generated row can have a symbolic width. Its nested
+                // matrix type still gives a lower bound on the rank.
+                let mut depth = 0;
+                let mut inner = subject;
+                while let ReturnType::Matrix(element) = inner {
+                    depth += 1;
+                    inner = element;
+                }
+                let rank = matrix.as_ref().map_or(depth, |(_, axes)| axes.len());
+                if rank != indices.len() && (matrix.is_some() || rank > indices.len()) {
                     let operation = if indices.iter().any(|idx| idx.index().is_none()) {
                         "slice"
                     } else {
@@ -1310,12 +1307,13 @@ fn index_error(
                     return Some(RecoverableParseError::new(
                         format!(
                             "Invalid matrix {operation}: expected {} indices (one per dimension), but got {}",
-                            axes.len(),
+                            rank,
                             indices.len()
                         ),
                         Some(indices_field.range()),
                     ));
                 }
+                let Some((_, axes)) = matrix else { break };
                 for ((axis, index), node) in axes.iter().zip(indices).zip(nodes) {
                     let expected = axis.return_type();
                     if index.is_limited() && !type_accepts(&ReturnType::Int, &expected) {

@@ -166,6 +166,11 @@ We check the type of the expression in both `e :: T` and `e : D`.
 For example, `letting bad be (5 :: bool)` is a type error even if
 we never use `bad`.
 
+For matrices we also check the number of axes. For instance
+`[[1]]` has two axes and `[1]` has one. We can use
+`[] :: matrix indexed by [int,int] of int` for an empty matrix with
+two axes. The literal on its own tells us nothing about the rows.
+
 ## Empty records
 
 How many solutions does this model have?

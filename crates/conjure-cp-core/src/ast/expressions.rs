@@ -2715,16 +2715,7 @@ impl Typeable for Expression {
                                 .cloned()
                                 .unwrap_or(ReturnType::Unknown)
                         }
-                        // Declared matrix types are flat, whereas matrix literals can have one
-                        // nested Matrix return type per dimension. Continue through nested
-                        // matrices, but stop once the declared element type is reached.
-                        ReturnType::Matrix(element_type) => {
-                            let element_type = *element_type;
-                            if !matches!(element_type, ReturnType::Matrix(_)) {
-                                return element_type;
-                            }
-                            element_type
-                        }
+                        ReturnType::Matrix(element_type) => *element_type,
                         // Record and variant indices need their field-name context to determine a
                         // result type. Unknown can likewise be resolved by later typechecking.
                         ReturnType::Record(_) | ReturnType::Variant(_) | ReturnType::Unknown => {
@@ -2737,12 +2728,13 @@ impl Typeable for Expression {
                 }
                 indexed_ty
             }
-            Expression::UnsafeSlice(_, subject, _) | Expression::SafeSlice(_, subject, _) => {
-                let mut element_type = subject.return_type();
-                while let ReturnType::Matrix(inner) = element_type {
-                    element_type = *inner;
-                }
-                ReturnType::Matrix(Box::new(element_type))
+            Expression::UnsafeSlice(_, subject, indices) => {
+                let removed = indices.iter().filter(|axis| axis.index().is_some()).count();
+                subject.return_type().without_matrix_axes(removed)
+            }
+            Expression::SafeSlice(_, subject, indices) => {
+                let removed = indices.iter().flatten().count();
+                subject.return_type().without_matrix_axes(removed)
             }
             Expression::InDomain(_, _, _) => ReturnType::Bool,
             Expression::Comprehension(_, comp) => comp.return_type(),
@@ -2808,21 +2800,17 @@ impl Typeable for Expression {
             Expression::FlatSumLeq(_, _, _) => ReturnType::Bool,
             Expression::MinionDivEqUndefZero(_, _, _, _) => ReturnType::Bool,
             Expression::FlatIneq(_, _, _, _) => ReturnType::Bool,
-            Expression::Flatten(_, _, matrix) => {
-                let matrix_type = matrix.return_type();
-                match matrix_type {
-                    ReturnType::Matrix(_) => {
-                        // unwrap until we get to innermost element
-                        let mut elem_type = matrix_type;
-                        while let ReturnType::Matrix(new_elem_type) = &elem_type {
-                            elem_type = *new_elem_type.clone();
-                        }
-                        ReturnType::Matrix(Box::new(elem_type))
-                    }
-                    _ => bug!(
-                        "Invalid indexing operation: expected the operand to be a collection, got {self}: {matrix_type}"
-                    ),
-                }
+            Expression::Flatten(_, None, matrix) => {
+                ReturnType::Matrix(Box::new(matrix.return_type().matrix_leaf()))
+            }
+            Expression::Flatten(_, Some(depth), matrix) => {
+                let Some(Literal::Int(n)) = eval_constant(depth) else {
+                    return ReturnType::Matrix(Box::new(ReturnType::Unknown));
+                };
+                let Ok(depth) = usize::try_from(n) else {
+                    return ReturnType::Unknown;
+                };
+                matrix.return_type().without_matrix_axes(depth)
             }
             Expression::AllDifferent(_, _) => ReturnType::Bool,
             Expression::SmtDistinct(_, _) => ReturnType::Bool,
