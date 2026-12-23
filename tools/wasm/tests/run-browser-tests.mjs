@@ -1,9 +1,17 @@
+import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
+const wasm = new WebAssembly.Module(readFileSync(join(root, "target/wasm-package/conjure_oxide.wasm")));
+for (const name of [".rmeta", ".rmeta-link"]) {
+  assert.equal(WebAssembly.Module.customSections(wasm, name).length, 0, `Packaged Wasm still contains ${name}`);
+}
+
 const server = spawn("python3", ["-u", "-m", "http.server", "8767", "--bind", "127.0.0.1"], {
   cwd: root,
   stdio: ["ignore", "pipe", "inherit"],
