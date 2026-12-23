@@ -62,6 +62,11 @@ fn simplify_in_domain(expr: &Expr, domain: &DomainPtr) -> Option<bool> {
 
     let expr_domain = resolved_ground_domain_of_for_partial_eval(expr)?;
     let domain = domain.resolve().ok()?;
+    // Set intersection only approximates the element domain. It does
+    // not prove that the cardinality satisfies the target attributes.
+    if !matches!(domain.as_ref(), GroundDomain::Int(..)) {
+        return (expr_domain == domain).then_some(true);
+    }
     let intersection = expr_domain.intersect(&domain).ok()?;
 
     if normalise_int_domain(&intersection) == normalise_int_domain(expr_domain.as_ref()) {
@@ -504,7 +509,10 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
                     Metadata::new(),
                     result.into(),
                 )))
-            } else if let Expr::Atomic(_, Atom::Reference(decl)) = x.as_ref() {
+            } else if let Expr::Atomic(_, Atom::Reference(decl)) = x.as_ref()
+                && domain.is_int()
+                && is_semantically_safe(x)
+            {
                 let decl_domain = decl
                     .domain()
                     .ok_or(RuleNotApplicable)?

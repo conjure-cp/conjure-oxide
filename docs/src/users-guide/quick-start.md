@@ -131,6 +131,23 @@ We can also supply the rows as a parameter of domain
 
 Matrix comparisons use lexicographic order. The same change applies to `>` and `>=`.
 
+## Membership of a domain
+
+```essence
+letting Vertex be domain int(1..5)
+letting Edge be domain set (size 2) of Vertex
+find e : set of int(1..6)
+such that e in Edge, 1 in e
+```
+
+There are four possible edges. We can pair 1 with any of 2, 3, 4 or 5.
+In `e in Edge` we check the whole set against a domain. It must have
+two elements and both must be in `Vertex`. In `1 in e` we look for
+an element of the set. Writing `1 in Edge` would be a type error.
+
+We can also write the domain directly. Here `x in Vertex` and
+`x in int(1..5)` mean the same thing.
+
 ## Empty records
 
 How many solutions does this model have?

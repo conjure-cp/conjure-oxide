@@ -393,8 +393,8 @@ pub(super) fn simplify_expression(mut expr: Expression) -> Expression {
 ///
 /// When a source comprehension already has a guard that filters out dummy/out-of-domain values,
 /// earlier rewrites can turn that filter into a conjunction like
-/// `and([SafeIndex(...), __inDomain(index, domain)])`. If we instantiate that directly, a
-/// false `__inDomain` becomes a literal `false` element, which changes the comprehension from
+/// `and([SafeIndex(...), index in domain])`. If we instantiate that directly, a
+/// false membership test becomes a literal `false` element, which changes the comprehension from
 /// "skip this element" to "include false".
 ///
 /// We recover the original filtering behaviour only for this narrow internal pattern:

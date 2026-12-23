@@ -917,13 +917,7 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         }
         Expr::FromSolution(_, _) => None,
         Expr::DominanceRelation(_, _) => None,
-        Expr::InDomain(_, e, domain) => {
-            let Expr::Atomic(_, Atom::Literal(lit)) = e.as_ref() else {
-                return None;
-            };
-
-            domain.contains(lit).ok().map(Into::into)
-        }
+        Expr::InDomain(_, e, domain) => domain.contains(&eval_constant(e)?).ok().map(Into::into),
         Expr::Atomic(_, Atom::Literal(c)) => Some(c.clone()),
         Expr::Atomic(_, Atom::Reference(reference)) => reference.resolve_constant(),
         Expr::AbstractLiteral(_, literal) => Some(Lit::AbstractLiteral(

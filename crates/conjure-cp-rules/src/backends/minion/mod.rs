@@ -2671,7 +2671,7 @@ fn introduce_reifyimply_ineq_from_imply(expr: &Expr, _: &SymbolTable) -> Applica
     }
 }
 
-/// Constant-folds `__inDomain(indexOf(...), domain)` when the indexOf result domain is
+/// Constant-folds `indexOf(...) in domain` when the indexOf result domain is
 /// already contained in `domain`.
 #[register_rule("Minion", 4350, [InDomain])]
 fn constant_fold_indomain_index_of(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
@@ -2803,7 +2803,7 @@ fn drop_invalid_constant_index_of_safeindex_aux(expr: &Expr, _: &SymbolTable) ->
 }
 
 /// Convert integer domain checks to `w-inintervalset` and enum checks to membership.
-/// `__inDomain(x,Colour(Red,Blue)) ~~> x = Red \/ x = Blue`.
+/// `x in Colour(Red,Blue) ~~> x = Red \/ x = Blue`.
 #[register_rule("Minion", 4400, [InDomain])]
 fn introduce_wininterval_set_from_indomain(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::InDomain(_, e, domain) = expr else {

@@ -805,6 +805,16 @@ fn parse_apply_expr(
     ctx.typechecking_context = TypecheckingContext::Unknown;
 
     let parsed = (|ctx: &mut ParseContext| {
+        if let Some(range) = node
+            .children_by_field_name("argument", &mut node.walk())
+            .find(|arg| arg.kind() == "int_range")
+        {
+            ctx.record_error(RecoverableParseError::new(
+                "A range in an application requires an enumerated domain".to_owned(),
+                Some(range.range()),
+            ));
+            return Ok(None);
+        }
         let Some(function_node) = field!(recover, ctx, node, "function") else {
             return Ok(None);
         };

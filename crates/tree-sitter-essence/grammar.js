@@ -1,6 +1,15 @@
 module.exports = grammar ({
   name: 'essence',
 
+  // While reading a parenthesised tuple after "in", a name can still be
+  // either a field domain (including a restricted enum) or an expression.
+  conflicts: $ => [
+    [$.range_list, $.apply_expr],
+    // "mset (size (n) ...)" can start a literal or a domain.
+    [$.attribute_as_constraint_expr, $.sub_arith_expr],
+    [$.attribute_as_constraint_expr, $.sub_atom_expr],
+  ],
+
   extras: $ => [
     $.single_line_comment,
     /\s/,
@@ -106,21 +115,9 @@ module.exports = grammar ({
     variable_list: $ => commaSep1($.identifier),
 
     domain: $ => choice(
-      field("bool_domain", $.bool_domain),
-      field("int_domain", $.int_domain),
       field("variable_domain", $.identifier),
       field("enum_domain", $.enum_domain),
-      field("tuple_domain", $.tuple_domain),
-      field("matrix_domain", $.matrix_domain),
-      field("record_domain", $.record_domain),
-      field("variant_domain", $.variant_domain),
-      field("set_domain", $.set_domain),
-      field("mset_domain", $.mset_domain),
-      field("sequence_domain", $.sequence_domain),
-      field("function_domain", $.function_domain),
-      field("relation_domain", $.relation_domain),
-      field("partition_domain", $.partition_domain),
-      field("permutation_domain", $.permutation_domain),
+      ...inlineDomains($)
     ),
     enum_domain: $ => seq(
       field("name", $.identifier),
@@ -198,21 +195,22 @@ module.exports = grammar ({
       field("value_domain", $.domain)
     ),
 
-    record_domain: $ => seq(
+    // After "in", record {} and variant { None } denote domains.
+    record_domain: $ => prec(1, seq(
       "record",
       optional(seq("(", field("representation", $.representation_attribute), ")")),
       "{",
       optional(commaSep1(field("name_domain_pair", $.name_domain_pair))),
       "}"
-    ),
+    )),
 
-    variant_domain: $ => seq(
+    variant_domain: $ => prec(1, seq(
       "variant",
       optional(seq("(", field("representation", $.representation_attribute), ")")),
       "{",
       commaSep1(choice(field("name_domain_pair", $.name_domain_pair), $.unit_variant)),
       "}"
-    ),
+    )),
 
     // A bare variant alternative has the empty tuple as its domain or value.
     unit_variant: $ => field("name", $.identifier),
@@ -522,7 +520,8 @@ module.exports = grammar ({
         $.perm_inverse_expr, $.compose_expr,
       )),
       "(",
-      commaSep1(field("argument", choice($.arithmetic_expr, $.atom))),
+      // Only a restricted enum on the right of "in" can take a range.
+      commaSep1(field("argument", choice($.arithmetic_expr, $.atom, $.int_range))),
       ")"
     )),
 
@@ -818,12 +817,20 @@ module.exports = grammar ({
       ));
     },
 
-    // Set comparisons: require set operands, return boolean
+    // A bare name after "in" can denote a collection or a domain. Resolve it
+    // using the declaration. Only membership accepts an inline domain.
     set_comparison: $ => seq(
       field("left", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
-      field("operator", choice("in", "subset", "subsetEq", "supset", "supsetEq")),
-      field("right", choice($.annotation_expr, $.atom))
+      choice(
+        seq(field("operator", "in"), field("right", choice($.annotation_expr, $.atom, $.membership_domain))),
+        seq(
+          field("operator", choice("subset", "subsetEq", "supset", "supsetEq")),
+          field("right", choice($.annotation_expr, $.atom))
+        )
+      )
     ),
+
+    membership_domain: $ => choice(...inlineDomains($)),
 
     // Sequence comparisons: 's substring t' / 's subsequence t', return boolean
     sequence_comparison: $ => seq(
@@ -1335,6 +1342,26 @@ module.exports = grammar ({
     )
   }
 });
+
+// Named domains after "in" share the syntax for variables and applications.
+// Resolve those by declaration. Other domains are recognisable by syntax.
+function inlineDomains($) {
+  return [
+    field("bool_domain", $.bool_domain),
+    field("int_domain", $.int_domain),
+    field("tuple_domain", $.tuple_domain),
+    field("matrix_domain", $.matrix_domain),
+    field("record_domain", $.record_domain),
+    field("variant_domain", $.variant_domain),
+    field("set_domain", $.set_domain),
+    field("mset_domain", $.mset_domain),
+    field("sequence_domain", $.sequence_domain),
+    field("function_domain", $.function_domain),
+    field("relation_domain", $.relation_domain),
+    field("partition_domain", $.partition_domain),
+    field("permutation_domain", $.permutation_domain),
+  ];
+}
 
 function quantifierCollection($) {
   return choice(

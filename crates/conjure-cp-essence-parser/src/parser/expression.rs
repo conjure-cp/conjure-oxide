@@ -12,7 +12,8 @@ use crate::{child, field, named_child};
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
 use conjure_cp_core::ast::categories::{Category, CategoryOf};
 use conjure_cp_core::ast::{
-    Atom, Expression, GroundDomain, Literal, Metadata, Moo, ReturnType, Typeable,
+    Atom, DeclarationKind, DomainPtr, Expression, GroundDomain, Literal, Metadata, Moo, Name,
+    ReturnType, Typeable,
 };
 use conjure_cp_core::{domain_int, matrix_expr, range};
 use tree_sitter::Node;
@@ -686,6 +687,62 @@ fn parse_global_cardinality_comparison(
     )))
 }
 
+/// Does the right operand of `in` name a domain? The grammar cannot
+/// distinguish a restricted enum from a lookup such as `f(i)`.
+fn membership_domain_node<'tree>(ctx: &ParseContext, right: Node<'tree>) -> Option<Node<'tree>> {
+    if right.kind() == "membership_domain" {
+        return Some(right);
+    }
+    let node = if right.kind() == "atom" {
+        right.named_child(0)?
+    } else {
+        right
+    };
+    let name = match node.kind() {
+        "identifier" => node,
+        "apply_expr" => node.child_by_field_name("function")?,
+        _ => return None,
+    };
+    if name.kind() != "identifier" {
+        return None;
+    }
+    let name = Name::user(&ctx.source_code[name.byte_range()]);
+    let declaration = ctx.symbols.as_ref()?.read().lookup(&name)?;
+    match &*declaration.kind() {
+        DeclarationKind::EnumeratedType(_) => Some(node),
+        DeclarationKind::DomainLetting(_) | DeclarationKind::UnnamedType(_)
+            if node.kind() == "identifier" =>
+        {
+            Some(node)
+        }
+        _ => None,
+    }
+}
+
+/// A domain tests a whole value. In particular, for a domain of sets
+/// the left operand must itself be a set.
+fn domain_membership(
+    ctx: &mut ParseContext,
+    node: &Node,
+    member: Expression,
+    domain: DomainPtr,
+) -> Result<Option<Expression>, FatalParseError> {
+    let actual = member.try_return_type().unwrap_or(ReturnType::Unknown);
+    let expected = domain.return_type();
+    if !type_accepts(&expected, &actual) {
+        ctx.record_error(RecoverableParseError::new(
+            format!("Cannot test membership of {actual} in a domain of type {expected}"),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
+    Ok(Some(Expression::InDomain(
+        Metadata::new(),
+        Moo::new(member),
+        domain,
+    )))
+}
+
 /// Check a membership test against the type of a collection entry.
 /// A function contains pairs and a partition contains sets.
 fn accepts_member(source: &ReturnType, member: &ReturnType) -> bool {
@@ -890,6 +947,15 @@ pub fn parse_binary_expression(
     let Some(right_node) = field!(recover, ctx, node, "right") else {
         return Ok(None);
     };
+    if op_str == "in"
+        && let Some(domain_node) = membership_domain_node(ctx, right_node)
+    {
+        let Some(domain) = parse_domain(ctx, domain_node)? else {
+            return Ok(None);
+        };
+        ctx.add_span_and_doc_hover(&op_node, "L_in", SymbolKind::Function, None, None);
+        return domain_membership(ctx, node, left, domain);
+    }
     let Some(right) = parse_expression(ctx, right_node)? else {
         return Ok(None);
     };

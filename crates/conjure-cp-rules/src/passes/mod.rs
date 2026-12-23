@@ -4,6 +4,7 @@ mod base;
 mod bubble;
 mod catch_undefined;
 pub(crate) mod comprehensions;
+mod domain_membership;
 mod element_id;
 mod lex;
 mod normalisers;
