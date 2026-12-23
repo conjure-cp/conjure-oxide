@@ -4,10 +4,10 @@ use std::collections::BTreeMap;
 use rustsat::{
     encodings::pb::{BoundUpper, BoundUpperIncremental, DynamicPolyWatchdog, GeneralizedTotalizer},
     instances::{Cnf, SatInstance},
-    types::{Assignment, Clause, Lit, TernaryVal},
+    types::{Assignment, Lit, TernaryVal},
 };
 
-use super::decisions::{EncodingCache, compile_decisions_with_cache, compile_objective_terms};
+use super::decisions::{EncodingCache, compile_objective_terms, objective_comparison};
 use crate::{
     ast::{
         Name, SatEncodingDecision,
@@ -89,24 +89,50 @@ impl CompiledObjective {
         })
     }
 
-    /// Add a strictly improving bound, reusing native state and the shared allocation frontier.
-    pub(super) fn tighten(
+    /// Cost in the non-negative, minimised representation used by the encoders.
+    pub(super) fn cost(&self, solution: &Assignment) -> usize {
+        self.positive
+            .iter()
+            .filter(|(literal, _)| solution.lit_value(*literal) == TernaryVal::True)
+            .map(|(_, weight)| *weight)
+            .sum()
+    }
+
+    /// Require a strict improvement until the solver proves that none exists.
+    /// Then replace the strict bound with equality to enumerate the ties.
+    pub(super) fn bound(
         &mut self,
-        solution: &Assignment,
+        current: usize,
+        fixed: bool,
         instance: &mut SatInstance,
         variables: &mut BTreeMap<Name, Lit>,
         cache: &mut EncodingCache,
     ) -> Result<Vec<Lit>, SolverError> {
-        let current: usize = self
-            .positive
-            .iter()
-            .filter(|(literal, _)| solution.lit_value(*literal) == TernaryVal::True)
-            .map(|(_, weight)| *weight)
-            .sum();
-        let Some(bound) = current.checked_sub(1) else {
-            instance.add_clause(Clause::new());
-            return Ok(vec![]);
-        };
+        // Even for cost zero the impossible strict bound has to be temporary.
+        if fixed || current == 0 || matches!(self.encoder, UpperEncoder::OneShot) {
+            let cost = self.constant + current as i128;
+            let actual = if self.minimise { cost } else { -cost };
+            let bound = i64::try_from(actual - i128::from(self.value.constant)).map_err(|_| {
+                SolverError::ModelInvalid("Objective bound exceeds the library range".into())
+            })?;
+            let relation = if fixed {
+                IntegerRelation::Equal
+            } else if self.minimise {
+                IntegerRelation::Less
+            } else {
+                IntegerRelation::Greater
+            };
+            return Ok(vec![objective_comparison(
+                &self.value,
+                relation,
+                bound,
+                self.selection.algorithm,
+                instance,
+                variables,
+                cache,
+            )?]);
+        }
+        let bound = current - 1;
         let mut cnf = Cnf::new();
         macro_rules! tighten {
             ($encoder:expr) => {{
@@ -125,35 +151,7 @@ impl CompiledObjective {
         let units = match &mut self.encoder {
             UpperEncoder::Totalizer(encoder) => tighten!(encoder),
             UpperEncoder::Watchdog(encoder) => tighten!(encoder),
-            UpperEncoder::OneShot => {
-                let cost = self.constant + current as i128;
-                let actual = if self.minimise { cost } else { -cost };
-                let bound = i64::try_from(actual).map_err(|_| {
-                    SolverError::ModelInvalid("Objective value exceeds the library range".into())
-                })?;
-                compile_decisions_with_cache(
-                    &[SatEncodingDecision::IntegerRelation {
-                        output: true.into(),
-                        terms: self.value.terms.clone(),
-                        groups: self.value.groups.clone(),
-                        relation: if self.minimise {
-                            IntegerRelation::Less
-                        } else {
-                            IntegerRelation::Greater
-                        },
-                        bound: bound.checked_sub(self.value.constant).ok_or_else(|| {
-                            SolverError::ModelInvalid(
-                                "Objective bound exceeds the library range".into(),
-                            )
-                        })?,
-                        encoding: Some(self.selection.clone()),
-                    }],
-                    instance,
-                    variables,
-                    cache,
-                )?;
-                return Ok(vec![]);
-            }
+            UpperEncoder::OneShot => unreachable!("handled above"),
         };
         for clause in cnf {
             instance.add_clause(clause);

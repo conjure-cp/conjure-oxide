@@ -92,8 +92,8 @@ pub struct Args {
     pub no_run_solver: bool,
 
     /// Number of solutions to return. Use a positive integer, or `all`.
-    /// With a dominance relation, search completes before this limit is
-    /// applied to the undominated solutions.
+    /// Counts optimal solutions when there is an objective. With a dominance
+    /// relation, search completes before the limit is applied to the undominated solutions.
     #[arg(
         long,
         short = 'n',
@@ -124,8 +124,8 @@ pub struct Args {
     #[arg(long, short = 'o', value_hint = ValueHint::FilePath,help_heading=LOGGING_HELP_HEADING)]
     pub output: Option<PathBuf>,
 
-    /// When optimising, retain every improving solution Minion reports instead of only the last
-    /// one.
+    /// When optimising, also return earlier improvements in discovery order.
+    /// Only optimal solutions count towards the limit.
     #[arg(long, default_value_t = false)]
     pub keep_intermediate_solutions: bool,
 }

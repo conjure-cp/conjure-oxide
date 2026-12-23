@@ -295,9 +295,10 @@ impl Smt {
 }
 
 impl SolverAdaptor for Smt {
-    fn solve(
+    fn solve_with_ties(
         &mut self,
         callback: SolverCallback,
+        on_tie: Option<SolverCallback>,
         _: private::Internal,
     ) -> Result<SolveSuccess, SolverError> {
         // Transfer only the model assertions. Translating the solver also copies its tactics.
@@ -372,6 +373,7 @@ impl SolverAdaptor for Smt {
                 let _solution_count = solutions
                     .by_ref()
                     .take_while(|(instance, z3_stats)| {
+                        let first = !found_solution;
                         found_solution = true;
 
                         let time = z3_stats.value("time");
@@ -379,8 +381,16 @@ impl SolverAdaptor for Smt {
                             final_z3_time = Some(optimisation_time + time);
                         }
 
-                        // An optimisation needs one witness after proving its value, not every tie.
-                        (callback)(instance.as_literals_map().unwrap()) && objective.is_none()
+                        // fix_optimum has already proved the value. Reuse the solver
+                        // and its blocking clauses to enumerate the remaining ties.
+                        let solution = instance.as_literals_map().unwrap();
+                        if objective.is_none() {
+                            callback(solution)
+                        } else if first {
+                            callback(solution) && on_tie.is_some()
+                        } else {
+                            on_tie.as_ref().is_some_and(|report| report(solution))
+                        }
                     })
                     .count();
 
@@ -391,16 +401,19 @@ impl SolverAdaptor for Smt {
                     return Err(err);
                 }
 
-                let search_status =
-                    if objective.is_some() && found_solution && terminal_result.is_none() {
-                        SearchStatus::Complete(SearchComplete::HasSolutions)
-                    } else {
-                        search_status_from_terminal_result(
-                            found_solution,
-                            terminal_result,
-                            unknown_reason,
-                        )?
-                    };
+                let search_status = if objective.is_some()
+                    && on_tie.is_none()
+                    && found_solution
+                    && terminal_result.is_none()
+                {
+                    SearchStatus::Complete(SearchComplete::HasSolutions)
+                } else {
+                    search_status_from_terminal_result(
+                        found_solution,
+                        terminal_result,
+                        unknown_reason,
+                    )?
+                };
                 Ok((search_status, final_z3_time))
             })?;
 

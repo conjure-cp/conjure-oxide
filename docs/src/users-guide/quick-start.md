@@ -446,6 +446,45 @@ For an unnamed type, e.g. `letting U be new type of size 2`, we use the same
 names as in an Essence solution, `"U_1"` and `"U_2"`. This also applies to
 function keys and matrix indices.
 
+## Asking for several optimal solutions
+
+How many solutions does this model have?
+
+```essence
+find x, y : int(1..3)
+such that x != y
+maximising x+y
+```
+
+There are six pairs of different numbers. The maximum sum is 5
+and there are two ways of achieving it. If we save the model in
+`pairs.essence` we can ask for both.
+
+```sh
+conjure-oxide solve pairs.essence -n all
+```
+
+With an objective, `-n` (or `--number-of-solutions`) counts optimal
+solutions. By default we get one of `(2,3)` and `(3,2)`. With `-n 2`
+we get both. With `-n 3` we still get just those two. Adding
+`findAux b : bool` gives us two witnesses for each pair. We still
+count the pair once.
+
+What if we also want to see the improving solutions?
+
+```sh
+conjure-oxide solve pairs.essence -n 2 --keep-intermediate-solutions
+```
+
+Suppose the solver finds `(1,2)`, `(1,3)` and `(2,3)`, in that order.
+We get those three followed by `(3,2)`. The first two improvements
+don't count towards the limit. The first optimum, `(2,3)`, counts
+once. With `-n 1` we get the first three. If the solver finds an
+optimum straight away there are no earlier improvements to print.
+
+For a satisfaction problem we count feasible solutions. With a
+dominance relation we count undominated solutions.
+
 ## Running with Different Solvers
 
 `--solver` takes `minion`, `sat`, or `z3`.
