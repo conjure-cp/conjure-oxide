@@ -7,24 +7,40 @@ use crate::ast::{
     PartialityAttr, Range, Typeable,
 };
 
-/// A collection of size zero needs no element values. Make its support finite
-/// before a representation tries to enumerate it, even for an explicit size.
+/// An empty collection needs no elements. An empty product needs no
+/// values for its remaining fields. Make these domains finite too.
 pub(super) fn compact_empty_collection(decl: &DeclarationPtr) {
     let Some(var) = decl.as_find() else { return };
-    let Some(domain) = var.domain.as_ground() else {
+    // The size can be supplied by a parameter, e.g. set (size n) of int.
+    let Ok(domain) = var.domain.resolve() else {
         return;
     };
-    if var.element_domains.is_some() || domain.sole_empty_collection().is_none() {
+    let empty_matrix = matches!(domain.as_ref(),D::Matrix(_,axes,_) if axes.iter().any(|axis| axis.is_known_empty()));
+    if var.element_domains.is_some()
+        || (!domain.is_known_empty() && !empty_matrix && domain.sole_empty_collection().is_none())
+    {
         return;
     }
-    let mut new = domain.clone();
+    let mut new = domain.as_ref().clone();
     let clear = |inner: &mut Moo<D>| {
         *inner = Moo::new(match inner.as_ref() {
             D::Int(_, repr) => D::Int(Vec::new(), repr.clone()),
             _ => D::Empty(inner.return_type()),
         });
     };
+    // Preserve any existing finite bounds. No value will ever be
+    // needed for an inaccessible field or a cell in a zero-size matrix.
+    let clear_unbounded = |inner: &mut Moo<D>| {
+        if !crate::ast::Domain::Ground(inner.clone()).has_finite_bounds() {
+            clear(inner);
+        }
+    };
     match &mut new {
+        D::Tuple(fields, _) => fields.iter_mut().for_each(clear_unbounded),
+        D::Record(fields, _) => fields
+            .iter_mut()
+            .for_each(|f| clear_unbounded(&mut f.value)),
+        D::Matrix(cell, ..) => clear_unbounded(cell),
         D::Sequence(_, inner) | D::Set(_, inner) | D::MSet(_, inner) => clear(inner),
         D::Function(_, keys, values) => {
             clear(keys);
@@ -171,6 +187,18 @@ pub(super) fn restrict(domain: &mut D, hint: &D) {
         // An empty literal has no element type. Keep the declared type but make
         // the support finite, including for a set of unrestricted integers.
         (D::Int(ranges, _), D::Empty(_)) => ranges.clear(),
+        // The projection of an empty set of tuples or records onto
+        // any field is empty, even when the literal has no type.
+        (D::Tuple(fields, _), empty @ D::Empty(_)) => {
+            for field in fields {
+                restrict(Moo::make_mut(field), empty);
+            }
+        }
+        (D::Record(fields, _) | D::Variant(fields, _), empty @ D::Empty(_)) => {
+            for field in fields {
+                restrict(Moo::make_mut(&mut field.value), empty);
+            }
+        }
         (D::Int(a, _), D::Int(b, _)) => {
             *a = Range::intersection(a, b);
         }

@@ -5,6 +5,7 @@
 //! parity over a large interval.
 
 mod arithmetic;
+pub(crate) mod finite;
 mod matrix;
 mod narrow;
 
@@ -78,6 +79,9 @@ fn fixed_universes(model: &Model) -> HashSet<ObjId> {
         }
     };
     model.root().for_each_expression(&mut inspect);
+    if let Some(objective) = &model.objective {
+        objective.expression.for_each_expression(&mut inspect);
+    }
     for (_, decl) in model.symbols().iter_local() {
         if let Some(body) = decl.as_value_letting() {
             body.for_each_expression(&mut inspect);
@@ -413,14 +417,11 @@ impl Pass {
                 literal_domain(&eval_constant(expr)?).map(Moo::new)
             }
             Expr::TypeAnnotation(_, x, _) | Expr::DomainAnnotation(_, x, _) => self.domain(x),
-            Expr::Card(_, x) => {
-                if let Expr::Parts(_, p) = x.as_ref()
-                    && let D::Partition(a, _) = self.domain(p)?.as_ref()
-                {
-                    return Some(Moo::new(integer(a.num_parts.clone())));
-                }
-                Some(Moo::new(integer(self.domain(x)?.cardinality_bounds()?)))
-            }
+            Expr::Parts(_, p) => crate::ast::Domain::Ground(self.domain(p)?)
+                .parts_domain()?
+                .resolve()
+                .ok(),
+            Expr::Card(_, x) => Some(Moo::new(integer(self.domain(x)?.cardinality_bounds()?))),
             Expr::Defined(_, x) | Expr::Range(_, x) => {
                 let mapping = self.domain(x)?;
                 let size = mapping.cardinality_bounds()?;

@@ -291,6 +291,35 @@ We check this before simplifying the expression, so `where true \/ k = 1`
 still gives a category error if `k` is a decision. Introducing
 `letting n be k` and using `n` in place of `k` makes no difference.
 
+## Finite domains
+
+```essence
+find x : int(1..)
+such that x <= 10
+minimising x
+```
+
+We can establish a finite domain for `x` before rewriting the
+model. We start with the lower bound 1 and get the upper bound
+10 from the constraint.
+
+What if we leave out the constraint? We can still see that the
+minimum would be 1. Conjure rejects the model because it cannot
+establish an upper bound for `x`. The same applies if we write
+`b -> x <= 10` and `b` is free to be false.
+
+How many values are there in `tuple(int(), int)`? None. There is
+no possible first component. There is one value in
+`tuple()`. We can also have an empty matrix, for example
+`matrix indexed by [int()] of int`. We don't need an upper or lower
+bound on the entries as there are no entries.
+
+We need a finite domain for each `find` and `findAux`, even if
+we never use the variable. We also need a finite set of candidates
+for a quantifier or a comprehension. We can still write
+`x in int(1..)` to ask whether `x >= 1`. We do not enumerate
+the integers to answer this question.
+
 ## Empty records
 
 How many solutions does this model have?

@@ -555,10 +555,29 @@ impl GroundDomain {
         }
     }
 
+    /// Check for empty component domains without enumerating the other
+    /// fields. One empty field suffices for a tuple, but a variant needs
+    /// every alternative to be empty.
+    pub(crate) fn is_known_empty(&self) -> bool {
+        match self {
+            Self::Empty(_) => true,
+            Self::Int(ranges, _) => ranges.iter().all(Range::is_empty),
+            Self::Tuple(fields, _) => fields.iter().any(|field| field.is_known_empty()),
+            Self::Record(fields, _) => fields.iter().any(|field| field.value.is_known_empty()),
+            Self::Variant(fields, _) => fields.iter().all(|field| field.value.is_known_empty()),
+            _ => false,
+        }
+    }
+
     /// A zero size bound can determine a collection without enumerating its component domains.
     pub(crate) fn sole_empty_collection(&self) -> Option<AbstractLiteral<Literal>> {
         let (size, empty) = match self {
             Self::Set(attrs, _) => (&attrs.size, AbstractLiteral::Set(vec![])),
+            Self::MSet(attrs, _)
+                if attrs.occurrence.high() == Some(&0) && attrs.size.contains(&0) =>
+            {
+                return Some(AbstractLiteral::MSet(vec![]));
+            }
             Self::MSet(attrs, _) => (&attrs.size, AbstractLiteral::MSet(vec![])),
             Self::Relation(attrs, _) if attrs.binary.is_empty() => {
                 (&attrs.size, AbstractLiteral::Relation(vec![]))
@@ -570,6 +589,15 @@ impl GroundDomain {
                 ) =>
             {
                 (&attrs.size, AbstractLiteral::Sequence(vec![]))
+            }
+            Self::Function(attrs, from, _)
+                if matches!(
+                    attrs.jectivity,
+                    JectivityAttr::None | JectivityAttr::Injective
+                ) && attrs.size.contains(&0)
+                    && from.is_known_empty() =>
+            {
+                return Some(AbstractLiteral::Function(vec![]));
             }
             Self::Function(attrs, _, _)
                 if attrs.partiality == PartialityAttr::Partial
@@ -587,6 +615,9 @@ impl GroundDomain {
 
     /// Enumerates values when component domains are finite and required size bounds are available.
     pub fn values(&self) -> Result<Box<dyn Iterator<Item = Literal>>, DomainOpError> {
+        if self.is_known_empty() {
+            return Ok(Box::new(std::iter::empty()));
+        }
         if let Some(empty) = self.sole_empty_collection() {
             return Ok(Box::new(std::iter::once(Literal::AbstractLiteral(empty))));
         }
@@ -673,7 +704,11 @@ impl GroundDomain {
                 let idx_doms = idx_doms.clone();
 
                 // Collect all possible element values
-                let elem_values: Vec<Literal> = elem_dom.values()?.collect();
+                let elem_values: Vec<Literal> = if shape.size == 0 {
+                    vec![]
+                } else {
+                    elem_dom.values()?.collect()
+                };
 
                 // Generate all possible cell assignments in lexicographic order
                 let iter = std::iter::repeat_n(elem_values, shape.size)
@@ -766,6 +801,9 @@ impl GroundDomain {
     /// - [`DomainOpError::TooLarge`] if the calculation exceeds the supported integer bounds.
     /// - [`DomainOpError::CardinalityUnavailable`] if exact counting needs excessive work.
     pub fn length(&self) -> Result<u64, DomainOpError> {
+        if self.is_known_empty() {
+            return Ok(0);
+        }
         if self.sole_empty_collection().is_some() {
             return Ok(1);
         }
@@ -803,12 +841,17 @@ impl GroundDomain {
                 Ok(ans)
             }
             GroundDomain::Matrix(inner_domain, idx_domains, _) => {
-                let inner_sz = inner_domain.length()?;
                 let exp = idx_domains.iter().try_fold(1u32, |acc, val| {
                     let len = u32::try_from(val.length()?).map_err(|_| DomainOpError::TooLarge)?;
                     acc.checked_mul(len).ok_or(DomainOpError::TooLarge)
                 })?;
-                inner_sz.checked_pow(exp).ok_or(DomainOpError::TooLarge)
+                if exp == 0 {
+                    return Ok(1);
+                }
+                inner_domain
+                    .length()?
+                    .checked_pow(exp)
+                    .ok_or(DomainOpError::TooLarge)
             }
             GroundDomain::Sequence(attrs, inner) => {
                 let inner_len = inner.length()?;
