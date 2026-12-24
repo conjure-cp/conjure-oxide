@@ -7,7 +7,7 @@
 mod arithmetic;
 pub mod candidates;
 pub(crate) mod finite;
-mod generators;
+pub(crate) mod generators;
 mod matrix;
 mod narrow;
 

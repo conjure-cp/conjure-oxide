@@ -70,7 +70,7 @@ impl Expression {
     /// Add the conditions needed for a value declaration. Each referenced
     /// letting has its own check. Boolean expressions already absorb any
     /// conditions on their operands, so false is a perfectly good value.
-    pub(crate) fn require_value(&self, checks: &mut Vec<Self>) {
+    pub fn require_value(&self, checks: &mut Vec<Self>) {
         use super::{ReturnType, ac_operators::ACOperatorKind, comprehension::ComprehensionKind};
         if self.is_safe()
             || self.try_return_type() == Some(ReturnType::Bool)

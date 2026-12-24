@@ -108,3 +108,42 @@ is empty.
 
 We still need to know the exact index domain when we declare a matrix
 with `find`.
+
+## How wide is a row?
+
+We can ask for the first `k` multiples of 1, 2 and 3.
+
+```essence
+find k : int(0..4)
+letting rows be [[i*j | i : int(1..k)] | j : int(1..3)]
+such that sum(flatten(rows)) = 36
+```
+
+This gives us `k = 3`. The rows are `[1,2,3]`, `[2,4,6]` and
+`[3,6,9]`. We could equally well write
+
+```essence
+letting rows be [[i*j | i : int(1..4), i <= k] | j : int(1..3)]
+```
+
+We need to establish that the rows have the same index domain.
+We can do this without knowing its length. Here `j` affects the
+values we put in the row. We use the same test on `i` in every row.
+If `k = 0` we have three empty rows.
+
+What if we use `xs[j]` in place of `k`?
+
+```essence
+given xs : matrix indexed by [int(1..3)] of int(1..4)
+letting rows be [[i*j | i : int(1..xs[j])] | j : int(1..3)]
+```
+
+With `letting xs be [3,3,3]` we get a square matrix. With
+`letting xs be [1,2,3]` we reject the instance. We know the parameter
+values when we check the index domains.
+
+Change `given` to `find` and we reject the model, even if we add
+`such that xs[1] = xs[2], xs[2] = xs[3]`. We use the declared
+domains and the expressions that generate the rows for this check.
+We can use `xs[1]` in every row if we want a common width. If the
+rows really are of different lengths, we can use nested sequences.

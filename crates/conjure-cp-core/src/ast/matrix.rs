@@ -1,4 +1,6 @@
 //! Utility functions for working with matrices.
+mod symbolic;
+
 use std::collections::VecDeque;
 
 use crate::ast::literals::AbstractLiteralValue;
@@ -81,7 +83,7 @@ fn known_row_axes(entry: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
 }
 
 /// Before rewriting, verify the labels of generated rows under their actual bindings.
-/// Decisions may supply cell values. They cannot determine the shape of a row.
+/// Decisions may affect the shape if the same labels are retained in every row.
 pub(crate) fn validate_generated_rows(matrix: &Expr) -> anyhow::Result<()> {
     use super::ReturnType;
     let needs_check = match matrix {
@@ -96,9 +98,9 @@ pub(crate) fn validate_generated_rows(matrix: &Expr) -> anyhow::Result<()> {
             .any(|row| matches!(row.try_return_type(), Some(ReturnType::Matrix(_)))),
         _ => false,
     };
-    if needs_check && generated_shape(matrix, true).is_none() {
+    if needs_check && generated_shape(matrix, true).is_none() && !symbolic::uniform(matrix) {
         anyhow::bail!(
-            "Cannot establish common index domains for matrix rows. Use nested sequences for rows of different or decision-dependent lengths."
+            "Cannot establish common index domains for matrix rows. Use nested sequences if the rows can have different lengths."
         );
     }
     if let Expr::Comprehension(_, comp) = matrix {
@@ -996,10 +998,7 @@ pub fn safe_index_optimised(m: Expr, idx: Literal) -> Option<Expr> {
 // ====================
 
 /// Bound an open integer axis to the labels used by a matrix literal.
-pub(crate) fn bound_index_domain_from_length(
-    domain: Moo<GroundDomain>,
-    len: usize,
-) -> Moo<GroundDomain> {
+pub fn bound_index_domain_from_length(domain: Moo<GroundDomain>, len: usize) -> Moo<GroundDomain> {
     let GroundDomain::Int(ranges, representation) = domain.as_ref() else {
         return domain;
     };

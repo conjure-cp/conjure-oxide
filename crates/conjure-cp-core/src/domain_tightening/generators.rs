@@ -17,7 +17,7 @@ use uniplate::Biplate;
 
 /// An undefined bound, e.g. `int(1..(6/0))`, also needs a membership
 /// test. Leave ordinary dependencies on earlier generators to expansion.
-pub(super) fn needs_filter(domain: &Domain) -> bool {
+pub(crate) fn needs_filter(domain: &Domain) -> bool {
     fn partial_bound(v: &IntVal) -> bool {
         let IntVal::Expr(e) = v else { return false };
         e.category_of() <= Category::Parameter
@@ -37,7 +37,7 @@ pub(super) fn needs_filter(domain: &Domain) -> bool {
 /// `[f(i) | i : int(1..k)] ~~> [f(i) | i : int(1..h), i <= k]`
 /// when `h` bounds `k` from above. Keep the test beside the generator.
 /// A failed test skips that candidate, including when a bound is undefined.
-pub(super) fn prepare(expr: Expr) -> Result<Expr, RewriteError> {
+pub(crate) fn prepare(expr: Expr) -> Result<Expr, RewriteError> {
     let mut expr = detach_comprehension_scopes(expr);
     expand_domains(&mut expr)?;
     Ok(expr)
