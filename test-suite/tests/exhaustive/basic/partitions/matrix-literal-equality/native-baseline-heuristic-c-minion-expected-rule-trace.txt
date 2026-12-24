@@ -21,27 +21,15 @@ parts(partition({[x;int(2)]})) = parts(partition({[1;int(2)]}))
 
 --
 
-parts(partition({[x;int(2)]})) = parts(partition({[1;int(2)]}))
+parts(partition({[x;int(2)]})) = {{[1;int(2)]}}
    ~~> eq_to_subset_eq ([("Base", 8800)])
-and([(parts(partition({[x;int(2)]})) subsetEq parts(partition({[1;int(2)]}))),(parts(partition({[1;int(2)]})) subsetEq parts(partition({[x;int(2)]})));int(1..)])
+and([(parts(partition({[x;int(2)]})) subsetEq {{[1;int(2)]}}),({{[1;int(2)]}} subsetEq parts(partition({[x;int(2)]})));int(1..)])
 
 --
 
 parts(partition({[x;int(2)]}))
    ~~> parts_of_literal ([("Base", 8800)])
 {{[x;int(2)]}}
-
---
-
-parts(partition({[1;int(2)]}))
-   ~~> parts_of_literal ([("Base", 8800)])
-{{[1;int(2)]}}
-
---
-
-parts(partition({[1;int(2)]}))
-   ~~> parts_of_literal ([("Base", 8800)])
-{{[1;int(2)]}}
 
 --
 
@@ -222,12 +210,6 @@ or([[x;int(2)] = [1;int(2)];int(1..)])
 partition({[1;int(2)]}) != partition({[x;int(2)]})
    ~~> partition_neq ([("Base", 8700)])
 parts(partition({[1;int(2)]})) != parts(partition({[x;int(2)]}))
-
---
-
-parts(partition({[1;int(2)]}))
-   ~~> parts_of_literal ([("Base", 8800)])
-{{[1;int(2)]}}
 
 --
 
@@ -423,27 +405,15 @@ parts(partition({[x;int(2)]})) = parts(partition({[1;int(3)]}))
 
 --
 
-parts(partition({[x;int(2)]})) = parts(partition({[1;int(3)]}))
+parts(partition({[x;int(2)]})) = {{[1;int(3)]}}
    ~~> eq_to_subset_eq ([("Base", 8800)])
-and([(parts(partition({[x;int(2)]})) subsetEq parts(partition({[1;int(3)]}))),(parts(partition({[1;int(3)]})) subsetEq parts(partition({[x;int(2)]})));int(1..)])
+and([(parts(partition({[x;int(2)]})) subsetEq {{[1;int(3)]}}),({{[1;int(3)]}} subsetEq parts(partition({[x;int(2)]})));int(1..)])
 
 --
 
 parts(partition({[x;int(2)]}))
    ~~> parts_of_literal ([("Base", 8800)])
 {{[x;int(2)]}}
-
---
-
-parts(partition({[1;int(3)]}))
-   ~~> parts_of_literal ([("Base", 8800)])
-{{[1;int(3)]}}
-
---
-
-parts(partition({[1;int(3)]}))
-   ~~> parts_of_literal ([("Base", 8800)])
-{{[1;int(3)]}}
 
 --
 
@@ -627,27 +597,15 @@ parts(partition({x}, {3})) = parts(partition({3}, {1}))
 
 --
 
-parts(partition({x}, {3})) = parts(partition({3}, {1}))
+parts(partition({x}, {3})) = {{3},{1}}
    ~~> eq_to_subset_eq ([("Base", 8800)])
-and([(parts(partition({x}, {3})) subsetEq parts(partition({3}, {1}))),(parts(partition({3}, {1})) subsetEq parts(partition({x}, {3})));int(1..)])
+and([(parts(partition({x}, {3})) subsetEq {{3},{1}}),({{3},{1}} subsetEq parts(partition({x}, {3})));int(1..)])
 
 --
 
 parts(partition({x}, {3}))
    ~~> parts_of_literal ([("Base", 8800)])
 {{x},{3}}
-
---
-
-parts(partition({3}, {1}))
-   ~~> parts_of_literal ([("Base", 8800)])
-{{3},{1}}
-
---
-
-parts(partition({3}, {1}))
-   ~~> parts_of_literal ([("Base", 8800)])
-{{3},{1}}
 
 --
 
