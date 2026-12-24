@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationPtr, DomainPtr, Expression as Expr, GroundDomain, Literal,
-    Metadata, Moo, Range, Reference, SymbolTable,
+    Metadata, Moo, Range, Reference, ReturnType, SymbolTable,
     categories::{Category, CategoryOf},
     comprehension::{Comprehension, ComprehensionQualifier},
     records::Field,
@@ -15,6 +15,54 @@ use itertools::{Itertools, izip};
 
 use tracing::{instrument, trace};
 use uniplate::{Biplate, Uniplate};
+
+/// A failed lookup still needs a value of the right type for any enclosing
+/// projection. Its false guard makes the choice of padding unobservable.
+pub(crate) fn undefined_value(ty: &ReturnType) -> Option<Expr> {
+    Some(Expr::Bubble(
+        Metadata::new(),
+        Moo::new(padding(ty)?.into()),
+        Moo::new(false.into()),
+    ))
+}
+
+/// A value of the underlying type, used only under a false guard. The
+/// annotated domain is empty, so enumerating that domain cannot supply one.
+fn padding(ty: &ReturnType) -> Option<Literal> {
+    use AbstractLiteral as A;
+    use conjure_cp::ast::{ReturnType as T, enumerated::EnumVariant, unnamed::UnnamedValue};
+    let field = |f: &Field<ReturnType>| {
+        Some(Field {
+            name: f.name.clone(),
+            value: padding(&f.value)?,
+        })
+    };
+    Some(Literal::AbstractLiteral(match ty {
+        T::Bool => return Some(false.into()),
+        T::Int => return Some(0.into()),
+        T::Tuple(fields) => A::Tuple(fields.iter().map(padding).collect::<Option<_>>()?),
+        T::Record(fields) => A::Record(fields.iter().map(field).collect::<Option<_>>()?),
+        T::Variant(fields) => A::Variant(Moo::new(fields.iter().find_map(field)?)),
+        T::Matrix(_) => A::Matrix(vec![], Moo::new(GroundDomain::Int(vec![], None))),
+        T::Set(_) => A::Set(vec![]),
+        T::MSet(_) => A::MSet(vec![]),
+        T::Sequence(_) => A::Sequence(vec![]),
+        T::Function(..) => A::Function(vec![]),
+        T::Relation(_) => A::Relation(vec![]),
+        T::Partition(_) => A::Partition(vec![]),
+        T::Permutation(_) => A::Permutation(vec![]),
+        T::EnumeratedType(t) if !t.is_empty() => {
+            return Some(Literal::EnumVariant(EnumVariant::new(t.clone(), 0)));
+        }
+        T::UnnamedType(t) if t.size > 0 => {
+            return Some(Literal::Unnamed(UnnamedValue {
+                ty: t.clone(),
+                value: 1,
+            }));
+        }
+        _ => return None,
+    }))
+}
 
 /// True iff `expr` is an `Atom`.
 pub fn is_atom(expr: &Expr) -> bool {

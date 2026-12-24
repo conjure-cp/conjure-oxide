@@ -473,18 +473,27 @@ fn parse_matrix_domain(
 ) -> Result<Option<DomainPtr>, FatalParseError> {
     let mut domains: Vec<DomainPtr> = Vec::new();
     let representation = representation_field(ctx, matrix_domain);
+    let Some(value_domain_node) = field!(recover, ctx, matrix_domain, "value_domain") else {
+        return Ok(None);
+    };
     let Some(index_domain_list) = field!(recover, ctx, matrix_domain, "index_domain_list") else {
         return Ok(None);
     };
-    for domain in named_children(&index_domain_list) {
+    // The annotation grammar places every index directly on the matrix
+    // node. Ordinary domains group them under an index_domain_list.
+    let indices = if matrix_domain.kind() == "annotation_matrix_domain" {
+        matrix_domain
+    } else {
+        index_domain_list
+    };
+    for domain in named_children(&indices)
+        .filter(|n| matches!(n.kind(), "domain" | "annotation_domain") && *n != value_domain_node)
+    {
         let Some(parsed_domain) = parse_domain(ctx, domain)? else {
             return Ok(None);
         };
         domains.push(parsed_domain);
     }
-    let Some(value_domain_node) = field!(recover, ctx, matrix_domain, "value_domain") else {
-        return Ok(None);
-    };
     let Some(value_domain) = parse_domain(ctx, value_domain_node)? else {
         return Ok(None);
     };

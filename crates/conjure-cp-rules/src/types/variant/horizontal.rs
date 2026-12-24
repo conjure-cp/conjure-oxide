@@ -1,6 +1,5 @@
 use conjure_cp::ast::{
-    AbstractLiteral, Atom, Expression as Expr, Field, GroundDomain, Literal, Metadata, Moo,
-    ReturnType, SymbolTable, enumerated::EnumVariant, unnamed::UnnamedValue,
+    AbstractLiteral, Atom, Expression as Expr, Literal, Metadata, Moo, ReturnType, SymbolTable,
 };
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect as Reduction, register_rule,
@@ -30,50 +29,9 @@ fn empty_variant_alternative(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
         return Ok(Reduction::pure(false.into()));
     }
     let ty = expr.try_return_type().ok_or(RuleNotApplicable)?;
-    let value = padding(&ty).ok_or(RuleNotApplicable)?;
-    Ok(Reduction::pure(Expr::Bubble(
-        Metadata::new(),
-        Moo::new(value.into()),
-        Moo::new(false.into()),
-    )))
-}
-
-/// A value of the underlying type, used only under a false guard. The
-/// annotated domain is empty, so enumerating that domain cannot supply one.
-fn padding(ty: &ReturnType) -> Option<Literal> {
-    use AbstractLiteral as A;
-    use ReturnType as T;
-    let field = |f: &Field<ReturnType>| {
-        Some(Field {
-            name: f.name.clone(),
-            value: padding(&f.value)?,
-        })
-    };
-    Some(Literal::AbstractLiteral(match ty {
-        T::Bool => return Some(false.into()),
-        T::Int => return Some(0.into()),
-        T::Tuple(fields) => A::Tuple(fields.iter().map(padding).collect::<Option<_>>()?),
-        T::Record(fields) => A::Record(fields.iter().map(field).collect::<Option<_>>()?),
-        T::Variant(fields) => A::Variant(Moo::new(fields.iter().find_map(field)?)),
-        T::Matrix(_) => A::Matrix(vec![], Moo::new(GroundDomain::Int(vec![], None))),
-        T::Set(_) => A::Set(vec![]),
-        T::MSet(_) => A::MSet(vec![]),
-        T::Sequence(_) => A::Sequence(vec![]),
-        T::Function(..) => A::Function(vec![]),
-        T::Relation(_) => A::Relation(vec![]),
-        T::Partition(_) => A::Partition(vec![]),
-        T::Permutation(_) => A::Permutation(vec![]),
-        T::EnumeratedType(t) if !t.is_empty() => {
-            return Some(Literal::EnumVariant(EnumVariant::new(t.clone(), 0)));
-        }
-        T::UnnamedType(t) if t.size > 0 => {
-            return Some(Literal::Unnamed(UnnamedValue {
-                ty: t.clone(),
-                value: 1,
-            }));
-        }
-        _ => return None,
-    }))
+    crate::shared::utils::undefined_value(&ty)
+        .map(Reduction::pure)
+        .ok_or(RuleNotApplicable)
 }
 
 /// Evaluate `active` when its variant operand is already a literal.
@@ -86,9 +44,7 @@ fn variant_literal_active(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         Expr::AbstractLiteral(_, AbstractLiteral::Variant(field)) => &field.name,
         Expr::Atomic(
             _,
-            Atom::Literal(conjure_cp::ast::Literal::AbstractLiteral(AbstractLiteral::Variant(
-                field,
-            ))),
+            Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Variant(field))),
         ) => &field.name,
         _ => return Err(RuleNotApplicable),
     };

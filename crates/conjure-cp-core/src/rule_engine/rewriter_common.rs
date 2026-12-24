@@ -5,7 +5,7 @@ use super::{
     resolve_rules::{ResolveRulesError, RuleData},
 };
 use crate::ast::{
-    DeclarationPtr, Expression, Model, Name, SymbolTable,
+    Atom, DeclarationPtr, Expression, Model, Name, SymbolTable,
     pretty::{pretty_value_letting_declaration, pretty_variable_declaration, pretty_vec},
 };
 use crate::settings::{
@@ -330,6 +330,15 @@ pub(crate) fn try_rewrite_value_letting_once<O: RuleAttemptObserver>(
             let Some(letting_expr) = decl.as_value_letting().map(|expr| expr.clone()) else {
                 continue;
             };
+            // Erasing a type annotation can expose an alias of a decision.
+            // Keep that link until the use site selects its representation.
+            // Replacing it here with a SAT encoding hides the decision from
+            // every remaining reference to the alias.
+            if let Expression::Atomic(_, Atom::Reference(reference)) = &letting_expr
+                && reference.ptr().as_find().is_some()
+            {
+                continue;
+            }
 
             for (expr, ctx) in expression_ctx(letting_expr) {
                 let ctx = ctx.clone();

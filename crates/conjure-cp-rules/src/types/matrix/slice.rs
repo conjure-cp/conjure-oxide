@@ -117,6 +117,39 @@ fn slice_matrix_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         .ok_or(RuleNotApplicable)
 }
 
+/// `m[i,..,..][j,k] ~~> m[i,j,k]`, also when the slice has a name.
+/// Wait for the bounds checks on both operations and give the literal
+/// slice rules the first chance to supply padding for an empty axis.
+#[register_rule("Base", 4999, [SafeIndex])]
+fn indexed_matrix_slice(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::SafeIndex(_, subject, indices) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    subject
+        .with_resolved(|body| {
+            let Expr::SafeSlice(_, matrix, dimensions) = body else {
+                return None;
+            };
+            if matrix.is_matrix_literal()
+                || dimensions.iter().filter(|axis| axis.is_none()).count() != indices.len()
+            {
+                return None;
+            }
+            let mut supplied = indices.iter();
+            let coords = dimensions
+                .iter()
+                .map(|axis| axis.as_ref().or_else(|| supplied.next()).cloned())
+                .collect::<Option<Vec<_>>>()?;
+            Some(RuleEffect::pure(Expr::SafeIndex(
+                Metadata::new(),
+                matrix.clone(),
+                coords,
+            )))
+        })
+        .flatten()
+        .ok_or(RuleNotApplicable)
+}
+
 /// Shift a variable index into a matrix literal whose index domain does not start at one.
 ///
 /// Backends index a literal by position: Minion's `element` and Z3's arrays both count from where

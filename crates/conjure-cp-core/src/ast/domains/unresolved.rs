@@ -691,8 +691,8 @@ impl Typeable for UnresolvedDomain {
                 }
                 ReturnType::Variant(entry_types)
             }
-            UnresolvedDomain::Matrix(inner, _idx, _) => {
-                ReturnType::Matrix(Box::new(inner.return_type()))
+            UnresolvedDomain::Matrix(inner, axes, _) => {
+                inner.return_type().with_matrix_axes(axes.len())
             }
             UnresolvedDomain::Sequence(_attr, inner) => {
                 ReturnType::Sequence(Box::new(inner.return_type()))

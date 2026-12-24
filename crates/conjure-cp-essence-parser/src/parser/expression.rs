@@ -1,7 +1,7 @@
 use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::errors::{FatalParseError, RecoverableParseError};
 use crate::parser::ParseContext;
-use crate::parser::atom::{matrix_operand_type, parse_atom, parse_table_operand, type_accepts};
+use crate::parser::atom::{parse_atom, parse_table_operand, type_accepts};
 use crate::parser::comprehension::parse_quantifier_or_aggregate_expr;
 use crate::parser::domain::parse_domain;
 use crate::parser::global_constraints::{
@@ -456,7 +456,7 @@ fn parse_list_combining_expression(
         return Ok(None);
     };
 
-    let invalid = match matrix_operand_type(&inner) {
+    let invalid = match inner.try_return_type() {
         Some(ReturnType::Matrix(element)) if matches!(*element, ReturnType::Matrix(_)) => {
             Some("a matrix of rows")
         }
@@ -889,20 +889,6 @@ fn parse_unary_expression(
     }
 }
 
-/// A declared matrix can carry several indices in one domain. A literal has one
-/// matrix constructor per axis. Compare both using one type layer per axis.
-fn matrix_comparison_type(expr: &Expression, inferred: ReturnType) -> ReturnType {
-    if !matches!(inferred, ReturnType::Matrix(_)) || expr.is_matrix_literal() {
-        return inferred;
-    }
-    let Some((element, indices)) = expr.domain_of().and_then(|domain| domain.as_matrix()) else {
-        return inferred;
-    };
-    indices.iter().fold(element.return_type(), |ty, _| {
-        ReturnType::Matrix(Box::new(ty))
-    })
-}
-
 /// Parse the operands in the type context of their operator.
 pub fn parse_binary_expression(
     ctx: &mut ParseContext,
@@ -982,14 +968,6 @@ pub fn parse_binary_expression(
             || matches!(right_type, ReturnType::EnumeratedType(_));
         let matrix = matches!(left_type, ReturnType::Matrix(_))
             || matches!(right_type, ReturnType::Matrix(_));
-        let (left_type, right_type) = if matrix {
-            (
-                matrix_comparison_type(&left, left_type),
-                matrix_comparison_type(&right, right_type),
-            )
-        } else {
-            (left_type, right_type)
-        };
         if ((unnamed || enumerated || (ordering && matrix))
             && !type_accepts(&left_type, &right_type))
             || (!ordering
@@ -1328,58 +1306,54 @@ pub fn parse_annotation_expression(
     };
     let operator_str = &ctx.source_code[operator_node.start_byte()..operator_node.end_byte()];
 
-    match annotation_node.kind() {
-        "type_annotation" => {
-            let Some(type_node) = field!(recover, ctx, &annotation_node, "type") else {
-                return Ok(None);
-            };
-            let Some(domain) = parse_domain(ctx, type_node)? else {
-                return Ok(None);
-            };
-            ctx.add_span_and_doc_hover(
-                &operator_node,
-                operator_str,
-                SymbolKind::Function,
-                None,
-                None,
-            );
-            Ok(Some(Expression::TypeAnnotation(
-                Metadata::new(),
-                Moo::new(left),
-                domain,
-            )))
-        }
-        "domain_annotation" => {
-            let Some(domain_node) = field!(recover, ctx, &annotation_node, "domain") else {
-                return Ok(None);
-            };
-            let Some(domain) = parse_domain(ctx, domain_node)? else {
-                return Ok(None);
-            };
-            ctx.add_span_and_doc_hover(
-                &operator_node,
-                operator_str,
-                SymbolKind::Function,
-                None,
-                None,
-            );
-            Ok(Some(Expression::DomainAnnotation(
-                Metadata::new(),
-                Moo::new(left),
-                domain,
-            )))
-        }
-        _ => {
+    let target = match annotation_node.kind() {
+        "type_annotation" => "type",
+        "domain_annotation" => "domain",
+        other => {
             ctx.record_error(RecoverableParseError::new(
-                format!(
-                    "Unrecognised annotation expression: '{}'",
-                    annotation_node.kind()
-                ),
+                format!("Unrecognised annotation expression: '{other}'"),
                 Some(annotation_node.range()),
             ));
-            Ok(None)
+            return Ok(None);
         }
+    };
+    let Some(domain_node) = field!(recover, ctx, &annotation_node, target) else {
+        return Ok(None);
+    };
+    let Some(domain) = parse_domain(ctx, domain_node)? else {
+        return Ok(None);
+    };
+    let expected = domain.return_type();
+    let actual = left.try_return_type().unwrap_or(ReturnType::Unknown);
+    if !type_accepts(&expected, &actual) {
+        ctx.record_error(RecoverableParseError::new(
+            format!("Type error in {operator_str} annotation: expected {expected}, got {actual}"),
+            Some(annotation_node.range()),
+        ));
+        return Ok(None);
     }
+    ctx.add_span_and_doc_hover(
+        &operator_node,
+        operator_str,
+        SymbolKind::Function,
+        None,
+        None,
+    );
+    let annotate = if target == "type" {
+        Expression::TypeAnnotation
+    } else {
+        Expression::DomainAnnotation
+    };
+    // The annotation supplies a type to its operand, but the resulting
+    // value must also fit its context. An integer annotation cannot be
+    // used on its own as a constraint.
+    Ok(super::atom::typecheck_result(
+        ctx,
+        node,
+        annotate(Metadata::new(), Moo::new(left), domain),
+        saved_context,
+        ctx.inner_typechecking_context,
+    ))
 }
 
 fn inferred_context_from_expression(expr: &Expression) -> TypecheckingContext {

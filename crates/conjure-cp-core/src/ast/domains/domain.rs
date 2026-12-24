@@ -567,18 +567,18 @@ impl Domain {
         None
     }
 
-    /// If this is a matrix domain, get pointers to its element domain
-    /// and index domains.
+    /// Get a matrix's element and index domains, following domain lettings
+    /// without requiring the sizes of the axes to be known.
     pub fn as_matrix(&self) -> Option<(DomainPtr, Vec<DomainPtr>)> {
-        if let Some(GroundDomain::Matrix(inner_dom_gd, idx_doms_gds, _)) = self.as_ground() {
-            let idx_doms: Vec<DomainPtr> = idx_doms_gds.iter().cloned().map(|d| d.into()).collect();
-            let inner_dom: DomainPtr = inner_dom_gd.clone().into();
-            return Some((inner_dom, idx_doms));
-        }
-        if let Some(UnresolvedDomain::Matrix(inner_dom, idx_doms, _)) = self.as_unresolved() {
-            return Some((inner_dom.clone(), idx_doms.clone()));
-        }
-        None
+        self.with_domain_lettings(|domain| {
+            if let Some(GroundDomain::Matrix(inner, axes, _)) = domain.as_ground() {
+                return Some((inner.into(), axes.iter().map(Into::into).collect()));
+            }
+            let UnresolvedDomain::Matrix(inner, axes, _) = domain.as_unresolved()? else {
+                return None;
+            };
+            Some((inner.clone(), axes.clone()))
+        })
     }
 
     /// If this is a matrix domain, get mutable references to its element
