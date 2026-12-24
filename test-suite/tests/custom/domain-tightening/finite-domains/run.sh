@@ -1,5 +1,5 @@
 set -eu
-for model in right left aux antecedent set named quant comp mset seq; do
+for model in right left unbounded-auxiliary antecedent set named quant comp mset seq; do
     if diagnostic=$(conjure-oxide -q solve --no-run-solver "$model.essence" 2>&1); then
         exit 1
     fi
