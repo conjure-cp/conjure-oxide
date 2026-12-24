@@ -50,6 +50,7 @@ pub fn introduce_objective_auxiliary(mut model: Model) -> Result<Model, RewriteE
         return Ok(model);
     }
 
+    let expr = expr.saturate_sum_uses().unwrap_or(expr);
     let domain = expr
         .domain_of()
         .ok_or_else(|| RewriteError::ObjectiveDomainUnavailable(expr.to_string()))?;

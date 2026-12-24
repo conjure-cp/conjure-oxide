@@ -733,6 +733,13 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
                 Some(Lit::Bool(false))
             }
             Expr::InDomain(_, item, _) if constant_undefined(item) => Some(Lit::Bool(false)),
+            Expr::Min(..)
+            | Expr::Eq(..)
+            | Expr::Neq(..)
+            | Expr::Lt(..)
+            | Expr::Gt(..)
+            | Expr::Leq(..)
+            | Expr::Geq(..) => expr.constant_sum_use(),
             _ => None,
         })
 }
@@ -1738,7 +1745,7 @@ pub fn unwrap_expr<T: TryFrom<Lit>>(expr: &Expr) -> Option<T> {
 }
 
 /// Evaluate the elements of a constant aggregate operand.
-fn eval_list_items<T>(expr: &Expr) -> Option<Vec<T>>
+pub(super) fn eval_list_items<T>(expr: &Expr) -> Option<Vec<T>>
 where
     T: TryFrom<Lit>,
 {

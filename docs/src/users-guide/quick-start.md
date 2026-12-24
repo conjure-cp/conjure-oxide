@@ -320,6 +320,40 @@ for a quantifier or a comprehension. We can still write
 `x in int(1..)` to ask whether `x >= 1`. We do not enumerate
 the integers to answer this question.
 
+## Saturating sums
+
+What is the value of this expression?
+
+```essence
+min([2, sum([2147483647, 1])])
+```
+
+It is 2. The sum is too large to fit in a signed 32-bit integer,
+but we only need to count up to 2 here.
+
+```essence
+find x : int(0..1)
+letting n be sum([1, 1, x])
+find exact : int(0..3)
+find two : bool
+such that
+    n >= 2,
+    two <-> (n = 2),
+    exact = n
+```
+
+For `n >= 2` we can stop counting at 2. For `n = 2` we need to count
+up to 3. Otherwise, how would we know whether the third term took
+us past 2? We can use a different cap for each occurrence of `n`.
+The two solutions still have `exact = 2` and `exact = 3`.
+
+We can cap a partial sum when we know that the remaining terms
+are non-negative. Consider `min([3, sum([5, -3])])`. If we had
+stopped at 3 we would have got the wrong answer.
+
+We still need every term to be defined. For instance,
+`min([2, sum([2, 1/i])])` is undefined when `i = 0`.
+
 ## Empty records
 
 How many solutions does this model have?
