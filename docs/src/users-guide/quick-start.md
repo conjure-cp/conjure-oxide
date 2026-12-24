@@ -265,6 +265,32 @@ A collection must have a value for each entry we keep. In
 `letting xs be [1/(6-i) | i : int(1..6), i <= x]` we can have
 `x = 5` since we leave out the last entry.
 
+## Category checking
+
+We can write the following model.
+
+```essence
+find k : int(1..5)
+find x : int(1..k)
+```
+
+We can choose `x` from `int(1..5)` and constrain it to be at most
+`k`. What if we use the same domain to index a matrix?
+
+```essence
+find k : int(1..5)
+find a : matrix indexed by [int(1..k)] of bool
+```
+
+We need to know the indices when we instantiate the model. This
+is a category error. The type of `k` is fine, but its value depends
+on a decision. Changing `find k` to `given k` makes the model legal.
+
+A `where` condition also needs to be known at instantiation time.
+We check this before simplifying the expression, so `where true \/ k = 1`
+still gives a category error if `k` is a decision. Introducing
+`letting n be k` and using `n` in place of `k` makes no difference.
+
 ## Empty records
 
 How many solutions does this model have?

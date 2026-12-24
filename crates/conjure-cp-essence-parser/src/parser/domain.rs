@@ -492,6 +492,12 @@ fn parse_matrix_domain(
         let Some(parsed_domain) = parse_domain(ctx, domain)? else {
             return Ok(None);
         };
+        if let Some(name) = parsed_domain.decision_dependency() {
+            ctx.record_error(RecoverableParseError::new(
+                format!("Category error in matrix index domain `{parsed_domain}`: `{name}` has category decision. The index domain must be known at instantiation time."),
+                Some(domain.range()),
+            ));
+        }
         domains.push(parsed_domain);
     }
     let Some(value_domain) = parse_domain(ctx, value_domain_node)? else {

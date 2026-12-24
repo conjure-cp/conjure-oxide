@@ -215,12 +215,27 @@ fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Check a `where` condition before evaluating it. The parser also runs
+/// this check so it can underline the condition in the source model.
+pub fn check_where_category(condition: &Expression) -> anyhow::Result<()> {
+    if let Some(name) = condition.decision_dependency() {
+        return Err(anyhow!(
+            "Category error in `where`: `{name}` has category decision. The condition must be known at instantiation time."
+        ));
+    }
+    Ok(())
+}
+
 /// Evaluate and remove all top-level `where` conditions after parameter instantiation.
 pub fn validate_instantiation_conditions(model: &mut Model) -> anyhow::Result<()> {
     for (name, decl) in model.symbols().iter_local() {
         if decl.as_enumerated_type().is_some_and(|ty| ty.is_empty()) {
             return Err(anyhow!("Missing enum definition for `{name}`"));
         }
+    }
+    // The library can also receive a model constructed without the parser.
+    for condition in model.instantiation_conditions() {
+        check_where_category(condition)?;
     }
     validate_instantiated_literals(model)?;
     for condition in model.take_instantiation_conditions() {

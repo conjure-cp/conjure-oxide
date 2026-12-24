@@ -747,7 +747,8 @@ fn constant_failure(expr: &Expr) -> bool {
         Expr::TypeAnnotation(_, inner, _) => constant_undefined(inner),
         Expr::DomainAnnotation(_, inner, domain) => {
             constant_undefined(inner)
-                || eval_constant(inner).is_some_and(|v| domain.contains(&v) == Ok(false))
+                || eval_constant(inner)
+                    .is_some_and(|v| domain.resolve().and_then(|d| d.contains(&v)) == Ok(false))
         }
         Expr::AbstractLiteral(_, _) => {
             let mut failed = false;
@@ -836,7 +837,12 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         Expr::TypeAnnotation(_, expr, _) => eval_constant(expr),
         Expr::DomainAnnotation(_, inner, domain) => {
             let value = eval_constant(inner)?;
-            domain.contains(&value).ok()?.then_some(value)
+            domain
+                .resolve()
+                .ok()?
+                .contains(&value)
+                .ok()?
+                .then_some(value)
         }
         Expr::Subset(_, a, b)
         | Expr::SubsetEq(_, a, b)
@@ -931,7 +937,10 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         }
         Expr::FromSolution(_, _) => None,
         Expr::DominanceRelation(_, _) => None,
-        Expr::InDomain(_, e, domain) => domain.contains(&eval_constant(e)?).ok().map(Into::into),
+        Expr::InDomain(_, e, domain) => {
+            let value = eval_constant(e)?;
+            domain.resolve().ok()?.contains(&value).ok().map(Into::into)
+        }
         Expr::Atomic(_, Atom::Literal(c)) => Some(c.clone()),
         Expr::Atomic(_, Atom::Reference(reference)) => reference.resolve_constant(),
         Expr::AbstractLiteral(_, literal) => Some(Lit::AbstractLiteral(
