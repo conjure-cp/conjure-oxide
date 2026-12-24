@@ -162,6 +162,7 @@ fn integer_index_offset(ranges: &[Range<i32>], index: i32) -> Option<usize> {
 /// owned `Vec` for every index makes N selections from an N-element matrix quadratic.
 fn resolve_matrix_element(subject: &Expr, index: &Lit) -> Option<Expr> {
     match subject {
+        Expr::DomainAnnotation(..) if !is_semantically_safe(subject) => None,
         Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) => {
             resolve_matrix_element(inner, index)
         }

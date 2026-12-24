@@ -708,7 +708,10 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             {
                 None
             }
-            Expr::UnsafeIndex(..) | Expr::Image(..) | Expr::Bubble(..)
+            Expr::UnsafeIndex(..)
+            | Expr::Image(..)
+            | Expr::Bubble(..)
+            | Expr::DomainAnnotation(..)
                 if constant_failure(expr) && expr.try_return_type() == Some(ReturnType::Bool) =>
             {
                 Some(Lit::Bool(false))
@@ -719,10 +722,12 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             | Expr::Gt(_, a, b)
             | Expr::Leq(_, a, b)
             | Expr::Geq(_, a, b)
+            | Expr::In(_, a, b)
                 if constant_undefined(a) || constant_undefined(b) =>
             {
                 Some(Lit::Bool(false))
             }
+            Expr::InDomain(_, item, _) if constant_undefined(item) => Some(Lit::Bool(false)),
             _ => None,
         })
 }
@@ -739,8 +744,15 @@ fn constant_failure(expr: &Expr) -> bool {
         Expr::Atomic(_, Atom::Reference(reference)) => reference
             .with_alias_body(constant_undefined)
             .unwrap_or(false),
-        Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) => {
+        Expr::TypeAnnotation(_, inner, _) => constant_undefined(inner),
+        Expr::DomainAnnotation(_, inner, domain) => {
             constant_undefined(inner)
+                || eval_constant(inner).is_some_and(|v| domain.contains(&v) == Ok(false))
+        }
+        Expr::AbstractLiteral(_, _) => {
+            let mut failed = false;
+            expr.for_each_expr_child(&mut |child| failed |= constant_undefined(child));
+            failed
         }
         Expr::Bubble(_, _, guard) => matches!(eval_constant(guard), Some(Lit::Bool(false))),
         Expr::CatchUndefined(_, value, default) => {
@@ -821,8 +833,10 @@ fn constant_failure(expr: &Expr) -> bool {
 /// Evaluate one node. All children go through the same collection normalisation as the root.
 fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
     match expr {
-        Expr::TypeAnnotation(_, expr, _) | Expr::DomainAnnotation(_, expr, _) => {
-            eval_constant(expr)
+        Expr::TypeAnnotation(_, expr, _) => eval_constant(expr),
+        Expr::DomainAnnotation(_, inner, domain) => {
+            let value = eval_constant(inner)?;
+            domain.contains(&value).ok()?.then_some(value)
         }
         Expr::Subset(_, a, b)
         | Expr::SubsetEq(_, a, b)

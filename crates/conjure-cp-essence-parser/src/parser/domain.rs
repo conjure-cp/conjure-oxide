@@ -290,7 +290,7 @@ fn parse_int_domain_ranges(
                 }
                 ranges_unresolved.push(Range::Single(int_val));
             }
-            "int_range" | "annotation_int_range" => {
+            "int_range" => {
                 let lower_bound = match domain_component.child_by_field_name("lower") {
                     Some(node) => {
                         match parse_int_val(ctx, node)? {

@@ -1720,7 +1720,14 @@ impl Expression {
                 | Expression::UnsafeSlice(_, _, _)
                 | Expression::Pred(_, _)
                 | Expression::Succ(_, _)
-        ) || matches!(expr, Expression::RecordField(_, subject, _)
+        ) || matches!(expr, Expression::DomainAnnotation(..) if eval_constant(expr).is_none())
+            // A comprehension has its own scope so the outer traversal
+            // does not see partial terms until expansion. Naming their sum
+            // now would assert its guard outside the enclosing comparison.
+            || matches!(expr, Expression::Comprehension(_, comp)
+                if !comp.return_expression.is_safe_resolving_lettings()
+                    && comp.return_expression.try_return_type() != Some(ReturnType::Bool))
+            || matches!(expr, Expression::RecordField(_, subject, _)
                 if matches!(subject.try_return_type(), Some(ReturnType::Variant(_))))
             || matches!(expr, Expression::Min(_, elements) | Expression::Max(_, elements)
                 if elements.list_len().is_none_or(|length| length == 0))

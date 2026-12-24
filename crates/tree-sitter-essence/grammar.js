@@ -387,7 +387,7 @@ module.exports = grammar ({
 
     set_literal: $ => seq(
       "{",
-      optional(field("element", commaSep1(choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.atom)))),
+      optional(field("element", commaSep1(choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.annotation_expr, $.atom)))),
       "}"
     ),
 
@@ -1117,20 +1117,12 @@ module.exports = grammar ({
         choice(
           seq(
             field("representation", $.representation_attribute),
-            optional(seq(",", field("ranges", $.annotation_range_list))),
+            optional(seq(",", field("ranges", $.range_list))),
           ),
-          optional(field("ranges", $.annotation_range_list)),
+          optional(field("ranges", $.range_list)),
         ),
         ")"
       ))
-    ),
-
-    annotation_range_list: $ => commaSep1(choice($.annotation_int_range, $.integer, $.identifier)),
-
-    annotation_int_range: $ => seq(
-      optional(field("lower", choice($.integer, $.identifier))),
-      "..",
-      optional(field("upper", choice($.integer, $.identifier)))
     ),
 
     annotation_tuple_domain: $ => choice(
