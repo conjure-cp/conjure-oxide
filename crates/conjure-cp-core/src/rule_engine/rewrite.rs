@@ -1831,7 +1831,12 @@ fn model_needs_abstract_repr_rules(model: &Model) -> bool {
         || model
             .objective
             .as_ref()
-            .is_some_and(|o| contains_abstract_literal(&o.expression))
+            // Normalising even a constant objective can introduce the
+            // first integer in a Boolean model.
+            .is_some_and(|o| {
+                crate::settings::ints_need_representation()
+                    || contains_abstract_literal(&o.expression)
+            })
         || model
             .dominance
             .as_ref()

@@ -407,9 +407,10 @@ impl Sat {
 }
 
 impl SolverAdaptor for Sat {
-    fn solve(
+    fn solve_with_ties(
         &mut self,
-        callback: SolverCallback,
+        mut callback: SolverCallback,
+        mut on_tie: Option<SolverCallback>,
         _: private::Internal,
     ) -> Result<SolveSuccess, SolverError> {
         let budget = SolveTimeBudget::new(self.timeout);
@@ -418,6 +419,8 @@ impl SolverAdaptor for Sat {
         let dominance_model_template = self.dominance_model_template.clone();
         let mut objective = self.objective.take();
         let mut objective_assumptions = Vec::new();
+        let mut best_cost = None;
+        let mut fixed = false;
         let mut solver = &mut self.solver_inst;
         solver.set_seed(self.solver_seed)?;
         let mut var_map = self.var_map.clone().ok_or_else(|| {
@@ -448,6 +451,24 @@ impl SolverAdaptor for Sat {
                 });
             }
 
+            if let (Some(goal), Some(cost)) = (&mut objective, best_cost) {
+                let mut instance: SatInstance = SatInstance::new();
+                instance
+                    .var_manager_mut()
+                    .increase_next_free(satVar::new(next_free));
+                objective_assumptions =
+                    goal.bound(cost, fixed, &mut instance, &mut var_map, &mut self.cache)?;
+                let (cnf, manager): (Cnf, BasicVarManager) = instance.into_cnf();
+                next_free = manager.n_used();
+                solver.add_cnf(cnf).map_err(|error| {
+                    SolverError::Runtime(format!("Failed adding objective bound: {error}"))
+                })?;
+                if fixed {
+                    // From now on enumerate as a satisfaction problem.
+                    objective = None;
+                }
+            }
+
             let res = match solver.solve_assumps(&objective_assumptions) {
                 Ok(r) => r,
                 Err(e) => {
@@ -461,6 +482,13 @@ impl SolverAdaptor for Sat {
             match res {
                 SolverResult::Sat => {}
                 SolverResult::Unsat => {
+                    if best_cost.is_some()
+                        && let Some(report) = on_tie.take()
+                    {
+                        fixed = true;
+                        callback = report;
+                        continue;
+                    }
                     return Ok(SolveSuccess {
                         stats: SolverStats {
                             conjure_solver_wall_time_s: -1.0,
@@ -570,21 +598,10 @@ impl SolverAdaptor for Sat {
                             );
                         }
                     }
-                    let mut instance: SatInstance = SatInstance::new();
-                    instance
-                        .var_manager_mut()
-                        .increase_next_free(satVar::new(next_free));
-                    objective_assumptions = objective.tighten(
-                        &completed,
-                        &mut instance,
-                        &mut var_map,
-                        &mut self.cache,
-                    )?;
-                    let (cnf, manager): (Cnf, BasicVarManager) = instance.into_cnf();
-                    next_free = manager.n_used();
-                    solver.add_cnf(cnf).map_err(|error| {
-                        SolverError::Runtime(format!("Failed adding objective bound: {error}"))
-                    })?;
+                    // A better witness may exist for the very same visible
+                    // assignment. The strict bound alone excludes this one.
+                    best_cost = Some(objective.cost(&completed));
+                    break;
                 }
                 let mut dominance_solution = full_assignment_solution.clone();
                 dominance_solution.extend(reported.clone());
@@ -610,7 +627,7 @@ impl SolverAdaptor for Sat {
                     ))
                 })?;
                 // Dominance can invalidate the remaining free completions of this assignment.
-                if dominance_expression.is_some() || objective.is_some() {
+                if dominance_expression.is_some() {
                     break;
                 }
             }

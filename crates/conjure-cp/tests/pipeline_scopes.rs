@@ -68,19 +68,29 @@ fn solver_search_restores_rewrite_tracing_for_successive_operations() {
         assert!(settings::rule_trace_enabled());
 
         let second = pipeline
-            .compile("find x : int(1..3)\nminimising x", None)
+            .compile("find x, y : int(1..3)\nminimising x", None)
             .unwrap();
+        let all = SolutionOptions {
+            number_of_solutions: 0,
+            ..Default::default()
+        };
         assert!(settings::rule_trace_enabled());
+        let optima = pipeline.solve(second.clone(), &all).unwrap();
+        assert_eq!(optima.len(), 3);
+        assert!(settings::rule_trace_enabled());
+
+        // Writing to a directory fails after the solver has disabled the trace.
+        let directory = tempfile::tempdir().unwrap();
         let error = pipeline
             .solve(
                 second,
                 &SolutionOptions {
-                    number_of_solutions: 0,
-                    ..Default::default()
+                    solver_input_file: Some(directory.path().to_path_buf()),
+                    ..all
                 },
             )
             .unwrap_err();
-        assert!(error.to_string().contains("optimisation problems"));
+        assert!(error.is::<std::io::Error>());
         assert!(settings::rule_trace_enabled());
     });
 }

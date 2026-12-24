@@ -54,6 +54,17 @@ pub fn introduce_objective_auxiliary(mut model: Model) -> Result<Model, RewriteE
         .domain_of()
         .ok_or_else(|| RewriteError::ObjectiveDomainUnavailable(expr.to_string()))?;
 
+    // There are no feasible assignments when the objective is everywhere
+    // undefined. Do not ask the solver to declare an empty auxiliary.
+    if matches!(
+        domain.as_ground(),
+        Some(crate::ast::GroundDomain::Empty(crate::ast::ReturnType::Int))
+    ) {
+        model.objective = None;
+        model.add_constraint(false.into());
+        return Ok(model);
+    }
+
     let mut symbols = model.symbols().clone();
     let decl = symbols.gen_find_auxiliary(&domain);
     let aux_reference = Expression::Atomic(Metadata::new(), Atom::new_ref(decl.clone()));
