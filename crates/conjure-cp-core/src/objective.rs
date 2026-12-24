@@ -20,6 +20,20 @@ pub fn introduce_objective_auxiliary(mut model: Model) -> Result<Model, RewriteE
         return Ok(model);
     };
 
+    // Tightening may have emptied a decision domain. There is then no
+    // feasible assignment and no interval to infer for e.g. x + y.
+    if model.symbols().iter_local().any(|(_, declaration)| {
+        declaration.as_find().is_some_and(|var| {
+            var.domain
+                .as_ground()
+                .is_some_and(crate::ast::GroundDomain::is_known_empty)
+        })
+    }) {
+        model.objective = None;
+        model.add_constraint(false.into());
+        return Ok(model);
+    }
+
     let expr = match &objective.expression {
         Expression::Atomic(_, Atom::Reference(reference)) => reference.resolve()?.into_expression(),
         expr => expr.clone(),
