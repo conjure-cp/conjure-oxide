@@ -15,8 +15,17 @@ There is one special operator which is defined on only variants.
 
 - `Active(v, f)` - Returns whether field f is currently the field active in variant v.
 
-Variants can also be indexed, which makes use of Conjure-Oxide's `UnsafeIndex` and `SafeIndex`.
+Selecting an alternative uses `RecordField`. The selection is defined when
+the alternative is active.
 
 ## Note on Implementation
 
-Currently variants are defined within the AST of Conjure-Oxide and can be parsed with the 'legacy' parser. However, there is no support as of Apr-2026 for rewriting rules or solving.
+The components representation uses a tag and one field per possible
+alternative. Inactive fields take a canonical value. The packed representation
+numbers the values of the alternatives consecutively. Both keep declaration
+order and omit alternatives whose domains have size zero. This gives the
+same tag indices when we channel between the two representations.
+
+The original type still includes the omitted alternatives. Testing one with
+`active` gives false. Selecting it gives an undefined value of the appropriate
+type, so the usual rules for bubbles and `catchUndefined` apply.
