@@ -657,13 +657,18 @@ fn validate_parts(parts: Vec<Vec<Lit>>) -> anyhow::Result<()> {
     else {
         unreachable!()
     };
+    validate_disjoint_parts(&parts)
+}
+
+/// Check the parts once repeated values and repeated parts have been removed.
+fn validate_disjoint_parts(parts: &[Vec<Lit>]) -> anyhow::Result<()> {
     if parts.iter().any(Vec::is_empty) {
         anyhow::bail!("partition literal contains an empty part");
     }
-    let mut participants: Vec<_> = parts.into_iter().flatten().collect();
-    participants.sort_unstable_by(Lit::essence_cmp);
+    let mut participants: Vec<_> = parts.iter().flatten().collect();
+    participants.sort_unstable_by(|a, b| a.essence_cmp(b));
     for pair in participants.windows(2) {
-        if pair[0].essence_eq(&pair[1]) {
+        if pair[0].essence_eq(pair[1]) {
             anyhow::bail!("partition literal contains `{}` in distinct parts", pair[0]);
         }
     }
@@ -1562,15 +1567,23 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             super::literals::canonical_rows(&mut projected);
             Some(AbstractLiteral::Relation(projected).into())
         }
-        // Not yet needed by any in-scope partition case; the partial evaluator already refuses
-        // these gracefully (Err(RuleNotApplicable)) rather than panicking. Constant partition
-        // literal equality/membership already works via the generic Literal equality path above,
-        // without going through these operators at all.
+        // After substituting two solutions, a Pareto comparison can
+        // still contain |parts(p)| on either side.
+        Expr::Parts(_, p) => {
+            let Lit::AbstractLiteral(AbstractLiteral::Partition(parts)) = eval_constant(p)? else {
+                return None;
+            };
+            validate_disjoint_parts(&parts).ok()?;
+            let sets = parts
+                .into_iter()
+                .map(|part| AbstractLiteral::Set(part).into())
+                .collect();
+            Some(AbstractLiteral::Set(sets).into())
+        }
         Expr::Apart(_, _, _) => None,
         Expr::Together(_, _, _) => None,
         Expr::Participants(_, _) => None,
         Expr::Party(_, _, _) => None,
-        Expr::Parts(_, _) => None,
         Expr::Freq(_, multiset, member) => {
             let Lit::AbstractLiteral(AbstractLiteral::MSet(values)) = eval_constant(multiset)?
             else {
