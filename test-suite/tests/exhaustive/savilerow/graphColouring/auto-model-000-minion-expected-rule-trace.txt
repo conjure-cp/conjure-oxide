@@ -12,10 +12,10 @@ findAux __0: int(0..3)
 such that
 
 and([ (edges[a, b]) -> (colouring[a] != colouring[b]) | a : VERTICES, b : VERTICES ]),
-and([ and([ (colouring[a] = c) -> (usedColours[c]) | c : COLOURS ]) | a : VERTICES ]),
+forAll a : VERTICES . forAll c : COLOURS . (colouring[a] = c) -> (usedColours[c]),
 colouring[1] = 1,
 colouring[2] = 2,
-__0 =aux sum([ toInt(usedColours[c]) | c : COLOURS ])
+__0 =aux sum c : COLOURS . toInt(usedColours[c])
 
 minimising __0
 
@@ -37,16 +37,16 @@ colouring
 --
 
 and([ (edges[a, b]) -> (colouring[a] != colouring[b]) | a : VERTICES, b : VERTICES ]),
-and([ and([ (colouring[a] = c) -> (usedColours[c]) | c : COLOURS ]) | a : VERTICES ]),
+forAll a : VERTICES . forAll c : COLOURS . (colouring[a] = c) -> (usedColours[c]),
 colouring[1] = 1,
 colouring[2] = 2,
-__0 =aux sum([ toInt(usedColours[c]) | c : COLOURS ])
+__0 =aux sum c : COLOURS . toInt(usedColours[c])
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 and([ (edges[a, b]) -> (colouring[a] != colouring[b]) | a : VERTICES, b : VERTICES ]),
-and([ and([ (colouring[a] = c) -> (usedColours[c]) | c : COLOURS ]) | a : VERTICES ]),
+forAll a : VERTICES . forAll c : COLOURS . (colouring[a] = c) -> (usedColours[c]),
 colouring[1] = 1,
 colouring[2] = 2,
-__0 =aux sum([ toInt(usedColours[c]) | c : COLOURS ])
+__0 =aux sum c : COLOURS . toInt(usedColours[c])
 new variables:
   find usedColours#components_1: bool
   find usedColours#components_2: bool
@@ -54,7 +54,7 @@ new variables:
 
 --
 
-and([ and([ (colouring[a] = c) -> (usedColours[c]) | c : COLOURS ]) | a : VERTICES ])
+forAll a : VERTICES . forAll c : COLOURS . (colouring[a] = c) -> (usedColours[c])
    ~~> merge_nested_ac_comprehensions ([("Base", 8900)])
 and([ (colouring[a] = c) -> (usedColours[c]) | a : VERTICES, c : COLOURS ])
 
@@ -64,13 +64,13 @@ and([ (edges[a, b]) -> (colouring[a] != colouring[b]) | a : VERTICES, b : VERTIC
 and([ (colouring[a] = c) -> (usedColours[c]) | a : VERTICES, c : COLOURS ]),
 colouring[1] = 1,
 colouring[2] = 2,
-__0 =aux sum([ toInt(usedColours[c]) | c : COLOURS ])
+__0 =aux sum c : COLOURS . toInt(usedColours[c])
    ~~> select_matrix_components ([("ReprMatrixComponents", 8500)])
 and([ (edges[a, b]) -> (colouring[a] != colouring[b]) | a : VERTICES, b : VERTICES ]),
 and([ (colouring[a] = c) -> (usedColours[c]) | a : VERTICES, c : COLOURS ]),
 colouring[1] = 1,
 colouring[2] = 2,
-__0 =aux sum([ toInt(usedColours[c]) | c : COLOURS ])
+__0 =aux sum c : COLOURS . toInt(usedColours[c])
 
 --
 

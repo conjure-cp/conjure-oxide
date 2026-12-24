@@ -11,7 +11,7 @@ answer = max([ i | i : int(1..2), p = 0 ])
 
 [ i | i : int(1..2), p = 0 ]
    ~~> expand_comprehension_native ([("Base", 2000)])
-{[[1,1;int(0..1)][toInt(p = 0)],[1,2;int(0..1)][toInt(p = 0)];int(1..)] @ or([ true | i : int(1..2), p = 0 ])}
+{[[1,1;int(0..1)][toInt(p = 0)],[1,2;int(0..1)][toInt(p = 0)];int(1..)] @ exists i : int(1..2), p = 0 . true}
 
 --
 
@@ -27,21 +27,21 @@ SafeIndex([1,2;int(0..1)],[toInt(p = 0)])
 
 --
 
-max({[SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)] @ or([ true | i : int(1..2), p = 0 ])})
+max({[SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)] @ exists i : int(1..2), p = 0 . true})
    ~~> bubble_up ([("Bubble", 8800)])
-{max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+{max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ exists i : int(1..2), p = 0 . true}
 
 --
 
-answer = {max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+answer = {max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ exists i : int(1..2), p = 0 . true}
    ~~> bubble_up ([("Bubble", 8800)])
-{answer = max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+{answer = max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ exists i : int(1..2), p = 0 . true}
 
 --
 
-{answer = max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+{answer = max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]) @ exists i : int(1..2), p = 0 . true}
    ~~> expand_bubble ([("Bubble", 8900)])
-and([answer = max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]),or([ true | i : int(1..2), p = 0 ]);int(1..)])
+and([answer = max([SafeIndex([1,1;int(0..1)],[toInt(p = 0)]),SafeIndex([1,2;int(0..1)],[toInt(p = 0)]);int(1..)]),exists i : int(1..2), p = 0 . true;int(1..)])
 
 --
 

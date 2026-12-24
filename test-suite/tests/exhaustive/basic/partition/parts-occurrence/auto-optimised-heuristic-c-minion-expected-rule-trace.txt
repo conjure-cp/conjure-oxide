@@ -19,11 +19,11 @@ new variables:
   find p#occurrence_2: matrix indexed by [int(0..1)] of int(1..2)
   find p#occurrence_3: matrix indexed by [int(1..2)] of int(0..2)
 new constraints:
-  and([ SafeIndex(p#occurrence_2,[i]) <= p#occurrence_1 | i : int(0..1) ])
-  and([ or([ SafeIndex(p#occurrence_2,[j]) = k | j : int(0..1) ]) | k : int(1..2), k <= p#occurrence_1 ])
-  and([ SafeIndex(p#occurrence_3,[k]) = sum([ 1 | j : int(0..1), SafeIndex(p#occurrence_2,[j]) = k ]) | k : int(1..2) ])
-  and([ and([SafeIndex(p#occurrence_3,[k]) >= 0,SafeIndex(p#occurrence_3,[k]) <= 2;int(1..)]) | k : int(1..2), k <= p#occurrence_1 ])
-  and([ (SafeIndex(p#occurrence_2,[i]) > 1) -> (or([ SafeIndex(p#occurrence_2,[j]) = (SafeIndex(p#occurrence_2,[i]) - 1) | j : int(0..1), j < i ])) | i : int(0..1) ])
+  forAll i : int(0..1) . SafeIndex(p#occurrence_2,[i]) <= p#occurrence_1
+  forAll k : int(1..2), k <= p#occurrence_1 . exists j : int(0..1) . SafeIndex(p#occurrence_2,[j]) = k
+  forAll k : int(1..2) . SafeIndex(p#occurrence_3,[k]) = sum([ 1 | j : int(0..1), SafeIndex(p#occurrence_2,[j]) = k ])
+  forAll k : int(1..2), k <= p#occurrence_1 . and([SafeIndex(p#occurrence_3,[k]) >= 0,SafeIndex(p#occurrence_3,[k]) <= 2;int(1..)])
+  forAll i : int(0..1) . (SafeIndex(p#occurrence_2,[i]) > 1) -> (exists j : int(0..1), j < i . SafeIndex(p#occurrence_2,[j]) = (SafeIndex(p#occurrence_2,[i]) - 1))
 
 --
 
@@ -35,19 +35,19 @@ p
 
 n = |parts(p)|,
 b = ({0} in parts(p)),
-and([ SafeIndex(p#occurrence_2,[i]) <= p#occurrence_1 | i : int(0..1) ]),
-and([ or([ SafeIndex(p#occurrence_2,[j]) = k | j : int(0..1) ]) | k : int(1..2), k <= p#occurrence_1 ]),
-and([ SafeIndex(p#occurrence_3,[k]) = sum([ 1 | j : int(0..1), SafeIndex(p#occurrence_2,[j]) = k ]) | k : int(1..2) ]),
-and([ and([SafeIndex(p#occurrence_3,[k]) >= 0,SafeIndex(p#occurrence_3,[k]) <= 2;int(1..)]) | k : int(1..2), k <= p#occurrence_1 ]),
-and([ (SafeIndex(p#occurrence_2,[i]) > 1) -> (or([ SafeIndex(p#occurrence_2,[j]) = (SafeIndex(p#occurrence_2,[i]) - 1) | j : int(0..1), j < i ])) | i : int(0..1) ])
+forAll i : int(0..1) . SafeIndex(p#occurrence_2,[i]) <= p#occurrence_1,
+forAll k : int(1..2), k <= p#occurrence_1 . exists j : int(0..1) . SafeIndex(p#occurrence_2,[j]) = k,
+forAll k : int(1..2) . SafeIndex(p#occurrence_3,[k]) = sum([ 1 | j : int(0..1), SafeIndex(p#occurrence_2,[j]) = k ]),
+forAll k : int(1..2), k <= p#occurrence_1 . and([SafeIndex(p#occurrence_3,[k]) >= 0,SafeIndex(p#occurrence_3,[k]) <= 2;int(1..)]),
+forAll i : int(0..1) . (SafeIndex(p#occurrence_2,[i]) > 1) -> (exists j : int(0..1), j < i . SafeIndex(p#occurrence_2,[j]) = (SafeIndex(p#occurrence_2,[i]) - 1))
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 n = |parts(p)|,
 b = ({0} in parts(p)),
-and([ SafeIndex(p#occurrence_2,[i]) <= p#occurrence_1 | i : int(0..1) ]),
-and([ or([ SafeIndex(p#occurrence_2,[j]) = k | j : int(0..1) ]) | k : int(1..2), k <= p#occurrence_1 ]),
-and([ SafeIndex(p#occurrence_3,[k]) = sum([ 1 | j : int(0..1), SafeIndex(p#occurrence_2,[j]) = k ]) | k : int(1..2) ]),
-and([ and([SafeIndex(p#occurrence_3,[k]) >= 0,SafeIndex(p#occurrence_3,[k]) <= 2;int(1..)]) | k : int(1..2), k <= p#occurrence_1 ]),
-and([ (SafeIndex(p#occurrence_2,[i]) > 1) -> (or([ SafeIndex(p#occurrence_2,[j]) = (SafeIndex(p#occurrence_2,[i]) - 1) | j : int(0..1), j < i ])) | i : int(0..1) ])
+forAll i : int(0..1) . SafeIndex(p#occurrence_2,[i]) <= p#occurrence_1,
+forAll k : int(1..2), k <= p#occurrence_1 . exists j : int(0..1) . SafeIndex(p#occurrence_2,[j]) = k,
+forAll k : int(1..2) . SafeIndex(p#occurrence_3,[k]) = sum([ 1 | j : int(0..1), SafeIndex(p#occurrence_2,[j]) = k ]),
+forAll k : int(1..2), k <= p#occurrence_1 . and([SafeIndex(p#occurrence_3,[k]) >= 0,SafeIndex(p#occurrence_3,[k]) <= 2;int(1..)]),
+forAll i : int(0..1) . (SafeIndex(p#occurrence_2,[i]) > 1) -> (exists j : int(0..1), j < i . SafeIndex(p#occurrence_2,[j]) = (SafeIndex(p#occurrence_2,[i]) - 1))
 new variables:
   find p#occurrence_2#components_1: int(1..2)
   find p#occurrence_2#components_2: int(1..2)
@@ -218,7 +218,7 @@ Ineq(p#occurrence_2#components_2, p#occurrence_1, 0)
 
 --
 
-[ (SafeIndex(p#occurrence_2,[i]) > 1) -> (or([ SafeIndex(p#occurrence_2,[j]) = (SafeIndex(p#occurrence_2,[i]) - 1) | j : int(0..1), j < i ])) | i : int(0..1) ]
+[ (SafeIndex(p#occurrence_2,[i]) > 1) -> (exists j : int(0..1), j < i . SafeIndex(p#occurrence_2,[j]) = (SafeIndex(p#occurrence_2,[i]) - 1)) | i : int(0..1) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
 [!(SafeIndex(p#occurrence_2,[0]) > 1),(SafeIndex(p#occurrence_2,[1]) > 1) -> (or([SafeIndex(p#occurrence_2,[0]) = (SafeIndex(p#occurrence_2,[1]) - 1);int(1..)]));int(1..)]
 
@@ -754,7 +754,7 @@ Reify(WatchedLiteral(p#occurrence_2#components_1,2), __11)
 
 --
 
-[ or([ SafeIndex(p#occurrence_2,[j]) = k | j : int(0..1) ]) | k : int(1..2), k <= p#occurrence_1 ]
+[ exists j : int(0..1) . SafeIndex(p#occurrence_2,[j]) = k | k : int(1..2), k <= p#occurrence_1 ]
    ~~> expand_comprehension_native ([("Base", 2000)])
 [(1 <= p#occurrence_1) -> (and([or([SafeIndex(p#occurrence_2,[0]) = 1,SafeIndex(p#occurrence_2,[1]) = 1;int(1..)]);int(1..)])),(2 <= p#occurrence_1) -> (and([or([SafeIndex(p#occurrence_2,[0]) = 2,SafeIndex(p#occurrence_2,[1]) = 2;int(1..)]);int(1..)]));int(1..)]
 

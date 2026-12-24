@@ -11,12 +11,12 @@ find someInt: int(0)
 
 such that
 
-x[a] = true,
+x.a = true,
 y1 = variant{a = false},
 y2 = variant{b = 4},
 x = z,
 t1 = variant{b = someInt},
-t2 = variant{b = t1[b]}
+t2 = variant{b = t1.b}
 
 --
 
@@ -88,19 +88,19 @@ t1
 
 --
 
-x[a] = true,
+x.a = true,
 y1 = variant{a = false},
 y2 = variant{b = 4},
 x = z,
 t1 = variant{b = someInt},
-t2 = variant{b = t1[b]}
+t2 = variant{b = t1.b}
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-x[a] = true,
+x.a = true,
 y1 = variant{a = false},
 y2 = variant{b = 4},
 x = z,
 t1 = variant{b = someInt},
-t2 = variant{b = t1[b]}
+t2 = variant{b = t1.b}
 new variables:
   find t1#packed_1#lia_1: int(0..3)
   find t2#packed_1#lia_1: int(0..3)
@@ -111,7 +111,7 @@ new variables:
 
 --
 
-x[a] = true
+x.a = true
    ~~> variant_packed_field_eq ([("ReprVariantPacked", 9900)])
 or([and([x#packed_1 = 0,true = false;int(1..)]),and([x#packed_1 = 1,true = true;int(1..)]);int(1..)])
 
@@ -153,9 +153,9 @@ z#packed_1
 
 --
 
-t2 = variant{b = t1[b]}
+t2 = variant{b = t1.b}
    ~~> variant_packed_var_eq_lit ([("ReprVariantPacked", 9700)])
-or([and([t2#packed_1 = 2,t1[b] = 0;int(1..)]),and([t2#packed_1 = 3,t1[b] = 4;int(1..)]);int(1..)])
+or([and([t2#packed_1 = 2,t1.b = 0;int(1..)]),and([t2#packed_1 = 3,t1.b = 4;int(1..)]);int(1..)])
 
 --
 
@@ -171,7 +171,7 @@ t2#packed_1
 
 --
 
-t1[b] = 0
+t1.b = 0
    ~~> variant_packed_field_eq ([("ReprVariantPacked", 9900)])
 or([and([t1#packed_1 = 2,0 = 0;int(1..)]),and([t1#packed_1 = 3,0 = 4;int(1..)]);int(1..)])
 
@@ -183,7 +183,7 @@ t1#packed_1
 
 --
 
-t1[b] = 4
+t1.b = 4
    ~~> variant_packed_field_eq ([("ReprVariantPacked", 9900)])
 or([and([t1#packed_1 = 2,4 = 0;int(1..)]),and([t1#packed_1 = 3,4 = 4;int(1..)]);int(1..)])
 

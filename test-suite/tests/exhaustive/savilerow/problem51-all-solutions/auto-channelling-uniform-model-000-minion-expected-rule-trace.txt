@@ -8,13 +8,13 @@ find packed: matrix indexed by [int(1..nItems)] of bool
 
 such that
 
-sum([ product([toInt(packed[i]),weights[i];int(1..)]) | i : int(1..nItems) ]) <= capacity
+(sum i : int(1..nItems) . product([toInt(packed[i]),weights[i];int(1..)])) <= capacity
 
 --
 
-sum([ product([toInt(packed[i]),weights[i];int(1..)]) | i : int(1..nItems) ]) <= 3
+(sum i : int(1..nItems) . product([toInt(packed[i]),weights[i];int(1..)])) <= 3
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-sum([ product([toInt(packed[i]),weights[i];int(1..)]) | i : int(1..nItems) ]) <= 3
+(sum i : int(1..nItems) . product([toInt(packed[i]),weights[i];int(1..)])) <= 3
 new variables:
   find packed#components_1: bool
   find packed#components_2: bool
@@ -22,9 +22,9 @@ new variables:
 
 --
 
-sum([ product([toInt(packed[i]),weights[i];int(1..)]) | i : int(1..nItems) ]) <= 3
+(sum i : int(1..nItems) . product([toInt(packed[i]),weights[i];int(1..)])) <= 3
    ~~> select_matrix_components ([("ReprMatrixComponents", 8500)])
-sum([ product([toInt(packed[i]),weights[i];int(1..)]) | i : int(1..nItems) ]) <= 3
+(sum i : int(1..nItems) . product([toInt(packed[i]),weights[i];int(1..)])) <= 3
 
 --
 

@@ -11,12 +11,12 @@ find someInt: int(0)
 
 such that
 
-x[a] = true,
+x.a = true,
 y1 = variant{a = false},
 y2 = variant{b = 4},
 x = z,
 t1 = variant{b = someInt},
-t2 = variant{b = t1[b]}
+t2 = variant{b = t1.b}
 
 --
 
@@ -236,12 +236,12 @@ t1
 
 --
 
-x[a] = true,
+x.a = true,
 y1 = variant{a = false},
 y2 = variant{b = 4},
 x = z,
 t1 = variant{b = someInt},
-t2 = variant{b = t1[b]},
+t2 = variant{b = t1.b},
 (y1#components_1 != 1) -> (y1#components_2 = false),
 (y1#components_1 != 2) -> (y1#components_3 = 0),
 (y2#components_1 != 1) -> (y2#components_2 = false),
@@ -255,12 +255,12 @@ true,
 (t2#components_1 != 1) -> (t2#components_2 = false),
 (t2#components_1 != 2) -> (t2#components_3 = 0)
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-x[a] = true,
+x.a = true,
 y1 = variant{a = false},
 y2 = variant{b = 4},
 x = z,
 t1 = variant{b = someInt},
-t2 = variant{b = t1[b]},
+t2 = variant{b = t1.b},
 (y1#components_1 != 1) -> (y1#components_2 = false),
 (y1#components_1 != 2) -> (y1#components_3 = 0),
 (y2#components_1 != 1) -> (y2#components_2 = false),
@@ -278,7 +278,7 @@ new variables:
 
 --
 
-x[a] = true
+x.a = true
    ~~> variant_components_field_eq ([("ReprGeneral", 9900)])
 and([x#components_1 = 1,x#components_2 = true;int(1..)])
 
@@ -332,9 +332,9 @@ z#components_3
 
 --
 
-t2 = variant{b = t1[b]}
+t2 = variant{b = t1.b}
    ~~> variant_components_var_eq_lit ([("ReprGeneral", 9700)])
-and([t2#components_1 = 2,t2#components_3 = t1[b];int(1..)])
+and([t2#components_1 = 2,t2#components_3 = t1.b;int(1..)])
 
 --
 
@@ -350,7 +350,7 @@ t2#components_3
 
 --
 
-t2#components_3 = t1[b]
+t2#components_3 = t1.b
    ~~> variant_components_field_eq ([("ReprGeneral", 9900)])
 and([t1#components_1 = 2,t1#components_3 = t2#components_3;int(1..)])
 
