@@ -228,6 +228,43 @@ small. At 5 we omit the last term altogether. At 6 we include it
 and 12 is outside the domain, so the sum is undefined. We can use
 `catchUndefined` around the sum to supply a value in that case.
 
+## Value lettings
+
+How many solutions does the following model have?
+
+```essence
+find x, y : int(0..3)
+letting z be x/y
+```
+
+There are 12. A letting at model level must have a value, even if we
+never use its name. Here the declaration of `z` requires `y != 0`. Adding
+`catchUndefined(z, 0)` somewhere else is too late.
+
+What if we want all 16 assignments? We can write
+`letting z be catchUndefined(x/y, 0)`. We also get 16 assignments
+with `letting b be x/y = 1`. When `y = 0` the comparison is false,
+so we have a value for `b`.
+
+What if we put the letting inside a comprehension?
+
+```essence
+find k : int(0..1)
+letting xs be [i | i : int(1), letting z be 1/k]
+```
+
+Both values of `k` are solutions. A local letting filters the
+current entry. At `k = 0` the division is undefined so `xs` is `[]`.
+At `k = 1` we get `[1]`. This is just like writing
+`[i | i : int(1), k != 0]`. We get the same answers if we use
+`catchUndefined(z, 0)` in the result, since the filter has already
+removed the entry at `k = 0`. To keep it we can put the default in
+the definition of `z`.
+
+A collection must have a value for each entry we keep. In
+`letting xs be [1/(6-i) | i : int(1..6), i <= x]` we can have
+`x = 5` since we leave out the last entry.
+
 ## Empty records
 
 How many solutions does this model have?

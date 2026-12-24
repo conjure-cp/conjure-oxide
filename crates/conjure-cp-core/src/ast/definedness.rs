@@ -63,7 +63,66 @@ impl Expression {
             if super::eval::function_literal_guards(entries).next().is_some())
             || matches!(self, Self::AbstractLiteral(_, AbstractLiteral::Partition(parts))
                 if parts.len() > 1 && parts.iter().any(|p| p.len() > 1) && super::eval_constant(self).is_none())
-            || matches!(self, Self::Comprehension(_, comp) if comp.builds_partition_literal())
+            || matches!(self, Self::Comprehension(_, comp) if comp.builds_partition_literal()
+                || comp.kind == super::comprehension::ComprehensionKind::Function)
+    }
+
+    /// Add the conditions needed for a value declaration. Each referenced
+    /// letting has its own check. Boolean expressions already absorb any
+    /// conditions on their operands, so false is a perfectly good value.
+    pub(crate) fn require_value(&self, checks: &mut Vec<Self>) {
+        use super::{ReturnType, ac_operators::ACOperatorKind, comprehension::ComprehensionKind};
+        if self.is_safe()
+            || self.try_return_type() == Some(ReturnType::Bool)
+            || super::eval_constant(self).is_some()
+        {
+            return;
+        }
+        match self {
+            Self::UnsafeDiv(_, a, b) | Self::UnsafeMod(_, a, b) => {
+                a.require_value(checks);
+                checks.push(Self::Neq(Metadata::new(), b.clone(), Moo::new(0.into())));
+            }
+            Self::DomainAnnotation(_, value, domain) => {
+                checks.push(Self::InDomain(
+                    Metadata::new(),
+                    value.clone(),
+                    domain.clone(),
+                ));
+            }
+            Self::CatchUndefined(_, _, default) if default.is_safe() => {}
+            Self::Comprehension(_, comp)
+                if !comp.builds_partition_literal() && comp.kind != ComprehensionKind::Function =>
+            {
+                // forAll over precisely the contributing entries. In
+                // particular there is no condition for a discarded row.
+                let mut body = Vec::new();
+                comp.return_expression.require_value(&mut body);
+                if body.is_empty() {
+                    return;
+                }
+                let mut all = comp.as_ref().clone();
+                all.kind = ComprehensionKind::Matrix;
+                all.skip_operator = Some(ACOperatorKind::And);
+                all.return_expression =
+                    Self::And(Metadata::new(), Moo::new(crate::into_matrix_expr![body]));
+                checks.push(Self::And(
+                    Metadata::new(),
+                    Moo::new(Self::Comprehension(Metadata::new(), Moo::new(all))),
+                ));
+            }
+            // Ordinary strict constructors only need their operands.
+            // catchUndefined instead chooses which operand is required.
+            _ if !self.is_partial_operation() && !matches!(self, Self::CatchUndefined(..)) => {
+                self.for_each_expr_child(&mut |child| child.require_value(checks));
+            }
+            _ => {
+                // As in a guarded collection entry, e = e holds exactly
+                // when e has a value. Reuse the normal bubble rules.
+                let value = Moo::new(self.clone());
+                checks.push(Self::Eq(Metadata::new(), value.clone(), value));
+            }
+        }
     }
 
     /// Inspect definedness through value lettings. An unexpanded comprehension remains unknown.

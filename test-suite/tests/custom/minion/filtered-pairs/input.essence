@@ -2,12 +2,13 @@ find x : int(0..1)
 find n : int(0..2)
 find exact, lower, upper : bool
 find equal, enough, within : bool
-letting dynamic be function(x --> i | i : int(0..1), i < n)
+$ A conflicting key should make the constraint false. Binding this
+$ function in a letting would require it to be defined and rule out n = 2.
 letting counts be function(i --> 1-i | i : int(0..1), i < n)
 such that
-    equal = globalCardinality([x], dynamic),
-    enough = atLeast([x], dynamic),
-    within = atMost([x], dynamic),
+    equal = globalCardinality([x], function(x --> i | i : int(0..1), i < n)),
+    enough = atLeast([x], function(x --> i | i : int(0..1), i < n)),
+    within = atMost([x], function(x --> i | i : int(0..1), i < n)),
     exact = globalCardinality([x], counts),
     lower = atLeast([x], counts),
     upper = atMost([x], counts)

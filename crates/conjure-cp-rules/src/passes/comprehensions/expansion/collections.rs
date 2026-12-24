@@ -24,6 +24,26 @@ struct Entries {
     checks: Vec<Expr>,
 }
 
+/// `f = f ~~> and(checks)` for a filtered function comprehension.
+/// Each active key must have a unique image. This requires no
+/// representation of the function, even if unused elsewhere.
+#[register_rule("Base", 18900, [Eq / Comprehension])]
+fn filtered_function_defined(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
+    let Expr::Eq(_, a, b) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if !matches!(a.as_ref(), Expr::Comprehension(_, c) if c.kind == Kind::Function) || a != b {
+        return Err(RuleNotApplicable);
+    }
+    let mut updated = None;
+    let entries = Entries::filtered(a, symbols, &mut updated, false).ok_or(RuleNotApplicable)?;
+    let guard = fold(Op::And, entries.checks.into_iter());
+    Ok(match updated {
+        Some(symbols) => RuleEffect::with_symbols(guard, symbols),
+        None => RuleEffect::pure(guard),
+    })
+}
+
 /// Apply a list operator to the generated constraints or terms.
 fn fold(op: Op, terms: impl Iterator<Item = Expr>) -> Expr {
     op.as_expression(into_matrix_expr![terms.collect::<Vec<_>>()])
