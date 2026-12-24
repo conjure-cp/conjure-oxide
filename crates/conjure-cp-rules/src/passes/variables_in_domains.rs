@@ -4,10 +4,9 @@ use conjure_cp::collections::{HashMap, HashMapExt};
 
 use conjure_cp::{
     ast::{
-        Atom, DecisionVariable, DeclarationKind, Domain, DomainPtr, Expression as Expr, HasDomain,
-        IntVal, Literal as Lit, Metadata, Moo, Name, Range, Reference, SymbolTable,
+        DecisionVariable, DeclarationKind, Domain, DomainPtr, Expression as Expr, HasDomain,
+        IntVal, Literal as Lit, Moo, Name, Range, Reference, SymbolTable,
     },
-    bug,
     rule_engine::{ApplicationError, ApplicationResult, RuleEffect, register_rule},
 };
 
@@ -64,11 +63,13 @@ fn handle_variables_in_domains(expr: &Expr, symbols: &SymbolTable) -> Applicatio
             return Err(RuleNotApplicable);
         };
 
-        let Some(guards) = domain_consistency_constraints(&decl, &domain) else {
+        let Some(ranges) = domain.as_int() else {
             return Err(RuleNotApplicable);
         };
-
-        domain_guards.extend(guards);
+        let variable = Moo::new(Reference::new(decl.clone()).into());
+        domain_guards.push(super::domain_membership::integer_membership(
+            variable, ranges,
+        ));
         let updated_kind = if decl.is_find_auxiliary() {
             DeclarationKind::FindAuxiliary(DecisionVariable::new(widened_domain))
         } else {
@@ -231,73 +232,10 @@ fn expression_int_bounds(
     resolve_or_widen_int_domain(&domain, symbols, known_int_bounds, visiting)
 }
 
-/// Builds guards ensuring widened integer find domains still satisfy original symbolic bounds.
-fn domain_consistency_constraints(
-    declaration: &conjure_cp::ast::DeclarationPtr,
-    original_domain: &DomainPtr,
-) -> Option<Vec<Expr>> {
-    if original_domain.resolve().is_ok() {
-        return Some(Vec::new());
-    }
-
-    let ranges = original_domain.as_ref().as_int()?;
-    if ranges.is_empty() {
-        return None;
-    }
-
-    let var_expr = Expr::Atomic(
-        Metadata::new(),
-        Atom::Reference(Reference::new(declaration.clone())),
-    );
-    let mut allowed_intervals = Vec::new();
-
-    let make_expr =
-        |iv: IntVal| Expr::try_from(iv).unwrap_or_else(|e| bug!("invalid int domain range: {e}"));
-
-    for range in ranges {
-        let interval = match range {
-            Range::Single(v) => Expr::Eq(
-                Metadata::new(),
-                Moo::new(var_expr.clone()),
-                Moo::new(make_expr(v)),
-            ),
-            Range::Bounded(l, r) => {
-                let geq = Expr::Geq(
-                    Metadata::new(),
-                    Moo::new(var_expr.clone()),
-                    Moo::new(make_expr(l)),
-                );
-                let leq = Expr::Leq(
-                    Metadata::new(),
-                    Moo::new(var_expr.clone()),
-                    Moo::new(make_expr(r)),
-                );
-                Expr::And(
-                    Metadata::new(),
-                    Moo::new(conjure_cp::into_matrix_expr!(vec![geq, leq])),
-                )
-            }
-            Range::Unbounded | Range::UnboundedL(_) | Range::UnboundedR(_) => return None,
-        };
-        allowed_intervals.push(interval);
-    }
-
-    let guard = if allowed_intervals.len() == 1 {
-        allowed_intervals.remove(0)
-    } else {
-        Expr::Or(
-            Metadata::new(),
-            Moo::new(conjure_cp::into_matrix_expr!(allowed_intervals)),
-        )
-    };
-
-    Some(vec![guard])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use conjure_cp::ast::{DeclarationPtr, Expression};
+    use conjure_cp::ast::{DeclarationPtr, Expression, Metadata};
     use conjure_cp::rule_engine::{ApplicationError, get_rule_by_name};
 
     /// Builds a Root expression with no constraints (domain widening only looks at symbols).

@@ -42,19 +42,19 @@ new constraints:
 
 apart({1,2}, p)
    ~~> partition_grouping ([("Base", 8700)])
-and([!(or([ true | __0 <- {1,2}, !(__inDomain(__0,int(1..3))) ])),!(or([ true | __0 <- parts(p), ({1,2} subsetEq __0) ]));int(1..)])
+and([!(or([ true | __0 <- {1,2}, !(__0 in int(1..3)) ])),!(or([ true | __0 <- parts(p), ({1,2} subsetEq __0) ]));int(1..)])
+
+--
+
+and([!(or([ true | __0 <- parts(p), ({1,2} subsetEq __0) ]));int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+!(or([ true | __0 <- parts(p), ({1,2} subsetEq __0) ]))
 
 --
 
 [ true | __0 <- parts(p), ({1,2} subsetEq __0) ]
    ~~> lower_partition_as_set_expression_generator ([("Base", 8650)])
 [ true | __0 <- p#as_set_1, ({1,2} subsetEq __0) ]
-
---
-
-[ true | __0 <- {1,2}, !(__inDomain(__0,int(1..3))) ]
-   ~~> lower_set_expression_generator ([("Base", 8600)])
-[ true | __0 : int(1..2), __0 in {1,2}, !(__inDomain(__0,int(1..3))) ]
 
 --
 
@@ -94,24 +94,6 @@ Reify(or([ true | __0 : set (minSize 0, maxSize 3) of int(1..3), __0 in p#as_set
 
 !(__0)
    ~~> not_literal_to_wliteral ([("Minion", 4100)])
-WatchedLiteral(__0,false)
-
---
-
-!(or([ true | __0 : int(1..2), __0 in {1,2}, !(__inDomain(__0,int(1..3))) ]))
-   ~~> not_constraint_to_reify ([("Minion", 4090)])
-Reify(or([ true | __0 : int(1..2), __0 in {1,2}, !(__inDomain(__0,int(1..3))) ]), false)
-
---
-
-[ true | __0 : int(1..2), __0 in {1,2}, !(__inDomain(__0,int(1..3))) ]
-   ~~> expand_comprehension_native ([("Base", 2000)])
-[false;int(1..)]
-
---
-
-and([WatchedLiteral(__0,false);int(1..)])
-   ~~> remove_unit_vector_and ([("Base", 8800)])
 WatchedLiteral(__0,false)
 
 --

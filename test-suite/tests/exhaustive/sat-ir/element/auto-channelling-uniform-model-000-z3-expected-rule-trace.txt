@@ -228,55 +228,55 @@ b#array_1[j#bv_1]
 
 b#array_1[j#bv_1]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(b#array_1,[j#bv_1]) @ __inDomain(j#bv_1,int(1..2))}
+{SafeIndex(b#array_1,[j#bv_1]) @ j#bv_1 in int(1..2)}
 
 --
 
-{SafeIndex(b#array_1,[j#bv_1]) @ __inDomain(j#bv_1,int(1..2))}
+{SafeIndex(b#array_1,[j#bv_1]) @ j#bv_1 in int(1..2)}
    ~~> expand_bubble ([("Bubble", 8900)])
-and([SafeIndex(b#array_1,[j#bv_1]),__inDomain(j#bv_1,int(1..2));int(1..)])
+and([SafeIndex(b#array_1,[j#bv_1]),j#bv_1 in int(1..2);int(1..)])
 
 --
 
-or([j#bv_1 != 1,and([SafeIndex(b#array_1,[j#bv_1]),__inDomain(j#bv_1,int(1..2));int(1..)]);int(1..)])
+or([j#bv_1 != 1,and([SafeIndex(b#array_1,[j#bv_1]),j#bv_1 in int(1..2);int(1..)]);int(1..)])
    ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([j#bv_1 != 1,SafeIndex(b#array_1,[j#bv_1]);int(1..)]),or([j#bv_1 != 1,__inDomain(j#bv_1,int(1..2));int(1..)]);int(1..)])
+and([or([j#bv_1 != 1,SafeIndex(b#array_1,[j#bv_1]);int(1..)]),or([j#bv_1 != 1,j#bv_1 in int(1..2);int(1..)]);int(1..)])
 
 --
 
 m#array_1#bv_1[i#bv_1]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(m#array_1#bv_1,[i#bv_1]) @ __inDomain(i#bv_1,int(-2, 3))}
+{SafeIndex(m#array_1#bv_1,[i#bv_1]) @ i#bv_1 in int(-2, 3)}
 
 --
 
 b#array_1[j#bv_1]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(b#array_1,[j#bv_1]) @ __inDomain(j#bv_1,int(1..2))}
+{SafeIndex(b#array_1,[j#bv_1]) @ j#bv_1 in int(1..2)}
 
 --
 
-{SafeIndex(b#array_1,[j#bv_1]) @ __inDomain(j#bv_1,int(1..2))}
+{SafeIndex(b#array_1,[j#bv_1]) @ j#bv_1 in int(1..2)}
    ~~> expand_bubble ([("Bubble", 8900)])
-and([SafeIndex(b#array_1,[j#bv_1]),__inDomain(j#bv_1,int(1..2));int(1..)])
+and([SafeIndex(b#array_1,[j#bv_1]),j#bv_1 in int(1..2);int(1..)])
 
 --
 
-{SafeIndex(m#array_1#bv_1,[i#bv_1]) @ __inDomain(i#bv_1,int(-2, 3))} = -1
+{SafeIndex(m#array_1#bv_1,[i#bv_1]) @ i#bv_1 in int(-2, 3)} = -1
    ~~> bubble_up ([("Bubble", 8800)])
-{SafeIndex(m#array_1#bv_1,[i#bv_1]) = -1 @ __inDomain(i#bv_1,int(-2, 3))}
+{SafeIndex(m#array_1#bv_1,[i#bv_1]) = -1 @ i#bv_1 in int(-2, 3)}
 
 --
 
-{SafeIndex(m#array_1#bv_1,[i#bv_1]) = -1 @ __inDomain(i#bv_1,int(-2, 3))}
+{SafeIndex(m#array_1#bv_1,[i#bv_1]) = -1 @ i#bv_1 in int(-2, 3)}
    ~~> expand_bubble ([("Bubble", 8900)])
-and([SafeIndex(m#array_1#bv_1,[i#bv_1]) = -1,__inDomain(i#bv_1,int(-2, 3));int(1..)])
+and([SafeIndex(m#array_1#bv_1,[i#bv_1]) = -1,i#bv_1 in int(-2, 3);int(1..)])
 
 --
 
-or([j#bv_1 = 3,and([SafeIndex(b#array_1,[j#bv_1]),__inDomain(j#bv_1,int(1..2));int(1..)]);int(1..)])
+or([j#bv_1 = 3,and([SafeIndex(b#array_1,[j#bv_1]),j#bv_1 in int(1..2);int(1..)]);int(1..)])
    ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([j#bv_1 = 3,SafeIndex(b#array_1,[j#bv_1]);int(1..)]),or([j#bv_1 = 3,__inDomain(j#bv_1,int(1..2));int(1..)]);int(1..)])
+and([or([j#bv_1 = 3,SafeIndex(b#array_1,[j#bv_1]);int(1..)]),or([j#bv_1 = 3,j#bv_1 in int(1..2);int(1..)]);int(1..)])
 
 --
 
@@ -292,13 +292,13 @@ SafeIndex(m#array_1#bv_1,[3])
 
 --
 
-__inDomain(i#bv_1,int(-2, 3))
+i#bv_1 in int(-2, 3)
    ~~> flatten_indomain ([("Smt", 1000)])
 or([i#bv_1 = -2,i#bv_1 = 3;int(1..)])
 
 --
 
-__inDomain(j#bv_1,int(1..2))
+j#bv_1 in int(1..2)
    ~~> flatten_indomain ([("Smt", 1000)])
 or([and([j#bv_1 >= 1,j#bv_1 <= 2;int(1..)]);int(1..)])
 
@@ -322,7 +322,7 @@ and([or([j#bv_1 = 3,SafeIndex(b#array_1,[j#bv_1]);int(1..)]),or([j#bv_1 = 3,j#bv
 
 --
 
-__inDomain(j#bv_1,int(1..2))
+j#bv_1 in int(1..2)
    ~~> flatten_indomain ([("Smt", 1000)])
 or([and([j#bv_1 >= 1,j#bv_1 <= 2;int(1..)]);int(1..)])
 

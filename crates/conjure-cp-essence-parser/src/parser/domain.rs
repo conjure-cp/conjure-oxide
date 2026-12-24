@@ -23,7 +23,7 @@ pub fn parse_domain(
     domain: Node,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
     match domain.kind() {
-        "domain" | "annotation_domain" => {
+        "domain" | "annotation_domain" | "membership_domain" => {
             let inner = match domain.child(0) {
                 Some(node) => node,
                 None => {
@@ -36,7 +36,7 @@ pub fn parse_domain(
             };
             parse_domain(ctx, inner)
         }
-        "enum_domain" => parse_enum_domain(ctx, domain),
+        "enum_domain" | "apply_expr" => parse_enum_domain(ctx, domain),
         "bool_domain" => {
             ctx.add_span_and_doc_hover(&domain, "L_bool", SymbolKind::Domain, None, None);
             Ok(Some(Domain::bool()))
@@ -1123,7 +1123,9 @@ fn parse_enum_domain(
     ctx: &mut ParseContext,
     node: Node,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
-    let Some(name) = field!(recover, ctx, node, "name") else {
+    let member_test = node.kind() == "apply_expr";
+    let name_field = if member_test { "function" } else { "name" };
+    let Some(name) = field!(recover, ctx, node, name_field) else {
         return Ok(None);
     };
     let Some(declaration) = get_declaration_ptr_from_identifier(ctx, name)? else {
@@ -1136,11 +1138,20 @@ fn parse_enum_domain(
         ));
         return Ok(None);
     };
-    let Some(ranges_node) = field!(recover, ctx, node, "ranges") else {
-        return Ok(None);
+    let entries: Vec<_> = if member_test {
+        node.children_by_field_name("argument", &mut node.walk())
+            .collect()
+    } else {
+        let Some(ranges_node) = field!(recover, ctx, node, "ranges") else {
+            return Ok(None);
+        };
+        ranges_node
+            .named_children(&mut ranges_node.walk())
+            .filter(|n| !n.is_extra())
+            .collect()
     };
     let mut ranges = Vec::new();
-    for range in named_children(&ranges_node) {
+    for range in entries {
         let mut parse_bound = |bound| -> Result<Option<EnumVariantVal>, FatalParseError> {
             let saved = ctx.typechecking_context;
             ctx.typechecking_context = TypecheckingContext::Unknown;

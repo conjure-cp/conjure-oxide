@@ -119,7 +119,7 @@ impl List {
 /// Compare entries in order when a decision guard filters either side.
 /// For total scalar x and y, `[x | i : int(1), g] = [y] ~~> g /\ (x = y)`
 /// and `[x | i : int(1), g] < [y] ~~> !g \/ (x < y)`.
-#[register_rule("Minion", 8901, [Eq, Neq, LexLt, LexLeq])]
+#[register_rule("Base", 8901, [Eq, Neq, LexLt, LexLeq])]
 fn compare_filtered_matrices(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let (lhs, rhs) = match expr {
         Expr::Eq(_, a, b) | Expr::Neq(_, a, b) | Expr::LexLt(_, a, b) | Expr::LexLeq(_, a, b) => {

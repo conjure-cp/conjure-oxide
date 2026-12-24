@@ -307,11 +307,8 @@ pub enum Expression {
     /// See [`Expression::UnsafeSlice`].
     SafeSlice(Metadata, Moo<Expression>, Vec<Option<Expression>>),
 
-    /// `inDomain(x,domain)` iff `x` is in the domain `domain`.
-    ///
-    /// This cannot be constructed from Essence input, nor passed to a solver: this expression is
-    /// mainly used during the conversion of `UnsafeIndex` and `UnsafeSlice` to `SafeIndex` and
-    /// `SafeSlice` respectively.
+    /// `x in D` tests membership of a domain. Also used for the definedness
+    /// conditions of matrix indexing and slicing.
     InDomain(Metadata, Moo<Expression>, DomainPtr),
 
     /// `toInt(b)` casts boolean expression b to an integer.
@@ -2317,7 +2314,12 @@ impl Expression {
                 write!(f, "SafeSlice({e1},[{args}])")
             }
             Expression::InDomain(_, e, domain) => {
-                write!(f, "__inDomain({e},{domain})")
+                let left = Operand::Above(Precedence::Comparison).display(e);
+                parent.write(
+                    f,
+                    Precedence::Comparison,
+                    format_args!("{left} in {domain}"),
+                )
             }
             Expression::Root(_, exprs) => {
                 write!(f, "{}", pretty_expressions_as_top_level(exprs))

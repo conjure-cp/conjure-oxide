@@ -77,19 +77,19 @@ z#components_4
 
 z[y]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(z,[y]) @ __inDomain(y,int(2, 4, 6, 8))}
+{SafeIndex(z,[y]) @ y in int(2, 4, 6, 8)}
 
 --
 
-{SafeIndex(z,[y]) @ __inDomain(y,int(2, 4, 6, 8))} = 1
+{SafeIndex(z,[y]) @ y in int(2, 4, 6, 8)} = 1
    ~~> bubble_up ([("Bubble", 8800)])
-{SafeIndex(z,[y]) = 1 @ __inDomain(y,int(2, 4, 6, 8))}
+{SafeIndex(z,[y]) = 1 @ y in int(2, 4, 6, 8)}
 
 --
 
-{SafeIndex(z,[y]) = 1 @ __inDomain(y,int(2, 4, 6, 8))}
+{SafeIndex(z,[y]) = 1 @ y in int(2, 4, 6, 8)}
    ~~> expand_bubble ([("Bubble", 8900)])
-and([SafeIndex(z,[y]) = 1,__inDomain(y,int(2, 4, 6, 8));int(1..)])
+and([SafeIndex(z,[y]) = 1,y in int(2, 4, 6, 8);int(1..)])
 
 --
 
@@ -99,7 +99,7 @@ SafeIndex([z#components_1,z#components_2,z#components_3,z#components_4;int(1..)]
 new variables:
   findAux __0: int(0..3)
 new constraints:
-  or([and([y = 2,__0 = 0;int(1..)]),and([y = 4,__0 = 1;int(1..)]),and([y = 6,__0 = 2;int(1..)]),and([y = 8,__0 = 3;int(1..)]),!(__inDomain(y,int(2, 4, 6, 8)));int(1..)])
+  or([and([y = 2,__0 = 0;int(1..)]),and([y = 4,__0 = 1;int(1..)]),and([y = 6,__0 = 2;int(1..)]),and([y = 8,__0 = 3;int(1..)]),!(y in int(2, 4, 6, 8));int(1..)])
 
 --
 
@@ -115,9 +115,9 @@ __0
 
 --
 
-(and([SafeIndex([z#components_1,z#components_2,z#components_3,z#components_4;int(1..)],[sum([__0,1;int(1..)])]) = 1,__inDomain(y,int(2, 4, 6, 8));int(1..)])) <-> (q)
+(and([SafeIndex([z#components_1,z#components_2,z#components_3,z#components_4;int(1..)],[sum([__0,1;int(1..)])]) = 1,y in int(2, 4, 6, 8);int(1..)])) <-> (q)
    ~~> iff_to_eq ([("Minion", 4400)])
-Reify(and([SafeIndex([z#components_1,z#components_2,z#components_3,z#components_4;int(1..)],[sum([__0,1;int(1..)])]) = 1,__inDomain(y,int(2, 4, 6, 8));int(1..)]), q)
+Reify(and([SafeIndex([z#components_1,z#components_2,z#components_3,z#components_4;int(1..)],[sum([__0,1;int(1..)])]) = 1,y in int(2, 4, 6, 8);int(1..)]), q)
 
 --
 
@@ -133,13 +133,13 @@ WatchedLiteral(z#components_4,0)
 
 --
 
-__inDomain(y,int(2, 4, 6, 8))
+y in int(2, 4, 6, 8)
    ~~> introduce_wininterval_set_from_indomain ([("Minion", 4400)])
 __minion_w_inintervalset(y,[2,2,4,4,6,6,8,8])
 
 --
 
-__inDomain(y,int(2, 4, 6, 8))
+y in int(2, 4, 6, 8)
    ~~> introduce_wininterval_set_from_indomain ([("Minion", 4400)])
 __minion_w_inintervalset(y,[2,2,4,4,6,6,8,8])
 

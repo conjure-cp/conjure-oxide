@@ -270,19 +270,19 @@ a#components_5#lia_1
 
 a[i#lia_1, i#lia_1]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(a,[i#lia_1, i#lia_1]) @ __inDomain(i#lia_1,int(1..3))}
+{SafeIndex(a,[i#lia_1, i#lia_1]) @ i#lia_1 in int(1..3)}
 
 --
 
-{SafeIndex(a,[i#lia_1, i#lia_1]) @ __inDomain(i#lia_1,int(1..3))} = i#lia_1
+{SafeIndex(a,[i#lia_1, i#lia_1]) @ i#lia_1 in int(1..3)} = i#lia_1
    ~~> bubble_up ([("Bubble", 8800)])
-{SafeIndex(a,[i#lia_1, i#lia_1]) = i#lia_1 @ __inDomain(i#lia_1,int(1..3))}
+{SafeIndex(a,[i#lia_1, i#lia_1]) = i#lia_1 @ i#lia_1 in int(1..3)}
 
 --
 
-{SafeIndex(a,[i#lia_1, i#lia_1]) = i#lia_1 @ __inDomain(i#lia_1,int(1..3))}
+{SafeIndex(a,[i#lia_1, i#lia_1]) = i#lia_1 @ i#lia_1 in int(1..3)}
    ~~> expand_bubble ([("Bubble", 8900)])
-and([SafeIndex(a,[i#lia_1, i#lia_1]) = i#lia_1,__inDomain(i#lia_1,int(1..3));int(1..)])
+and([SafeIndex(a,[i#lia_1, i#lia_1]) = i#lia_1,i#lia_1 in int(1..3);int(1..)])
 
 --
 
@@ -430,7 +430,7 @@ sum([product([3,sum([i#lia_1,-1;int(1..)]);int(1..)]),i#lia_1,-2,1;int(1..)])
 
 --
 
-__inDomain(i#lia_1,int(1..3))
+i#lia_1 in int(1..3)
    ~~> flatten_indomain ([("Smt", 1000)])
 or([and([i#lia_1 >= 1,i#lia_1 <= 3;int(1..)]);int(1..)])
 

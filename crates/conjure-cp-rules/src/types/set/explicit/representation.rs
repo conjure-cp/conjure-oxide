@@ -172,7 +172,14 @@ register_representation!(
             .next()
             .ok_or_else(|| domain_err("set inner domain is empty"))?;
         let set_size = (min != max).then(|| domain_int!(min..max));
-        let elems_matrix = Domain::matrix(inner_dom.clone().into(), vec![domain_int!(1..max)]);
+        let mut elems_matrix = Domain::matrix(inner_dom.clone().into(), vec![domain_int!(1..max)]);
+        // Comparing two set slots needs their individual representations.
+        // With an SMT array, [parts[i]] < [parts[j]] cycles between scalar
+        // and lexicographic comparisons. The state is cached by domain, so
+        // the layout must be the same whichever solver first requested it.
+        if matches!(inner_dom.as_ref(), GroundDomain::Set(..)) {
+            elems_matrix = elems_matrix.with_representation_preference("components");
+        }
         Ok(State {
             elems_matrix,
             set_size,

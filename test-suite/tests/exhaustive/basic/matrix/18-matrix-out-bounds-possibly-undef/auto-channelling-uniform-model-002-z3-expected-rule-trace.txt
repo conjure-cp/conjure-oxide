@@ -156,31 +156,25 @@ SafeIndex(m#array_1#lia_1,[1])
 
 m#array_1#lia_1[sum([a#lia_1,b#lia_1;int(1..)])]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(m#array_1#lia_1,[sum([a#lia_1,b#lia_1;int(1..)])]) @ __inDomain(sum([a#lia_1,b#lia_1;int(1..)]),int(-1..1))}
+{SafeIndex(m#array_1#lia_1,[sum([a#lia_1,b#lia_1;int(1..)])]) @ sum([a#lia_1,b#lia_1;int(1..)]) in int(-1..1)}
 
 --
 
-{SafeIndex(m#array_1#lia_1,[sum([a#lia_1,b#lia_1;int(1..)])]) @ __inDomain(sum([a#lia_1,b#lia_1;int(1..)]),int(-1..1))} = c#lia_1
-   ~~> bubble_up ([("Bubble", 8800)])
-{SafeIndex(m#array_1#lia_1,[sum([a#lia_1,b#lia_1;int(1..)])]) = c#lia_1 @ __inDomain(sum([a#lia_1,b#lia_1;int(1..)]),int(-1..1))}
-
---
-
-{SafeIndex(m#array_1#lia_1,[sum([a#lia_1,b#lia_1;int(1..)])]) = c#lia_1 @ __inDomain(sum([a#lia_1,b#lia_1;int(1..)]),int(-1..1))}
-   ~~> expand_bubble ([("Bubble", 8900)])
-and([SafeIndex(m#array_1#lia_1,[sum([a#lia_1,b#lia_1;int(1..)])]) = c#lia_1,__inDomain(sum([a#lia_1,b#lia_1;int(1..)]),int(-1..1));int(1..)])
-
---
-
-__inDomain(sum([a#lia_1,b#lia_1;int(1..)]),int(-1..1))
-   ~~> flatten_indomain ([("Smt", 1000)])
-or([and([sum([a#lia_1,b#lia_1;int(1..)]) >= -1,sum([a#lia_1,b#lia_1;int(1..)]) <= 1;int(1..)]);int(1..)])
-
---
-
-or([and([sum([a#lia_1,b#lia_1;int(1..)]) >= -1,sum([a#lia_1,b#lia_1;int(1..)]) <= 1;int(1..)]);int(1..)])
-   ~~> remove_unit_vector_or ([("Base", 8800)])
+sum([a#lia_1,b#lia_1;int(1..)]) in int(-1..1)
+   ~~> domain_membership ([("Base", 18510)])
 and([sum([a#lia_1,b#lia_1;int(1..)]) >= -1,sum([a#lia_1,b#lia_1;int(1..)]) <= 1;int(1..)])
+
+--
+
+{SafeIndex(m#array_1#lia_1,[sum([a#lia_1,b#lia_1;int(1..)])]) @ and([sum([a#lia_1,b#lia_1;int(1..)]) >= -1,sum([a#lia_1,b#lia_1;int(1..)]) <= 1;int(1..)])} = c#lia_1
+   ~~> bubble_up ([("Bubble", 8800)])
+{SafeIndex(m#array_1#lia_1,[sum([a#lia_1,b#lia_1;int(1..)])]) = c#lia_1 @ and([sum([a#lia_1,b#lia_1;int(1..)]) >= -1,sum([a#lia_1,b#lia_1;int(1..)]) <= 1;int(1..)])}
+
+--
+
+{SafeIndex(m#array_1#lia_1,[sum([a#lia_1,b#lia_1;int(1..)])]) = c#lia_1 @ and([sum([a#lia_1,b#lia_1;int(1..)]) >= -1,sum([a#lia_1,b#lia_1;int(1..)]) <= 1;int(1..)])}
+   ~~> expand_bubble ([("Bubble", 8900)])
+and([SafeIndex(m#array_1#lia_1,[sum([a#lia_1,b#lia_1;int(1..)])]) = c#lia_1,and([sum([a#lia_1,b#lia_1;int(1..)]) >= -1,sum([a#lia_1,b#lia_1;int(1..)]) <= 1;int(1..)]);int(1..)])
 
 --
 
