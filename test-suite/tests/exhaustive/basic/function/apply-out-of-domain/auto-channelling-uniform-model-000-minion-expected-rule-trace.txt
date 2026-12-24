@@ -114,7 +114,7 @@ new variables:
   findAux __0: int(1)
   findAux __1: bool
 new constraints:
-  (__1) <-> (or([ SafeIndex(e,[1]) = y | e <- f#as_relation_1 ]))
+  (__1) <-> (exists e in f#as_relation_1 . SafeIndex(e,[1]) = y)
   (__1) -> ((y,__0) in f#as_relation_1)
 
 --
@@ -311,9 +311,9 @@ and([or([f#as_relation_1#as_set_1#explicit_1#components_2#components_1 = y,f#as_
 
 --
 
-(__1) <-> (or([ SafeIndex(e,[1]) = y | e : tuple (int(1..2), int(1)), e in f#as_relation_1#as_set_1 ]))
+(__1) <-> (exists e : tuple (int(1..2), int(1)), e in f#as_relation_1#as_set_1 . SafeIndex(e,[1]) = y)
    ~~> iff_to_eq ([("Minion", 4400)])
-Reify(or([ SafeIndex(e,[1]) = y | e : tuple (int(1..2), int(1)), e in f#as_relation_1#as_set_1 ]), __1)
+Reify(exists e : tuple (int(1..2), int(1)), e in f#as_relation_1#as_set_1 . SafeIndex(e,[1]) = y, __1)
 
 --
 

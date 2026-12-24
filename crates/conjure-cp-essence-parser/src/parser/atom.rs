@@ -1160,18 +1160,6 @@ fn parse_index_or_slice(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<Expression>, FatalParseError> {
-    // add error and return early if we're in a set context, since indexing/slicing doesn't produce sets
-    if ctx.typechecking_context == TypecheckingContext::Set {
-        ctx.record_error(RecoverableParseError::new(
-            format!(
-                "Type error: {}\n\tExpected: set\n\tGot: index or slice",
-                ctx.source_code[node.start_byte()..node.end_byte()].trim()
-            ),
-            Some(node.range()),
-        ));
-        return Ok(None);
-    }
-
     // An aggregate constrains the projected elements. Its input can still
     // have whole rows before the selectors remove the other axes.
     let saved_context = ctx.typechecking_context;
@@ -1185,8 +1173,16 @@ fn parse_index_or_slice(
         return Ok(None);
     };
 
-    let indices_field = field!(node, "indices");
-    let mut idx_nodes = named_children(&indices_field).collect::<VecDeque<_>>();
+    let selection = node.child_by_field_name("selection");
+    let indices_field = if let Some(field) = selection {
+        field
+    } else {
+        field!(node, "indices")
+    };
+    let mut idx_nodes = match selection {
+        Some(field) => VecDeque::from([field]),
+        None => named_children(&indices_field).collect::<VecDeque<_>>(),
+    };
 
     // If LHS is a record, parse first index as a record field
     if let ReturnType::Record(ents) | ReturnType::Variant(ents) = collection.return_type() {
@@ -1196,7 +1192,8 @@ fn parse_index_or_slice(
                 "Expected at least one indexing expression".into(),
                 Some(indices_field.range()),
             ))?;
-        let name = Name::user(ctx.source_code[idx.start_byte()..idx.end_byte()].trim());
+        let raw = ctx.source_code[idx.byte_range()].trim();
+        let name = Name::user(raw.strip_prefix('.').unwrap_or(raw));
         let has_name = ents.iter().any(|e| e.name == name);
         if !has_name {
             ctx.record_error(RecoverableParseError::new(
@@ -1217,6 +1214,28 @@ fn parse_index_or_slice(
                 saved_inner_context,
             ));
         }
+    }
+
+    if let Some(field) = selection {
+        ctx.record_error(RecoverableParseError::new(
+            format!(
+                "Expected a record or variant before `{}`, got {}",
+                &ctx.source_code[field.byte_range()],
+                collection.return_type()
+            ),
+            Some(field.range()),
+        ));
+        return Ok(None);
+    }
+    if saved_context == TypecheckingContext::Set {
+        ctx.record_error(RecoverableParseError::new(
+            format!(
+                "Type error: {}\n\tExpected: set\n\tGot: index or slice",
+                ctx.source_code[node.byte_range()].trim()
+            ),
+            Some(node.range()),
+        ));
+        return Ok(None);
     }
 
     // Parse the rest of the indices as normal

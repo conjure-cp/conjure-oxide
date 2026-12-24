@@ -61,8 +61,8 @@ letting D be domain int(1..3, 1000000000)
 find a: matrix indexed by [int(1..3, 1000000000)] of int(1, 4)
 find b: matrix indexed by [D] of int(1..5)
 such that
-and([ a[i] in {1,4} | i : D ]),
-and([ b[i] = 3 | i : int(1..2) ])
+forAll i : D . a[i] in {1,4},
+forAll i : int(1..2) . b[i] = 3
 membership.essence
 find x: set (minSize 1, maxSize 2) of int(-3, 2, 10)
 find y: set (minSize 1, maxSize 2) of int(-3, 2, 10)
@@ -99,7 +99,7 @@ find r: record {n: int(1, 6), flag: bool}
 find a: matrix indexed by [int(1..2)] of int(5, 9)
 such that
 t[1] in {1,6},
-r[n] = t[1],
+r.n = t[1],
 v = variant{a = 3},
 a = [5,9;int(1..2)]
 subsequence.essence
@@ -117,8 +117,8 @@ universals.essence
 find s: set of int(-6, 4)
 find r: relation of (int(2) * int(-6, 4))
 such that
-and([ i in {-6,4} | i <- s ]),
-and([ and([row[1] = 2,row[2] in s;int(1..)]) | row <- r ])
+forAll i in s . i in {-6,4},
+forAll row in r . and([row[1] = 2,row[2] in s;int(1..)])
 unnamed.essence
 letting U be new type of size 4
 find x: U

@@ -20,9 +20,9 @@ new variables:
   find p#packed_3: matrix indexed by [int(1..2)] of int(0..2)
 new constraints:
   and([sum([(p#packed_1 / 2),1;int(1..)]) <= p#packed_2,sum([p#packed_1 % 2,1;int(1..)]) <= p#packed_2;int(1..)])
-  and([ or([sum([(p#packed_1 / 2),1;int(1..)]) = k,sum([p#packed_1 % 2,1;int(1..)]) = k;int(1..)]) | k : int(1..2), k <= p#packed_2 ])
-  and([ SafeIndex(p#packed_3,[k]) = sum([toInt(sum([(p#packed_1 / 2),1;int(1..)]) = k),toInt(sum([p#packed_1 % 2,1;int(1..)]) = k);int(1..)]) | k : int(1..2) ])
-  and([ and([SafeIndex(p#packed_3,[k]) >= 0,SafeIndex(p#packed_3,[k]) <= 2;int(1..)]) | k : int(1..2), k <= p#packed_2 ])
+  forAll k : int(1..2), k <= p#packed_2 . or([sum([(p#packed_1 / 2),1;int(1..)]) = k,sum([p#packed_1 % 2,1;int(1..)]) = k;int(1..)])
+  forAll k : int(1..2) . SafeIndex(p#packed_3,[k]) = sum([toInt(sum([(p#packed_1 / 2),1;int(1..)]) = k),toInt(sum([p#packed_1 % 2,1;int(1..)]) = k);int(1..)])
+  forAll k : int(1..2), k <= p#packed_2 . and([SafeIndex(p#packed_3,[k]) >= 0,SafeIndex(p#packed_3,[k]) <= 2;int(1..)])
   and([sum([(p#packed_1 / 2),1;int(1..)]) = 1,(sum([p#packed_1 % 2,1;int(1..)]) > 1) -> (or([sum([(p#packed_1 / 2),1;int(1..)]) = (sum([p#packed_1 % 2,1;int(1..)]) - 1);int(1..)]));int(1..)])
 
 --
@@ -36,17 +36,17 @@ p
 n = |parts(p)|,
 b = ({0} in parts(p)),
 and([sum([(p#packed_1 / 2),1;int(1..)]) <= p#packed_2,sum([p#packed_1 % 2,1;int(1..)]) <= p#packed_2;int(1..)]),
-and([ or([sum([(p#packed_1 / 2),1;int(1..)]) = k,sum([p#packed_1 % 2,1;int(1..)]) = k;int(1..)]) | k : int(1..2), k <= p#packed_2 ]),
-and([ SafeIndex(p#packed_3,[k]) = sum([toInt(sum([(p#packed_1 / 2),1;int(1..)]) = k),toInt(sum([p#packed_1 % 2,1;int(1..)]) = k);int(1..)]) | k : int(1..2) ]),
-and([ and([SafeIndex(p#packed_3,[k]) >= 0,SafeIndex(p#packed_3,[k]) <= 2;int(1..)]) | k : int(1..2), k <= p#packed_2 ]),
+forAll k : int(1..2), k <= p#packed_2 . or([sum([(p#packed_1 / 2),1;int(1..)]) = k,sum([p#packed_1 % 2,1;int(1..)]) = k;int(1..)]),
+forAll k : int(1..2) . SafeIndex(p#packed_3,[k]) = sum([toInt(sum([(p#packed_1 / 2),1;int(1..)]) = k),toInt(sum([p#packed_1 % 2,1;int(1..)]) = k);int(1..)]),
+forAll k : int(1..2), k <= p#packed_2 . and([SafeIndex(p#packed_3,[k]) >= 0,SafeIndex(p#packed_3,[k]) <= 2;int(1..)]),
 and([sum([(p#packed_1 / 2),1;int(1..)]) = 1,(sum([p#packed_1 % 2,1;int(1..)]) > 1) -> (or([sum([(p#packed_1 / 2),1;int(1..)]) = (sum([p#packed_1 % 2,1;int(1..)]) - 1);int(1..)]));int(1..)])
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 n = |parts(p)|,
 b = ({0} in parts(p)),
 and([sum([(p#packed_1 / 2),1;int(1..)]) <= p#packed_2,sum([p#packed_1 % 2,1;int(1..)]) <= p#packed_2;int(1..)]),
-and([ or([sum([(p#packed_1 / 2),1;int(1..)]) = k,sum([p#packed_1 % 2,1;int(1..)]) = k;int(1..)]) | k : int(1..2), k <= p#packed_2 ]),
-and([ SafeIndex(p#packed_3,[k]) = sum([toInt(sum([(p#packed_1 / 2),1;int(1..)]) = k),toInt(sum([p#packed_1 % 2,1;int(1..)]) = k);int(1..)]) | k : int(1..2) ]),
-and([ and([SafeIndex(p#packed_3,[k]) >= 0,SafeIndex(p#packed_3,[k]) <= 2;int(1..)]) | k : int(1..2), k <= p#packed_2 ]),
+forAll k : int(1..2), k <= p#packed_2 . or([sum([(p#packed_1 / 2),1;int(1..)]) = k,sum([p#packed_1 % 2,1;int(1..)]) = k;int(1..)]),
+forAll k : int(1..2) . SafeIndex(p#packed_3,[k]) = sum([toInt(sum([(p#packed_1 / 2),1;int(1..)]) = k),toInt(sum([p#packed_1 % 2,1;int(1..)]) = k);int(1..)]),
+forAll k : int(1..2), k <= p#packed_2 . and([SafeIndex(p#packed_3,[k]) >= 0,SafeIndex(p#packed_3,[k]) <= 2;int(1..)]),
 and([sum([(p#packed_1 / 2),1;int(1..)]) = 1,(sum([p#packed_1 % 2,1;int(1..)]) > 1) -> (or([sum([(p#packed_1 / 2),1;int(1..)]) = (sum([p#packed_1 % 2,1;int(1..)]) - 1);int(1..)]));int(1..)])
 new variables:
   find p#packed_3#components_1: int(0..2)

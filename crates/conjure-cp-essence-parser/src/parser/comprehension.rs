@@ -505,6 +505,17 @@ pub fn parse_quantifier_or_aggregate_expr(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<Expression>, FatalParseError> {
+    // A separator needs a gap on at least one side, even if the body
+    // starts with punctuation and cannot be mistaken for a field name.
+    if let Some(dot) = node.child_by_field_name("separator")
+        && !ctx.source_code[..dot.start_byte()].ends_with(char::is_whitespace)
+        && !ctx.source_code[dot.end_byte()..].starts_with(char::is_whitespace)
+        && !ctx.source_code[dot.end_byte()..].starts_with('$')
+    {
+        ctx.record_error(super::syntax_errors::separator_error(dot.range()));
+        return Ok(None);
+    }
+
     // Quantifier and aggregate expressions require a symbol table
     let symbols_ptr = match ctx.symbols.clone() {
         Some(s) => s,

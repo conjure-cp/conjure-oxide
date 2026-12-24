@@ -2266,6 +2266,9 @@ impl Expression {
     pub(super) fn fmt_operand(&self, f: &mut Formatter<'_>, parent: Operand) -> std::fmt::Result {
         use Operand::Parenthesised;
         use Precedence::{Annotation, Postfix, Unary};
+        if let Some(text) = super::pretty::quantified(self) {
+            return parent.write(f, Precedence::Top, text);
+        }
         match &self {
             Expression::Union(_, left, right) => {
                 Fixity::SET.write(f, Parenthesised, left, "union", right)
@@ -2302,7 +2305,7 @@ impl Expression {
                 )
             }
             Expression::RecordField(_, r, fld) => {
-                write!(f, "{}[{fld}]", Operand::AtLeast(Postfix).display(r))
+                write!(f, "{}.{fld}", Operand::AtLeast(Postfix).display(r))
             }
             Expression::SafeIndex(_, e1, e2) => write!(f, "SafeIndex({e1},{})", pretty_vec(e2)),
             Expression::UnsafeSlice(_, e1, es) => {

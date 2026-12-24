@@ -503,6 +503,23 @@
       "value": "([a-zA-Z_]|\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?(\\u200D\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?)*)([a-zA-Z0-9_]|\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?(\\u200D\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?)*)*'*",
       "flags": "u"
     },
+    "field_selector": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "."
+          },
+          {
+            "type": "PATTERN",
+            "value": "([a-zA-Z_]|\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?(\\u200D\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?)*)([a-zA-Z0-9_]|\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?(\\u200D\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?)*)*'*",
+            "flags": "u"
+          }
+        ]
+      }
+    },
     "metavar": {
       "type": "SEQ",
       "members": [
@@ -6623,8 +6640,12 @@
             ]
           },
           {
-            "type": "STRING",
-            "value": "."
+            "type": "FIELD",
+            "name": "separator",
+            "content": {
+              "type": "STRING",
+              "value": "."
+            }
           },
           {
             "type": "FIELD",
@@ -6811,8 +6832,12 @@
             ]
           },
           {
-            "type": "STRING",
-            "value": "."
+            "type": "FIELD",
+            "name": "separator",
+            "content": {
+              "type": "STRING",
+              "value": "."
+            }
           },
           {
             "type": "FIELD",
@@ -9357,6 +9382,10 @@
                 },
                 {
                   "type": "SYMBOL",
+                  "name": "variant"
+                },
+                {
+                  "type": "SYMBOL",
                   "name": "flatten"
                 },
                 {
@@ -9375,20 +9404,38 @@
             }
           },
           {
-            "type": "STRING",
-            "value": "["
-          },
-          {
-            "type": "FIELD",
-            "name": "indices",
-            "content": {
-              "type": "SYMBOL",
-              "name": "indices"
-            }
-          },
-          {
-            "type": "STRING",
-            "value": "]"
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "STRING",
+                    "value": "["
+                  },
+                  {
+                    "type": "FIELD",
+                    "name": "indices",
+                    "content": {
+                      "type": "SYMBOL",
+                      "name": "indices"
+                    }
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "]"
+                  }
+                ]
+              },
+              {
+                "type": "FIELD",
+                "name": "selection",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "field_selector"
+                }
+              }
+            ]
           }
         ]
       }

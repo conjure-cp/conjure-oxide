@@ -7,8 +7,8 @@ find z: record {a: bool, b: int(4)}
 
 such that
 
-x[a] = true,
-x[b] = 3,
+x.a = true,
+x.b = 3,
 y = record {a = false,b = 4},
 y = z
 
@@ -44,12 +44,12 @@ new variables:
 
 --
 
-x[a] = true,
+x.a = true,
 true,
 y = record {a = false,b = 4},
 y = z
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-x[a] = true,
+x.a = true,
 true,
 y = record {a = false,b = 4},
 y = z
@@ -60,7 +60,7 @@ new variables:
 
 --
 
-x[a] = true
+x.a = true
    ~~> record_packed_field_eq_lit ([("ReprRecordPacked", 9800)])
 or([x#packed_1 = 1;int(1..)])
 

@@ -4,21 +4,21 @@ find r: relation  of (int(1..2) * int(1..2))
 
 such that
 
-and([ i[1] = i[2] | i <- r ])
+forAll i in r . i[1] = i[2]
 
 --
 
-and([ i[1] = i[2] | i <- r ])
+forAll i in r . i[1] = i[2]
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-and([ i[1] = i[2] | i <- r ])
+forAll i in r . i[1] = i[2]
 new variables:
   find r#as_set_1: set of tuple (int(1..2), int(1..2))
 
 --
 
-and([ i[1] = i[2] | i <- r ])
+forAll i in r . i[1] = i[2]
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-and([ i[1] = i[2] | i <- r ])
+forAll i in r . i[1] = i[2]
 new variables:
   find r#as_set_1#explicit_1: matrix indexed by [int(1..4)] of tuple (int(1..2), int(1..2))
   find r#as_set_1#explicit_2: int(0..4)
@@ -98,7 +98,7 @@ r#as_set_1#explicit_1
 
 --
 
-and([ i[1] = i[2] | i <- r ]),
+forAll i in r . i[1] = i[2],
 or([r#as_set_1#explicit_2 < 2,([SafeIndex(r#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(r#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
 or([r#as_set_1#explicit_2 < 3,([SafeIndex(r#as_set_1#explicit_1,[2]);int(1..)] < [SafeIndex(r#as_set_1#explicit_1,[3]);int(1..)]);int(1..)]),
 or([r#as_set_1#explicit_2 < 4,([SafeIndex(r#as_set_1#explicit_1,[3]);int(1..)] < [SafeIndex(r#as_set_1#explicit_1,[4]);int(1..)]);int(1..)]),
@@ -107,7 +107,7 @@ or([2 <= r#as_set_1#explicit_2,SafeIndex(r#as_set_1#explicit_1,[2]) = (1,1);int(
 or([3 <= r#as_set_1#explicit_2,SafeIndex(r#as_set_1#explicit_1,[3]) = (1,1);int(1..)]),
 or([4 <= r#as_set_1#explicit_2,SafeIndex(r#as_set_1#explicit_1,[4]) = (1,1);int(1..)])
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-and([ i[1] = i[2] | i <- r ]),
+forAll i in r . i[1] = i[2],
 or([r#as_set_1#explicit_2 < 2,([SafeIndex(r#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(r#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
 or([r#as_set_1#explicit_2 < 3,([SafeIndex(r#as_set_1#explicit_1,[2]);int(1..)] < [SafeIndex(r#as_set_1#explicit_1,[3]);int(1..)]);int(1..)]),
 or([r#as_set_1#explicit_2 < 4,([SafeIndex(r#as_set_1#explicit_1,[3]);int(1..)] < [SafeIndex(r#as_set_1#explicit_1,[4]);int(1..)]);int(1..)]),

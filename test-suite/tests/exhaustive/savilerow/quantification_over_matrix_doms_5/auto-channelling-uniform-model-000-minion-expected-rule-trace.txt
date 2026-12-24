@@ -6,11 +6,11 @@ find x: int(1..n)
 
 such that
 
-and([ or([ and([ (matrix_bools[v__0]) -> (x = 1) | v__0 : int(1..(product([k,product([k,n;int(1..)]);int(1..)]))) ]) | matrix_bools : matrix indexed by [int(1..(product([k,product([k,n;int(1..)]);int(1..)])))] of bool ]) | m : int(1..n) ])
+forAll m : int(1..n) . exists matrix_bools : matrix indexed by [int(1..(product([k,product([k,n;int(1..)]);int(1..)])))] of bool . forAll v__0 : int(1..(product([k,product([k,n;int(1..)]);int(1..)]))) . (matrix_bools[v__0]) -> (x = 1)
 
 --
 
-[ or([ and([ (matrix_bools[v__0]) -> (x = 1) | v__0 : int(1..(product([k,product([k,n;int(1..)]);int(1..)]))) ]) | matrix_bools : matrix indexed by [int(1..(product([k,product([k,n;int(1..)]);int(1..)])))] of bool ]) | m : int(1..n) ]
+[ exists matrix_bools : matrix indexed by [int(1..(product([k,product([k,n;int(1..)]);int(1..)])))] of bool . forAll v__0 : int(1..(product([k,product([k,n;int(1..)]);int(1..)]))) . (matrix_bools[v__0]) -> (x = 1) | m : int(1..n) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
 [true;int(1..)]
 

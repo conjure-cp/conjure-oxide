@@ -34,6 +34,29 @@ fn empty_variant_alternative(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
         .ok_or(RuleNotApplicable)
 }
 
+/// `variant { f = x }.f ~~> x`, also through a value letting.
+/// Only select the active field. An inactive projection is partial.
+#[register_rule("Base", 8700, [RecordField])]
+fn variant_literal_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::RecordField(_, subject, name) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let value = subject
+        .with_resolved(|subject| match subject {
+            Expr::AbstractLiteral(_, AbstractLiteral::Variant(field)) if &field.name == name => {
+                Some(field.value.clone())
+            }
+            Expr::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Variant(field))),
+            ) if &field.name == name => Some(Expr::from(field.value.clone())),
+            _ => None,
+        })
+        .flatten()
+        .ok_or(RuleNotApplicable)?;
+    Ok(Reduction::pure(value))
+}
+
 /// Evaluate `active` when its variant operand is already a literal.
 #[register_rule("ReprGeneral", 9800, [Active])]
 fn variant_literal_active(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
