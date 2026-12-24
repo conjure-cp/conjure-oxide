@@ -1,6 +1,7 @@
 //! Check the domains we need to search or enumerate after tightening.
 //! Membership tests and annotations can use an open range as a predicate.
 
+use super::generators;
 use crate::ast::{
     Domain, Expression, Model, Name,
     comprehension::{Comprehension, ComprehensionQualifier as Q},
@@ -9,7 +10,8 @@ use crate::rule_engine::RewriteError;
 
 /// Check each declaration, including unused auxiliaries. Do this before
 /// selecting representations or giving a solver any default integer limits.
-pub(crate) fn check_finite_domains(model: &Model) -> Result<(), RewriteError> {
+pub(crate) fn prepare_domains(model: &mut Model) -> Result<(), RewriteError> {
+    let mut changed = false;
     for (name, decl) in model.symbols().iter_local() {
         if let Some(var) = decl.as_find() {
             let keyword = if decl.is_find_auxiliary() {
@@ -19,20 +21,38 @@ pub(crate) fn check_finite_domains(model: &Model) -> Result<(), RewriteError> {
             };
             check_domain(keyword, name, &var.domain)?;
         }
-        if let Some(value) = decl.as_value_letting() {
-            check_generators(&value)?;
+        let Some(value) = decl.as_value_letting() else {
+            continue;
+        };
+        if check_generators(&value)? {
+            let replacement = generators::prepare(value.clone())?;
+            drop(value);
+            if let Some(mut body) = decl.clone().as_value_letting_mut() {
+                *body = replacement;
+                changed = true;
+            }
         }
     }
-    check_generators(model.root())?;
+    if changed {
+        model.symbols_mut().refresh_local_binding_hashes();
+    }
     for expr in model
         .dominance
-        .iter()
-        .chain(model.branching.iter().flatten())
+        .iter_mut()
+        .chain(model.branching.iter_mut().flatten())
+        .chain(
+            model
+                .objective
+                .iter_mut()
+                .map(|objective| &mut objective.expression),
+        )
     {
-        check_generators(expr)?;
+        if check_generators(expr)? {
+            *expr = generators::prepare(expr.clone())?;
+        }
     }
-    if let Some(objective) = &model.objective {
-        check_generators(&objective.expression)?;
+    if check_generators(model.root())? {
+        model.replace_root(generators::prepare(model.root().clone())?);
     }
     Ok(())
 }
@@ -81,39 +101,43 @@ fn check_domain(context: &str, name: &Name, domain: &Domain) -> Result<(), Rewri
 }
 
 /// Visit generator domains even in nested comprehensions and unused lettings.
-/// An expression generator ranges over the entries of an existing collection.
-pub(crate) fn check_generators(expr: &Expression) -> Result<(), RewriteError> {
-    fn check(c: &Comprehension) -> Result<(), RewriteError> {
+/// Return whether any generator needs a finite superset and a guard.
+pub(crate) fn check_generators(expr: &Expression) -> Result<bool, RewriteError> {
+    fn check(c: &Comprehension) -> Result<bool, RewriteError> {
+        let mut symbolic = false;
         for q in &c.qualifiers {
             match q {
                 Q::Generator { ptr } => {
                     if let Some(domain) = ptr.domain() {
                         check_domain("generator", &ptr.name(), &domain)?;
+                        symbolic |= generators::needs_filter(&domain);
                     }
                 }
                 Q::ExpressionGenerator { ptr } => {
                     if let Some(source) = ptr.as_quantified_expr() {
-                        check_generators(&source)?;
+                        symbolic |= check_generators(&source)?;
                     }
                 }
                 Q::Letting { ptr } => {
                     if let Some(body) = ptr.as_value_letting() {
-                        check_generators(&body)?;
+                        symbolic |= check_generators(&body)?;
                     }
                 }
-                Q::Condition(guard) => check_generators(guard)?,
+                Q::Condition(guard) => symbolic |= check_generators(guard)?,
             }
         }
-        check_generators(&c.return_expression)
+        symbolic |= check_generators(&c.return_expression)?;
+        Ok(symbolic)
     }
+    let mut symbolic = false;
     let mut result = Ok(());
     expr.any_expression(|e| {
         if let Expression::Comprehension(_, c) = e {
-            result = check(c);
+            result = check(c).map(|needs_filter| symbolic |= needs_filter);
         }
         result.is_err()
     });
-    result
+    result.map(|()| symbolic)
 }
 
 #[cfg(test)]
@@ -136,7 +160,7 @@ mod tests {
                 Expression::Comprehension(Metadata::new(), Moo::new(c)),
             ))
             .unwrap();
-        let error = check_finite_domains(&model).unwrap_err().to_string();
+        let error = prepare_domains(&mut model).unwrap_err().to_string();
         assert!(error.contains("generator i"));
         assert!(error.contains("upper bound"));
     }

@@ -831,7 +831,10 @@ impl Domain {
     }
 
     /// Inspect the domain at the end of a chain of domain lettings, preserving symbolic bounds.
-    fn with_domain_lettings<T>(&self, inspect: impl FnOnce(&Domain) -> Option<T>) -> Option<T> {
+    pub(crate) fn with_domain_lettings<T>(
+        &self,
+        inspect: impl FnOnce(&Domain) -> Option<T>,
+    ) -> Option<T> {
         let mut seen = HashSet::new();
         let mut domain = self;
         let mut body;

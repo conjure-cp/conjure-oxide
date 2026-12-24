@@ -1783,7 +1783,8 @@ fn domain_needs_abstract_repr_at(domain: &crate::ast::DomainPtr, is_value: bool)
     }
 }
 
-/// Check for structured literals even when a projection has a scalar result.
+/// Check for structured literals and generators even when a projection has a
+/// scalar result. A top-level existential may introduce an auxiliary find.
 /// Comprehensions have their own scope and are leaves of `any_expression`.
 fn contains_abstract_literal(expression: &Expr) -> bool {
     use crate::ast::{AbstractLiteral, Literal, comprehension::ComprehensionQualifier as Q};
@@ -1803,7 +1804,9 @@ fn contains_abstract_literal(expression: &Expr) -> bool {
                     Q::ExpressionGenerator { ptr } => ptr
                         .as_quantified_expr()
                         .is_some_and(|e| contains_abstract_literal(&e)),
-                    Q::Generator { .. } => false,
+                    Q::Generator { ptr } => {
+                        ptr.domain().is_some_and(|d| domain_needs_abstract_repr(&d))
+                    }
                 })
         }
         _ => false,
@@ -1983,7 +1986,7 @@ pub fn rewrite_model<'a>(
     // A computed objective such as x+1 can need the newly established
     // bounds of x before we can give its auxiliary a domain.
     tighten_domains_from_constraints(&mut model);
-    crate::domain_tightening::finite::check_finite_domains(&model)?;
+    crate::domain_tightening::finite::prepare_domains(&mut model)?;
     let mut model = introduce_objective_auxiliary(model)?;
     if rule_sets.iter().any(|rules| rules.name == "SAT")
         && let Some(objective) = &model.objective

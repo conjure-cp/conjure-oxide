@@ -17,8 +17,6 @@ pub struct ParseContext<'a> {
     pub symbols: Option<SymbolTablePtr>,
     /// Projections introduced by generator patterns, including those in domain bounds.
     pub(crate) pattern_bindings: &'a [(DeclarationPtr, Expression)],
-    /// Integer bounds in a generator domain must be known before solving.
-    pub(crate) in_generator_domain: bool,
     pub errors: &'a mut Vec<RecoverableParseError>,
     pub source_map: &'a mut SourceMap,
     pub decl_spans: &'a mut BTreeMap<Name, SpanId>,
@@ -43,7 +41,6 @@ impl<'a> ParseContext<'a> {
             root,
             symbols,
             pattern_bindings: &[],
-            in_generator_domain: false,
             errors,
             source_map,
             decl_spans,
@@ -63,7 +60,6 @@ impl<'a> ParseContext<'a> {
             root: self.root,
             symbols,
             pattern_bindings: self.pattern_bindings,
-            in_generator_domain: self.in_generator_domain,
             errors: self.errors,
             source_map: self.source_map,
             decl_spans: self.decl_spans,
