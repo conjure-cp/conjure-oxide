@@ -131,6 +131,17 @@ We can also supply the rows as a parameter of domain
 
 Matrix comparisons use lexicographic order. The same change applies to `>` and `>=`.
 
+## Empty records
+
+How many solutions does this model have?
+
+```essence
+find r : record {}
+```
+
+Just one, with `r` equal to `record {}`. There is one way of choosing
+values for no fields. So `{record {}}` is a singleton set.
+
 ## Omitting the domain of a variant alternative
 
 Suppose we can assign a task to one of two workers or leave it unassigned.

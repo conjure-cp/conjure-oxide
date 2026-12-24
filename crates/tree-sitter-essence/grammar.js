@@ -202,7 +202,7 @@ module.exports = grammar ({
       "record",
       optional(seq("(", field("representation", $.representation_attribute), ")")),
       "{",
-      commaSep1(field("name_domain_pair", $.name_domain_pair)),
+      optional(commaSep1(field("name_domain_pair", $.name_domain_pair))),
       "}"
     ),
 
@@ -1013,7 +1013,7 @@ module.exports = grammar ({
     record: $ => seq(
       "record",
       "{",
-      commaSep1(field("name_value_pair", $.name_value_pair)),
+      optional(commaSep1(field("name_value_pair", $.name_value_pair))),
       "}"
     ),
 
@@ -1166,7 +1166,7 @@ module.exports = grammar ({
       "record",
       optional(seq("(", field("representation", $.representation_attribute), ")")),
       "{",
-      commaSep1(field("name_domain_pair", $.annotation_name_domain_pair)),
+      optional(commaSep1(field("name_domain_pair", $.annotation_name_domain_pair))),
       "}"
     ),
 
