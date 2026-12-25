@@ -582,7 +582,7 @@ impl Compiler<'_> {
             PbEncoding::PindakaasBdd | PbEncoding::PindakaasSwc => {
                 use pindakaas::{
                     Encoder,
-                    constraint::linear::{Comparator, LinAggregator, LinExp, Linear},
+                    constraint::linear::{Comparator, LinExp, Linear, LinearEncoder},
                     encoder::{
                         decision_diagram::DecisionDiagramEncoder,
                         sequential_counter::SequentialCounterEncoder,
@@ -660,14 +660,15 @@ impl Compiler<'_> {
                     guard,
                 };
                 let result = input.and_then(|(expression, bound)| {
-                    let variant = LinAggregator::default()
-                        .aggregate(&mut sink, &Linear::new(expression, comparison, bound))?;
+                    let constraint = Linear::new(expression, comparison, bound);
                     match algorithm {
                         PbEncoding::PindakaasBdd => {
-                            DecisionDiagramEncoder::default().encode(&mut sink, &variant)
+                            LinearEncoder::new(DecisionDiagramEncoder::default())
+                                .encode(&mut sink, &constraint)
                         }
                         PbEncoding::PindakaasSwc => {
-                            SequentialCounterEncoder::default().encode(&mut sink, &variant)
+                            LinearEncoder::new(SequentialCounterEncoder::default())
+                                .encode(&mut sink, &constraint)
                         }
                         _ => unreachable!(),
                     }
