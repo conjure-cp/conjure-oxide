@@ -12,11 +12,10 @@ name: Nightly CI
 # `build_nightly` builds Conjure Oxide on all platforms and prepares release
 # archives.
 #
-#
-# If builds pass on all platform, the nightly release and tag is updated to the
-# current HEAD by the `create_release` job, and the release archives uploaded;
-# otherwise, it is left unchanged. This ensures that there is always a build of
-# Conjure Oxide for each platform in the releases tab.
+# Once all platforms build successfully, `create_release` moves the nightly tag
+# to the built commit and updates the release archives. To avoid a new entry in
+# people's feeds every day, we only recreate the release on the first successful
+# run of each UTC month or when nightly is no longer Latest.
 #
 # The contents of each release are described in the Build Artifacts section
 # below.
@@ -335,7 +334,8 @@ jobs:
 
   create_release:
     runs-on: ubuntu-latest
-    name: Create release
+    name: Publish nightly release
+    concurrency: nightly-release
     needs:
     - build_nightly_mac
     - build_nightly_linux
@@ -364,17 +364,35 @@ jobs:
     - name: Publish nightly release
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      shell: bash
       run: |
+        today=$(date -u +%F)
+        title="nightly ($today)"
+        notes="Nightly release: $today"
+
+        # Check the publication month so we can skip days without commits.
+        action=$(gh api graphql -F owner='{owner}' -F repo='{repo}' -f query='
+          query($owner: String!, $repo: String!) {
+            repository(owner: $owner, name: $repo) {
+              release(tagName: "nightly") { isLatest publishedAt }
+            }
+          }' | jq -er --arg month "${today:0:7}" '
+            .data.repository.release |
+            if . == null then "create"
+            elif .isLatest and .publishedAt[:7] == $month then "update"
+            else "recreate" end')
+
         git config user.name "GitHub Actions"
         git config user.email "github-actions@users.noreply.github.com"
+        git tag -fa nightly -m "$notes"
+        git push --force origin refs/tags/nightly
 
-        # delete nightly tag
-        git push --delete origin nightly  || true
-
-        # create new nightly tag
-        git tag nightly -am "Nightly release: $(date -I)"
-        git push origin nightly
-
-        # Publish as a regular release so GitHub can mark the nightly as Latest.
-        gh release delete nightly || true # ensure release doesn't exist (don't fail if it doesn't, as it may not!)
-        gh release create nightly --notes-from-tag --latest --title "nightly ($(date -I))" --verify-tag dist/*.zip
+        if [[ "$action" == update ]]; then
+          gh release upload nightly --clobber dist/*.zip
+          gh release edit nightly --latest --title "$title" --notes "$notes"
+        else
+          if [[ "$action" == recreate ]]; then
+            gh release delete nightly --yes
+          fi
+          gh release create nightly --verify-tag --latest --title "$title" --notes "$notes" dist/*.zip
+        fi
