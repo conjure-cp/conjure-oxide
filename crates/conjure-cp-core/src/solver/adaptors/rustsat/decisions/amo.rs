@@ -58,46 +58,31 @@ impl Compiler<'_> {
         ) {
             use pindakaas::{
                 Encoder,
-                constraint::cardinality_one::{BitwiseEncoder, LadderEncoder, PairwiseEncoder},
-                constraint::linear::{LinAggregator, LinExp, LinVariant, Linear},
+                constraint::cardinality_one::{
+                    BitwiseEncoder, CardinalityOne, LadderEncoder, PairwiseEncoder,
+                },
+                constraint::linear::LimitComp,
             };
-            let terms = distinct_occurrence_literals(self.instance, &inputs)
+            let literals = distinct_occurrence_literals(self.instance, &inputs)
                 .into_iter()
-                .map(|literal| (pind_lit(literal), 1))
-                .collect::<Vec<_>>();
+                .map(pind_lit)
+                .collect();
+            let cardinality = CardinalityOne::new(literals, LimitComp::LessEq);
             let mut sink = PindakaasSink {
                 instance: self.instance,
                 guard,
             };
-            let variant = LinAggregator::default().aggregate(
-                &mut sink,
-                &Linear::new(
-                    LinExp::from_terms(&terms),
-                    pindakaas::constraint::linear::Comparator::LessEq,
-                    1,
-                ),
-            );
-            let result = match variant {
-                Ok(LinVariant::CardinalityOne(cardinality)) => match algorithm {
-                    AmoEncoding::PindakaasPairwise => {
-                        PairwiseEncoder::default().encode(&mut sink, &cardinality)
-                    }
-                    AmoEncoding::PindakaasLadder => {
-                        LadderEncoder::default().encode(&mut sink, &cardinality)
-                    }
-                    AmoEncoding::PindakaasBitwise => {
-                        BitwiseEncoder::default().encode(&mut sink, &cardinality)
-                    }
-                    _ => unreachable!(),
-                },
-                Ok(LinVariant::Trivial) => Ok(()),
-                Ok(_) => {
-                    return Err(SolverError::ModelInvalid(
-                        "AMO normalisation unexpectedly produced a different constraint family"
-                            .into(),
-                    ));
+            let result = match algorithm {
+                AmoEncoding::PindakaasPairwise => {
+                    PairwiseEncoder::default().encode(&mut sink, &cardinality)
                 }
-                Err(error) => Err(error),
+                AmoEncoding::PindakaasLadder => {
+                    LadderEncoder::default().encode(&mut sink, &cardinality)
+                }
+                AmoEncoding::PindakaasBitwise => {
+                    BitwiseEncoder::default().encode(&mut sink, &cardinality)
+                }
+                _ => unreachable!(),
             };
             if result.is_err() {
                 self.assert_guarded(Term::Constant(false), guard);
