@@ -317,7 +317,7 @@ impl Compiler<'_> {
                 use pindakaas::{
                     Encoder,
                     constraint::cardinality::SortingNetworkEncoder,
-                    constraint::linear::{Comparator, LinAggregator, LinExp, LinVariant, Linear},
+                    constraint::linear::{Comparator, LinExp, Linear, LinearEncoder},
                 };
                 // Pindakaas cardinality inputs must use distinct variables. Alias repeats and
                 // opposite polarities instead of allowing aggregation into weighted PB terms.
@@ -337,27 +337,9 @@ impl Compiler<'_> {
                     instance: self.instance,
                     guard,
                 };
-                let variant = LinAggregator::default()
-                    .aggregate(&mut sink, &Linear::new(expression, comparison, bound));
-                let encoder = SortingNetworkEncoder::default();
-                let result = match variant {
-                    Ok(LinVariant::Cardinality(cardinality)) => {
-                        encoder.encode(&mut sink, &cardinality)
-                    }
-                    Ok(LinVariant::CardinalityOne(cardinality)) => encoder.encode(
-                        &mut sink,
-                        &pindakaas::constraint::cardinality::Cardinality::from(cardinality),
-                    ),
-                    Ok(LinVariant::Trivial) => Ok(()),
-                    Ok(
-                        LinVariant::Linear(_) | LinVariant::BoolLinear(_) | LinVariant::Count(_),
-                    ) => {
-                        return Err(SolverError::ModelInvalid(
-                            "Cardinality normalisation unexpectedly produced weighted terms".into(),
-                        ));
-                    }
-                    Err(error) => Err(error),
-                };
+                let constraint = Linear::new(expression, comparison, bound);
+                let result = LinearEncoder::new(SortingNetworkEncoder::default())
+                    .encode(&mut sink, &constraint);
                 if result.is_err() {
                     self.assert_guarded(Term::Constant(false), guard);
                 }
