@@ -307,11 +307,8 @@ pub enum Expression {
     /// See [`Expression::UnsafeSlice`].
     SafeSlice(Metadata, Moo<Expression>, Vec<Option<Expression>>),
 
-    /// `inDomain(x,domain)` iff `x` is in the domain `domain`.
-    ///
-    /// This cannot be constructed from Essence input, nor passed to a solver: this expression is
-    /// mainly used during the conversion of `UnsafeIndex` and `UnsafeSlice` to `SafeIndex` and
-    /// `SafeSlice` respectively.
+    /// `x in D` tests membership of a domain. Also used for the definedness
+    /// conditions of matrix indexing and slicing.
     InDomain(Metadata, Moo<Expression>, DomainPtr),
 
     /// `toInt(b)` casts boolean expression b to an integer.
@@ -537,8 +534,8 @@ pub enum Expression {
     #[compatible(JsonInput)]
     NegativeTable(Metadata, Moo<Expression>, Moo<Expression>),
 
-    /// `shortTable(sequence(x1, x2, ...), {{(position, value), ...}, ...})` uses one-based positions.
-    /// Omitted positions are wildcards; each sparse row and the relation itself are sets.
+    /// `shortTable(sequence(x1, x2, ...), {function(position --> value, ...), ...})` uses one-based positions.
+    /// Each row is a partial function. Omitted positions are wildcards.
     ShortTable(Metadata, Moo<Expression>, Moo<Expression>),
 
     /// Minion table relation with scalar inputs and numeric rows; the flag forbids matching rows.
@@ -1501,14 +1498,7 @@ impl Expression {
 
                 Some(Domain::set(SetAttr::new(attr.part_len), inner))
             }
-            Expression::Parts(_, p) => {
-                let (attr, inner) = p.domain_of()?.as_partition()?;
-
-                Some(Domain::set(
-                    SetAttr::new(attr.num_parts.clone()),
-                    Domain::set(SetAttr::new(attr.part_len), inner),
-                ))
-            }
+            Expression::Parts(_, p) => p.domain_of()?.parts_domain(),
             Expression::Freq(_, multiset, _) => {
                 let (attrs, inner) = multiset.domain_of()?.as_mset()?;
                 let size = mset_size(&attrs, &inner);
@@ -1723,7 +1713,14 @@ impl Expression {
                 | Expression::UnsafeSlice(_, _, _)
                 | Expression::Pred(_, _)
                 | Expression::Succ(_, _)
-        ) || matches!(expr, Expression::RecordField(_, subject, _)
+        ) || matches!(expr, Expression::DomainAnnotation(..) if eval_constant(expr).is_none())
+            // A comprehension has its own scope so the outer traversal
+            // does not see partial terms until expansion. Naming their sum
+            // now would assert its guard outside the enclosing comparison.
+            || matches!(expr, Expression::Comprehension(_, comp)
+                if !comp.return_expression.is_safe_resolving_lettings()
+                    && comp.return_expression.try_return_type() != Some(ReturnType::Bool))
+            || matches!(expr, Expression::RecordField(_, subject, _)
                 if matches!(subject.try_return_type(), Some(ReturnType::Variant(_))))
             || matches!(expr, Expression::Min(_, elements) | Expression::Max(_, elements)
                 if elements.list_len().is_none_or(|length| length == 0))
@@ -2253,7 +2250,14 @@ impl CategoryOf for Expression {
 
 impl Display for Expression {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        self.fmt_operand(f, Operand::AtLeast(Precedence::Top))
+        // A bare annotation is an operand, but cannot stand alone in a
+        // letting, a literal element or a comprehension. Operators pass
+        // their own precedence to fmt_operand when the brackets can go.
+        let parent = match self {
+            Self::TypeAnnotation(..) | Self::DomainAnnotation(..) => Operand::Parenthesised,
+            _ => Operand::AtLeast(Precedence::Top),
+        };
+        self.fmt_operand(f, parent)
     }
 }
 
@@ -2262,6 +2266,9 @@ impl Expression {
     pub(super) fn fmt_operand(&self, f: &mut Formatter<'_>, parent: Operand) -> std::fmt::Result {
         use Operand::Parenthesised;
         use Precedence::{Annotation, Postfix, Unary};
+        if let Some(text) = super::pretty::quantified(self) {
+            return parent.write(f, Precedence::Top, text);
+        }
         match &self {
             Expression::Union(_, left, right) => {
                 Fixity::SET.write(f, Parenthesised, left, "union", right)
@@ -2298,7 +2305,7 @@ impl Expression {
                 )
             }
             Expression::RecordField(_, r, fld) => {
-                write!(f, "{}[{fld}]", Operand::AtLeast(Postfix).display(r))
+                write!(f, "{}.{fld}", Operand::AtLeast(Postfix).display(r))
             }
             Expression::SafeIndex(_, e1, e2) => write!(f, "SafeIndex({e1},{})", pretty_vec(e2)),
             Expression::UnsafeSlice(_, e1, es) => {
@@ -2317,7 +2324,12 @@ impl Expression {
                 write!(f, "SafeSlice({e1},[{args}])")
             }
             Expression::InDomain(_, e, domain) => {
-                write!(f, "__inDomain({e},{domain})")
+                let left = Operand::Above(Precedence::Comparison).display(e);
+                parent.write(
+                    f,
+                    Precedence::Comparison,
+                    format_args!("{left} in {domain}"),
+                )
             }
             Expression::Root(_, exprs) => {
                 write!(f, "{}", pretty_expressions_as_top_level(exprs))
@@ -2713,16 +2725,7 @@ impl Typeable for Expression {
                                 .cloned()
                                 .unwrap_or(ReturnType::Unknown)
                         }
-                        // Declared matrix types are flat, whereas matrix literals can have one
-                        // nested Matrix return type per dimension. Continue through nested
-                        // matrices, but stop once the declared element type is reached.
-                        ReturnType::Matrix(element_type) => {
-                            let element_type = *element_type;
-                            if !matches!(element_type, ReturnType::Matrix(_)) {
-                                return element_type;
-                            }
-                            element_type
-                        }
+                        ReturnType::Matrix(element_type) => *element_type,
                         // Record and variant indices need their field-name context to determine a
                         // result type. Unknown can likewise be resolved by later typechecking.
                         ReturnType::Record(_) | ReturnType::Variant(_) | ReturnType::Unknown => {
@@ -2735,12 +2738,13 @@ impl Typeable for Expression {
                 }
                 indexed_ty
             }
-            Expression::UnsafeSlice(_, subject, _) | Expression::SafeSlice(_, subject, _) => {
-                let mut element_type = subject.return_type();
-                while let ReturnType::Matrix(inner) = element_type {
-                    element_type = *inner;
-                }
-                ReturnType::Matrix(Box::new(element_type))
+            Expression::UnsafeSlice(_, subject, indices) => {
+                let removed = indices.iter().filter(|axis| axis.index().is_some()).count();
+                subject.return_type().without_matrix_axes(removed)
+            }
+            Expression::SafeSlice(_, subject, indices) => {
+                let removed = indices.iter().flatten().count();
+                subject.return_type().without_matrix_axes(removed)
             }
             Expression::InDomain(_, _, _) => ReturnType::Bool,
             Expression::Comprehension(_, comp) => comp.return_type(),
@@ -2748,11 +2752,21 @@ impl Typeable for Expression {
             Expression::DominanceRelation(_, _) => ReturnType::Bool,
             Expression::FromSolution(_, expr) => expr.return_type(),
             Expression::Metavar(_, _) => ReturnType::Unknown,
-            Expression::Atomic(_, Atom::Reference(reference)) => reference
-                .try_domain_of()
-                .map(|domain| domain.return_type())
-                .or_else(|| reference.with_one_binding(|body| body.return_type()))
-                .unwrap_or(ReturnType::Unknown),
+            Expression::Atomic(_, Atom::Reference(reference)) => {
+                // The inferred domain of an empty collection has no element
+                // type. Keep the type supplied at its binding through aliases.
+                if let Some(Some(ty)) = reference.with_alias_body(|body| match body {
+                    Expression::TypeAnnotation(_, _, d) => Some(d.return_type()),
+                    _ => None,
+                }) {
+                    return ty;
+                }
+                reference
+                    .try_domain_of()
+                    .map(|domain| domain.return_type())
+                    .or_else(|| reference.with_one_binding(|body| body.return_type()))
+                    .unwrap_or(ReturnType::Unknown)
+            }
             Expression::Atomic(_, Atom::Literal(literal)) => literal.return_type(),
             Expression::TypeAnnotation(_, _, domain) => domain.return_type(),
             Expression::DomainAnnotation(_, _, domain) => domain.return_type(),
@@ -2796,21 +2810,17 @@ impl Typeable for Expression {
             Expression::FlatSumLeq(_, _, _) => ReturnType::Bool,
             Expression::MinionDivEqUndefZero(_, _, _, _) => ReturnType::Bool,
             Expression::FlatIneq(_, _, _, _) => ReturnType::Bool,
-            Expression::Flatten(_, _, matrix) => {
-                let matrix_type = matrix.return_type();
-                match matrix_type {
-                    ReturnType::Matrix(_) => {
-                        // unwrap until we get to innermost element
-                        let mut elem_type = matrix_type;
-                        while let ReturnType::Matrix(new_elem_type) = &elem_type {
-                            elem_type = *new_elem_type.clone();
-                        }
-                        ReturnType::Matrix(Box::new(elem_type))
-                    }
-                    _ => bug!(
-                        "Invalid indexing operation: expected the operand to be a collection, got {self}: {matrix_type}"
-                    ),
-                }
+            Expression::Flatten(_, None, matrix) => {
+                ReturnType::Matrix(Box::new(matrix.return_type().matrix_leaf()))
+            }
+            Expression::Flatten(_, Some(depth), matrix) => {
+                let Some(Literal::Int(n)) = eval_constant(depth) else {
+                    return ReturnType::Matrix(Box::new(ReturnType::Unknown));
+                };
+                let Ok(depth) = usize::try_from(n) else {
+                    return ReturnType::Unknown;
+                };
+                matrix.return_type().without_matrix_axes(depth)
             }
             Expression::AllDifferent(_, _) => ReturnType::Bool,
             Expression::SmtDistinct(_, _) => ReturnType::Bool,

@@ -1,7 +1,7 @@
 Model before rewriting:
 
 find m: matrix indexed by [int(1..5)] of int(1..5)
-find x: int(1..2)
+find x: int(1)
 find y: int(1..2)
 
 such that
@@ -11,38 +11,25 @@ and([ m[x] = x | x : int(1..5), y < 5, x < 4 ])
 
 --
 
-x
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x
-new variables:
-  find x#bv_1: int(1..2)
-
---
-
-x = 1,
+true,
 and([ m[x] = x | x : int(1..5), y < 5, x < 4 ])
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-x = 1,
+true,
 and([ m[x] = x | x : int(1..5), y < 5, x < 4 ])
 new variables:
   find m#array_1: matrix indexed by [int(1..5)] of int(1..5)
+  find x#bv_1: int(1)
   find y#bv_1: int(1..2)
 
 --
 
-x = 1,
+true,
 and([ m[x] = x | x : int(1..5), y < 5, x < 4 ])
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-x = 1,
+true,
 and([ m[x] = x | x : int(1..5), y < 5, x < 4 ])
 new variables:
   find m#array_1#bv_1: matrix indexed by [int(1..5)] of int(1..5)
-
---
-
-x
-   ~~> smt_int_bv_variable ([("Smt", 9500)])
-x#bv_1
 
 --
 
@@ -199,15 +186,15 @@ SafeIndex(m#array_1#bv_1,[1])
 Final model:
 
 find m: matrix indexed by [int(1..5)] of int(1..5)
-find x: int(1..2)
+find x: int(1)
 find y: int(1..2)
-find x#bv_1: int(1..2)
 find m#array_1: matrix indexed by [int(1..5)] of int(1..5)
+find x#bv_1: int(1)
 find y#bv_1: int(1..2)
 find m#array_1#bv_1: matrix indexed by [int(1..5)] of int(1..5)
 
 such that
 
-x#bv_1 = 1,
+true,
 and([(y#bv_1 < 5) -> (SafeIndex(m#array_1#bv_1,[1]) = 1),(y#bv_1 < 5) -> (SafeIndex(m#array_1#bv_1,[2]) = 2),(y#bv_1 < 5) -> (SafeIndex(m#array_1#bv_1,[3]) = 3);int(1..)])
 

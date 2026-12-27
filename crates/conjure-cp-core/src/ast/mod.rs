@@ -25,6 +25,7 @@ pub mod records;
 mod reference;
 pub mod sat_decision;
 mod sat_encoding;
+mod saturation;
 pub mod serde;
 mod symbol_table;
 mod types;

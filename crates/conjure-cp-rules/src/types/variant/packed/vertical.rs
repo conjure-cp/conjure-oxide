@@ -109,7 +109,9 @@ fn variant_packed_var_eq_lit(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
         let Some((name, value)) = variant_literal(literal) else {
             continue;
         };
-        let index = *repr.indices.get_by_left(&name).ok_or(RuleNotApplicable)?;
+        let Some(index) = repr.indices.get_by_left(&name).copied() else {
+            return Ok(Reduction::pure(Expr::from(neq)));
+        };
         let alternatives = repr.values[index]
             .iter()
             .enumerate()

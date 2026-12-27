@@ -13,7 +13,7 @@ find hasMore: bool
 such that
 
 n = |alias|,
-trues = sum([ toInt(p[1]) | p <- alias ]),
+trues = (sum p in alias . toInt(p[1])),
 contained = (r(1, _) subsetEq alias),
 hasMore = or([ toInt(p[1]) > n | p <- both(1, _) ])
 
@@ -34,12 +34,12 @@ r
 --
 
 n = |alias|,
-trues = sum([ toInt(p[1]) | p <- alias ]),
+trues = (sum p in alias . toInt(p[1])),
 contained = (r(1, _) subsetEq alias),
 hasMore = or([ toInt(p[1]) > n | p <- both(1, _) ])
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 n = |alias|,
-trues = sum([ toInt(p[1]) | p <- alias ]),
+trues = (sum p in alias . toInt(p[1])),
 contained = (r(1, _) subsetEq alias),
 hasMore = or([ toInt(p[1]) > n | p <- both(1, _) ])
 new variables:
@@ -172,15 +172,15 @@ new constraints:
 
 --
 
-contained = and([ __0 in alias | __0 : tuple (bool), __0 in r(1, _) ])
+contained = (forAll __0 : tuple (bool), __0 in r(1, _) . __0 in alias)
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(and([ __0 in alias | __0 : tuple (bool), __0 in r(1, _) ]), contained)
+Reify(forAll __0 : tuple (bool), __0 in r(1, _) . __0 in alias, contained)
 
 --
 
-hasMore = or([ toInt(p[1]) > n | p : tuple (bool), p in both(1, _) ])
+hasMore = (exists p : tuple (bool), p in both(1, _) . toInt(p[1]) > n)
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(or([ toInt(p[1]) > n | p : tuple (bool), p in both(1, _) ]), hasMore)
+Reify(exists p : tuple (bool), p in both(1, _) . toInt(p[1]) > n, hasMore)
 
 --
 

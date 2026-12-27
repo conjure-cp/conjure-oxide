@@ -39,17 +39,17 @@ m#array_1
 
 m#array_1[x#lia_1]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(m#array_1,[x#lia_1]) @ __inDomain(x#lia_1,int(1..2))}
+{SafeIndex(m#array_1,[x#lia_1]) @ x#lia_1 in int(1..2)}
 
 --
 
-{SafeIndex(m#array_1,[x#lia_1]) @ __inDomain(x#lia_1,int(1..2))}
+{SafeIndex(m#array_1,[x#lia_1]) @ x#lia_1 in int(1..2)}
    ~~> expand_bubble ([("Bubble", 8900)])
-and([SafeIndex(m#array_1,[x#lia_1]),__inDomain(x#lia_1,int(1..2));int(1..)])
+and([SafeIndex(m#array_1,[x#lia_1]),x#lia_1 in int(1..2);int(1..)])
 
 --
 
-__inDomain(x#lia_1,int(1..2))
+x#lia_1 in int(1..2)
    ~~> flatten_indomain ([("Smt", 1000)])
 or([and([x#lia_1 >= 1,x#lia_1 <= 2;int(1..)]);int(1..)])
 

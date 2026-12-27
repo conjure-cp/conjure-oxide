@@ -1,7 +1,7 @@
 Model before rewriting:
 
-find a: int(-8..-2)
-find b: int(2..8)
+find a: int(-6)
+find b: int(6)
 
 such that
 
@@ -11,32 +11,20 @@ b = 6
 
 --
 
-a = -6
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(a,-6)
-
---
-
 b = |a|
    ~~> introduce_abseq ([("Minion", 4400)])
 AbsEq(b,a)
 
 --
 
-b = 6
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(b,6)
-
---
-
 Final model:
 
-find a: int(-8..-2)
-find b: int(2..8)
+find a: int(-6)
+find b: int(6)
 
 such that
 
-WatchedLiteral(a,-6),
+true,
 AbsEq(b,a),
-WatchedLiteral(b,6)
+true
 

@@ -10,7 +10,7 @@ register_representation!(
     struct State<T> {
         /// The complete variant encoded as one disjoint-union rank.
         pub packed: T,
-        /// Alternative names in declaration order.
+        /// Inhabited alternatives in declaration order, as for components.
         pub indices: BiMap<Name, usize>,
         /// Inner values in each alternative's symmetry order.
         pub values: Moo<Vec<Vec<Literal>>>,
@@ -54,14 +54,14 @@ register_representation!(
         let mut values = Vec::with_capacity(fields.len());
         let mut offsets = Vec::with_capacity(fields.len());
         let mut total_size = 0i32;
-        for (index, Field { name, value }) in fields.iter().enumerate() {
+        for Field { name, value } in fields {
+            if value.length() == Ok(0) {
+                continue;
+            }
             let field_values = symmetry_values(value).ok_or_else(|| {
                 domain_err(format!("alternative {name} is not a supported finite packed domain"))
             })?;
-            if field_values.is_empty() {
-                return Err(domain_err(format!("alternative {name} has an empty domain")));
-            }
-            indices.insert(name.clone(), index);
+            indices.insert(name.clone(), values.len());
             offsets.push(total_size);
             total_size = total_size
                 .checked_add(i32::try_from(field_values.len()).map_err(|_| {

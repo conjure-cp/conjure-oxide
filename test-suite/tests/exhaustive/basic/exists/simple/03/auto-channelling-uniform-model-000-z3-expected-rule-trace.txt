@@ -4,19 +4,19 @@ find x: int(1..2)
 
 such that
 
-or([ or([ x = sum([i,j;int(1..)]) | j : int(((i - 1))..(sum([i,1;int(1..)]))) ]) | i : int(1..3) ])
+exists i : int(1..3) . exists j : int(((i - 1))..(sum([i,1;int(1..)]))) . x = sum([i,j;int(1..)])
 
 --
 
-or([ or([ x = sum([i,j;int(1..)]) | j : int(((i - 1))..(sum([i,1;int(1..)]))) ]) | i : int(1..3) ])
+exists i : int(1..3) . exists j : int(((i - 1))..(sum([i,1;int(1..)]))) . x = sum([i,j;int(1..)])
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-or([ or([ x = sum([i,j;int(1..)]) | j : int(((i - 1))..(sum([i,1;int(1..)]))) ]) | i : int(1..3) ])
+exists i : int(1..3) . exists j : int(((i - 1))..(sum([i,1;int(1..)]))) . x = sum([i,j;int(1..)])
 new variables:
   find x#bv_1: int(1..2)
 
 --
 
-or([ or([ x = sum([i,j;int(1..)]) | j : int(((i - 1))..(sum([i,1;int(1..)]))) ]) | i : int(1..3) ])
+exists i : int(1..3) . exists j : int(((i - 1))..(sum([i,1;int(1..)]))) . x = sum([i,j;int(1..)])
    ~~> merge_nested_ac_comprehensions ([("Base", 8900)])
 or([ x = sum([i,j;int(1..)]) | i : int(1..3), j : int(((i - 1))..(sum([i,1;int(1..)]))) ])
 

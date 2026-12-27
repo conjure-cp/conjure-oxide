@@ -18,6 +18,36 @@ register_rule_set!("Bubble", ("Base"));
 
 // Bubble reduction rules
 
+/// `(e : D) ~~> {e @ e in D}`. Keep the guard at this occurrence:
+/// e.g. `!((x : D) = y) ~~> !(x in D /\ x = y)`.
+/// A representation preference still applies to the annotated value.
+#[register_rule("Base", 21000, [DomainAnnotation])]
+fn domain_annotation_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
+    let Expression::DomainAnnotation(_, inner, domain) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    // An empty matrix can carry an annotation to retain its hidden axes.
+    // Keep it when constant evaluation has already checked membership.
+    if eval_constant(expr).is_some() {
+        return Err(RuleNotApplicable);
+    }
+    let value = if domain.has_representation_preference() || inner.is_empty_matrix_literal() {
+        Moo::new(Expression::TypeAnnotation(
+            Metadata::new(),
+            inner.clone(),
+            domain.clone(),
+        ))
+    } else {
+        inner.clone()
+    };
+    let guard = Expression::InDomain(Metadata::new(), value.clone(), domain.clone());
+    Ok(RuleEffect::pure(Expression::Bubble(
+        Metadata::new(),
+        value,
+        Moo::new(guard),
+    )))
+}
+
 /*
     Reduce bubbles with a boolean expression to a conjunction with their condition.
 

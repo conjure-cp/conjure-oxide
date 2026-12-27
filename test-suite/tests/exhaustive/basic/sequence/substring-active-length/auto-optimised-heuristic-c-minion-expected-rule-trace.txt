@@ -1,6 +1,6 @@
 Model before rewriting:
 
-find s: sequence (maxSize 1) of int(0)
+find s: sequence (size 1) of int(0)
 
 such that
 
@@ -13,15 +13,16 @@ s
 s
 new variables:
   find s#explicit_1: matrix indexed by [int(1..1)] of int(0)
-  find s#explicit_2: int(0..1)
 new constraints:
-  or([1 <= s#explicit_2,SafeIndex(s#explicit_1,[1]) = 0;int(1..)])
+  or([1 <= 1,SafeIndex(s#explicit_1,[1]) = 0;int(1..)])
 
 --
 
-s#explicit_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-s#explicit_1
+sequence(0) substring s,
+true
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+sequence(0) substring s,
+true
 new variables:
   find s#explicit_1#components_1: int(0)
 
@@ -29,7 +30,7 @@ new variables:
 
 sequence(0) substring s
    ~~> sequence_substring ([("ReprGeneral", 9500)])
-or([and([0 <= (s#explicit_2 - 1),or([1 > 1,0 = SafeIndex(s#explicit_1,[1]);int(1..)]);int(1..)]);int(1..)])
+or([and([0 <= (1 - 1),or([1 > 1,0 = SafeIndex(s#explicit_1,[1]);int(1..)]);int(1..)]);int(1..)])
 
 --
 
@@ -39,9 +40,15 @@ s#explicit_1
 
 --
 
-or([and([0 <= (s#explicit_2 - 1),or([0 = SafeIndex(s#explicit_1,[1]);int(1..)]);int(1..)]);int(1..)])
+or([and([or([0 = SafeIndex(s#explicit_1,[1]);int(1..)]);int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
-and([0 <= (s#explicit_2 - 1),or([0 = SafeIndex(s#explicit_1,[1]);int(1..)]);int(1..)])
+and([or([0 = SafeIndex(s#explicit_1,[1]);int(1..)]);int(1..)])
+
+--
+
+and([or([0 = SafeIndex(s#explicit_1,[1]);int(1..)]);int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+or([0 = SafeIndex(s#explicit_1,[1]);int(1..)])
 
 --
 
@@ -51,45 +58,20 @@ or([0 = SafeIndex(s#explicit_1,[1]);int(1..)])
 
 --
 
-(s#explicit_2 - 1)
-   ~~> minus_to_sum ([("Base", 8400)])
-sum([s#explicit_2,-(1);int(1..)])
-
---
-
 SafeIndex(s#explicit_1,[1])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
 s#explicit_1#components_1
-
---
-
-SafeIndex(s#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-s#explicit_1#components_1
-
---
-
-and([0 <= sum([s#explicit_2,-1;int(1..)]);int(1..)])
-   ~~> remove_unit_vector_and ([("Base", 8800)])
-0 <= sum([s#explicit_2,-1;int(1..)])
-
---
-
-0 <= sum([s#explicit_2,-1;int(1..)])
-   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-SumGeq([-1, s#explicit_2], 0)
 
 --
 
 Final model:
 
-find s: sequence (maxSize 1) of int(0)
+find s: sequence (size 1) of int(0)
 find s#explicit_1: matrix indexed by [int(1..1)] of int(0)
-find s#explicit_2: int(0..1)
 find s#explicit_1#components_1: int(0)
 
 such that
 
-SumGeq([-1, s#explicit_2], 0),
+true,
 true
 

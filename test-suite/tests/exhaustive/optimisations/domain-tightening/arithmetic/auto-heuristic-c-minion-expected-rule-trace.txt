@@ -1,0 +1,62 @@
+Model before rewriting:
+
+find x: int(-3..0, 2..7)
+find y: int(-4..6)
+find z: int(-2..3)
+letting copy be y
+
+such that
+
+x = sum([copy,1;int(1..)]),
+y = product([2,z;int(1..)]),
+z >= -2,
+z < 4,
+x != 1
+
+--
+
+z < 4
+   ~~> lt_to_leq ([("Minion", 8400)])
+z <= sum([4,-1;int(1..)])
+
+--
+
+x = sum([copy,1;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([1, copy], x),SumGeq([1, copy], x);int(1..)])
+
+--
+
+y = product([2,z;int(1..)])
+   ~~> introduce_producteq ([("Minion", 4200)])
+FlatProductEq(z,2,y)
+
+--
+
+z <= 3
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(z, 3, 0)
+
+--
+
+z >= -2
+   ~~> geq_to_ineq ([("Minion", 4100)])
+Ineq(-2, z, 0)
+
+--
+
+Final model:
+
+find x: int(-3..0, 2..7)
+find y: int(-4..6)
+find z: int(-2..3)
+letting copy be y
+
+such that
+
+and([SumLeq([1, copy], x),SumGeq([1, copy], x);int(1..)]),
+FlatProductEq(z,2,y),
+Ineq(-2, z, 0),
+Ineq(z, 3, 0),
+true
+

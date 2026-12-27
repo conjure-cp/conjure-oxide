@@ -1783,7 +1783,8 @@ fn domain_needs_abstract_repr_at(domain: &crate::ast::DomainPtr, is_value: bool)
     }
 }
 
-/// Check for structured literals even when a projection has a scalar result.
+/// Check for structured literals and generators even when a projection has a
+/// scalar result. A top-level existential may introduce an auxiliary find.
 /// Comprehensions have their own scope and are leaves of `any_expression`.
 fn contains_abstract_literal(expression: &Expr) -> bool {
     use crate::ast::{AbstractLiteral, Literal, comprehension::ComprehensionQualifier as Q};
@@ -1803,7 +1804,9 @@ fn contains_abstract_literal(expression: &Expr) -> bool {
                     Q::ExpressionGenerator { ptr } => ptr
                         .as_quantified_expr()
                         .is_some_and(|e| contains_abstract_literal(&e)),
-                    Q::Generator { .. } => false,
+                    Q::Generator { ptr } => {
+                        ptr.domain().is_some_and(|d| domain_needs_abstract_repr(&d))
+                    }
                 })
         }
         _ => false,
@@ -1828,7 +1831,12 @@ fn model_needs_abstract_repr_rules(model: &Model) -> bool {
         || model
             .objective
             .as_ref()
-            .is_some_and(|o| contains_abstract_literal(&o.expression))
+            // Normalising even a constant objective can introduce the
+            // first integer in a Boolean model.
+            .is_some_and(|o| {
+                crate::settings::ints_need_representation()
+                    || contains_abstract_literal(&o.expression)
+            })
         || model
             .dominance
             .as_ref()
@@ -1899,6 +1907,26 @@ fn lower_branching(model: &mut Model) -> Result<(), RewriteError> {
     Ok(())
 }
 
+/// Require the right hand side of every source value letting to be defined.
+/// Do this before introducing any refinement temporaries. A partial value
+/// named by the rewriter still belongs to its original Boolean context.
+fn require_defined_lettings(model: &mut Model) {
+    // A temporary model for a comprehension shares its local declarations.
+    // Their definedness tests already occur as guards in qualifier order.
+    if model.symbols().parent().is_some() {
+        return;
+    }
+    let mut checks = Vec::new();
+    for (name, decl) in model.symbols().iter_local() {
+        if matches!(name, Name::User(_))
+            && let crate::ast::DeclarationKind::ValueLetting(value, _) = &*decl.kind()
+        {
+            value.require_value(&mut checks);
+        }
+    }
+    model.add_constraints(checks);
+}
+
 /// Rewrites a model by applying rules in priority order, trying enclosing expressions before their
 /// descendants at each priority.
 pub fn rewrite_model<'a>(
@@ -1958,7 +1986,13 @@ pub fn rewrite_model<'a>(
             crate::ast::eval::check_constant_operands(&value)?;
         }
     }
-    let mut model = introduce_objective_auxiliary(model.clone())?;
+    let mut model = model.clone();
+    require_defined_lettings(&mut model);
+    // A computed objective such as x+1 can need the newly established
+    // bounds of x before we can give its auxiliary a domain.
+    tighten_domains_from_constraints(&mut model);
+    crate::domain_tightening::finite::prepare_domains(&mut model)?;
+    let mut model = introduce_objective_auxiliary(model)?;
     if rule_sets.iter().any(|rules| rules.name == "SAT")
         && let Some(objective) = &model.objective
         && !model
@@ -1978,7 +2012,6 @@ pub fn rewrite_model<'a>(
             crate::ast::Moo::new(objective.expression.clone()),
         ));
     }
-    tighten_domains_from_constraints(&mut model);
     if minion {
         lower_branching(&mut model)?;
         crate::objective::lower_dominance_components(&mut model);
@@ -3408,6 +3441,38 @@ mod tests {
 
     fn int_lit(value: i32) -> Expr {
         Expr::Atomic(Metadata::new(), Atom::Literal(Literal::Int(value)))
+    }
+
+    #[test]
+    fn only_the_source_letting_requires_a_value() {
+        use crate::ast::DeclarationKind;
+
+        let mut model = Model::new(Default::default());
+        let division = Expr::UnsafeDiv(Metadata::new(), Moo::new(int_lit(1)), Moo::new(int_lit(0)));
+        model
+            .add_symbol(DeclarationPtr::new(
+                Name::user("i"),
+                DeclarationKind::TemporaryValueLetting(division.clone()),
+            ))
+            .unwrap();
+        model
+            .add_symbol(DeclarationPtr::new_value_letting(
+                Name::Machine(0),
+                division.clone(),
+            ))
+            .unwrap();
+        require_defined_lettings(&mut model);
+        assert!(model.constraints().is_empty());
+
+        model
+            .add_symbol(DeclarationPtr::new_value_letting(Name::user("z"), division))
+            .unwrap();
+        require_defined_lettings(&mut model);
+        assert_eq!(model.constraints().len(), 1);
+        assert_eq!(
+            crate::ast::eval_constant(&model.constraints()[0]),
+            Some(Literal::Bool(false))
+        );
     }
 
     fn bool_lit(value: bool) -> Expr {

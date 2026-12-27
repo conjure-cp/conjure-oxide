@@ -151,6 +151,16 @@
           }
         ]
       },
+      "separator": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ".",
+            "named": false
+          }
+        ]
+      },
       "variables": {
         "multiple": true,
         "required": true,
@@ -557,7 +567,7 @@
         "required": false,
         "types": [
           {
-            "type": "annotation_range_list",
+            "type": "range_list",
             "named": true
           }
         ]
@@ -568,40 +578,6 @@
         "types": [
           {
             "type": "representation_attribute",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "annotation_int_range",
-    "named": true,
-    "fields": {
-      "lower": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "integer",
-            "named": true
-          }
-        ]
-      },
-      "upper": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "integer",
             "named": true
           }
         ]
@@ -701,35 +677,12 @@
     }
   },
   {
-    "type": "annotation_range_list",
-    "named": true,
-    "fields": {},
-    "children": {
-      "multiple": true,
-      "required": true,
-      "types": [
-        {
-          "type": "annotation_int_range",
-          "named": true
-        },
-        {
-          "type": "identifier",
-          "named": true
-        },
-        {
-          "type": "integer",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
     "type": "annotation_record_domain",
     "named": true,
     "fields": {
       "name_domain_pair": {
         "multiple": true,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "annotation_name_domain_pair",
@@ -928,7 +881,7 @@
     "fields": {
       "name_domain_pair": {
         "multiple": true,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "annotation_name_domain_pair",
@@ -946,6 +899,16 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "unit_variant",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -1000,6 +963,10 @@
           },
           {
             "type": "atom",
+            "named": true
+          },
+          {
+            "type": "int_range",
             "named": true
           }
         ]
@@ -3580,15 +3547,29 @@
           {
             "type": "tuple",
             "named": true
+          },
+          {
+            "type": "variant",
+            "named": true
           }
         ]
       },
       "indices": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "indices",
+            "named": true
+          }
+        ]
+      },
+      "selection": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "field_selector",
             "named": true
           }
         ]
@@ -3987,6 +3968,142 @@
         "types": [
           {
             "type": "domain",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "membership_domain",
+    "named": true,
+    "fields": {
+      "bool_domain": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "bool_domain",
+            "named": true
+          }
+        ]
+      },
+      "function_domain": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "function_domain",
+            "named": true
+          }
+        ]
+      },
+      "int_domain": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "int_domain",
+            "named": true
+          }
+        ]
+      },
+      "matrix_domain": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "matrix_domain",
+            "named": true
+          }
+        ]
+      },
+      "mset_domain": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "mset_domain",
+            "named": true
+          }
+        ]
+      },
+      "partition_domain": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "partition_domain",
+            "named": true
+          }
+        ]
+      },
+      "permutation_domain": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "permutation_domain",
+            "named": true
+          }
+        ]
+      },
+      "record_domain": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "record_domain",
+            "named": true
+          }
+        ]
+      },
+      "relation_domain": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "relation_domain",
+            "named": true
+          }
+        ]
+      },
+      "sequence_domain": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "sequence_domain",
+            "named": true
+          }
+        ]
+      },
+      "set_domain": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "set_domain",
+            "named": true
+          }
+        ]
+      },
+      "tuple_domain": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "tuple_domain",
+            "named": true
+          }
+        ]
+      },
+      "variant_domain": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "variant_domain",
             "named": true
           }
         ]
@@ -5187,6 +5304,16 @@
           }
         ]
       },
+      "separator": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": ".",
+            "named": false
+          }
+        ]
+      },
       "variables": {
         "multiple": true,
         "required": true,
@@ -5260,7 +5387,7 @@
     "fields": {
       "name_value_pair": {
         "multiple": true,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "name_value_pair",
@@ -5276,7 +5403,7 @@
     "fields": {
       "name_domain_pair": {
         "multiple": true,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "name_domain_pair",
@@ -5889,6 +6016,10 @@
           {
             "type": "atom",
             "named": true
+          },
+          {
+            "type": "membership_domain",
+            "named": true
           }
         ]
       }
@@ -5931,6 +6062,10 @@
           {
             "type": ",",
             "named": false
+          },
+          {
+            "type": "annotation_expr",
+            "named": true
           },
           {
             "type": "arithmetic_expr",
@@ -6451,6 +6586,22 @@
     }
   },
   {
+    "type": "unit_variant",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "unnamed_type_declaration",
     "named": true,
     "fields": {
@@ -6532,6 +6683,10 @@
           {
             "type": "name_value_pair",
             "named": true
+          },
+          {
+            "type": "unit_variant",
+            "named": true
           }
         ]
       }
@@ -6543,7 +6698,7 @@
     "fields": {
       "name_domain_pair": {
         "multiple": true,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "name_domain_pair",
@@ -6561,6 +6716,16 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "unit_variant",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -6858,6 +7023,10 @@
   {
     "type": "factorial",
     "named": false
+  },
+  {
+    "type": "field_selector",
+    "named": true
   },
   {
     "type": "find",

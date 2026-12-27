@@ -44,6 +44,7 @@ fn membership_in_union(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 
 /// `x in {a, b, c}` ~~> `or([x = a, x = b, x = c])`.
 ///
+/// `x in {} ~~> false` for every member type, including records without a scalar representation.
 /// Membership in a set written out in full does not depend on a representation, so this holds for
 /// any element type. Minion's `w-inset` covers the common case of an atomic member and integer
 /// elements, so that case is left to `in_set`; this rule picks up everything else, such as a tuple
@@ -63,9 +64,9 @@ fn membership_in_set_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
     Ok(expand_membership(member, elements))
 }
 
-/// SAT uses numeric equalities for the constant sets delegated to Minion's native constraint.
-#[register_rule("SAT", 8700, [In])]
-fn membership_in_integer_set_literal_sat(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+/// SAT and SMT use numeric equalities for the sets handled by Minion's native constraint.
+#[register_rule(["SAT", "Smt"], 8700, [In])]
+fn membership_in_integer_set_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::In(_, member, collection) = expr else {
         return Err(RuleNotApplicable);
     };
@@ -118,7 +119,7 @@ pub(super) fn set_literal_elements(collection: &Expr) -> Option<Vec<Expr>> {
 /// expression that later rules reduce to an atom, and pre-empting that here would replace a native
 /// `w-inset` with a disjunction.
 fn minion_w_inset_applies(elements: &[Expr]) -> bool {
-    elements.iter().all(|element| {
+    !elements.is_empty() && elements.iter().all(|element| {
         matches!(element, Expr::Atomic(_, Atom::Literal(literal)) if i32::try_from(literal).is_ok())
     })
 }

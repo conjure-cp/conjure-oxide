@@ -81,6 +81,36 @@ fn clamp_range_before_line_comment(range: &mut tree_sitter::Range, source: &str)
     range.end_byte = line_start + range.end_point.column;
 }
 
+/// Explain how to separate the body of a quantifier or aggregate from
+/// a collection that can itself end in a field selection.
+pub(super) fn separator_error(range: tree_sitter::Range) -> RecoverableParseError {
+    RecoverableParseError::new(
+        "Put a space on at least one side of the separator dot, as in `forAll x in xs . P(x)`. A dot in `xs.P` selects a field.".to_owned(), Some(range))
+}
+
+// A missing separator often leaves the entire quantified expression
+// in one ERROR node. Tree-sitter has already recognised the tight dots
+// as selectors. Look at its tokens so comments cannot trigger this hint.
+fn missing_separator(error: &Node<'_>) -> Option<tree_sitter::Range> {
+    let mut quantified = false;
+    let mut collection = false;
+    let mut selection = None;
+    for child in error.children(&mut error.walk()) {
+        match child.kind() {
+            "forAll" | "exists" | "sum" | "min" | "max" => quantified = true,
+            "in" if quantified => collection = true,
+            "." => return None,
+            _ if collection => {
+                if let Some(field) = WalkDFS::new(&child).find(|n| n.kind() == "field_selector") {
+                    selection = Some(field.range());
+                }
+            }
+            _ => {}
+        }
+    }
+    selection
+}
+
 pub fn detect_syntactic_errors(
     source: &str,
     tree: &tree_sitter::Tree,
@@ -95,7 +125,15 @@ pub fn detect_syntactic_errors(
 
     for node in WalkDFS::with_retract(&root_node, &retract) {
         if node.start_position() == node.end_position() {
-            errors.push(classify_missing_token(node, source));
+            if node.kind() == "."
+                && node
+                    .parent()
+                    .is_some_and(|p| matches!(p.kind(), "quantifier_expr" | "aggregate_expr"))
+            {
+                errors.push(separator_error(node.range()));
+            } else {
+                errors.push(classify_missing_token(node, source));
+            }
             continue;
         }
         if node.is_error() {
@@ -109,6 +147,11 @@ pub fn detect_syntactic_errors(
                 && let Some(dollar_idx) = line_str.find('$')
                 && node.start_position().column >= dollar_idx
             {
+                continue;
+            }
+
+            if let Some(range) = missing_separator(&node) {
+                errors.push(separator_error(range));
                 continue;
             }
 

@@ -228,6 +228,16 @@ fn index_to_bubble(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
         );
     };
 
+    // An empty literal has no rows from which to recover the remaining
+    // axes. The first empty axis already proves that the lookup fails.
+    if indices.len() > index_domains.len()
+        && index_domains.iter().any(|axis| axis.length() == Ok(0))
+        && let Some(ty) = expr.try_return_type()
+        && let Some(failed) = crate::shared::utils::undefined_value(&ty)
+    {
+        return Ok(RuleEffect::pure(failed));
+    }
+
     // Selecting a whole row from a matrix of matrices may expose a
     // literal with both axes. Only the supplied coordinates need guards.
     let selected = index_domains

@@ -9,9 +9,9 @@ register_representation!(
     struct State<T> {
         /// One-based active-alternative tag.
         pub tag: T,
-        /// Alternative names in declaration order.
+        /// Inhabited alternatives in declaration order.
         pub indices: BiMap<Name, usize>,
-        /// One recursively represented declaration per alternative.
+        /// One recursively represented declaration per inhabited alternative.
         pub fields: Vec<T>,
         /// Canonical values used by inactive alternatives.
         pub zero_values: Vec<Literal>
@@ -53,7 +53,12 @@ register_representation!(
         let mut indices = BiMap::with_capacity(entries.len());
         let mut fields = Vec::with_capacity(entries.len());
         let mut zero_values = Vec::with_capacity(entries.len());
-        for (index, Field { name, value }) in entries.into_iter().enumerate() {
+        for Field { name, value } in entries {
+            // An impossible alternative needs neither a tag nor an inactive
+            // value. In particular we cannot require a find over its domain.
+            if value.length() == Ok(0) {
+                continue;
+            }
             let zero = value
                 .resolve()
                 .ok()
@@ -63,7 +68,7 @@ register_representation!(
                     VariantComponents::NAME,
                     format!("alternative {name} has no finite canonical value"),
                 ))?;
-            indices.insert(name, index);
+            indices.insert(name, fields.len());
             fields.push(value);
             zero_values.push(zero);
         }

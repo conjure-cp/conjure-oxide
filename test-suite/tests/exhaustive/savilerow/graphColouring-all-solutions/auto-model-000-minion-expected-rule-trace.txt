@@ -11,7 +11,7 @@ find usedColours: matrix indexed by [COLOURS] of bool
 such that
 
 and([ (edges[a, b]) -> (colouring[a] != colouring[b]) | a : VERTICES, b : VERTICES ]),
-and([ and([ (colouring[a] = c) -> (usedColours[c]) | c : COLOURS ]) | a : VERTICES ]),
+forAll a : VERTICES . forAll c : COLOURS . (colouring[a] = c) -> (usedColours[c]),
 colouring[1] = 1,
 colouring[2] = 2
 
@@ -33,12 +33,12 @@ colouring
 --
 
 and([ (edges[a, b]) -> (colouring[a] != colouring[b]) | a : VERTICES, b : VERTICES ]),
-and([ and([ (colouring[a] = c) -> (usedColours[c]) | c : COLOURS ]) | a : VERTICES ]),
+forAll a : VERTICES . forAll c : COLOURS . (colouring[a] = c) -> (usedColours[c]),
 colouring[1] = 1,
 colouring[2] = 2
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 and([ (edges[a, b]) -> (colouring[a] != colouring[b]) | a : VERTICES, b : VERTICES ]),
-and([ and([ (colouring[a] = c) -> (usedColours[c]) | c : COLOURS ]) | a : VERTICES ]),
+forAll a : VERTICES . forAll c : COLOURS . (colouring[a] = c) -> (usedColours[c]),
 colouring[1] = 1,
 colouring[2] = 2
 new variables:
@@ -48,7 +48,7 @@ new variables:
 
 --
 
-and([ and([ (colouring[a] = c) -> (usedColours[c]) | c : COLOURS ]) | a : VERTICES ])
+forAll a : VERTICES . forAll c : COLOURS . (colouring[a] = c) -> (usedColours[c])
    ~~> merge_nested_ac_comprehensions ([("Base", 8900)])
 and([ (colouring[a] = c) -> (usedColours[c]) | a : VERTICES, c : COLOURS ])
 

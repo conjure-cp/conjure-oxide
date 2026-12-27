@@ -32,6 +32,31 @@ pub enum ReturnType {
 }
 
 impl ReturnType {
+    /// Give a matrix one type constructor per axis, as for a nested literal.
+    /// This also preserves the rank of matrices inside other types.
+    pub(crate) fn with_matrix_axes(self, rank: usize) -> Self {
+        (0..rank).fold(self, |inner, _| Self::Matrix(Box::new(inner)))
+    }
+
+    /// A fixed coordinate or a level of partial flattening removes one axis.
+    pub(crate) fn without_matrix_axes(mut self, count: usize) -> Self {
+        for _ in 0..count {
+            let Self::Matrix(inner) = self else {
+                return Self::Unknown;
+            };
+            self = *inner;
+        }
+        self
+    }
+
+    /// Strip all axes, preserving the complete type of each cell.
+    pub(crate) fn matrix_leaf(mut self) -> Self {
+        while let Self::Matrix(inner) = self {
+            self = *inner;
+        }
+        self
+    }
+
     /// Combine the types seen in one column or collection. Empty collections
     /// leave holes, and different variant alternatives add to the same type.
     pub fn merge_literal_type(self, other: Self) -> Option<Self> {

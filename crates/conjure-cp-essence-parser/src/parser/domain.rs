@@ -7,7 +7,6 @@ use crate::parser::ParseContext;
 use crate::util::TypecheckingContext;
 use crate::{RecoverableParseError, child};
 use conjure_cp_core::ast::Typeable;
-use conjure_cp_core::ast::categories::{Category, CategoryOf};
 use conjure_cp_core::ast::{
     Atom, BinaryAttr, DeclarationPtr, Domain, DomainPtr, EnumVariantVal, Expression, Field,
     FuncAttr, IntVal, JectivityAttr, Literal, MSetAttr, Moo, Name, PartialityAttr, PartitionAttr,
@@ -23,7 +22,7 @@ pub fn parse_domain(
     domain: Node,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
     match domain.kind() {
-        "domain" | "annotation_domain" => {
+        "domain" | "annotation_domain" | "membership_domain" => {
             let inner = match domain.child(0) {
                 Some(node) => node,
                 None => {
@@ -36,7 +35,7 @@ pub fn parse_domain(
             };
             parse_domain(ctx, inner)
         }
-        "enum_domain" => parse_enum_domain(ctx, domain),
+        "enum_domain" | "apply_expr" => parse_enum_domain(ctx, domain),
         "bool_domain" => {
             ctx.add_span_and_doc_hover(&domain, "L_bool", SymbolKind::Domain, None, None);
             Ok(Some(Domain::bool()))
@@ -290,7 +289,7 @@ fn parse_int_domain_ranges(
                 }
                 ranges_unresolved.push(Range::Single(int_val));
             }
-            "int_range" | "annotation_int_range" => {
+            "int_range" => {
                 let lower_bound = match domain_component.child_by_field_name("lower") {
                     Some(node) => {
                         match parse_int_val(ctx, node)? {
@@ -372,30 +371,8 @@ fn parse_int_domain_ranges(
     }
 }
 
-/// Check generator bounds before the domain converts them to ranges or attributes.
-fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, FatalParseError> {
-    let value = parse_integer_bound(ctx, node)?;
-    if ctx.in_generator_domain
-        && match &value {
-            Some(IntVal::Reference(r)) => r.category_of() == Category::Decision,
-            Some(IntVal::Expr(e)) => e.category_of() == Category::Decision,
-            _ => false,
-        }
-    {
-        ctx.record_error(RecoverableParseError::new(
-            "Generator domain depends on a decision variable".to_owned(),
-            Some(node.range()),
-        ));
-        return Ok(None);
-    }
-    Ok(value)
-}
-
 /// Parse a constant, reference or integer expression in a domain.
-fn parse_integer_bound(
-    ctx: &mut ParseContext,
-    node: Node,
-) -> Result<Option<IntVal>, FatalParseError> {
+fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, FatalParseError> {
     if matches!(node.kind(), "atom" | "integer") {
         let text = &ctx.source_code[node.start_byte()..node.end_byte()];
         if let Ok(integer) = text.parse::<i32>() {
@@ -473,18 +450,33 @@ fn parse_matrix_domain(
 ) -> Result<Option<DomainPtr>, FatalParseError> {
     let mut domains: Vec<DomainPtr> = Vec::new();
     let representation = representation_field(ctx, matrix_domain);
-    let Some(index_domain_list) = field!(recover, ctx, matrix_domain, "index_domain_list") else {
-        return Ok(None);
-    };
-    for domain in named_children(&index_domain_list) {
-        let Some(parsed_domain) = parse_domain(ctx, domain)? else {
-            return Ok(None);
-        };
-        domains.push(parsed_domain);
-    }
     let Some(value_domain_node) = field!(recover, ctx, matrix_domain, "value_domain") else {
         return Ok(None);
     };
+    let Some(index_domain_list) = field!(recover, ctx, matrix_domain, "index_domain_list") else {
+        return Ok(None);
+    };
+    // The annotation grammar places every index directly on the matrix
+    // node. Ordinary domains group them under an index_domain_list.
+    let indices = if matrix_domain.kind() == "annotation_matrix_domain" {
+        matrix_domain
+    } else {
+        index_domain_list
+    };
+    for domain in named_children(&indices)
+        .filter(|n| matches!(n.kind(), "domain" | "annotation_domain") && *n != value_domain_node)
+    {
+        let Some(parsed_domain) = parse_domain(ctx, domain)? else {
+            return Ok(None);
+        };
+        if let Some(name) = parsed_domain.decision_dependency() {
+            ctx.record_error(RecoverableParseError::new(
+                format!("Category error in matrix index domain `{parsed_domain}`: `{name}` has category decision. The index domain must be known at instantiation time."),
+                Some(domain.range()),
+            ));
+        }
+        domains.push(parsed_domain);
+    }
     let Some(value_domain) = parse_domain(ctx, value_domain_node)? else {
         return Ok(None);
     };
@@ -542,6 +534,7 @@ fn parse_record_domain(
     )))
 }
 
+/// An alternative with no explicit domain has domain `tuple()`.
 fn parse_variant_domain(
     ctx: &mut ParseContext,
     variant_domain: Node,
@@ -556,11 +549,16 @@ fn parse_variant_domain(
             return Ok(None);
         };
         let name = Name::user(&ctx.source_code[name_node.start_byte()..name_node.end_byte()]);
-        let Some(domain_node) = field!(recover, ctx, entry, "domain") else {
-            return Ok(None);
-        };
-        let Some(value) = parse_domain(ctx, domain_node)? else {
-            return Ok(None);
+        let value = if entry.kind() == "unit_variant" {
+            Domain::tuple(Vec::new())
+        } else {
+            let Some(domain_node) = field!(recover, ctx, entry, "domain") else {
+                return Ok(None);
+            };
+            let Some(value) = parse_domain(ctx, domain_node)? else {
+                return Ok(None);
+            };
+            value
         };
         entries.push(Field { name, value });
     }
@@ -1117,7 +1115,9 @@ fn parse_enum_domain(
     ctx: &mut ParseContext,
     node: Node,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
-    let Some(name) = field!(recover, ctx, node, "name") else {
+    let member_test = node.kind() == "apply_expr";
+    let name_field = if member_test { "function" } else { "name" };
+    let Some(name) = field!(recover, ctx, node, name_field) else {
         return Ok(None);
     };
     let Some(declaration) = get_declaration_ptr_from_identifier(ctx, name)? else {
@@ -1130,11 +1130,20 @@ fn parse_enum_domain(
         ));
         return Ok(None);
     };
-    let Some(ranges_node) = field!(recover, ctx, node, "ranges") else {
-        return Ok(None);
+    let entries: Vec<_> = if member_test {
+        node.children_by_field_name("argument", &mut node.walk())
+            .collect()
+    } else {
+        let Some(ranges_node) = field!(recover, ctx, node, "ranges") else {
+            return Ok(None);
+        };
+        ranges_node
+            .named_children(&mut ranges_node.walk())
+            .filter(|n| !n.is_extra())
+            .collect()
     };
     let mut ranges = Vec::new();
-    for range in named_children(&ranges_node) {
+    for range in entries {
         let mut parse_bound = |bound| -> Result<Option<EnumVariantVal>, FatalParseError> {
             let saved = ctx.typechecking_context;
             ctx.typechecking_context = TypecheckingContext::Unknown;

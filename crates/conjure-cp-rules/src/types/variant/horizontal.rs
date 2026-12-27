@@ -1,7 +1,61 @@
-use conjure_cp::ast::{AbstractLiteral, Atom, Expression as Expr, SymbolTable};
+use conjure_cp::ast::{
+    AbstractLiteral, Atom, Expression as Expr, Literal, Metadata, Moo, ReturnType, SymbolTable,
+};
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect as Reduction, register_rule,
 };
+
+/// `active(v, f) ~~> false` and `v[f] ~~> {padding @ false}` if f has no values.
+/// Both layouts omit these fields. Keep the original type for enclosing
+/// projections and let the usual bubble rules handle the failed access.
+#[register_rule("ReprGeneral", 9800, [Active, RecordField])]
+fn empty_variant_alternative(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let (Expr::Active(_, subject, name) | Expr::RecordField(_, subject, name)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let Expr::Atomic(_, Atom::Reference(reference)) = subject.as_ref() else {
+        return Err(RuleNotApplicable);
+    };
+    let omitted = reference
+        .get_repr_as::<super::VariantComponents>()
+        .is_some_and(|r| r.indices.get_by_left(name).is_none())
+        || reference
+            .get_repr_as::<super::VariantPacked>()
+            .is_some_and(|r| r.indices.get_by_left(name).is_none());
+    if !omitted {
+        return Err(RuleNotApplicable);
+    }
+    if matches!(expr, Expr::Active(..)) {
+        return Ok(Reduction::pure(false.into()));
+    }
+    let ty = expr.try_return_type().ok_or(RuleNotApplicable)?;
+    crate::shared::utils::undefined_value(&ty)
+        .map(Reduction::pure)
+        .ok_or(RuleNotApplicable)
+}
+
+/// `variant { f = x }.f ~~> x`, also through a value letting.
+/// Only select the active field. An inactive projection is partial.
+#[register_rule("Base", 8700, [RecordField])]
+fn variant_literal_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::RecordField(_, subject, name) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let value = subject
+        .with_resolved(|subject| match subject {
+            Expr::AbstractLiteral(_, AbstractLiteral::Variant(field)) if &field.name == name => {
+                Some(field.value.clone())
+            }
+            Expr::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Variant(field))),
+            ) if &field.name == name => Some(Expr::from(field.value.clone())),
+            _ => None,
+        })
+        .flatten()
+        .ok_or(RuleNotApplicable)?;
+    Ok(Reduction::pure(value))
+}
 
 /// Evaluate `active` when its variant operand is already a literal.
 #[register_rule("ReprGeneral", 9800, [Active])]
@@ -13,9 +67,7 @@ fn variant_literal_active(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         Expr::AbstractLiteral(_, AbstractLiteral::Variant(field)) => &field.name,
         Expr::Atomic(
             _,
-            Atom::Literal(conjure_cp::ast::Literal::AbstractLiteral(AbstractLiteral::Variant(
-                field,
-            ))),
+            Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Variant(field))),
         ) => &field.name,
         _ => return Err(RuleNotApplicable),
     };
@@ -26,10 +78,7 @@ fn variant_literal_active(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 /// `x = y ~~> or([active(x,f) /\ active(y,f) /\ x[f] = y[f] | f <- commonFields])`.
 #[register_rule("ReprGeneral", 9750, [Eq, Neq])]
 fn compare_variant_domains(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    use conjure_cp::{
-        ast::{Metadata, Moo, ReturnType},
-        into_matrix_expr, matrix_expr,
-    };
+    use conjure_cp::{into_matrix_expr, matrix_expr};
     let (a, b, negate) = crate::shared::utils::as_eq_or_neq(expr)?;
     if !matches!(a, Expr::Atomic(_, Atom::Reference(_)))
         || !matches!(b, Expr::Atomic(_, Atom::Reference(_)))

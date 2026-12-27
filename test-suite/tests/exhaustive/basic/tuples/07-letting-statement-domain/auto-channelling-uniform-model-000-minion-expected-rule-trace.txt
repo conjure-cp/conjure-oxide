@@ -1,7 +1,7 @@
 Model before rewriting:
 
 letting v be domain tuple (int(1..2), int(3..4))
-find x: v
+find x: tuple (int(1), int(3))
 
 such that
 
@@ -13,8 +13,8 @@ x
    ~~> select_representation ([("ReprGeneral", 10000)])
 x
 new variables:
-  find x#components_1: int(1..2)
-  find x#components_2: int(3..4)
+  find x#components_1: int(1)
+  find x#components_2: int(3)
 
 --
 
@@ -24,26 +24,14 @@ and([x#components_1 = 1,x#components_2 = 3;int(1..)])
 
 --
 
-x#components_1 = 1
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x#components_1,1)
-
---
-
-x#components_2 = 3
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x#components_2,3)
-
---
-
 Final model:
 
 letting v be domain tuple (int(1..2), int(3..4))
-find x: v
-find x#components_1: int(1..2)
-find x#components_2: int(3..4)
+find x: tuple (int(1), int(3))
+find x#components_1: int(1)
+find x#components_2: int(3)
 
 such that
 
-and([WatchedLiteral(x#components_1,1),WatchedLiteral(x#components_2,3);int(1..)])
+true
 

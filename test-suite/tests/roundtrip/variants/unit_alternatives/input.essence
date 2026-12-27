@@ -1,0 +1,7 @@
+find result : variant { UNSAT, SAT : int(1..2), Unknown }
+letting noSolution be variant { UNSAT = tuple() }
+letting asRecord be record { UNSAT = tuple() }
+
+such that
+    result = variant { UNSAT = tuple() } : variant { UNSAT : tuple(), SAT : int(1..2), Unknown },
+    result = variant { UNSAT } :: variant { UNSAT, SAT : int, Unknown : tuple() }

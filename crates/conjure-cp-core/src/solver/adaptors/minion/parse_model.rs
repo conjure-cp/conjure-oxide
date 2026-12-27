@@ -153,15 +153,26 @@ fn load_symbol_table(
             }
         }
     }
-    // A branching annotation is a prefix. Only internal models supply an
-    // exact search list, in which case every omitted variable is auxiliary.
+    // A branching annotation is a prefix. Internal search lists are exact.
+    // The objective can vary between witnesses for a single primary
+    // assignment. Minion normally takes just one completion of its auxiliary
+    // variables. Search the objective as well to let it improve that witness.
+    let objective =
+        conjure_model
+            .objective
+            .as_ref()
+            .and_then(|objective| match &objective.expression {
+                Expression::Atomic(_, Atom::Reference(reference)) => Some(reference.name().clone()),
+                _ => None,
+            });
     for_each_unrepresented_var(conjure_model, |name, var, decl| {
         if search_vars.contains(name) {
             return Ok(());
         }
-        let is_search_var = conjure_model.search_order.is_none()
-            && !decl.is_find_auxiliary()
-            && !matches!(name, conjure_ast::Name::Machine(_));
+        let is_search_var = objective.as_ref() == Some(name)
+            || (conjure_model.search_order.is_none()
+                && !decl.is_find_auxiliary()
+                && !matches!(name, conjure_ast::Name::Machine(_)));
         load_var(
             name,
             var,

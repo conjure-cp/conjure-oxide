@@ -23,15 +23,15 @@ true
 new variables:
   find r#as_set_1: set of tuple (int(1..2), int(1..2))
 new constraints:
-  and([ (x,x) in r#as_set_1 | x : int(1..2) ])
+  forAll x : int(1..2) . (x,x) in r#as_set_1
 
 --
 
 true,
-and([ (x,x) in r#as_set_1 | x : int(1..2) ])
+forAll x : int(1..2) . (x,x) in r#as_set_1
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 true,
-and([ (x,x) in r#as_set_1 | x : int(1..2) ])
+forAll x : int(1..2) . (x,x) in r#as_set_1
 new variables:
   find r#as_set_1#explicit_1: matrix indexed by [int(1..4)] of tuple (int(1..2), int(1..2))
   find r#as_set_1#explicit_2: int(0..4)
@@ -112,7 +112,7 @@ r#as_set_1#explicit_1
 --
 
 true,
-and([ (x,x) in r#as_set_1 | x : int(1..2) ]),
+forAll x : int(1..2) . (x,x) in r#as_set_1,
 or([r#as_set_1#explicit_2 < 2,([SafeIndex(r#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(r#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
 or([r#as_set_1#explicit_2 < 3,([SafeIndex(r#as_set_1#explicit_1,[2]);int(1..)] < [SafeIndex(r#as_set_1#explicit_1,[3]);int(1..)]);int(1..)]),
 or([r#as_set_1#explicit_2 < 4,([SafeIndex(r#as_set_1#explicit_1,[3]);int(1..)] < [SafeIndex(r#as_set_1#explicit_1,[4]);int(1..)]);int(1..)]),
@@ -122,7 +122,7 @@ or([3 <= r#as_set_1#explicit_2,SafeIndex(r#as_set_1#explicit_1,[3]) = (1,1);int(
 or([4 <= r#as_set_1#explicit_2,SafeIndex(r#as_set_1#explicit_1,[4]) = (1,1);int(1..)])
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 true,
-and([ (x,x) in r#as_set_1 | x : int(1..2) ]),
+forAll x : int(1..2) . (x,x) in r#as_set_1,
 or([r#as_set_1#explicit_2 < 2,([SafeIndex(r#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(r#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
 or([r#as_set_1#explicit_2 < 3,([SafeIndex(r#as_set_1#explicit_1,[2]);int(1..)] < [SafeIndex(r#as_set_1#explicit_1,[3]);int(1..)]);int(1..)]),
 or([r#as_set_1#explicit_2 < 4,([SafeIndex(r#as_set_1#explicit_1,[3]);int(1..)] < [SafeIndex(r#as_set_1#explicit_1,[4]);int(1..)]);int(1..)]),

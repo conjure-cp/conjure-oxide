@@ -4,11 +4,11 @@ find x: int(0..5)
 
 such that
 
-and([ and([ (i <= j) -> (x <= (j - i)) | j : int(1..2) ]) | i : int(1..2) ])
+forAll i : int(1..2) . forAll j : int(1..2) . (i <= j) -> (x <= (j - i))
 
 --
 
-and([ and([ (i <= j) -> (x <= (j - i)) | j : int(1..2) ]) | i : int(1..2) ])
+forAll i : int(1..2) . forAll j : int(1..2) . (i <= j) -> (x <= (j - i))
    ~~> merge_nested_ac_comprehensions ([("Base", 8900)])
 and([ (i <= j) -> (x <= (j - i)) | i : int(1..2), j : int(1..2) ])
 

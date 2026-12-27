@@ -1,9 +1,9 @@
 Model before rewriting:
 
-find a: int(-5..4)
-find b: int(-5..4)
-find c: int(-5..4)
-find d: int(-5..4)
+find a: int(-4..4)
+find b: int(-4..4)
+find c: int(-2)
+find d: int(3)
 
 such that
 
@@ -17,15 +17,7 @@ a
    ~~> select_representation ([("ReprGeneral", 10000)])
 a
 new variables:
-  find a#lia_1: int(-5..4)
-
---
-
-c
-   ~~> select_representation ([("ReprGeneral", 10000)])
-c
-new variables:
-  find c#lia_1: int(-5..4)
+  find a#lia_1: int(-4..4)
 
 --
 
@@ -33,15 +25,20 @@ b
    ~~> select_representation ([("ReprGeneral", 10000)])
 b
 new variables:
-  find b#lia_1: int(-5..4)
+  find b#lia_1: int(-4..4)
 
 --
 
-d
-   ~~> select_representation ([("ReprGeneral", 10000)])
-d
+a = -(b),
+true,
+true
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+a = -(b),
+true,
+true
 new variables:
-  find d#lia_1: int(-5..4)
+  find c#lia_1: int(-2)
+  find d#lia_1: int(3)
 
 --
 
@@ -51,44 +48,26 @@ a#lia_1
 
 --
 
-c
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-c#lia_1
-
---
-
 b
    ~~> smt_int_lia_variable ([("Smt", 9500)])
 b#lia_1
 
 --
 
-d
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-d#lia_1
-
---
-
--(-(d#lia_1))
-   ~~> elmininate_double_negation ([("Base", 8400)])
-d#lia_1
-
---
-
 Final model:
 
-find a: int(-5..4)
-find b: int(-5..4)
-find c: int(-5..4)
-find d: int(-5..4)
-find a#lia_1: int(-5..4)
-find c#lia_1: int(-5..4)
-find b#lia_1: int(-5..4)
-find d#lia_1: int(-5..4)
+find a: int(-4..4)
+find b: int(-4..4)
+find c: int(-2)
+find d: int(3)
+find a#lia_1: int(-4..4)
+find b#lia_1: int(-4..4)
+find c#lia_1: int(-2)
+find d#lia_1: int(3)
 
 such that
 
 a#lia_1 = -(b#lia_1),
--2 = c#lia_1,
-d#lia_1 = 3
+true,
+true
 
