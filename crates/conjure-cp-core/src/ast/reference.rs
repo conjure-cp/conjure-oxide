@@ -4,7 +4,6 @@ use crate::representation::{
     ReferenceReprError, ReprError, ReprRule, ReprRulePtr, ReprSelectError, ReprStateStored,
 };
 use crate::{ast::DeclarationPtr, bug};
-use derivative::Derivative;
 use parking_lot::{MappedRwLockReadGuard, RwLockReadGuard};
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
@@ -25,10 +24,7 @@ use super::{
 /// 1. Encapsulate the serde pragmas (e.g., serializing as IDs rather than full objects)
 /// 2. Enable type-directed traversals of references via uniplate
 #[serde_as]
-#[derive(
-    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Uniplate, Derivative,
-)]
-#[derivative(Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Uniplate)]
 #[uniplate()]
 #[biplate(to=DeclarationPtr)]
 #[biplate(to=Name)]

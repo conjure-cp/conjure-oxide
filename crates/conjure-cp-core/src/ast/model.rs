@@ -8,7 +8,7 @@ use std::sync::{Arc, RwLock};
 use crate::ast::Domain;
 use crate::context::Context;
 use crate::{bug, into_matrix_expr};
-use derivative::Derivative;
+use educe::Educe;
 use itertools::izip;
 use parking_lot::{RwLockReadGuard, RwLockWriteGuard};
 use serde::{Deserialize, Serialize};
@@ -29,8 +29,8 @@ use super::{
 
 /// An Essence model.
 #[serde_as]
-#[derive(Derivative, Clone, Debug, Serialize, Deserialize)]
-#[derivative(PartialEq, Eq)]
+#[derive(Educe, Clone, Debug, Serialize, Deserialize)]
+#[educe(PartialEq, Eq)]
 pub struct Model {
     constraints: Moo<Expression>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -49,7 +49,7 @@ pub struct Model {
     pub objective: Option<Objective>,
 
     #[serde(skip, default = "default_context")]
-    #[derivative(PartialEq = "ignore")]
+    #[educe(PartialEq(ignore))]
     pub context: Arc<RwLock<Context<'static>>>,
 }
 

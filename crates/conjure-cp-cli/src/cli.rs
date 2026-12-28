@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 
@@ -312,8 +313,13 @@ pub struct GlobalArgs {
     /// Stop the solver after the given cumulative wall-clock timeout.
     ///
     /// Minion has one-second timeout resolution, so finer durations are rounded up.
-    #[arg(long, global = true, help_heading = CONFIGURATION_HELP_HEADING)]
-    pub solver_timeout: Option<humantime::Duration>,
+    #[arg(
+        long,
+        global = true,
+        value_parser = parse_solver_timeout,
+        help_heading = CONFIGURATION_HELP_HEADING
+    )]
+    pub solver_timeout: Option<Duration>,
 
     /// Write general logs to this file
     #[arg(long, value_name = "PATH", global = true, help_heading = LOGGING_HELP_HEADING)]
@@ -353,7 +359,7 @@ impl GlobalArgs {
             minion_valorder: self.minion_valorder,
             sat_backend: self.sat_backend,
             solver_seed: self.solver_seed,
-            solver_timeout: self.solver_timeout.map(std::time::Duration::from),
+            solver_timeout: self.solver_timeout,
             trace: TraceConfig {
                 rules: self.rule_trace.is_some(),
                 attempts: self.rule_attempt_trace.is_some(),
@@ -413,6 +419,12 @@ fn parse_cli_channelling(input: &str) -> Result<Channelling, String> {
 
 fn parse_rewriter(input: &str) -> Result<Rewriter, String> {
     input.parse::<Rewriter>()
+}
+
+/// Parse `--solver-timeout` as a duration, e.g. `500ms` or `2h30m`.
+/// Jiff treats days and weeks as calendar units, so use `24h` for a day and `168h` for a week.
+fn parse_solver_timeout(input: &str) -> Result<Duration, jiff::Error> {
+    jiff::fmt::friendly::SpanParser::new().parse_unsigned_duration(input)
 }
 
 fn parse_solver_family(input: &str) -> Result<SolverFamily, String> {

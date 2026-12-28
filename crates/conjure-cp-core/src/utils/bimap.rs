@@ -1,7 +1,7 @@
 use crate::collections::RandomState;
 use bimap::Overwritten;
 use bimap::hash::{Iter, LeftValues, RightValues};
-use derivative::Derivative;
+use educe::Educe;
 use funcmap::{FuncMap, TryFuncMap, TypeParam};
 use polyquine::Quine;
 use proc_macro2::TokenStream;
@@ -18,11 +18,13 @@ use std::hash::Hash;
 type Inner<L, R> = bimap::BiHashMap<L, R, RandomState, RandomState>;
 
 #[serde_as]
-#[derive(Debug, Derivative)]
-#[derivative(Clone(bound = "L: Clone + Eq + Hash, R: Clone + Eq + Hash"))]
-#[derivative(Default(bound = "L: Default + Eq + Hash, R: Default + Eq + Hash"))]
-#[derivative(PartialEq(bound = "L: Eq + Hash, R: Eq + Hash"))]
-#[derivative(Eq(bound = "L: Eq + Hash, R: Eq + Hash"))]
+#[derive(Debug, Educe)]
+#[educe(
+    Clone(bound(L: Clone + Eq + Hash, R: Clone + Eq + Hash)),
+    Default(bound(L: Default + Eq + Hash, R: Default + Eq + Hash)),
+    PartialEq(bound(L: Eq + Hash, R: Eq + Hash)),
+    Eq
+)]
 pub struct BiMap<L, R> {
     inner: Inner<L, R>,
 }

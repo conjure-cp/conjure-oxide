@@ -4,7 +4,7 @@ use super::categories::{Category, CategoryOf};
 use crate::representation::Representation;
 use conjure_cp_core::ast::DomainPtr;
 use conjure_cp_core::ast::domains::HasDomain;
-use derivative::Derivative;
+use educe::Educe;
 use serde::{Deserialize, Serialize};
 
 /// Represents a decision variable within a computational model.
@@ -29,8 +29,8 @@ use serde::{Deserialize, Serialize};
 /// println!("Boolean Variable: {}", bool_var);
 /// println!("Integer Variable: {}", int_var);
 
-#[derive(Clone, Debug, Serialize, Deserialize, Derivative)]
-#[derivative(Hash, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, Educe)]
+#[educe(Hash, PartialEq, Eq)]
 pub struct DecisionVariable {
     pub domain: DomainPtr,
 
@@ -48,7 +48,7 @@ pub struct DecisionVariable {
     // use this through [`Declaration`] - in the future, this probably will be stored in
     // declaration / domain, not here.
     #[serde(skip)]
-    #[derivative(Hash = "ignore", PartialEq = "ignore")]
+    #[educe(Hash(ignore), PartialEq(ignore))]
     pub(super) representations: Vec<Vec<Box<dyn Representation>>>,
 }
 
