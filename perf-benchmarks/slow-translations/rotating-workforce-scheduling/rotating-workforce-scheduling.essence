@@ -1,0 +1,26 @@
+language Essence 1.3
+$ Direct translation of MiniZinc Challenge 2022/rotating-workforce-scheduling/rotating-workforce-scheduling.mzn.
+
+given employees : int(2..)
+letting Weeks be domain int(1..employees)
+letting Days be domain int(1..7)
+letting Shifts be domain int(1..3)
+letting Off be 1
+letting repeated be 7*(employees+2)
+letting transition be [[1,5,5,2],[1,0,0,3],[1,0,0,4],[1,0,0,0],[1,5,5,0]]
+given requirements : matrix indexed by [Days,Shifts] of int
+
+find schedule : matrix indexed by [Weeks,Days] of int(1..4)
+find slot : matrix indexed by [int(1..repeated)] of int(1..4)
+find state : matrix indexed by [int(0..repeated)] of int(1..5)
+
+such that
+    forAll w : int(1..employees+2) . forAll d : Days .
+        slot[(w-1)*7+d] = schedule[1+(w-1)%employees,d],
+    forAll d : Days . forAll s : Shifts .
+        sum([toInt(schedule[w,d] = s+1) | w : Weeks]) = requirements[d,s],
+    forAll w : Weeks . exists d : int(1..6) . schedule[w,d] = Off /\ schedule[w,d+1] = Off,
+    forAll i : int(1..repeated-5) . exists j : int(i..i+5) . slot[j] = Off,
+    forAll w : Weeks . exists j : int(w..w+2) . slot[7*j-1] = Off /\ slot[7*j] = Off,
+    state[0] = 1,
+    forAll i : int(1..repeated) . state[i] = transition[state[i-1],slot[i]]
