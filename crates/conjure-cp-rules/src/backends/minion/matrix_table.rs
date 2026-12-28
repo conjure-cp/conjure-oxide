@@ -83,15 +83,24 @@ fn lookup_table(matrix: &Lit, i: &Reference, j: &Reference, result: &Reference) 
     let start_i = first_label(outer, i)?;
     let start_j = first_label(inner, j)?;
     let output = result.resolved_domain()?;
-    let GroundDomain::Int(..) = output.as_ref() else {
+    let GroundDomain::Int(ranges, _) = output.as_ref() else {
         return None;
     };
+    // Table variables are DISCRETE in Minion. Do not turn a small lookup
+    // into a domain allocation spanning potentially billions of values.
+    let span = u64::from(Range::low_of(ranges)?.abs_diff(*Range::high_of(ranges)?)) + 1;
+    let columns = inner.length().ok()?;
+    if outer.length().ok()? != rows.len() as u64 || span > columns.checked_mul(rows.len() as u64)? {
+        return None;
+    }
     let mut tuples = Vec::new();
     for (offset, row) in rows.iter().enumerate() {
         let Lit::AbstractLiteral(AbstractLiteral::Matrix(entries, axis)) = row else {
             return None;
         };
-        if matrix::bound_index_domain_from_length(axis.clone(), entries.len()) != *inner {
+        if entries.len() as u64 != columns
+            || matrix::bound_index_domain_from_length(axis.clone(), entries.len()) != *inner
+        {
             return None;
         }
         let x = start_i.checked_add(i32::try_from(offset).ok()?)?;
@@ -147,5 +156,6 @@ mod tests {
         };
         assert_eq!(rows, [vec![-1, 4, 2], vec![0, 3, 1]]);
         assert!(lookup_table(&matrix, &i, &variable("outside", 2, 4), &z).is_none());
+        assert!(lookup_table(&matrix, &i, &j, &variable("wide", 1, i32::MAX)).is_none());
     }
 }
