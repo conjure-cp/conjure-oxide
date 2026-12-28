@@ -1,23 +1,30 @@
 //! Lower a two-dimensional constant lookup directly to its graph.
-use super::*;
-use conjure_cp::ast::matrix;
+use conjure_cp::ast::{
+    AbstractLiteral, Atom, Expression as Expr, GroundDomain, Literal as Lit, Range, Reference,
+    eval_constant, matrix,
+};
+
+/// Integer selectors and result, followed by their allowed tuples.
+pub(super) struct Lookup<'a> {
+    pub inputs: [&'a Reference; 3],
+    pub rows: Vec<Vec<i32>>,
+}
 
 /// `z = M[k,i,j] ~~> table([i,j,z], allowed)` for a constant matrix and prefix.
 /// The three variables must be distinct integers. Both indices must be in
 /// bounds on dense axes, even for SafeIndex, so masked lookups stay valid.
-#[register_rule("Minion", 9150, [Eq / UnsafeIndex, Eq / SafeIndex])]
-fn constant_matrix_lookup_to_table(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+pub(super) fn constant_lookup(expr: &Expr) -> Option<Lookup<'_>> {
     let Expr::Eq(_, a, b) = expr else {
-        return Err(RuleNotApplicable);
+        return None;
     };
     let (result, lookup) = match (a.as_ref(), b.as_ref()) {
         (Expr::Atomic(_, Atom::Reference(r)), lookup)
         | (lookup, Expr::Atomic(_, Atom::Reference(r))) => (r, lookup),
-        _ => return Err(RuleNotApplicable),
+        _ => return None,
     };
     let (Expr::UnsafeIndex(_, subject, indices) | Expr::SafeIndex(_, subject, indices)) = lookup
     else {
-        return Err(RuleNotApplicable);
+        return None;
     };
     let [
         prefix @ ..,
@@ -25,20 +32,19 @@ fn constant_matrix_lookup_to_table(expr: &Expr, _: &SymbolTable) -> ApplicationR
         Expr::Atomic(_, Atom::Reference(j)),
     ] = indices.as_slice()
     else {
-        return Err(RuleNotApplicable);
+        return None;
     };
     if i.id() == j.id()
         || i.id() == result.id()
         || j.id() == result.id()
         || [i, j, result].iter().any(|r| r.ptr().as_find().is_none())
     {
-        return Err(RuleNotApplicable);
+        return None;
     }
     let prefix = prefix
         .iter()
         .map(eval_constant)
-        .collect::<Option<Vec<_>>>()
-        .ok_or(RuleNotApplicable)?;
+        .collect::<Option<Vec<_>>>()?;
     let graph = |value: &Lit| {
         let matrix = matrix::literal_cell(value, &prefix)?;
         lookup_table(matrix, i, j, result)
@@ -50,8 +56,10 @@ fn constant_matrix_lookup_to_table(expr: &Expr, _: &SymbolTable) -> ApplicationR
             _ => None,
         })
         .flatten()
-        .map(RuleEffect::pure)
-        .ok_or(RuleNotApplicable)
+        .map(|rows| Lookup {
+            inputs: [i, j, result],
+            rows,
+        })
 }
 
 /// Dense axes may start anywhere. Leave sparse axes and partially defined
@@ -72,7 +80,12 @@ fn first_label(axis: &GroundDomain, index: &Reference) -> Option<i32> {
     (*Range::low_of(labels)? >= low && *Range::high_of(labels)? <= high).then_some(low)
 }
 
-fn lookup_table(matrix: &Lit, i: &Reference, j: &Reference, result: &Reference) -> Option<Expr> {
+fn lookup_table(
+    matrix: &Lit,
+    i: &Reference,
+    j: &Reference,
+    result: &Reference,
+) -> Option<Vec<Vec<i32>>> {
     let Lit::AbstractLiteral(m @ AbstractLiteral::Matrix(rows, _)) = matrix else {
         return None;
     };
@@ -112,14 +125,5 @@ fn lookup_table(matrix: &Lit, i: &Reference, j: &Reference, result: &Reference) 
             }
         }
     }
-    if tuples.is_empty() {
-        return Some(false.into());
-    }
-    let inputs = [i, j, result].map(|r| Atom::Reference(r.clone()));
-    Some(Expr::FlatTable(
-        Metadata::new(),
-        inputs.into(),
-        tuples,
-        false,
-    ))
+    Some(tuples)
 }

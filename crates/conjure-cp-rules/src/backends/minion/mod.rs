@@ -1,7 +1,5 @@
 mod gcc;
-mod indicators;
 mod lex;
-mod matrix_table;
 mod normalise;
 mod set;
 mod short_table;
@@ -526,6 +524,22 @@ fn table_by_equality(
     } else {
         any
     }))
+}
+
+/// `z = M[i,j] ~~> table([i,j,z], allowed)` for a total constant lookup.
+#[register_rule("Minion", 9150, [Eq / UnsafeIndex, Eq / SafeIndex])]
+fn constant_matrix_lookup_to_table(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let lookup = super::matrix_table::constant_lookup(expr).ok_or(RuleNotApplicable)?;
+    if lookup.rows.is_empty() {
+        return Ok(RuleEffect::pure(false.into()));
+    }
+    let inputs = lookup.inputs.map(|r| Atom::Reference(r.clone()));
+    Ok(RuleEffect::pure(Expr::FlatTable(
+        Metadata::new(),
+        inputs.into(),
+        lookup.rows,
+        false,
+    )))
 }
 
 /// Lower modelling collections to Minion's scalar table relation.
