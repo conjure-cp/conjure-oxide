@@ -1,6 +1,15 @@
 module.exports = grammar ({
   name: 'essence',
 
+  // While reading a parenthesised tuple after "in", a name can still be
+  // either a field domain (including a restricted enum) or an expression.
+  conflicts: $ => [
+    [$.range_list, $.apply_expr],
+    // "mset (size (n) ...)" can start a literal or a domain.
+    [$.attribute_as_constraint_expr, $.sub_arith_expr],
+    [$.attribute_as_constraint_expr, $.sub_atom_expr],
+  ],
+
   extras: $ => [
     $.single_line_comment,
     /\s/,
@@ -71,11 +80,11 @@ module.exports = grammar ({
 
     FALSE: $ => "false",
 
-    identifier: ($) => {
-      const emoji =
-        "\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?(\\u200D\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?)*";
-      return new RegExp(`([a-zA-Z_]|${emoji})([a-zA-Z0-9_]|${emoji})*'*`, "u");
-    },
+    identifier: $ => identifierPattern(),
+
+    // A selection dot touches both operands. A single immediate token
+    // distinguishes `xs.p` from either `xs .p` or `xs. p` in a quantifier.
+    field_selector: $ => token.immediate(seq(".", identifierPattern())),
 
     //meta-variable (aka template argument)
     metavar: $ => seq("&", field("identifier", $.identifier)),
@@ -106,21 +115,9 @@ module.exports = grammar ({
     variable_list: $ => commaSep1($.identifier),
 
     domain: $ => choice(
-      field("bool_domain", $.bool_domain),
-      field("int_domain", $.int_domain),
       field("variable_domain", $.identifier),
       field("enum_domain", $.enum_domain),
-      field("tuple_domain", $.tuple_domain),
-      field("matrix_domain", $.matrix_domain),
-      field("record_domain", $.record_domain),
-      field("variant_domain", $.variant_domain),
-      field("set_domain", $.set_domain),
-      field("mset_domain", $.mset_domain),
-      field("sequence_domain", $.sequence_domain),
-      field("function_domain", $.function_domain),
-      field("relation_domain", $.relation_domain),
-      field("partition_domain", $.partition_domain),
-      field("permutation_domain", $.permutation_domain),
+      ...inlineDomains($)
     ),
     enum_domain: $ => seq(
       field("name", $.identifier),
@@ -198,21 +195,25 @@ module.exports = grammar ({
       field("value_domain", $.domain)
     ),
 
-    record_domain: $ => seq(
+    // After "in", record {} and variant { None } denote domains.
+    record_domain: $ => prec(1, seq(
       "record",
       optional(seq("(", field("representation", $.representation_attribute), ")")),
       "{",
-      commaSep1(field("name_domain_pair", $.name_domain_pair)),
+      optional(commaSep1(field("name_domain_pair", $.name_domain_pair))),
       "}"
-    ),
+    )),
 
-    variant_domain: $ => seq(
+    variant_domain: $ => prec(1, seq(
       "variant",
       optional(seq("(", field("representation", $.representation_attribute), ")")),
       "{",
-      commaSep1(field("name_domain_pair", $.name_domain_pair)),
+      commaSep1(choice(field("name_domain_pair", $.name_domain_pair), $.unit_variant)),
       "}"
-    ),
+    )),
+
+    // A bare variant alternative has the empty tuple as its domain or value.
+    unit_variant: $ => field("name", $.identifier),
 
     set_domain: $ => seq(
         "set",
@@ -386,7 +387,7 @@ module.exports = grammar ({
 
     set_literal: $ => seq(
       "{",
-      optional(field("element", commaSep1(choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.atom)))),
+      optional(field("element", commaSep1(choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.annotation_expr, $.atom)))),
       "}"
     ),
 
@@ -519,7 +520,8 @@ module.exports = grammar ({
         $.perm_inverse_expr, $.compose_expr,
       )),
       "(",
-      commaSep1(field("argument", choice($.arithmetic_expr, $.atom))),
+      // Only a restricted enum on the right of "in" can take a range.
+      commaSep1(field("argument", choice($.arithmetic_expr, $.atom, $.int_range))),
       ")"
     )),
 
@@ -758,7 +760,7 @@ module.exports = grammar ({
       ),
       // A comma here is unambiguous: the variable list has already ended at `in` or `:`.
       optional(seq(",", field("guard", choice($.bool_expr, $.comparison_expr, $.atom)))),
-      ".",
+      field("separator", "."),
       field("expression", choice($.bool_expr, $.comparison_expr, $.atom))
     )),
 
@@ -772,7 +774,7 @@ module.exports = grammar ({
         seq("in", field("collection", quantifierCollection($))),
         seq(":", field("domain", $.domain))
       ),
-      ".",
+      field("separator", "."),
       field("expression", choice($.arithmetic_expr, $.atom))
     )),
 
@@ -815,12 +817,20 @@ module.exports = grammar ({
       ));
     },
 
-    // Set comparisons: require set operands, return boolean
+    // A bare name after "in" can denote a collection or a domain. Resolve it
+    // using the declaration. Only membership accepts an inline domain.
     set_comparison: $ => seq(
       field("left", choice($.arithmetic_expr, $.annotation_expr, $.atom)),
-      field("operator", choice("in", "subset", "subsetEq", "supset", "supsetEq")),
-      field("right", choice($.annotation_expr, $.atom))
+      choice(
+        seq(field("operator", "in"), field("right", choice($.annotation_expr, $.atom, $.membership_domain))),
+        seq(
+          field("operator", choice("subset", "subsetEq", "supset", "supsetEq")),
+          field("right", choice($.annotation_expr, $.atom))
+        )
+      )
     ),
+
+    membership_domain: $ => choice(...inlineDomains($)),
 
     // Sequence comparisons: 's substring t' / 's subsequence t', return boolean
     sequence_comparison: $ => seq(
@@ -1010,14 +1020,14 @@ module.exports = grammar ({
     record: $ => seq(
       "record",
       "{",
-      commaSep1(field("name_value_pair", $.name_value_pair)),
+      optional(commaSep1(field("name_value_pair", $.name_value_pair))),
       "}"
     ),
 
     variant: $ => seq(
       "variant",
       "{",
-      field("name_value_pair", $.name_value_pair),
+      field("name_value_pair", choice($.name_value_pair, $.unit_variant)),
       "}"
     ),
 
@@ -1028,10 +1038,11 @@ module.exports = grammar ({
     ),
 
     index_or_slice: $ => prec.left(seq(
-      field("collection", choice($.identifier, $.from_solution, $.sub_atom_expr, $.catch_undefined_expr, $.tuple, $.matrix, $.comprehension, $.record, $.flatten, $.index_or_slice, $.apply_expr, $.image_expr)),
-      "[",
-      field("indices", $.indices),
-      "]"
+      field("collection", choice($.identifier, $.from_solution, $.sub_atom_expr, $.catch_undefined_expr, $.tuple, $.matrix, $.comprehension, $.record, $.variant, $.flatten, $.index_or_slice, $.apply_expr, $.image_expr)),
+      choice(
+        seq("[", field("indices", $.indices), "]"),
+        field("selection", $.field_selector)
+      )
     )),
 
     // TODO: add unary set operation support (powerSet)
@@ -1107,20 +1118,12 @@ module.exports = grammar ({
         choice(
           seq(
             field("representation", $.representation_attribute),
-            optional(seq(",", field("ranges", $.annotation_range_list))),
+            optional(seq(",", field("ranges", $.range_list))),
           ),
-          optional(field("ranges", $.annotation_range_list)),
+          optional(field("ranges", $.range_list)),
         ),
         ")"
       ))
-    ),
-
-    annotation_range_list: $ => commaSep1(choice($.annotation_int_range, $.integer, $.identifier)),
-
-    annotation_int_range: $ => seq(
-      optional(field("lower", choice($.integer, $.identifier))),
-      "..",
-      optional(field("upper", choice($.integer, $.identifier)))
     ),
 
     annotation_tuple_domain: $ => choice(
@@ -1163,7 +1166,7 @@ module.exports = grammar ({
       "record",
       optional(seq("(", field("representation", $.representation_attribute), ")")),
       "{",
-      commaSep1(field("name_domain_pair", $.annotation_name_domain_pair)),
+      optional(commaSep1(field("name_domain_pair", $.annotation_name_domain_pair))),
       "}"
     ),
 
@@ -1171,7 +1174,7 @@ module.exports = grammar ({
       "variant",
       optional(seq("(", field("representation", $.representation_attribute), ")")),
       "{",
-      commaSep1(field("name_domain_pair", $.annotation_name_domain_pair)),
+      commaSep1(choice(field("name_domain_pair", $.annotation_name_domain_pair), $.unit_variant)),
       "}"
     ),
 
@@ -1332,6 +1335,32 @@ module.exports = grammar ({
     )
   }
 });
+
+// Named domains after "in" share the syntax for variables and applications.
+// Resolve those by declaration. Other domains are recognisable by syntax.
+function inlineDomains($) {
+  return [
+    field("bool_domain", $.bool_domain),
+    field("int_domain", $.int_domain),
+    field("tuple_domain", $.tuple_domain),
+    field("matrix_domain", $.matrix_domain),
+    field("record_domain", $.record_domain),
+    field("variant_domain", $.variant_domain),
+    field("set_domain", $.set_domain),
+    field("mset_domain", $.mset_domain),
+    field("sequence_domain", $.sequence_domain),
+    field("function_domain", $.function_domain),
+    field("relation_domain", $.relation_domain),
+    field("partition_domain", $.partition_domain),
+    field("permutation_domain", $.permutation_domain),
+  ];
+}
+
+function identifierPattern() {
+  const emoji =
+    "\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?(\\u200D\\p{Extended_Pictographic}[\\p{Emoji_Modifier}\\uFE0F]?)*";
+  return new RegExp(`([a-zA-Z_]|${emoji})([a-zA-Z0-9_]|${emoji})*'*`, "u");
+}
 
 function quantifierCollection($) {
   return choice(

@@ -1,4 +1,6 @@
 //! Utility functions for working with matrices.
+mod symbolic;
+
 use std::collections::VecDeque;
 
 use crate::ast::literals::AbstractLiteralValue;
@@ -81,7 +83,7 @@ fn known_row_axes(entry: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
 }
 
 /// Before rewriting, verify the labels of generated rows under their actual bindings.
-/// Decisions may supply cell values. They cannot determine the shape of a row.
+/// Decisions may affect the shape if the same labels are retained in every row.
 pub(crate) fn validate_generated_rows(matrix: &Expr) -> anyhow::Result<()> {
     use super::ReturnType;
     let needs_check = match matrix {
@@ -96,9 +98,9 @@ pub(crate) fn validate_generated_rows(matrix: &Expr) -> anyhow::Result<()> {
             .any(|row| matches!(row.try_return_type(), Some(ReturnType::Matrix(_)))),
         _ => false,
     };
-    if needs_check && generated_shape(matrix, true).is_none() {
+    if needs_check && generated_shape(matrix, true).is_none() && !symbolic::uniform(matrix) {
         anyhow::bail!(
-            "Cannot establish common index domains for matrix rows. Use nested sequences for rows of different or decision-dependent lengths."
+            "Cannot establish common index domains for matrix rows. Use nested sequences if the rows can have different lengths."
         );
     }
     if let Expr::Comprehension(_, comp) = matrix {
@@ -264,6 +266,42 @@ fn generated_shape(matrix: &Expr, outer: bool) -> Option<Vec<Moo<GroundDomain>>>
         axes.extend(common.unwrap_or_default());
         Some(axes)
     })?
+}
+
+/// Check positions as soon as the mappings and the input width are known.
+/// As with dense tables, either can be supplied by a parameter.
+pub fn validate_short_table(inputs: &Expr, rows: &Expr) -> anyhow::Result<()> {
+    let width = table_row_width(inputs);
+    let check = |row: &Expr| -> anyhow::Result<()> {
+        let Some(mappings) = super::eval::function_mappings(row) else {
+            return Ok(());
+        };
+        for (key, _) in mappings {
+            if let Some(Literal::Int(i)) = super::eval_constant(&key) {
+                if i < 1 {
+                    anyhow::bail!("shortTable positions start at 1, got {i}");
+                }
+                if let Some(n) = width
+                    && i as u64 > n
+                {
+                    anyhow::bail!("shortTable position {i} exceeds the input width {n}");
+                }
+            }
+        }
+        Ok(())
+    };
+    rows.with_resolved(|body| match body {
+        Expr::AbstractLiteral(_, AbstractLiteral::Set(entries)) => {
+            entries.iter().try_for_each(check)
+        }
+        Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Set(entries)))) => {
+            entries
+                .iter()
+                .try_for_each(|row| check(&Expr::from(row.clone())))
+        }
+        _ => Ok(()),
+    })
+    .unwrap_or(Ok(()))
 }
 
 /// Check dense table widths before a redundant constraint can be simplified away.
@@ -960,10 +998,7 @@ pub fn safe_index_optimised(m: Expr, idx: Literal) -> Option<Expr> {
 // ====================
 
 /// Bound an open integer axis to the labels used by a matrix literal.
-pub(crate) fn bound_index_domain_from_length(
-    domain: Moo<GroundDomain>,
-    len: usize,
-) -> Moo<GroundDomain> {
+pub fn bound_index_domain_from_length(domain: Moo<GroundDomain>, len: usize) -> Moo<GroundDomain> {
     let GroundDomain::Int(ranges, representation) = domain.as_ref() else {
         return domain;
     };

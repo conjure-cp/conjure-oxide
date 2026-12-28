@@ -589,7 +589,7 @@ impl UnresolvedDomain {
             UnresolvedDomain::Variant(entries, representation) => {
                 let inners = entries
                     .iter()
-                    .map(|f| format!("{}: {}", f.name, f.value.as_type_string()))
+                    .map(|f| variant_alternative(f, |d| d.as_type_string()))
                     .join(", ");
                 format!(
                     "variant{} {{{inners}}}",
@@ -691,8 +691,8 @@ impl Typeable for UnresolvedDomain {
                 }
                 ReturnType::Variant(entry_types)
             }
-            UnresolvedDomain::Matrix(inner, _idx, _) => {
-                ReturnType::Matrix(Box::new(inner.return_type()))
+            UnresolvedDomain::Matrix(inner, axes, _) => {
+                inner.return_type().with_matrix_axes(axes.len())
             }
             UnresolvedDomain::Sequence(_attr, inner) => {
                 ReturnType::Sequence(Box::new(inner.return_type()))
@@ -719,6 +719,20 @@ impl Typeable for UnresolvedDomain {
             }
             UnresolvedDomain::Reference(re) => re.return_type(),
         }
+    }
+}
+
+/// In `variant { None, Some : D }` we can print `None` without resolving `D`.
+fn variant_alternative(
+    field: &FieldUnresolved,
+    render: impl FnOnce(&crate::ast::Domain) -> String,
+) -> String {
+    if matches!(field.value.as_ground(), Some(GroundDomain::Tuple(items, None)) if items.is_empty())
+        || matches!(field.value.as_unresolved(), Some(UnresolvedDomain::Tuple(items, None)) if items.is_empty())
+    {
+        field.name.to_string()
+    } else {
+        format!("{}: {}", field.name, render(&field.value))
     }
 }
 
@@ -754,7 +768,10 @@ impl Display for UnresolvedDomain {
                 write!(f, "record{attrs} {{{inners}}}",)
             }
             UnresolvedDomain::Variant(entries, representation) => {
-                let inners = entries.iter().map(|t| format!("{}", t)).join(", ");
+                let inners = entries
+                    .iter()
+                    .map(|f| variant_alternative(f, ToString::to_string))
+                    .join(", ");
                 let attrs = representation_attribute(representation);
                 write!(f, "variant{attrs} {{{inners}}}",)
             }

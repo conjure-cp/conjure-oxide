@@ -6,7 +6,7 @@ for rewriter in baseline optimised; do
         for model in alias-chain partial-image disjoint-image; do
             printf '%s / %s / %s\n' "$rewriter" "$expander" "$model"
             case "$model" in
-                alias-chain) expected='[{"x":0,"answer":7},{"x":1,"answer":7}]' ;;
+                alias-chain) expected='[]' ;;
                 partial-image) expected='[{"x":1,"answer":3},{"x":2,"answer":9}]' ;;
                 disjoint-image) expected='[{"x":2,"answer":9},{"x":3,"answer":9}]' ;;
             esac

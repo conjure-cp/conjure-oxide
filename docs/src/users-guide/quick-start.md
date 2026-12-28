@@ -91,13 +91,38 @@ find x : matrix indexed by [int(0..n-1)] of int(0..n-1)
 such that globalCardinality(x, function(i --> x[i] | i : int(0..n-1)))
 ```
 
-### Updating older models
+## Matching part of a row
+
+Suppose we want either `x = 2` and `z = 4`, or `y = 5`. We can give
+`shortTable` a set of partial functions, one for each alternative.
+
+```essence
+find x, y, z : int(1..5)
+such that
+    shortTable(sequence(x,y,z), {
+        function(1 --> 2, 3 --> 4),
+        function(2 --> 5)
+    })
+```
+
+Each function maps positions, starting at 1, to the required values.
+The positions must be known when we generate the solver model. The
+values can be decision variables.
+The first row leaves position 2 unconstrained. The second leaves positions
+1 and 3 unconstrained. An empty function matches every input, whereas
+an empty set of rows matches none.
+
+We can also supply the rows as a parameter of domain
+`set of function int(1..3) --> int(1..5)`.
+
+## Updating older models
 
 | Old spelling | Write instead |
 | --- | --- |
 | `gcc(xs, [3,5], [2,1])` or `gccweak(xs, [3,5], [2,1])` | `globalCardinality(xs, function(3 --> 2, 5 --> 1))` |
 | `atleast(xs, [2,1], [3,5])` | `atLeast(xs, function(3 --> 2, 5 --> 1))` |
 | `atmost(xs, [2,1], [3,5])` | `atMost(xs, function(3 --> 2, 5 --> 1))` |
+| `shortTable(xs, {{(1,2),(3,4)}})` | `shortTable(xs, {function(1 --> 2, 3 --> 4)})` |
 | `allDiff(xs)` | `allDifferent(xs)` |
 | `allDiffExcept(xs, 0)` | `allDifferentExcept(xs, 0)` |
 | `negative_table(xs, rows)` | `negativeTable(xs, rows)` |
@@ -105,6 +130,304 @@ such that globalCardinality(x, function(i --> x[i] | i : int(0..n-1)))
 | `xs <lex ys` or `xs <=lex ys` | `xs < ys` or `xs <= ys` |
 
 Matrix comparisons use lexicographic order. The same change applies to `>` and `>=`.
+
+## Membership of a domain
+
+```essence
+letting Vertex be domain int(1..5)
+letting Edge be domain set (size 2) of Vertex
+find e : set of int(1..6)
+such that e in Edge, 1 in e
+```
+
+There are four possible edges. We can pair 1 with any of 2, 3, 4 or 5.
+In `e in Edge` we check the whole set against a domain. It must have
+two elements and both must be in `Vertex`. In `1 in e` we look for
+an element of the set. Writing `1 in Edge` would be a type error.
+
+We can also write the domain directly. Here `x in Vertex` and
+`x in int(1..5)` mean the same thing.
+
+## Type annotations
+
+What is the type of `{}`? We can supply the missing information.
+
+```essence
+letting empty be ({} :: set of int)
+find x : int(1..3)
+such that !(x in empty), (x :: int) = x
+```
+
+All three values of `x` are solutions. A type annotation adds no
+constraint. It can still tell Conjure which representation to use,
+as in `s :: set (representation packed) of int`.
+
+We check the type of the expression in both `e :: T` and `e : D`.
+For example, `letting bad be (5 :: bool)` is a type error even if
+we never use `bad`.
+
+For matrices we also check the number of axes. For instance
+`[[1]]` has two axes and `[1]` has one. We can use
+`[] :: matrix indexed by [int,int] of int` for an empty matrix with
+two axes. The literal on its own tells us nothing about the rows.
+
+## Domain annotations
+
+What is the difference between `a : D` and `a in D`? The first
+gives us the value of `a`, provided it belongs to `D`. The second
+asks a question. Its answer is a Boolean.
+
+Try the following two constraints in turn with `find b : bool`.
+
+```essence
+such that (b : bool)
+```
+
+```essence
+such that b in bool
+```
+
+The first model has one solution. Both `true` and `false` are in
+the domain, so the constraint is just `b`. The second model has
+two solutions. In particular `false in bool` is true.
+
+With `find x : int(1..6)`, `x : Vertex` is still an integer.
+We can use it in a comparison, as in `(x : Vertex) = 3`.
+If all we want to ask is whether `x` is a vertex we can write
+`such that x in Vertex`.
+
+`x : Vertex` also requires `x` to be in the domain `Vertex`. Where
+does this constraint go?
+
+```essence
+letting Vertex be domain int(1..5)
+letting edges be {{1,2}, {2,6}}
+find x : int(1..6)
+such that !({x : Vertex, 2 : Vertex} in edges)
+```
+
+We can write the constraint out in full.
+
+```essence
+such that !(x in Vertex /\ 2 in Vertex /\ {x,2} in edges)
+```
+
+In particular, 6 is a solution. The annotated value is undefined
+when we use 6 as a vertex, so the membership test is false. We
+negate the whole test, including the conditions on the vertices.
+
+What if the annotated expression occurs in a comprehension?
+
+```essence
+find x : int(1..6)
+such that sum([((2*i) : int(1..10)) | i : int(1..6), i <= x]) >= 30
+```
+
+The only solution is 5. For smaller values of `x` the sum is too
+small. At 5 we omit the last term altogether. At 6 we include it
+and 12 is outside the domain, so the sum is undefined. We can use
+`catchUndefined` around the sum to supply a value in that case.
+
+## Value lettings
+
+How many solutions does the following model have?
+
+```essence
+find x, y : int(0..3)
+letting z be x/y
+```
+
+There are 12. A letting at model level must have a value, even if we
+never use its name. Here the declaration of `z` requires `y != 0`. Adding
+`catchUndefined(z, 0)` somewhere else is too late.
+
+What if we want all 16 assignments? We can write
+`letting z be catchUndefined(x/y, 0)`. We also get 16 assignments
+with `letting b be x/y = 1`. When `y = 0` the comparison is false,
+so we have a value for `b`.
+
+What if we put the letting inside a comprehension?
+
+```essence
+find k : int(0..1)
+letting xs be [i | i : int(1), letting z be 1/k]
+```
+
+Both values of `k` are solutions. A local letting filters the
+current entry. At `k = 0` the division is undefined so `xs` is `[]`.
+At `k = 1` we get `[1]`. This is just like writing
+`[i | i : int(1), k != 0]`. We get the same answers if we use
+`catchUndefined(z, 0)` in the result, since the filter has already
+removed the entry at `k = 0`. To keep it we can put the default in
+the definition of `z`.
+
+A collection must have a value for each entry we keep. In
+`letting xs be [1/(6-i) | i : int(1..6), i <= x]` we can have
+`x = 5` since we leave out the last entry.
+
+## Category checking
+
+We can write the following model.
+
+```essence
+find k : int(1..5)
+find x : int(1..k)
+```
+
+We can choose `x` from `int(1..5)` and constrain it to be at most
+`k`. What if we use the same domain to index a matrix?
+
+```essence
+find k : int(1..5)
+find a : matrix indexed by [int(1..k)] of bool
+```
+
+We need to know the indices when we instantiate the model. This
+is a category error. The type of `k` is fine, but its value depends
+on a decision. Changing `find k` to `given k` makes the model legal.
+
+A `where` condition also needs to be known at instantiation time.
+We check this before simplifying the expression, so `where true \/ k = 1`
+still gives a category error if `k` is a decision. Introducing
+`letting n be k` and using `n` in place of `k` makes no difference.
+
+## Finite domains
+
+```essence
+find x : int(1..)
+such that x <= 10
+minimising x
+```
+
+We can establish a finite domain for `x` before rewriting the
+model. We start with the lower bound 1 and get the upper bound
+10 from the constraint.
+
+What if we leave out the constraint? We can still see that the
+minimum would be 1. Conjure rejects the model because it cannot
+establish an upper bound for `x`. The same applies if we write
+`b -> x <= 10` and `b` is free to be false.
+
+How many values are there in `tuple(int(), int)`? None. There is
+no possible first component. There is one value in
+`tuple()`. We can also have an empty matrix, for example
+`matrix indexed by [int()] of int`. We don't need an upper or lower
+bound on the entries as there are no entries.
+
+We need a finite domain for each `find` and `findAux`, even if
+we never use the variable. We also need a finite set of candidates
+for a quantifier or a comprehension. We can still write
+`x in int(1..)` to ask whether `x >= 1`. We do not enumerate
+the integers to answer this question.
+
+## Saturating sums
+
+What is the value of this expression?
+
+```essence
+min([2, sum([2147483647, 1])])
+```
+
+It is 2. The sum is too large to fit in a signed 32-bit integer,
+but we only need to count up to 2 here.
+
+```essence
+find x : int(0..1)
+letting n be sum([1, 1, x])
+find exact : int(0..3)
+find two : bool
+such that
+    n >= 2,
+    two <-> (n = 2),
+    exact = n
+```
+
+For `n >= 2` we can stop counting at 2. For `n = 2` we need to count
+up to 3. Otherwise, how would we know whether the third term took
+us past 2? We can use a different cap for each occurrence of `n`.
+The two solutions still have `exact = 2` and `exact = 3`.
+
+We can cap a partial sum when we know that the remaining terms
+are non-negative. Consider `min([3, sum([5, -3])])`. If we had
+stopped at 3 we would have got the wrong answer.
+
+We still need every term to be defined. For instance,
+`min([2, sum([2, 1/i])])` is undefined when `i = 0`.
+
+## Empty records
+
+How many solutions does this model have?
+
+```essence
+find r : record {}
+```
+
+Just one, with `r` equal to `record {}`. There is one way of choosing
+values for no fields. So `{record {}}` is a singleton set.
+
+## Omitting the domain of a variant alternative
+
+Suppose we can assign a task to one of two workers or leave it unassigned.
+Only the first alternative needs a worker number.
+
+```essence
+find task : variant { Assigned : int(1..2), Unassigned }
+```
+
+`Unassigned` is shorthand for `Unassigned : tuple()`. The empty tuple
+has exactly one value, so there are three possible values for `task`.
+We can test whether the task is unassigned with `active(task,Unassigned)`.
+In a solution we write `variant { Unassigned }`, which is shorthand for
+`variant { Unassigned = tuple() }`.
+
+What if an alternative has no values?
+
+```essence
+find r : variant { None, Some : int(1..0) }
+```
+
+There is just one solution, `variant { None }`. We know that
+`active(r,Some)` is false, and `catchUndefined(r[Some], 7)` gives us 7.
+With `Some : record { x : int(1..0) }` we still have one solution.
+With `Some : record {}` we have two, since `record {}` has one value.
+
+## Selecting a field
+
+Suppose that when a task is assigned we want to know the worker and
+the days they will be working on it.
+
+```essence
+find task : variant {
+    Assigned : record { worker : int(1..2), days : set of int(1..7) },
+    Unassigned
+}
+such that task.Assigned.worker = 1
+```
+
+We can still write `task[Assigned][worker]`. Both expressions are
+undefined when the task is unassigned. If `days` were a matrix we
+could write `task.Assigned.days[2]` to get its second entry.
+
+Which dot ends a quantifier?
+
+```essence
+forAll x in a.b . c
+forAll x in a . b.c
+```
+
+In the first case we quantify over `a.b` and in the second over `a`.
+A selection dot touches both the expression and the field name.
+Leave a space on at least one side of the separator. A line break
+or a comment counts too. This applies after a guard and to `sum`,
+`min` and `max` as well.
+
+```essence
+forAll x in G.vertices, x.selected . x.weight > 0
+sum x in G.vertices . x.weight
+```
+
+If you have `forAll x in xs.P(x)` in an existing model, write
+`forAll x in xs . P(x)`. Ranges such as `int(1..7)` are unchanged.
 
 ## Enums and matrices in simplified JSON
 
@@ -156,6 +479,45 @@ The corresponding JSON parameter file is
 For an unnamed type, e.g. `letting U be new type of size 2`, we use the same
 names as in an Essence solution, `"U_1"` and `"U_2"`. This also applies to
 function keys and matrix indices.
+
+## Asking for several optimal solutions
+
+How many solutions does this model have?
+
+```essence
+find x, y : int(1..3)
+such that x != y
+maximising x+y
+```
+
+There are six pairs of different numbers. The maximum sum is 5
+and there are two ways of achieving it. If we save the model in
+`pairs.essence` we can ask for both.
+
+```sh
+conjure-oxide solve pairs.essence -n all
+```
+
+With an objective, `-n` (or `--number-of-solutions`) counts optimal
+solutions. By default we get one of `(2,3)` and `(3,2)`. With `-n 2`
+we get both. With `-n 3` we still get just those two. Adding
+`findAux b : bool` gives us two witnesses for each pair. We still
+count the pair once.
+
+What if we also want to see the improving solutions?
+
+```sh
+conjure-oxide solve pairs.essence -n 2 --keep-intermediate-solutions
+```
+
+Suppose the solver finds `(1,2)`, `(1,3)` and `(2,3)`, in that order.
+We get those three followed by `(3,2)`. The first two improvements
+don't count towards the limit. The first optimum, `(2,3)`, counts
+once. With `-n 1` we get the first three. If the solver finds an
+optimum straight away there are no earlier improvements to print.
+
+For a satisfaction problem we count feasible solutions. With a
+dominance relation we count undominated solutions.
 
 ## Running with Different Solvers
 

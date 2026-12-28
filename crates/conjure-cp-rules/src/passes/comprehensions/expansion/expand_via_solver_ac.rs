@@ -184,6 +184,13 @@ fn requires_plain_expansion(
     let mut inspect = |body: &Expression, pending: &mut Vec<Reference>| {
         body.any_expression(|part| match part {
             Expression::Comprehension(_, _) => true,
+            // A bound in a domain can refer to an outer decision. It
+            // cannot be replaced by a dummy in the generator model.
+            Expression::InDomain(_, _, domain) | Expression::DomainAnnotation(_, _, domain)
+                if domain.decision_dependency().is_some() =>
+            {
+                true
+            }
             Expression::Atomic(_, Atom::Reference(reference)) => {
                 if !visited.insert(reference.id()) {
                     return false;

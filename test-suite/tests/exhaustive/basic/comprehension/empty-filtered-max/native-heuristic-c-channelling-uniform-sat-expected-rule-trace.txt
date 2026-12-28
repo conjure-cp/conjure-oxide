@@ -127,7 +127,7 @@ new SAT encoding decisions:
 
 [ i | i : int(1..2), p = 0 ]
    ~~> expand_comprehension_native ([("Base", 2000)])
-{[[1,1;int(0..1)][toInt(p = 0)],[1,2;int(0..1)][toInt(p = 0)];int(1..)] @ or([ true | i : int(1..2), p = 0 ])}
+{[[1,1;int(0..1)][toInt(p = 0)],[1,2;int(0..1)][toInt(p = 0)];int(1..)] @ exists i : int(1..2), p = 0 . true}
 
 --
 
@@ -163,21 +163,21 @@ new SAT encoding decisions:
 
 --
 
-max({[[1,1;int(0..1)][toInt(__11)],[1,2;int(0..1)][toInt(__12)];int(1..)] @ or([ true | i : int(1..2), p = 0 ])})
+max({[[1,1;int(0..1)][toInt(__11)],[1,2;int(0..1)][toInt(__12)];int(1..)] @ exists i : int(1..2), p = 0 . true})
    ~~> bubble_up ([("Bubble", 8800)])
-{max([[1,1;int(0..1)][toInt(__11)],[1,2;int(0..1)][toInt(__12)];int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+{max([[1,1;int(0..1)][toInt(__11)],[1,2;int(0..1)][toInt(__12)];int(1..)]) @ exists i : int(1..2), p = 0 . true}
 
 --
 
-SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = {max([[1,1;int(0..1)][toInt(__11)],[1,2;int(0..1)][toInt(__12)];int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = {max([[1,1;int(0..1)][toInt(__11)],[1,2;int(0..1)][toInt(__12)];int(1..)]) @ exists i : int(1..2), p = 0 . true}
    ~~> bubble_up ([("Bubble", 8800)])
-{SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([[1,1;int(0..1)][toInt(__11)],[1,2;int(0..1)][toInt(__12)];int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+{SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([[1,1;int(0..1)][toInt(__11)],[1,2;int(0..1)][toInt(__12)];int(1..)]) @ exists i : int(1..2), p = 0 . true}
 
 --
 
-{SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([[1,1;int(0..1)][toInt(__11)],[1,2;int(0..1)][toInt(__12)];int(1..)]) @ or([ true | i : int(1..2), p = 0 ])}
+{SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([[1,1;int(0..1)][toInt(__11)],[1,2;int(0..1)][toInt(__12)];int(1..)]) @ exists i : int(1..2), p = 0 . true}
    ~~> expand_bubble ([("Bubble", 8900)])
-and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([[1,1;int(0..1)][toInt(__11)],[1,2;int(0..1)][toInt(__12)];int(1..)]),or([ true | i : int(1..2), p = 0 ]);int(1..)])
+and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([[1,1;int(0..1)][toInt(__11)],[1,2;int(0..1)][toInt(__12)];int(1..)]),exists i : int(1..2), p = 0 . true;int(1..)])
 
 --
 
@@ -226,14 +226,14 @@ new SAT encoding decisions:
 
 --
 
-and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([__13,[1,2;int(0..1)][toInt(__12)];int(1..)]),or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([__13,[1,2;int(0..1)][toInt(__12)];int(1..)]),exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
 and([!(__13#offset_1);int(1..)]),
 or([__14;int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
-and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([__13,[1,2;int(0..1)][toInt(__12)];int(1..)]),or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([__13,[1,2;int(0..1)][toInt(__12)];int(1..)]),exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
@@ -243,13 +243,13 @@ new SAT encoding decisions:
 
 --
 
-and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([__13,[1,2;int(0..1)][toInt(__12)];int(1..)]),or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([__13,[1,2;int(0..1)][toInt(__12)];int(1..)]),exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
 or([__14;int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
-and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([__13,[1,2;int(0..1)][toInt(__12)];int(1..)]),or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([__13,[1,2;int(0..1)][toInt(__12)];int(1..)]),exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true
@@ -325,7 +325,7 @@ new SAT encoding decisions:
 
 --
 
-and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([SATInt(Offset, [__13#offset_1;int(1..)] [1, 1]),__15;int(1..)]),or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([SATInt(Offset, [__13#offset_1;int(1..)] [1, 1]),__15;int(1..)]),exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
@@ -333,7 +333,7 @@ true,
 true,
 or([and([__16,__17;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
-and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([SATInt(Offset, [__13#offset_1;int(1..)] [1, 1]),__15;int(1..)]),or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = max([SATInt(Offset, [__13#offset_1;int(1..)] [1, 1]),__15;int(1..)]),exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
@@ -409,7 +409,7 @@ new SAT encoding decisions:
 
 --
 
-and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = __18,or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = __18,exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
@@ -421,7 +421,7 @@ or([__18 = SATInt(Offset, [__13#offset_1;int(1..)] [1, 1]),__18 = SATInt(Offset,
 true,
 or([and([__20,__21;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
-and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = __18,or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = __18,exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
@@ -436,7 +436,7 @@ new SAT encoding decisions:
 
 --
 
-and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = __18,or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = __18,exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
@@ -447,7 +447,7 @@ or([__18 = SATInt(Offset, [__13#offset_1;int(1..)] [1, 1]),__18 = SATInt(Offset,
 true,
 or([and([__20,__21;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
-and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = __18,or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([SATInt(Log, [__5,__7,__9;int(1..)] [1, 2]) = __18,exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
@@ -525,7 +525,7 @@ new SAT encoding decisions:
 
 --
 
-and([__23,or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([__23,exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
@@ -535,7 +535,7 @@ __22,
 or([__24,__25;int(1..)]),
 true
    ~~> select_asserted_boolean ([("SAT", 18000)])
-and([true,or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([true,exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
@@ -549,7 +549,7 @@ new SAT encoding decisions:
 
 --
 
-and([or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
@@ -559,7 +559,7 @@ __22,
 or([__24,__25;int(1..)]),
 true
    ~~> select_asserted_boolean ([("SAT", 18000)])
-and([or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
@@ -572,7 +572,7 @@ new SAT encoding decisions:
 
 --
 
-and([or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
@@ -581,7 +581,7 @@ true,
 or([__24,__25;int(1..)]),
 true
    ~~> select_asserted_boolean ([("SAT", 18000)])
-and([or([ true | i : int(1..2), p = 0 ]);int(1..)]),
+and([exists i : int(1..2), p = 0 . true;int(1..)]),
 true,
 true,
 true,
@@ -593,13 +593,13 @@ new SAT encoding decisions:
 
 --
 
-and([or([ true | i : int(1..2), p = 0 ]);int(1..)])
+and([exists i : int(1..2), p = 0 . true;int(1..)])
    ~~> remove_unit_vector_and ([("Base", 8800)])
-or([ true | i : int(1..2), p = 0 ])
+exists i : int(1..2), p = 0 . true
 
 --
 
-or([ true | i : int(1..2), p = 0 ]),
+exists i : int(1..2), p = 0 . true,
 true,
 true,
 true,

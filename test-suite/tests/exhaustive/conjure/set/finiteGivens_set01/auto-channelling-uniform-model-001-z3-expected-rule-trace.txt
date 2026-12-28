@@ -1,9 +1,9 @@
 Model before rewriting:
 
 letting a be {4,7,2}
-find x: int(0..100)
-find y: int(0..100)
-find z: int(0..100)
+find x: int(3)
+find y: int(2, 4, 7)
+find z: int(2, 4, 7)
 
 such that
 
@@ -13,19 +13,11 @@ z = max(a)
 
 --
 
-x
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x
-new variables:
-  find x#lia_1: int(0..100)
-
---
-
 y
    ~~> select_representation ([("ReprGeneral", 10000)])
 y
 new variables:
-  find y#lia_1: int(0..100)
+  find y#lia_1: int(2, 4, 7)
 
 --
 
@@ -33,13 +25,19 @@ z
    ~~> select_representation ([("ReprGeneral", 10000)])
 z
 new variables:
-  find z#lia_1: int(0..100)
+  find z#lia_1: int(2, 4, 7)
 
 --
 
-x
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-x#lia_1
+true,
+y = 2,
+z = 7
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+true,
+y = 2,
+z = 7
+new variables:
+  find x#lia_1: int(3)
 
 --
 
@@ -58,16 +56,16 @@ z#lia_1
 Final model:
 
 letting a be {4,7,2}
-find x: int(0..100)
-find y: int(0..100)
-find z: int(0..100)
-find x#lia_1: int(0..100)
-find y#lia_1: int(0..100)
-find z#lia_1: int(0..100)
+find x: int(3)
+find y: int(2, 4, 7)
+find z: int(2, 4, 7)
+find y#lia_1: int(2, 4, 7)
+find z#lia_1: int(2, 4, 7)
+find x#lia_1: int(3)
 
 such that
 
-x#lia_1 = 3,
+true,
 y#lia_1 = 2,
 z#lia_1 = 7
 

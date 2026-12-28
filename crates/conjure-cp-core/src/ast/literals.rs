@@ -161,6 +161,46 @@ impl Literal {
         Some(AbstractLiteral::Permutation(cycles).into())
     }
 
+    /// Compute Essence cardinality without copying the collection. Repeated
+    /// set members, relation rows and mappings each count once.
+    pub(crate) fn cardinality(&self) -> Option<i32> {
+        let Self::AbstractLiteral(collection) = self else {
+            return None;
+        };
+        let n = match collection {
+            AbstractLiteral::Matrix(items, _)
+            | AbstractLiteral::Sequence(items)
+            | AbstractLiteral::MSet(items) => items.len(),
+            AbstractLiteral::Set(items) => distinct_literal_count(items),
+            AbstractLiteral::Function(entries) => mapping_count(entries)?,
+            AbstractLiteral::Relation(rows) => relation_count(rows),
+            AbstractLiteral::Permutation(cycles) => moved_point_count(cycles),
+            _ => return None,
+        };
+        i32::try_from(n).ok()
+    }
+
+    /// Count the distinct parts and bound their sizes using Essence set equality.
+    pub(crate) fn partition_sizes(&self) -> Option<(i32, Range)> {
+        let Self::AbstractLiteral(AbstractLiteral::Partition(parts)) = self else {
+            return None;
+        };
+        let parts = sorted_distinct(parts, |a, b| set_essence_cmp(a, b));
+        let mut min = i32::MAX;
+        let mut max = 0;
+        for part in &parts {
+            let n = i32::try_from(distinct_literal_count(*part)).ok()?;
+            min = min.min(n);
+            max = max.max(n);
+        }
+        let sizes = if parts.is_empty() {
+            Range::Unbounded
+        } else {
+            Range::new(Some(min), Some(max))
+        };
+        Some((i32::try_from(parts.len()).ok()?, sizes))
+    }
+
     /// Remove repetitions in the outer collection before iteration or lowering.
     /// Keep the order of already distinct inputs. Equal keys with different
     /// images remain visible to function validation. Multiplicity is significant
@@ -514,9 +554,21 @@ pub trait AbstractLiteralValue:
 
     /// Whether this domain indexes a list of the given length.
     fn has_implied_list_domain(domain: &Self::Dom, len: usize) -> bool;
+
+    /// Whether the value is literally `tuple()`, so a variant can omit it.
+    fn is_empty_tuple(&self) -> bool;
 }
 impl AbstractLiteralValue for Expression {
     type Dom = DomainPtr;
+
+    /// Keep `variant { None = x }` as written even if `x` denotes `tuple()`.
+    fn is_empty_tuple(&self) -> bool {
+        match self {
+            Expression::AbstractLiteral(_, AbstractLiteral::Tuple(items)) => items.is_empty(),
+            Expression::Atomic(_, Atom::Literal(literal)) => literal.is_empty_tuple(),
+            _ => false,
+        }
+    }
 
     fn implied_list_domain(_len: usize) -> Self::Dom {
         GroundDomain::Int(vec![Range::UnboundedR(1)], None).into()
@@ -531,6 +583,11 @@ impl AbstractLiteralValue for Expression {
 }
 impl AbstractLiteralValue for Literal {
     type Dom = Moo<GroundDomain>;
+
+    /// Only the empty tuple can be omitted from a variant value.
+    fn is_empty_tuple(&self) -> bool {
+        matches!(self, Literal::AbstractLiteral(AbstractLiteral::Tuple(items)) if items.is_empty())
+    }
 
     fn implied_list_domain(len: usize) -> Self::Dom {
         let last = i32::try_from(len).expect("list length must fit an Essence index");
@@ -985,6 +1042,7 @@ where
                 let elems_str: String = elems.iter().map(|x| format!("{x}")).join(",");
                 write!(f, "[{elems_str};{index_domain}]")
             }
+            AbstractLiteral::Tuple(elems) if elems.is_empty() => write!(f, "tuple()"),
             AbstractLiteral::Tuple(elems) if let [only] = elems.as_slice() => {
                 write!(f, "tuple({only})")
             }
@@ -1031,6 +1089,9 @@ where
                     .map(|entry| format!("{} --> {}", entry.0, entry.1))
                     .join(",");
                 write!(f, "function({entries_str})")
+            }
+            AbstractLiteral::Variant(entry) if entry.value.is_empty_tuple() => {
+                write!(f, "variant{{{}}}", entry.name)
             }
             AbstractLiteral::Variant(entry) => {
                 write!(f, "variant{{{} = {}}}", entry.name, entry.value)

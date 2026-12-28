@@ -143,11 +143,18 @@ impl<A: Ord + Clone> Range<A> {
     ///
     /// * `DomainopError::ConflictingArgs`: if given disjoint ranges; e.g. (2..4) (6..8)
     pub fn minimal(rngs: &[Range<A>]) -> Result<Range<A>, DomainOpError> {
-        if rngs.is_empty() {
-            return Ok(Range::Unbounded);
-        }
-        let mut lo = rngs[0].low();
-        let mut hi = rngs[0].high();
+        Self::common_range(rngs)
+    }
+
+    /// Intersect borrowed ranges without copying the inputs.
+    pub(crate) fn common_range<'a>(
+        rngs: impl IntoIterator<Item = &'a Self>,
+    ) -> Result<Self, DomainOpError>
+    where
+        A: 'a,
+    {
+        let mut lo: Option<&A> = None;
+        let mut hi: Option<&A> = None;
         for rng in rngs {
             lo = match (lo, rng.low()) {
                 (Some(curr), Some(new)) => Some(curr.max(new)),
@@ -172,6 +179,57 @@ impl<A: Ord + Clone> Range<A> {
 }
 
 impl<A: Num + Ord + Clone> Range<A> {
+    /// Merge adjacent or overlapping ranges, remembering the first input position
+    /// of each run so that [Self::squeeze] can preserve declaration order.
+    fn merged(ranges: &[Self]) -> Vec<(usize, Self)> {
+        let mut runs: Vec<_> = ranges
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| !r.is_empty())
+            .map(|(i, r)| (i, r.clone()))
+            .collect();
+        runs.sort_unstable_by(|(_, a), (_, b)| a.low().cmp(&b.low()));
+        runs.dedup_by(|(i, next), (j, last)| {
+            if let Some(joined) = last.join(next) {
+                *j = (*i).min(*j);
+                *last = joined;
+                true
+            } else {
+                false
+            }
+        });
+        runs
+    }
+
+    /// Return disjoint ranges in ascending order, including infinite endpoints.
+    pub(crate) fn normalise(ranges: &[Self]) -> Vec<Self> {
+        Self::merged(ranges).into_iter().map(|(_, r)| r).collect()
+    }
+
+    /// Intersect unions of ranges in a single sweep after sorting. No value enumeration,
+    /// including when either operand has an infinite endpoint.
+    pub(crate) fn intersection(left: &[Self], right: &[Self]) -> Vec<Self> {
+        let left = Self::normalise(left);
+        let right = Self::normalise(right);
+        let mut result = Vec::new();
+        let (mut i, mut j) = (0, 0);
+        while let (Some(a), Some(b)) = (left.get(i), right.get(j)) {
+            if let Ok(common) = Self::common_range([a, b]) {
+                result.push(common);
+            }
+            match (a.high(), b.high()) {
+                (Some(x), Some(y)) if x == y => {
+                    i += 1;
+                    j += 1;
+                }
+                (Some(x), Some(y)) if x > y => j += 1,
+                (None, _) => j += 1,
+                _ => i += 1,
+            }
+        }
+        result
+    }
+
     pub fn length(&self) -> Option<A> {
         match self {
             Range::Single(_) => Some(A::one()),
@@ -249,45 +307,12 @@ impl<A: Num + Ord + Clone> Range<A> {
         None
     }
 
-    /// Merge all joining ranges in the list, and return a new vec of disjoint ranges.
-    /// E.g:
-    /// ```ignore
-    /// [(2..3), (4), (..1), (6..8)] -> [(..4), (6..8)]
-    /// ```
-    ///
-    /// # Performance
-    /// Currently uses a naive O(n^2) algorithm.
-    /// A more optimal approach based on interval trees is planned.
-    pub fn squeeze(rngs: &[Range<A>]) -> Vec<Range<A>> {
-        let mut ans = Vec::from(rngs);
-
-        if ans.is_empty() {
-            return ans;
-        }
-
-        loop {
-            let mut merged = false;
-
-            // Check every pair of ranges and join them if possible
-            'outer: for i in 0..ans.len() {
-                for j in (i + 1)..ans.len() {
-                    if let Some(joined) = ans[i].join(&ans[j]) {
-                        ans[i] = joined;
-                        // Safe to delete here because we restart the outer loop immediately
-                        ans.remove(j);
-                        merged = true;
-                        break 'outer;
-                    }
-                }
-            }
-
-            // If no merges occurred, we're done
-            if !merged {
-                break;
-            }
-        }
-
-        ans
+    /// Merge overlapping and adjacent ranges in O(n log n) time. Each merged
+    /// range takes the position of its first occurrence in the input.
+    pub fn squeeze(rngs: &[Self]) -> Vec<Self> {
+        let mut runs = Self::merged(rngs);
+        runs.sort_unstable_by_key(|(i, _)| *i);
+        runs.into_iter().map(|(_, r)| r).collect()
     }
 
     /// If this range is bounded, returns a lazy iterator over all values within the range.

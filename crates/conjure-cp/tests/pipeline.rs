@@ -18,6 +18,98 @@ fn all_solutions() -> SolutionOptions {
     }
 }
 
+fn optimisation_solvers() -> Vec<SolverFamily> {
+    vec![
+        SolverFamily::Minion,
+        #[cfg(any(feature = "sat-batsat", feature = "sat-cadical"))]
+        SolverFamily::Sat,
+        #[cfg(feature = "z3")]
+        SolverFamily::Z3,
+    ]
+}
+
+#[test]
+fn the_limit_counts_distinct_optima_and_keeps_a_witness() {
+    for solver in optimisation_solvers() {
+        let pipeline = Pipeline::new(Config {
+            solver,
+            ..Default::default()
+        })
+        .unwrap();
+        let model = pipeline
+            .compile(
+                "find x : int(1..3)\nfindAux y : int(1..3)\nmaximising 2*y+1",
+                None,
+            )
+            .unwrap();
+        for (limit, expected) in [(1, 1), (2, 2), (3, 3), (4, 3), (0, 3)] {
+            let solutions = pipeline
+                .solve(
+                    model.clone(),
+                    &SolutionOptions {
+                        number_of_solutions: limit,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            let mut seen = BTreeSet::new();
+            for solution in &solutions {
+                let Literal::Int(x) = solution[&Name::user("x")] else {
+                    panic!("expected integer x")
+                };
+                assert!(seen.insert(x), "{solver:?} repeated x = {x}");
+                assert_eq!(solution[&Name::user("y")], Literal::Int(3));
+            }
+            assert_eq!(solutions.len(), expected, "{solver:?}, limit {limit}");
+        }
+    }
+}
+
+#[test]
+fn optimisation_handles_constant_and_undefined_objectives() {
+    for solver in optimisation_solvers() {
+        let pipeline = Pipeline::new(Config {
+            solver,
+            ..Default::default()
+        })
+        .unwrap();
+        for (source, count) in [
+            ("find a,b : bool\nminimising 10", 4),
+            ("find a,b : bool\nmaximising toInt(a)", 2),
+            ("findAux a : bool\nminimising 3", 1),
+            ("find x : int(1..2)\nsuch that x = 2\nmaximising 2/(2-x)", 0),
+            ("find s : set (size 1) of int(1..3)\nminimising |s|", 3),
+        ] {
+            let model = pipeline.compile(source, None).unwrap();
+            let answers = pipeline.solve(model, &all_solutions()).unwrap();
+            assert_eq!(answers.len(), count, "{solver:?}, {source}");
+        }
+    }
+}
+
+#[test]
+fn an_interrupted_optimisation_cannot_report_a_complete_answer() {
+    for solver in optimisation_solvers() {
+        let pipeline = Pipeline::new(Config {
+            solver,
+            solver_timeout: Some(std::time::Duration::ZERO),
+            ..Default::default()
+        })
+        .unwrap();
+        let model = pipeline
+            .compile(
+                "find x,y : int(1..3)\nsuch that x != y\nmaximising x+y",
+                None,
+            )
+            .unwrap();
+        let error = pipeline.solve(model, &all_solutions()).unwrap_err();
+        assert!(
+            error.to_string().contains("incomplete"),
+            "{solver:?}, {error}"
+        );
+    }
+}
+
 fn solve_parameterised(solver: SolverFamily) {
     let pipeline = Pipeline::new(Config {
         solver,

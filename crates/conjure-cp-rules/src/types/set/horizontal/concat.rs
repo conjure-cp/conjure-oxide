@@ -42,8 +42,8 @@ fn union_subseteq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
                     if matches!(a.as_ref().return_type(), ReturnType::Set(_))
                         && matches!(b.as_ref().return_type(), ReturnType::Set(_)) =>
                 {
-                    let expr1 = Expr::SubsetEq(Metadata::new(), a.clone(), b.clone());
-                    let expr2 = Expr::SubsetEq(Metadata::new(), a.clone(), c.clone());
+                    let expr1 = Expr::SubsetEq(Metadata::new(), a.clone(), c.clone());
+                    let expr2 = Expr::SubsetEq(Metadata::new(), b.clone(), c.clone());
                     Ok(RuleEffect::pure(Expr::And(
                         Metadata::new(),
                         Moo::new(matrix_expr![expr1, expr2]),

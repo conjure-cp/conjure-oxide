@@ -5,11 +5,11 @@ letting D2 be domain int(1..9)
 find d: D1
 find e: D1
 find n: D1
-find o: D1
+find o: int(0..1)
 find r: D1
 find y: D1
-find m: D2
-find s: D2
+find m: int(1)
+find s: int(8..9)
 
 such that
 
@@ -23,54 +23,40 @@ s
 s
 new variables:
   find s#offset_1: bool
-  find s#offset_2: bool
-  find s#offset_3: bool
-  find s#offset_4: bool
 new constraints:
-  or([!(s#offset_4),and([!(s#offset_3),and([!(s#offset_2),and([!(s#offset_1),true;int(1..)]);int(1..)]);int(1..)]);int(1..)])
-  or([and([SATInt(Offset, [s#offset_1,s#offset_2,s#offset_3,s#offset_4;int(1..)] [1, 9]) >= 1,SATInt(Offset, [s#offset_1,s#offset_2,s#offset_3,s#offset_4;int(1..)] [1, 9]) <= 9;int(1..)]);int(1..)])
+  or([!(s#offset_1),true;int(1..)])
+  or([and([SATInt(Offset, [s#offset_1;int(1..)] [8, 9]) >= 8,SATInt(Offset, [s#offset_1;int(1..)] [8, 9]) <= 9;int(1..)]);int(1..)])
 
 --
 
-SATInt(Offset, [s#offset_1,s#offset_2,s#offset_3,s#offset_4;int(1..)] [1, 9]) >= 1
+SATInt(Offset, [s#offset_1;int(1..)] [8, 9]) >= 8
    ~~> select_integer_relation ([("SAT", 18500)])
 __0
 new variables:
   findAux __0: bool
 new SAT encoding decisions:
-  define(__0 <-> integer-weighted(1*s#offset_1, 2*s#offset_2, 4*s#offset_3, 8*s#offset_4) GreaterEqual 0) using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 8 } }]
+  define(__0 <-> integer-weighted(1*s#offset_1) GreaterEqual 0) using None with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 1 } }]
 
 --
 
-SATInt(Offset, [s#offset_1,s#offset_2,s#offset_3,s#offset_4;int(1..)] [1, 9]) <= 9
+SATInt(Offset, [s#offset_1;int(1..)] [8, 9]) <= 9
    ~~> select_integer_relation ([("SAT", 18500)])
 __1
 new variables:
   findAux __1: bool
 new SAT encoding decisions:
-  define(__1 <-> integer-weighted(1*s#offset_1, 2*s#offset_2, 4*s#offset_3, 8*s#offset_4) LessEqual 8) using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 8 } }]
+  define(__1 <-> integer-weighted(1*s#offset_1) LessEqual 1) using None with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 1 } }]
 
 --
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
-or([!(s#offset_4),and([!(s#offset_3),and([!(s#offset_2),and([!(s#offset_1);int(1..)]);int(1..)]);int(1..)]);int(1..)]),
+true,
 or([and([__0,__1;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
-or([and([__0,__1;int(1..)]);int(1..)])
-new SAT encoding decisions:
-  assert(or([!(s#offset_4),and([!(s#offset_3),and([!(s#offset_2),and([!(s#offset_1);int(1..)]);int(1..)]);int(1..)]);int(1..)])) using tseitin
-
---
-
-sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
-allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
-or([and([__0,__1;int(1..)]);int(1..)])
-   ~~> select_asserted_boolean ([("SAT", 18000)])
-sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
-allDifferent([s,e,n,d,m,o,r,y;int(1..8)])
+true
 new SAT encoding decisions:
   assert(or([and([__0,__1;int(1..)]);int(1..)])) using tseitin
 
@@ -112,11 +98,13 @@ new SAT encoding decisions:
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true,
 or([!(e#offset_4),and([!(e#offset_3),and([!(e#offset_2);int(1..)]);int(1..)]);int(1..)]),
 or([and([__2,__3;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true,
 or([and([__2,__3;int(1..)]);int(1..)])
 new SAT encoding decisions:
   assert(or([!(e#offset_4),and([!(e#offset_3),and([!(e#offset_2);int(1..)]);int(1..)]);int(1..)])) using tseitin
@@ -125,10 +113,12 @@ new SAT encoding decisions:
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true,
 or([and([__2,__3;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
-allDifferent([s,e,n,d,m,o,r,y;int(1..8)])
+allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true
 new SAT encoding decisions:
   assert(or([and([__2,__3;int(1..)]);int(1..)])) using tseitin
 
@@ -170,11 +160,13 @@ new SAT encoding decisions:
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true,
 or([!(n#offset_4),and([!(n#offset_3),and([!(n#offset_2);int(1..)]);int(1..)]);int(1..)]),
 or([and([__4,__5;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true,
 or([and([__4,__5;int(1..)]);int(1..)])
 new SAT encoding decisions:
   assert(or([!(n#offset_4),and([!(n#offset_3),and([!(n#offset_2);int(1..)]);int(1..)]);int(1..)])) using tseitin
@@ -183,10 +175,12 @@ new SAT encoding decisions:
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true,
 or([and([__4,__5;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
-allDifferent([s,e,n,d,m,o,r,y;int(1..8)])
+allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true
 new SAT encoding decisions:
   assert(or([and([__4,__5;int(1..)]);int(1..)])) using tseitin
 
@@ -228,11 +222,13 @@ new SAT encoding decisions:
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true,
 or([!(d#offset_4),and([!(d#offset_3),and([!(d#offset_2);int(1..)]);int(1..)]);int(1..)]),
 or([and([__6,__7;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true,
 or([and([__6,__7;int(1..)]);int(1..)])
 new SAT encoding decisions:
   assert(or([!(d#offset_4),and([!(d#offset_3),and([!(d#offset_2);int(1..)]);int(1..)]);int(1..)])) using tseitin
@@ -241,10 +237,12 @@ new SAT encoding decisions:
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true,
 or([and([__6,__7;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
-allDifferent([s,e,n,d,m,o,r,y;int(1..8)])
+allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true
 new SAT encoding decisions:
   assert(or([and([__6,__7;int(1..)]);int(1..)])) using tseitin
 
@@ -255,56 +253,47 @@ m
 m
 new variables:
   find m#offset_1: bool
-  find m#offset_2: bool
-  find m#offset_3: bool
-  find m#offset_4: bool
 new constraints:
-  or([!(m#offset_4),and([!(m#offset_3),and([!(m#offset_2),and([!(m#offset_1),true;int(1..)]);int(1..)]);int(1..)]);int(1..)])
-  or([and([SATInt(Offset, [m#offset_1,m#offset_2,m#offset_3,m#offset_4;int(1..)] [1, 9]) >= 1,SATInt(Offset, [m#offset_1,m#offset_2,m#offset_3,m#offset_4;int(1..)] [1, 9]) <= 9;int(1..)]);int(1..)])
+  and([!(m#offset_1),true;int(1..)])
+  or([SATInt(Offset, [m#offset_1;int(1..)] [1, 1]) = 1;int(1..)])
 
 --
 
-SATInt(Offset, [m#offset_1,m#offset_2,m#offset_3,m#offset_4;int(1..)] [1, 9]) >= 1
+SATInt(Offset, [m#offset_1;int(1..)] [1, 1]) = 1
    ~~> select_integer_relation ([("SAT", 18500)])
 __8
 new variables:
   findAux __8: bool
 new SAT encoding decisions:
-  define(__8 <-> integer-weighted(1*m#offset_1, 2*m#offset_2, 4*m#offset_3, 8*m#offset_4) GreaterEqual 0) using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 8 } }]
-
---
-
-SATInt(Offset, [m#offset_1,m#offset_2,m#offset_3,m#offset_4;int(1..)] [1, 9]) <= 9
-   ~~> select_integer_relation ([("SAT", 18500)])
-__9
-new variables:
-  findAux __9: bool
-new SAT encoding decisions:
-  define(__9 <-> integer-weighted(1*m#offset_1, 2*m#offset_2, 4*m#offset_3, 8*m#offset_4) LessEqual 8) using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 8 } }]
+  define(__8 <-> integer-weighted(1*m#offset_1) Equal 0) using None with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 0 } }]
 
 --
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
-or([!(m#offset_4),and([!(m#offset_3),and([!(m#offset_2),and([!(m#offset_1);int(1..)]);int(1..)]);int(1..)]);int(1..)]),
-or([and([__8,__9;int(1..)]);int(1..)])
+true,
+and([!(m#offset_1);int(1..)]),
+or([__8;int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
-or([and([__8,__9;int(1..)]);int(1..)])
+true,
+or([__8;int(1..)])
 new SAT encoding decisions:
-  assert(or([!(m#offset_4),and([!(m#offset_3),and([!(m#offset_2),and([!(m#offset_1);int(1..)]);int(1..)]);int(1..)]);int(1..)])) using tseitin
+  assert(and([!(m#offset_1);int(1..)])) using tseitin
 
 --
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
-or([and([__8,__9;int(1..)]);int(1..)])
+true,
+or([__8;int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
-allDifferent([s,e,n,d,m,o,r,y;int(1..8)])
+allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true
 new SAT encoding decisions:
-  assert(or([and([__8,__9;int(1..)]);int(1..)])) using tseitin
+  assert(or([__8;int(1..)])) using tseitin
 
 --
 
@@ -313,56 +302,44 @@ o
 o
 new variables:
   find o#offset_1: bool
-  find o#offset_2: bool
-  find o#offset_3: bool
-  find o#offset_4: bool
 new constraints:
-  or([!(o#offset_4),and([!(o#offset_3),and([!(o#offset_2),or([!(o#offset_1),true;int(1..)]);int(1..)]);int(1..)]);int(1..)])
-  or([and([SATInt(Offset, [o#offset_1,o#offset_2,o#offset_3,o#offset_4;int(1..)] [0, 9]) >= 0,SATInt(Offset, [o#offset_1,o#offset_2,o#offset_3,o#offset_4;int(1..)] [0, 9]) <= 9;int(1..)]);int(1..)])
+  or([!(o#offset_1),true;int(1..)])
+  or([and([SATInt(Offset, [o#offset_1;int(1..)] [0, 1]) >= 0,SATInt(Offset, [o#offset_1;int(1..)] [0, 1]) <= 1;int(1..)]);int(1..)])
 
 --
 
-SATInt(Offset, [o#offset_1,o#offset_2,o#offset_3,o#offset_4;int(1..)] [0, 9]) >= 0
+SATInt(Offset, [o#offset_1;int(1..)] [0, 1]) >= 0
+   ~~> select_integer_relation ([("SAT", 18500)])
+__9
+new variables:
+  findAux __9: bool
+new SAT encoding decisions:
+  define(__9 <-> integer-weighted(1*o#offset_1) GreaterEqual 0) using None with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 1 } }]
+
+--
+
+SATInt(Offset, [o#offset_1;int(1..)] [0, 1]) <= 1
    ~~> select_integer_relation ([("SAT", 18500)])
 __10
 new variables:
   findAux __10: bool
 new SAT encoding decisions:
-  define(__10 <-> integer-weighted(1*o#offset_1, 2*o#offset_2, 4*o#offset_3, 8*o#offset_4) GreaterEqual 0) using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }]
-
---
-
-SATInt(Offset, [o#offset_1,o#offset_2,o#offset_3,o#offset_4;int(1..)] [0, 9]) <= 9
-   ~~> select_integer_relation ([("SAT", 18500)])
-__11
-new variables:
-  findAux __11: bool
-new SAT encoding decisions:
-  define(__11 <-> integer-weighted(1*o#offset_1, 2*o#offset_2, 4*o#offset_3, 8*o#offset_4) LessEqual 9) using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }]
+  define(__10 <-> integer-weighted(1*o#offset_1) LessEqual 1) using None with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 1 } }]
 
 --
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
-or([!(o#offset_4),and([!(o#offset_3),and([!(o#offset_2);int(1..)]);int(1..)]);int(1..)]),
-or([and([__10,__11;int(1..)]);int(1..)])
+true,
+true,
+or([and([__9,__10;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
-or([and([__10,__11;int(1..)]);int(1..)])
+true,
+true
 new SAT encoding decisions:
-  assert(or([!(o#offset_4),and([!(o#offset_3),and([!(o#offset_2);int(1..)]);int(1..)]);int(1..)])) using tseitin
-
---
-
-sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
-allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
-or([and([__10,__11;int(1..)]);int(1..)])
-   ~~> select_asserted_boolean ([("SAT", 18000)])
-sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
-allDifferent([s,e,n,d,m,o,r,y;int(1..8)])
-new SAT encoding decisions:
-  assert(or([and([__10,__11;int(1..)]);int(1..)])) using tseitin
+  assert(or([and([__9,__10;int(1..)]);int(1..)])) using tseitin
 
 --
 
@@ -382,32 +359,36 @@ new constraints:
 
 SATInt(Offset, [r#offset_1,r#offset_2,r#offset_3,r#offset_4;int(1..)] [0, 9]) >= 0
    ~~> select_integer_relation ([("SAT", 18500)])
-__12
+__11
 new variables:
-  findAux __12: bool
+  findAux __11: bool
 new SAT encoding decisions:
-  define(__12 <-> integer-weighted(1*r#offset_1, 2*r#offset_2, 4*r#offset_3, 8*r#offset_4) GreaterEqual 0) using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }]
+  define(__11 <-> integer-weighted(1*r#offset_1, 2*r#offset_2, 4*r#offset_3, 8*r#offset_4) GreaterEqual 0) using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }]
 
 --
 
 SATInt(Offset, [r#offset_1,r#offset_2,r#offset_3,r#offset_4;int(1..)] [0, 9]) <= 9
    ~~> select_integer_relation ([("SAT", 18500)])
-__13
+__12
 new variables:
-  findAux __13: bool
+  findAux __12: bool
 new SAT encoding decisions:
-  define(__13 <-> integer-weighted(1*r#offset_1, 2*r#offset_2, 4*r#offset_3, 8*r#offset_4) LessEqual 9) using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }]
+  define(__12 <-> integer-weighted(1*r#offset_1, 2*r#offset_2, 4*r#offset_3, 8*r#offset_4) LessEqual 9) using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }]
 
 --
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true,
+true,
 or([!(r#offset_4),and([!(r#offset_3),and([!(r#offset_2);int(1..)]);int(1..)]);int(1..)]),
-or([and([__12,__13;int(1..)]);int(1..)])
+or([and([__11,__12;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
-or([and([__12,__13;int(1..)]);int(1..)])
+true,
+true,
+or([and([__11,__12;int(1..)]);int(1..)])
 new SAT encoding decisions:
   assert(or([!(r#offset_4),and([!(r#offset_3),and([!(r#offset_2);int(1..)]);int(1..)]);int(1..)])) using tseitin
 
@@ -415,12 +396,16 @@ new SAT encoding decisions:
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
-or([and([__12,__13;int(1..)]);int(1..)])
+true,
+true,
+or([and([__11,__12;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
-allDifferent([s,e,n,d,m,o,r,y;int(1..8)])
+allDifferent([s,e,n,d,m,o,r,y;int(1..8)]),
+true,
+true
 new SAT encoding decisions:
-  assert(or([and([__12,__13;int(1..)]);int(1..)])) using tseitin
+  assert(or([and([__11,__12;int(1..)]);int(1..)])) using tseitin
 
 --
 
@@ -440,64 +425,76 @@ new constraints:
 
 allDifferent([s,e,n,d,m,o,r,y;int(1..8)])
    ~~> select_alldifferent ([("SAT", 18500)])
-__14
+__13
 new variables:
-  findAux __14: bool
+  findAux __13: bool
 new SAT encoding decisions:
-  define(__14 <-> allDifferent(1+weighted(1*s#offset_1, 2*s#offset_2, 4*s#offset_3, 8*s#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 8 } }], 0+weighted(1*e#offset_1, 2*e#offset_2, 4*e#offset_3, 8*e#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 0+weighted(1*n#offset_1, 2*n#offset_2, 4*n#offset_3, 8*n#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 0+weighted(1*d#offset_1, 2*d#offset_2, 4*d#offset_3, 8*d#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 1+weighted(1*m#offset_1, 2*m#offset_2, 4*m#offset_3, 8*m#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 8 } }], 0+weighted(1*o#offset_1, 2*o#offset_2, 4*o#offset_3, 8*o#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 0+weighted(1*r#offset_1, 2*r#offset_2, 4*r#offset_3, 8*r#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 0+weighted(1*y#offset_1, 2*y#offset_2, 4*y#offset_3, 8*y#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }])) using None, AMO None, PB None
+  define(__13 <-> allDifferent(8+weighted(1*s#offset_1) with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 1 } }], 0+weighted(1*e#offset_1, 2*e#offset_2, 4*e#offset_3, 8*e#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 0+weighted(1*n#offset_1, 2*n#offset_2, 4*n#offset_3, 8*n#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 0+weighted(1*d#offset_1, 2*d#offset_2, 4*d#offset_3, 8*d#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 1+weighted(1*m#offset_1) with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 0 } }], 0+weighted(1*o#offset_1) with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 1 } }], 0+weighted(1*r#offset_1, 2*r#offset_2, 4*r#offset_3, 8*r#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 0+weighted(1*y#offset_1, 2*y#offset_2, 4*y#offset_3, 8*y#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }])) using None, AMO None, PB None
 
 --
 
 SATInt(Offset, [y#offset_1,y#offset_2,y#offset_3,y#offset_4;int(1..)] [0, 9]) >= 0
    ~~> select_integer_relation ([("SAT", 18500)])
-__15
+__14
 new variables:
-  findAux __15: bool
+  findAux __14: bool
 new SAT encoding decisions:
-  define(__15 <-> integer-weighted(1*y#offset_1, 2*y#offset_2, 4*y#offset_3, 8*y#offset_4) GreaterEqual 0) using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }]
+  define(__14 <-> integer-weighted(1*y#offset_1, 2*y#offset_2, 4*y#offset_3, 8*y#offset_4) GreaterEqual 0) using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }]
 
 --
 
 SATInt(Offset, [y#offset_1,y#offset_2,y#offset_3,y#offset_4;int(1..)] [0, 9]) <= 9
    ~~> select_integer_relation ([("SAT", 18500)])
-__16
+__15
 new variables:
-  findAux __16: bool
+  findAux __15: bool
 new SAT encoding decisions:
-  define(__16 <-> integer-weighted(1*y#offset_1, 2*y#offset_2, 4*y#offset_3, 8*y#offset_4) LessEqual 9) using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }]
+  define(__15 <-> integer-weighted(1*y#offset_1, 2*y#offset_2, 4*y#offset_3, 8*y#offset_4) LessEqual 9) using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }]
 
 --
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
-__14,
+__13,
+true,
+true,
 or([!(y#offset_4),and([!(y#offset_3),and([!(y#offset_2);int(1..)]);int(1..)]);int(1..)]),
-or([and([__15,__16;int(1..)]);int(1..)])
+or([and([__14,__15;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
+true,
+true,
 or([!(y#offset_4),and([!(y#offset_3),and([!(y#offset_2);int(1..)]);int(1..)]);int(1..)]),
-or([and([__15,__16;int(1..)]);int(1..)])
+or([and([__14,__15;int(1..)]);int(1..)])
 new SAT encoding decisions:
-  assert(__14) using tseitin
+  assert(__13) using tseitin
 
 --
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
+true,
+true,
 or([!(y#offset_4),and([!(y#offset_3),and([!(y#offset_2);int(1..)]);int(1..)]);int(1..)]),
-or([and([__15,__16;int(1..)]);int(1..)])
+or([and([__14,__15;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
-or([and([__15,__16;int(1..)]);int(1..)])
+true,
+true,
+or([and([__14,__15;int(1..)]);int(1..)])
 new SAT encoding decisions:
   assert(or([!(y#offset_4),and([!(y#offset_3),and([!(y#offset_2);int(1..)]);int(1..)]);int(1..)])) using tseitin
 
 --
 
 sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
-or([and([__15,__16;int(1..)]);int(1..)])
+true,
+true,
+or([and([__14,__15;int(1..)]);int(1..)])
    ~~> select_asserted_boolean ([("SAT", 18000)])
-sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)])
+sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
+true,
+true
 new SAT encoding decisions:
-  assert(or([and([__15,__16;int(1..)]);int(1..)])) using tseitin
+  assert(or([and([__14,__15;int(1..)]);int(1..)])) using tseitin
 
 --
 
@@ -579,11 +576,14 @@ e
 
 --
 
-sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)])
+sum([sum([sum([sum([sum([sum([sum([product([1000,s;int(1..)]),product([100,e;int(1..)]);int(1..)]),product([10,n;int(1..)]);int(1..)]),d;int(1..)]),product([1000,m;int(1..)]);int(1..)]),product([100,o;int(1..)]);int(1..)]),product([10,r;int(1..)]);int(1..)]),e;int(1..)]) = sum([sum([sum([sum([product([10000,m;int(1..)]),product([1000,o;int(1..)]);int(1..)]),product([100,n;int(1..)]);int(1..)]),product([10,e;int(1..)]);int(1..)]),y;int(1..)]),
+true,
+true
    ~~> select_pseudo_boolean ([("SAT", 19000)])
-
+true,
+true
 new SAT encoding decisions:
-  weighted(1000*s#offset_1, 2000*s#offset_2, 4000*s#offset_3, 8000*s#offset_4, 100*e#offset_1, 200*e#offset_2, 400*e#offset_3, 800*e#offset_4, 10*n#offset_1, 20*n#offset_2, 40*n#offset_3, 80*n#offset_4, 1*d#offset_1, 2*d#offset_2, 4*d#offset_3, 8*d#offset_4, 1000*m#offset_1, 2000*m#offset_2, 4000*m#offset_3, 8000*m#offset_4, 100*o#offset_1, 200*o#offset_2, 400*o#offset_3, 800*o#offset_4, 10*r#offset_1, 20*r#offset_2, 40*r#offset_3, 80*r#offset_4, 1*e#offset_1, 2*e#offset_2, 4*e#offset_3, 8*e#offset_4, -10000*m#offset_1, -20000*m#offset_2, -40000*m#offset_3, -80000*m#offset_4, -1000*o#offset_1, -2000*o#offset_2, -4000*o#offset_3, -8000*o#offset_4, -100*n#offset_1, -200*n#offset_2, -400*n#offset_3, -800*n#offset_4, -10*e#offset_1, -20*e#offset_2, -40*e#offset_3, -80*e#offset_4, -1*y#offset_1, -2*y#offset_2, -4*y#offset_3, -8*y#offset_4) Exactly 8000 using None with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 8000 } }, PbTermGroup { start: 4, end: 8, structure: BoundedBinary { lower: 0, upper: 900 } }, PbTermGroup { start: 8, end: 12, structure: BoundedBinary { lower: 0, upper: 90 } }, PbTermGroup { start: 12, end: 16, structure: BoundedBinary { lower: 0, upper: 9 } }, PbTermGroup { start: 16, end: 20, structure: BoundedBinary { lower: 0, upper: 8000 } }, PbTermGroup { start: 20, end: 24, structure: BoundedBinary { lower: 0, upper: 900 } }, PbTermGroup { start: 24, end: 28, structure: BoundedBinary { lower: 0, upper: 90 } }, PbTermGroup { start: 28, end: 32, structure: BoundedBinary { lower: 0, upper: 9 } }, PbTermGroup { start: 32, end: 36, structure: BoundedBinary { lower: -80000, upper: 0 } }, PbTermGroup { start: 36, end: 40, structure: BoundedBinary { lower: -9000, upper: 0 } }, PbTermGroup { start: 40, end: 44, structure: BoundedBinary { lower: -900, upper: 0 } }, PbTermGroup { start: 44, end: 48, structure: BoundedBinary { lower: -90, upper: 0 } }, PbTermGroup { start: 48, end: 52, structure: BoundedBinary { lower: -9, upper: 0 } }]
+  weighted(1000*s#offset_1, 100*e#offset_1, 200*e#offset_2, 400*e#offset_3, 800*e#offset_4, 10*n#offset_1, 20*n#offset_2, 40*n#offset_3, 80*n#offset_4, 1*d#offset_1, 2*d#offset_2, 4*d#offset_3, 8*d#offset_4, 1000*m#offset_1, 100*o#offset_1, 10*r#offset_1, 20*r#offset_2, 40*r#offset_3, 80*r#offset_4, 1*e#offset_1, 2*e#offset_2, 4*e#offset_3, 8*e#offset_4, -10000*m#offset_1, -1000*o#offset_1, -100*n#offset_1, -200*n#offset_2, -400*n#offset_3, -800*n#offset_4, -10*e#offset_1, -20*e#offset_2, -40*e#offset_3, -80*e#offset_4, -1*y#offset_1, -2*y#offset_2, -4*y#offset_3, -8*y#offset_4) Exactly 1000 using None with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 1000 } }, PbTermGroup { start: 1, end: 5, structure: BoundedBinary { lower: 0, upper: 900 } }, PbTermGroup { start: 5, end: 9, structure: BoundedBinary { lower: 0, upper: 90 } }, PbTermGroup { start: 9, end: 13, structure: BoundedBinary { lower: 0, upper: 9 } }, PbTermGroup { start: 13, end: 14, structure: BoundedBinary { lower: 0, upper: 0 } }, PbTermGroup { start: 14, end: 15, structure: BoundedBinary { lower: 0, upper: 100 } }, PbTermGroup { start: 15, end: 19, structure: BoundedBinary { lower: 0, upper: 90 } }, PbTermGroup { start: 19, end: 23, structure: BoundedBinary { lower: 0, upper: 9 } }, PbTermGroup { start: 23, end: 24, structure: BoundedBinary { lower: 0, upper: 0 } }, PbTermGroup { start: 24, end: 25, structure: BoundedBinary { lower: -1000, upper: 0 } }, PbTermGroup { start: 25, end: 29, structure: BoundedBinary { lower: -900, upper: 0 } }, PbTermGroup { start: 29, end: 33, structure: BoundedBinary { lower: -90, upper: 0 } }, PbTermGroup { start: 33, end: 37, structure: BoundedBinary { lower: -9, upper: 0 } }]
 
 --
 
@@ -594,15 +594,12 @@ letting D2 be domain int(1..9)
 find d: D1
 find e: D1
 find n: D1
-find o: D1
+find o: int(0..1)
 find r: D1
 find y: D1
-find m: D2
-find s: D2
+find m: int(1)
+find s: int(8..9)
 find s#offset_1: bool
-find s#offset_2: bool
-find s#offset_3: bool
-find s#offset_4: bool
 findAux __0: bool
 findAux __1: bool
 find e#offset_1: bool
@@ -624,40 +621,33 @@ find d#offset_4: bool
 findAux __6: bool
 findAux __7: bool
 find m#offset_1: bool
-find m#offset_2: bool
-find m#offset_3: bool
-find m#offset_4: bool
 findAux __8: bool
-findAux __9: bool
 find o#offset_1: bool
-find o#offset_2: bool
-find o#offset_3: bool
-find o#offset_4: bool
+findAux __9: bool
 findAux __10: bool
-findAux __11: bool
 find r#offset_1: bool
 find r#offset_2: bool
 find r#offset_3: bool
 find r#offset_4: bool
+findAux __11: bool
 findAux __12: bool
-findAux __13: bool
 find y#offset_1: bool
 find y#offset_2: bool
 find y#offset_3: bool
 find y#offset_4: bool
+findAux __13: bool
 findAux __14: bool
 findAux __15: bool
-findAux __16: bool
 
 such that
 
+true,
 true
 
 sat encoding decisions:
 
-define(__0 <-> integer-weighted(1*s#offset_1, 2*s#offset_2, 4*s#offset_3, 8*s#offset_4) GreaterEqual 0) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 8 } }],
-define(__1 <-> integer-weighted(1*s#offset_1, 2*s#offset_2, 4*s#offset_3, 8*s#offset_4) LessEqual 8) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 8 } }],
-assert(or([!(s#offset_4),and([!(s#offset_3),and([!(s#offset_2),and([!(s#offset_1);int(1..)]);int(1..)]);int(1..)]);int(1..)])) using tseitin,
+define(__0 <-> integer-weighted(1*s#offset_1) GreaterEqual 0) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 1 } }],
+define(__1 <-> integer-weighted(1*s#offset_1) LessEqual 1) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 1 } }],
 assert(or([and([__0,__1;int(1..)]);int(1..)])) using tseitin,
 define(__2 <-> integer-weighted(1*e#offset_1, 2*e#offset_2, 4*e#offset_3, 8*e#offset_4) GreaterEqual 0) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }],
 define(__3 <-> integer-weighted(1*e#offset_1, 2*e#offset_2, 4*e#offset_3, 8*e#offset_4) LessEqual 9) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }],
@@ -671,23 +661,21 @@ define(__6 <-> integer-weighted(1*d#offset_1, 2*d#offset_2, 4*d#offset_3, 8*d#of
 define(__7 <-> integer-weighted(1*d#offset_1, 2*d#offset_2, 4*d#offset_3, 8*d#offset_4) LessEqual 9) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }],
 assert(or([!(d#offset_4),and([!(d#offset_3),and([!(d#offset_2);int(1..)]);int(1..)]);int(1..)])) using tseitin,
 assert(or([and([__6,__7;int(1..)]);int(1..)])) using tseitin,
-define(__8 <-> integer-weighted(1*m#offset_1, 2*m#offset_2, 4*m#offset_3, 8*m#offset_4) GreaterEqual 0) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 8 } }],
-define(__9 <-> integer-weighted(1*m#offset_1, 2*m#offset_2, 4*m#offset_3, 8*m#offset_4) LessEqual 8) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 8 } }],
-assert(or([!(m#offset_4),and([!(m#offset_3),and([!(m#offset_2),and([!(m#offset_1);int(1..)]);int(1..)]);int(1..)]);int(1..)])) using tseitin,
-assert(or([and([__8,__9;int(1..)]);int(1..)])) using tseitin,
-define(__10 <-> integer-weighted(1*o#offset_1, 2*o#offset_2, 4*o#offset_3, 8*o#offset_4) GreaterEqual 0) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }],
-define(__11 <-> integer-weighted(1*o#offset_1, 2*o#offset_2, 4*o#offset_3, 8*o#offset_4) LessEqual 9) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }],
-assert(or([!(o#offset_4),and([!(o#offset_3),and([!(o#offset_2);int(1..)]);int(1..)]);int(1..)])) using tseitin,
-assert(or([and([__10,__11;int(1..)]);int(1..)])) using tseitin,
-define(__12 <-> integer-weighted(1*r#offset_1, 2*r#offset_2, 4*r#offset_3, 8*r#offset_4) GreaterEqual 0) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }],
-define(__13 <-> integer-weighted(1*r#offset_1, 2*r#offset_2, 4*r#offset_3, 8*r#offset_4) LessEqual 9) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }],
+define(__8 <-> integer-weighted(1*m#offset_1) Equal 0) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 0 } }],
+assert(and([!(m#offset_1);int(1..)])) using tseitin,
+assert(or([__8;int(1..)])) using tseitin,
+define(__9 <-> integer-weighted(1*o#offset_1) GreaterEqual 0) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 1 } }],
+define(__10 <-> integer-weighted(1*o#offset_1) LessEqual 1) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 1 } }],
+assert(or([and([__9,__10;int(1..)]);int(1..)])) using tseitin,
+define(__11 <-> integer-weighted(1*r#offset_1, 2*r#offset_2, 4*r#offset_3, 8*r#offset_4) GreaterEqual 0) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }],
+define(__12 <-> integer-weighted(1*r#offset_1, 2*r#offset_2, 4*r#offset_3, 8*r#offset_4) LessEqual 9) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }],
 assert(or([!(r#offset_4),and([!(r#offset_3),and([!(r#offset_2);int(1..)]);int(1..)]);int(1..)])) using tseitin,
-assert(or([and([__12,__13;int(1..)]);int(1..)])) using tseitin,
-define(__14 <-> allDifferent(1+weighted(1*s#offset_1, 2*s#offset_2, 4*s#offset_3, 8*s#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 8 } }], 0+weighted(1*e#offset_1, 2*e#offset_2, 4*e#offset_3, 8*e#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 0+weighted(1*n#offset_1, 2*n#offset_2, 4*n#offset_3, 8*n#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 0+weighted(1*d#offset_1, 2*d#offset_2, 4*d#offset_3, 8*d#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 1+weighted(1*m#offset_1, 2*m#offset_2, 4*m#offset_3, 8*m#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 8 } }], 0+weighted(1*o#offset_1, 2*o#offset_2, 4*o#offset_3, 8*o#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 0+weighted(1*r#offset_1, 2*r#offset_2, 4*r#offset_3, 8*r#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 0+weighted(1*y#offset_1, 2*y#offset_2, 4*y#offset_3, 8*y#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }])) using Some(EncodingSelection { algorithm: Pairwise, provenance: Heuristic }), AMO None, PB Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }),
-define(__15 <-> integer-weighted(1*y#offset_1, 2*y#offset_2, 4*y#offset_3, 8*y#offset_4) GreaterEqual 0) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }],
-define(__16 <-> integer-weighted(1*y#offset_1, 2*y#offset_2, 4*y#offset_3, 8*y#offset_4) LessEqual 9) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }],
-assert(__14) using tseitin,
+assert(or([and([__11,__12;int(1..)]);int(1..)])) using tseitin,
+define(__13 <-> allDifferent(8+weighted(1*s#offset_1) with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 1 } }], 0+weighted(1*e#offset_1, 2*e#offset_2, 4*e#offset_3, 8*e#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 0+weighted(1*n#offset_1, 2*n#offset_2, 4*n#offset_3, 8*n#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 0+weighted(1*d#offset_1, 2*d#offset_2, 4*d#offset_3, 8*d#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 1+weighted(1*m#offset_1) with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 0 } }], 0+weighted(1*o#offset_1) with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 1 } }], 0+weighted(1*r#offset_1, 2*r#offset_2, 4*r#offset_3, 8*r#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }], 0+weighted(1*y#offset_1, 2*y#offset_2, 4*y#offset_3, 8*y#offset_4) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }])) using Some(EncodingSelection { algorithm: Pairwise, provenance: Heuristic }), AMO None, PB Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }),
+define(__14 <-> integer-weighted(1*y#offset_1, 2*y#offset_2, 4*y#offset_3, 8*y#offset_4) GreaterEqual 0) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }],
+define(__15 <-> integer-weighted(1*y#offset_1, 2*y#offset_2, 4*y#offset_3, 8*y#offset_4) LessEqual 9) using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 9 } }],
+assert(__13) using tseitin,
 assert(or([!(y#offset_4),and([!(y#offset_3),and([!(y#offset_2);int(1..)]);int(1..)]);int(1..)])) using tseitin,
-assert(or([and([__15,__16;int(1..)]);int(1..)])) using tseitin,
-weighted(1000*s#offset_1, 2000*s#offset_2, 4000*s#offset_3, 8000*s#offset_4, 100*e#offset_1, 200*e#offset_2, 400*e#offset_3, 800*e#offset_4, 10*n#offset_1, 20*n#offset_2, 40*n#offset_3, 80*n#offset_4, 1*d#offset_1, 2*d#offset_2, 4*d#offset_3, 8*d#offset_4, 1000*m#offset_1, 2000*m#offset_2, 4000*m#offset_3, 8000*m#offset_4, 100*o#offset_1, 200*o#offset_2, 400*o#offset_3, 800*o#offset_4, 10*r#offset_1, 20*r#offset_2, 40*r#offset_3, 80*r#offset_4, 1*e#offset_1, 2*e#offset_2, 4*e#offset_3, 8*e#offset_4, -10000*m#offset_1, -20000*m#offset_2, -40000*m#offset_3, -80000*m#offset_4, -1000*o#offset_1, -2000*o#offset_2, -4000*o#offset_3, -8000*o#offset_4, -100*n#offset_1, -200*n#offset_2, -400*n#offset_3, -800*n#offset_4, -10*e#offset_1, -20*e#offset_2, -40*e#offset_3, -80*e#offset_4, -1*y#offset_1, -2*y#offset_2, -4*y#offset_3, -8*y#offset_4) Exactly 8000 using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 4, structure: BoundedBinary { lower: 0, upper: 8000 } }, PbTermGroup { start: 4, end: 8, structure: BoundedBinary { lower: 0, upper: 900 } }, PbTermGroup { start: 8, end: 12, structure: BoundedBinary { lower: 0, upper: 90 } }, PbTermGroup { start: 12, end: 16, structure: BoundedBinary { lower: 0, upper: 9 } }, PbTermGroup { start: 16, end: 20, structure: BoundedBinary { lower: 0, upper: 8000 } }, PbTermGroup { start: 20, end: 24, structure: BoundedBinary { lower: 0, upper: 900 } }, PbTermGroup { start: 24, end: 28, structure: BoundedBinary { lower: 0, upper: 90 } }, PbTermGroup { start: 28, end: 32, structure: BoundedBinary { lower: 0, upper: 9 } }, PbTermGroup { start: 32, end: 36, structure: BoundedBinary { lower: -80000, upper: 0 } }, PbTermGroup { start: 36, end: 40, structure: BoundedBinary { lower: -9000, upper: 0 } }, PbTermGroup { start: 40, end: 44, structure: BoundedBinary { lower: -900, upper: 0 } }, PbTermGroup { start: 44, end: 48, structure: BoundedBinary { lower: -90, upper: 0 } }, PbTermGroup { start: 48, end: 52, structure: BoundedBinary { lower: -9, upper: 0 } }]
+assert(or([and([__14,__15;int(1..)]);int(1..)])) using tseitin,
+weighted(1000*s#offset_1, 100*e#offset_1, 200*e#offset_2, 400*e#offset_3, 800*e#offset_4, 10*n#offset_1, 20*n#offset_2, 40*n#offset_3, 80*n#offset_4, 1*d#offset_1, 2*d#offset_2, 4*d#offset_3, 8*d#offset_4, 1000*m#offset_1, 100*o#offset_1, 10*r#offset_1, 20*r#offset_2, 40*r#offset_3, 80*r#offset_4, 1*e#offset_1, 2*e#offset_2, 4*e#offset_3, 8*e#offset_4, -10000*m#offset_1, -1000*o#offset_1, -100*n#offset_1, -200*n#offset_2, -400*n#offset_3, -800*n#offset_4, -10*e#offset_1, -20*e#offset_2, -40*e#offset_3, -80*e#offset_4, -1*y#offset_1, -2*y#offset_2, -4*y#offset_3, -8*y#offset_4) Exactly 1000 using Some(EncodingSelection { algorithm: RustsatBinaryAdder, provenance: Heuristic }) with [PbTermGroup { start: 0, end: 1, structure: BoundedBinary { lower: 0, upper: 1000 } }, PbTermGroup { start: 1, end: 5, structure: BoundedBinary { lower: 0, upper: 900 } }, PbTermGroup { start: 5, end: 9, structure: BoundedBinary { lower: 0, upper: 90 } }, PbTermGroup { start: 9, end: 13, structure: BoundedBinary { lower: 0, upper: 9 } }, PbTermGroup { start: 13, end: 14, structure: BoundedBinary { lower: 0, upper: 0 } }, PbTermGroup { start: 14, end: 15, structure: BoundedBinary { lower: 0, upper: 100 } }, PbTermGroup { start: 15, end: 19, structure: BoundedBinary { lower: 0, upper: 90 } }, PbTermGroup { start: 19, end: 23, structure: BoundedBinary { lower: 0, upper: 9 } }, PbTermGroup { start: 23, end: 24, structure: BoundedBinary { lower: 0, upper: 0 } }, PbTermGroup { start: 24, end: 25, structure: BoundedBinary { lower: -1000, upper: 0 } }, PbTermGroup { start: 25, end: 29, structure: BoundedBinary { lower: -900, upper: 0 } }, PbTermGroup { start: 29, end: 33, structure: BoundedBinary { lower: -90, upper: 0 } }, PbTermGroup { start: 33, end: 37, structure: BoundedBinary { lower: -9, upper: 0 } }]
 

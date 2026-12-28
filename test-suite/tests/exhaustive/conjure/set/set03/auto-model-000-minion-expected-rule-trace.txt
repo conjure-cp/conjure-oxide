@@ -1,6 +1,6 @@
 Model before rewriting:
 
-find x: set (maxSize 2) of int(1..2)
+find x: set (minSize 1, maxSize 2) of int(1..2)
 
 such that
 
@@ -13,7 +13,7 @@ x
 x
 new variables:
   find x#explicit_1: matrix indexed by [int(1..2)] of int(1..2)
-  find x#explicit_2: int(0..2)
+  find x#explicit_2: int(1..2)
 new constraints:
   or([x#explicit_2 < 2,([SafeIndex(x#explicit_1,[1]);int(1..)] < [SafeIndex(x#explicit_1,[2]);int(1..)]);int(1..)])
   or([1 <= x#explicit_2,SafeIndex(x#explicit_1,[1]) = 1;int(1..)])
@@ -170,9 +170,9 @@ FlatLexLt([x#explicit_1#components_1], [x#explicit_1#components_2])
 
 Final model:
 
-find x: set (representation explicit, maxSize 2) of int(1..2)
+find x: set (representation explicit, minSize 1, maxSize 2) of int(1..2)
 find x#explicit_1: matrix indexed by [int(1..2)] of int(1..2)
-find x#explicit_2: int(0..2)
+find x#explicit_2: int(1..2)
 find x#explicit_1#components_1: int(1..2)
 find x#explicit_1#components_2: int(1..2)
 

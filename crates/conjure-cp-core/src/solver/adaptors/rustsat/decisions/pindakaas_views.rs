@@ -71,7 +71,7 @@ impl Compiler<'_> {
             for literal in inputs {
                 coefficients.remove(&literal);
             }
-            expression += view * factor;
+            expression += LinExp::from(view * factor);
         }
         let free: Vec<_> = coefficients
             .into_iter()
@@ -223,12 +223,8 @@ impl Compiler<'_> {
             instance: self.instance,
             guard: None,
         };
-        let variable = IntVar::from_binary_encoding(
-            &mut sink,
-            library_weight(lower / factor)..=upper,
-            &bits,
-            0,
-        )?;
+        let variable =
+            IntVar::from_binary_encoding(library_weight(lower / factor)..=upper, &bits, 0);
         variable.constrain(&mut sink)?;
         Ok(Some(BinaryView {
             variable,

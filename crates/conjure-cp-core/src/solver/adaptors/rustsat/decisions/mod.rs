@@ -376,6 +376,36 @@ fn validate_pb_groups(
     }
     Ok(())
 }
+/// Compile an objective comparison as an assumption. In particular, the
+/// UNSAT proof for the last strict bound must leave the optima available.
+pub(super) fn objective_comparison(
+    value: &crate::ast::sat_decision::SatIntegerView,
+    relation: crate::ast::sat_decision::IntegerRelation,
+    bound: i64,
+    algorithm: crate::ast::sat_decision::PbEncoding,
+    instance: &mut SatInstance,
+    variables: &mut BTreeMap<Name, Lit>,
+    cache: &mut EncodingCache,
+) -> Result<Lit, SolverError> {
+    let mut compiler = Compiler {
+        instance,
+        variables,
+        cache: Some(cache),
+        lettings: HashSet::new(),
+    };
+    let terms = value
+        .terms
+        .iter()
+        .map(|(weight, input)| compiler.encode(input).map(|term| (*weight, term)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let assumption = compiler.instance.new_lit();
+    let output = Term::Literal(assumption);
+    if !compiler.choice_relation(output, relation, bound, &terms, &value.groups) {
+        compiler.integer_relation(algorithm, output, relation, bound, &terms, &value.groups)?;
+    }
+    Ok(assumption)
+}
+
 /// Compile and normalise the fixed input set for a minimised objective cost.
 pub(super) fn compile_objective_terms(
     value: &crate::ast::sat_decision::SatIntegerView,

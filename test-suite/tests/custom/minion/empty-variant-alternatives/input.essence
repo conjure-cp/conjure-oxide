@@ -1,0 +1,8 @@
+find r : variant (representation REP) {
+    A : int(1..0), B : int(1..2), C : record { x : int(0..-1) }, D
+}
+such that
+    !active(r,A), !active(r,C),
+    !(r[A] = 0), !(r[A] != 0),
+    r != variant { A = 1 },
+    catchUndefined(r[C][x], 7) = 7

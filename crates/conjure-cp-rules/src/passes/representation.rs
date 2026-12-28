@@ -27,11 +27,13 @@ use uniplate::Uniplate;
 // Applies for all solvers
 register_rule_set!("ReprGeneral", ("Base"), |_| true);
 
-/// Select a representation named in a `: domain` or `:: type` annotation.
+/// Select the representation in a type annotation, including the type
+/// left after lowering a domain annotation to a bubble.
 ///
-/// Example: `1 in (x :: set (representation packed) of int)` selects the packed representation for this use of `x`.
-/// Using different representations at different call sites requires channelling (`--channelling yes`).
-#[register_rule("ReprGeneral", 10200, [In, TypeAnnotation, DomainAnnotation])]
+/// `1 in (x :: set (representation packed) of int) ~~> 1 in x` with the
+/// packed representation for this reference, if it is applicable. Using
+/// different representations at different sites requires `--channelling yes`.
+#[register_rule("ReprGeneral", 10200, [In, TypeAnnotation])]
 fn select_representation_from_annotation(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     match expr {
         Expr::In(meta, left, right) => {
@@ -46,7 +48,7 @@ fn select_representation_from_annotation(expr: &Expr, _: &SymbolTable) -> Applic
                 symbols,
             ))
         }
-        Expr::TypeAnnotation(_, _, _) | Expr::DomainAnnotation(_, _, _) => {
+        Expr::TypeAnnotation(_, _, _) => {
             let Some((selected, symbols, constraints)) = select_repr_from_annotated_expr(expr)?
             else {
                 return Err(RuleNotApplicable);
@@ -62,9 +64,7 @@ fn select_repr_from_annotated_expr(
     expr: &Expr,
 ) -> Result<Option<(Expr, SymbolTable, Vec<Expr>)>, conjure_cp::rule_engine::ApplicationError> {
     let (inner, domain) = match expr {
-        Expr::TypeAnnotation(_, inner, domain) | Expr::DomainAnnotation(_, inner, domain) => {
-            (inner, domain)
-        }
+        Expr::TypeAnnotation(_, inner, domain) => (inner, domain),
         _ => return Ok(None),
     };
 
@@ -96,6 +96,19 @@ fn select_repr_from_annotated_expr(
         .update_or_init_repr_via(rule)
         .map_err(|_| RuleNotApplicable)?;
     Ok(Some((re.into(), symbols, constraints)))
+}
+
+/// `e :: T ~~> e` after type checking and representation selection.
+/// An empty matrix still needs the annotation to recover its element type.
+#[register_rule("Base", 10190, [TypeAnnotation])]
+fn erase_type_annotation(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::TypeAnnotation(_, inner, domain) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if domain.has_representation_preference() || inner.is_empty_matrix_literal() {
+        return Err(RuleNotApplicable);
+    }
+    Ok(Reduction::pure(inner.as_ref().clone()))
 }
 
 /// Use a decision variable directly before selecting its representation.

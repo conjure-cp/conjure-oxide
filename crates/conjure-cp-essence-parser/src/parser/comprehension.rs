@@ -187,17 +187,17 @@ impl GeneratorBindings {
     }
 }
 
-/// Parse a finite domain whose bounds are independent of decisions.
+/// Check ground generators now. Bounds that use a decision are checked after tightening.
 fn parse_generator_domain(
     ctx: &mut ParseContext,
     node: Node,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut inner = ctx.with_new_symbols(ctx.symbols.clone());
-    inner.in_generator_domain = true;
-    let Some(domain) = parse_domain(&mut inner, node)? else {
+    let Some(domain) = parse_domain(ctx, node)? else {
         return Ok(None);
     };
-    if !domain.has_finite_bounds() {
+    // A parameter may force a collection to be empty. Check symbolic
+    // domains after instantiation, with the decision declarations.
+    if !domain.has_finite_bounds() && domain.resolve().is_ok() {
         ctx.record_error(RecoverableParseError::new(
             format!(
                 "Generator domain must be finite: {}",
@@ -505,6 +505,17 @@ pub fn parse_quantifier_or_aggregate_expr(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<Expression>, FatalParseError> {
+    // A separator needs a gap on at least one side, even if the body
+    // starts with punctuation and cannot be mistaken for a field name.
+    if let Some(dot) = node.child_by_field_name("separator")
+        && !ctx.source_code[..dot.start_byte()].ends_with(char::is_whitespace)
+        && !ctx.source_code[dot.end_byte()..].starts_with(char::is_whitespace)
+        && !ctx.source_code[dot.end_byte()..].starts_with('$')
+    {
+        ctx.record_error(super::syntax_errors::separator_error(dot.range()));
+        return Ok(None);
+    }
+
     // Quantifier and aggregate expressions require a symbol table
     let symbols_ptr = match ctx.symbols.clone() {
         Some(s) => s,

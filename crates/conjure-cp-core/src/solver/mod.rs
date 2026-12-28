@@ -193,6 +193,18 @@ pub trait SolverAdaptor: private::Sealed + Any {
     fn solve(
         &mut self,
         callback: SolverCallback,
+        internal: private::Internal,
+    ) -> Result<SolveSuccess, SolverError> {
+        self.solve_with_ties(callback, None, internal)
+    }
+
+    /// Report ordinary solutions or improving incumbents through `callback`.
+    /// Once optimality has been proved, `on_tie` can request further witnesses
+    /// with that value. The first optimum may recur when a search restarts.
+    fn solve_with_ties(
+        &mut self,
+        callback: SolverCallback,
+        on_tie: Option<SolverCallback>,
         _: private::Internal,
     ) -> Result<SolveSuccess, SolverError>;
 
@@ -296,15 +308,25 @@ impl Solver<Init> {
 }
 
 impl Solver<ModelLoaded> {
-    pub fn solve(
+    /// Report feasible solutions, or strictly improving solutions for an
+    /// optimisation problem. Use [`Self::solve_with_ties`] for further optima.
+    pub fn solve(self, callback: SolverCallback) -> Result<Solver<ExecutionSuccess>, SolverError> {
+        self.solve_with_ties(callback, None)
+    }
+
+    /// Solve as usual, optionally enumerating optimal assignments after proof.
+    /// For optimisation the first callback receives strictly improving solutions,
+    /// including the first optimum. Only `on_tie` may stop enumeration without
+    /// interrupting the proof. It can see the first optimum again on a restart.
+    pub fn solve_with_ties(
         mut self,
         callback: SolverCallback,
+        on_tie: Option<SolverCallback>,
     ) -> Result<Solver<ExecutionSuccess>, SolverError> {
-        #[allow(clippy::unwrap_used)]
         let start_time = Instant::now();
-
-        #[allow(clippy::unwrap_used)]
-        let result = self.adaptor.solve(callback, private::Internal);
+        let result = self
+            .adaptor
+            .solve_with_ties(callback, on_tie, private::Internal);
 
         let duration = start_time.elapsed();
 

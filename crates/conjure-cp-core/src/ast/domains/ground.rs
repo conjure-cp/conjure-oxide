@@ -471,11 +471,11 @@ impl GroundDomain {
         }
     }
 
-    /// Intersect two ground domains. Equal domains need no type-specific rule.
+    /// Intersect two ground domains. Integer ranges may have infinite endpoints
+    /// and are intersected without enumerating their values.
     ///
     /// # Errors
     ///
-    ///  - [`DomainOpError::Unbounded`] when intersecting unbounded integer ranges.
     ///  - [`DomainOpError::WrongType`] for incompatible or unsupported domains.
     pub fn intersect(&self, other: &GroundDomain) -> Result<GroundDomain, DomainOpError> {
         match (self, other) {
@@ -518,38 +518,11 @@ impl GroundDomain {
             )),
 
             (GroundDomain::Int(a, _), GroundDomain::Int(b, _)) => {
-                // Intersect intervals, not their expanded values. In particular,
-                // full machine-sized domains must not allocate billions of ints.
-                if a.iter().chain(b).any(|range| !range.is_finite()) {
-                    return Err(DomainOpError::Unbounded);
-                }
-                let mut intersections = Vec::new();
-                for left in a {
-                    for right in b {
-                        let lo = *left
-                            .low()
-                            .ok_or(DomainOpError::Unbounded)?
-                            .max(right.low().ok_or(DomainOpError::Unbounded)?);
-                        let hi = *left
-                            .high()
-                            .ok_or(DomainOpError::Unbounded)?
-                            .min(right.high().ok_or(DomainOpError::Unbounded)?);
-                        if lo <= hi {
-                            intersections.push((lo, hi));
-                        }
-                    }
-                }
-                let merged = merge_intervals(intersections);
-                if merged.is_empty() {
+                let ranges = Range::intersection(a, b);
+                if ranges.is_empty() {
                     Ok(GroundDomain::Empty(ReturnType::Int))
                 } else {
-                    Ok(GroundDomain::Int(
-                        merged
-                            .into_iter()
-                            .map(|(lo, hi)| Range::new(Some(lo), Some(hi)))
-                            .collect(),
-                        None,
-                    ))
+                    Ok(GroundDomain::Int(ranges, None))
                 }
             }
             (left, right) if left == right => Ok(left.clone()),
@@ -557,10 +530,54 @@ impl GroundDomain {
         }
     }
 
+    /// Can an inactive variant alternative still supply a padding value?
+    /// Check structural bounds without enumerating values or counting
+    /// combinations. A negative answer also covers inconclusive bounds.
+    pub(crate) fn has_known_padding(&self) -> bool {
+        match self {
+            Self::Bool | Self::EnumeratedType(..) | Self::UnnamedType(..) => true,
+            Self::Int(ranges, _) => ranges.iter().any(|r| !r.is_empty()),
+            Self::Tuple(fields, _) => fields.iter().all(|f| f.has_known_padding()),
+            Self::Record(fields, _) | Self::Variant(fields, _) => {
+                fields.iter().all(|f| f.value.has_known_padding())
+            }
+            Self::Matrix(inner, ..) => inner.has_known_padding(),
+            Self::Sequence(attr, inner) if attr.jectivity == JectivityAttr::None => {
+                attr.size.contains(&0) || inner.has_known_padding()
+            }
+            Self::Set(attr, inner) => {
+                let minimum = i64::from(attr.size.low().copied().unwrap_or(0));
+                minimum == 0
+                    || crate::ast::collection_domains::ground_capacity(inner)
+                        .is_some_and(|n| n >= minimum)
+            }
+            _ => self.sole_empty_collection().is_some(),
+        }
+    }
+
+    /// Check for empty component domains without enumerating the other
+    /// fields. One empty field suffices for a tuple, but a variant needs
+    /// every alternative to be empty.
+    pub(crate) fn is_known_empty(&self) -> bool {
+        match self {
+            Self::Empty(_) => true,
+            Self::Int(ranges, _) => ranges.iter().all(Range::is_empty),
+            Self::Tuple(fields, _) => fields.iter().any(|field| field.is_known_empty()),
+            Self::Record(fields, _) => fields.iter().any(|field| field.value.is_known_empty()),
+            Self::Variant(fields, _) => fields.iter().all(|field| field.value.is_known_empty()),
+            _ => false,
+        }
+    }
+
     /// A zero size bound can determine a collection without enumerating its component domains.
-    fn sole_empty_collection(&self) -> Option<AbstractLiteral<Literal>> {
+    pub(crate) fn sole_empty_collection(&self) -> Option<AbstractLiteral<Literal>> {
         let (size, empty) = match self {
             Self::Set(attrs, _) => (&attrs.size, AbstractLiteral::Set(vec![])),
+            Self::MSet(attrs, _)
+                if attrs.occurrence.high() == Some(&0) && attrs.size.contains(&0) =>
+            {
+                return Some(AbstractLiteral::MSet(vec![]));
+            }
             Self::MSet(attrs, _) => (&attrs.size, AbstractLiteral::MSet(vec![])),
             Self::Relation(attrs, _) if attrs.binary.is_empty() => {
                 (&attrs.size, AbstractLiteral::Relation(vec![]))
@@ -572,6 +589,15 @@ impl GroundDomain {
                 ) =>
             {
                 (&attrs.size, AbstractLiteral::Sequence(vec![]))
+            }
+            Self::Function(attrs, from, _)
+                if matches!(
+                    attrs.jectivity,
+                    JectivityAttr::None | JectivityAttr::Injective
+                ) && attrs.size.contains(&0)
+                    && from.is_known_empty() =>
+            {
+                return Some(AbstractLiteral::Function(vec![]));
             }
             Self::Function(attrs, _, _)
                 if attrs.partiality == PartialityAttr::Partial
@@ -589,6 +615,9 @@ impl GroundDomain {
 
     /// Enumerates values when component domains are finite and required size bounds are available.
     pub fn values(&self) -> Result<Box<dyn Iterator<Item = Literal>>, DomainOpError> {
+        if self.is_known_empty() {
+            return Ok(Box::new(std::iter::empty()));
+        }
         if let Some(empty) = self.sole_empty_collection() {
             return Ok(Box::new(std::iter::once(Literal::AbstractLiteral(empty))));
         }
@@ -675,7 +704,11 @@ impl GroundDomain {
                 let idx_doms = idx_doms.clone();
 
                 // Collect all possible element values
-                let elem_values: Vec<Literal> = elem_dom.values()?.collect();
+                let elem_values: Vec<Literal> = if shape.size == 0 {
+                    vec![]
+                } else {
+                    elem_dom.values()?.collect()
+                };
 
                 // Generate all possible cell assignments in lexicographic order
                 let iter = std::iter::repeat_n(elem_values, shape.size)
@@ -768,6 +801,9 @@ impl GroundDomain {
     /// - [`DomainOpError::TooLarge`] if the calculation exceeds the supported integer bounds.
     /// - [`DomainOpError::CardinalityUnavailable`] if exact counting needs excessive work.
     pub fn length(&self) -> Result<u64, DomainOpError> {
+        if self.is_known_empty() {
+            return Ok(0);
+        }
         if self.sole_empty_collection().is_some() {
             return Ok(1);
         }
@@ -805,12 +841,17 @@ impl GroundDomain {
                 Ok(ans)
             }
             GroundDomain::Matrix(inner_domain, idx_domains, _) => {
-                let inner_sz = inner_domain.length()?;
                 let exp = idx_domains.iter().try_fold(1u32, |acc, val| {
                     let len = u32::try_from(val.length()?).map_err(|_| DomainOpError::TooLarge)?;
                     acc.checked_mul(len).ok_or(DomainOpError::TooLarge)
                 })?;
-                inner_sz.checked_pow(exp).ok_or(DomainOpError::TooLarge)
+                if exp == 0 {
+                    return Ok(1);
+                }
+                inner_domain
+                    .length()?
+                    .checked_pow(exp)
+                    .ok_or(DomainOpError::TooLarge)
             }
             GroundDomain::Sequence(attrs, inner) => {
                 let inner_len = inner.length()?;
@@ -1415,7 +1456,6 @@ impl GroundDomain {
             ranges.push(range!(lower..upper));
         }
 
-        ranges = Range::squeeze(&ranges);
         GroundDomain::Int(ranges, None)
     }
 
@@ -2033,7 +2073,7 @@ impl GroundDomain {
             GroundDomain::Variant(entries, representation) => {
                 let inners = entries
                     .iter()
-                    .map(|f| format!("{}: {}", f.name, f.value.as_type_string()))
+                    .map(|f| variant_alternative(f, |d| d.as_type_string()))
                     .join(", ");
                 format!(
                     "variant{} {{{inners}}}",
@@ -2136,8 +2176,8 @@ impl Typeable for GroundDomain {
                 }
                 ReturnType::Variant(entry_types)
             }
-            GroundDomain::Matrix(inner, _idx, _) => {
-                ReturnType::Matrix(Box::new(inner.return_type()))
+            GroundDomain::Matrix(inner, axes, _) => {
+                inner.return_type().with_matrix_axes(axes.len())
             }
             GroundDomain::Sequence(_attr, inner) => {
                 ReturnType::Sequence(Box::new(inner.return_type()))
@@ -2164,6 +2204,18 @@ impl Typeable for GroundDomain {
             // TODO: Ensure bounded range on type level
             GroundDomain::UnnamedType(ty) => ReturnType::UnnamedType(ty.clone()),
         }
+    }
+}
+
+/// Print `None : tuple()` as `None`. Keep the domain if it specifies a representation.
+fn variant_alternative(
+    field: &FieldGround,
+    render: impl FnOnce(&GroundDomain) -> String,
+) -> String {
+    if matches!(field.value.as_ref(), GroundDomain::Tuple(items, None) if items.is_empty()) {
+        field.name.to_string()
+    } else {
+        format!("{}: {}", field.name, render(&field.value))
     }
 }
 
@@ -2195,7 +2247,10 @@ impl Display for GroundDomain {
                 write!(f, "record{attrs} {{{inners}}}",)
             }
             GroundDomain::Variant(entries, representation) => {
-                let inners = entries.iter().map(|t| format!("{}", t)).join(", ");
+                let inners = entries
+                    .iter()
+                    .map(|f| variant_alternative(f, ToString::to_string))
+                    .join(", ");
                 let attrs = representation_attribute(representation);
                 write!(f, "variant{attrs} {{{inners}}}",)
             }
@@ -2369,15 +2424,9 @@ mod tests {
         let negative = GroundDomain::Int(vec![Range::Bounded(i32::MIN, -1)], None);
         assert_eq!(negative.intersect(&positive).unwrap(), empty);
         let unbounded = GroundDomain::Int(vec![Range::Unbounded], None);
-        assert!(matches!(
-            full.intersect(&unbounded),
-            Err(DomainOpError::Unbounded)
-        ));
+        assert_eq!(full.intersect(&unbounded).unwrap(), full);
         let no_ranges = GroundDomain::Int(Vec::new(), None);
-        assert!(matches!(
-            no_ranges.intersect(&unbounded),
-            Err(DomainOpError::Unbounded)
-        ));
+        assert_eq!(no_ranges.intersect(&unbounded).unwrap(), empty);
     }
 
     #[test]

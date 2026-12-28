@@ -118,19 +118,19 @@ a#components_9
 
 a[i, i]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(a,[i, i]) @ __inDomain(i,int(1..3))}
+{SafeIndex(a,[i, i]) @ i in int(1..3)}
 
 --
 
-{SafeIndex(a,[i, i]) @ __inDomain(i,int(1..3))} = i
+{SafeIndex(a,[i, i]) @ i in int(1..3)} = i
    ~~> bubble_up ([("Bubble", 8800)])
-{SafeIndex(a,[i, i]) = i @ __inDomain(i,int(1..3))}
+{SafeIndex(a,[i, i]) = i @ i in int(1..3)}
 
 --
 
-{SafeIndex(a,[i, i]) = i @ __inDomain(i,int(1..3))}
+{SafeIndex(a,[i, i]) = i @ i in int(1..3)}
    ~~> expand_bubble ([("Bubble", 8900)])
-and([SafeIndex(a,[i, i]) = i,__inDomain(i,int(1..3));int(1..)])
+and([SafeIndex(a,[i, i]) = i,i in int(1..3);int(1..)])
 
 --
 
@@ -212,7 +212,7 @@ WatchedLiteral(a#components_9,1)
 
 --
 
-__inDomain(i,int(1..3))
+i in int(1..3)
    ~~> introduce_wininterval_set_from_indomain ([("Minion", 4400)])
 __minion_w_inintervalset(i,[1,3])
 

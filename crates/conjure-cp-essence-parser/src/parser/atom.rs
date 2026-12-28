@@ -253,32 +253,9 @@ fn mismatched_flatten_leaf(expr: &Expression, expected: &ReturnType) -> Option<R
     (actual != *expected && actual != ReturnType::Unknown).then_some(actual)
 }
 
-/// Recover the nested type of a matrix literal when a reference, slice or
-/// partial flatten stores all its axes in a single domain.
-pub(super) fn matrix_operand_type(expr: &Expression) -> Option<ReturnType> {
-    expr.with_resolved(|body| {
-        let mut ty = body.try_return_type()?;
-        if matches!(
-            body,
-            Expression::Atomic(_, Atom::Reference(_))
-                | Expression::Flatten(_, Some(_), _)
-                | Expression::UnsafeSlice(..)
-                | Expression::SafeSlice(..)
-        ) && matches!(ty, ReturnType::Matrix(_))
-            && let Some((_, axes)) = body.domain_of().and_then(|domain| domain.as_matrix())
-        {
-            for _ in axes.iter().skip(1) {
-                ty = ReturnType::Matrix(Box::new(ty));
-            }
-        }
-        Some(ty)
-    })?
-}
-
-/// A dense table compares an ordered row with the inputs, one cell at a time.
-/// The sparse rows of shortTable have a different shape.
-fn dense_table_error(inputs: &Expression, rows: &Expression) -> Option<String> {
-    let input_type = match matrix_operand_type(inputs)? {
+/// Dense rows are ordered collections. Sparse rows map positions to input values.
+fn table_error(inputs: &Expression, rows: &Expression, sparse: bool) -> Option<String> {
+    let input_type = match inputs.try_return_type()? {
         ReturnType::Matrix(t) | ReturnType::Sequence(t) => *t,
         ReturnType::Unknown => return None,
         other => {
@@ -287,7 +264,21 @@ fn dense_table_error(inputs: &Expression, rows: &Expression) -> Option<String> {
             ));
         }
     };
-    let row_type = match matrix_operand_type(rows)? {
+    if sparse {
+        let expected = ReturnType::Set(Box::new(ReturnType::Function(
+            Box::new(ReturnType::Int),
+            Box::new(input_type),
+        )));
+        if !type_accepts(&expected, &rows.try_return_type()?) {
+            return Some(format!(
+                "shortTable expects {expected}. Use {{function(position --> value, ...), ...}}."
+            ));
+        }
+        return conjure_cp_core::ast::matrix::validate_short_table(inputs, rows)
+            .err()
+            .map(|error| error.to_string());
+    }
+    let row_type = match rows.try_return_type()? {
         ReturnType::Matrix(t) | ReturnType::Set(t) => *t,
         ReturnType::Unknown => return None,
         other => {
@@ -354,9 +345,7 @@ fn parse_table(ctx: &mut ParseContext, node: &Node) -> Result<Option<Expression>
 
     ctx.typechecking_context = saved_context;
 
-    if node.kind() != "short_table"
-        && let Some(error) = dense_table_error(&variables, &rows)
-    {
+    if let Some(error) = table_error(&variables, &rows, node.kind() == "short_table") {
         ctx.record_error(RecoverableParseError::new(error, Some(rows_node.range())));
         return Ok(None);
     }
@@ -794,6 +783,16 @@ fn parse_apply_expr(
     ctx.typechecking_context = TypecheckingContext::Unknown;
 
     let parsed = (|ctx: &mut ParseContext| {
+        if let Some(range) = node
+            .children_by_field_name("argument", &mut node.walk())
+            .find(|arg| arg.kind() == "int_range")
+        {
+            ctx.record_error(RecoverableParseError::new(
+                "A range in an application requires an enumerated domain".to_owned(),
+                Some(range.range()),
+            ));
+            return Ok(None);
+        }
         let Some(function_node) = field!(recover, ctx, node, "function") else {
             return Ok(None);
         };
@@ -1161,18 +1160,6 @@ fn parse_index_or_slice(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<Expression>, FatalParseError> {
-    // add error and return early if we're in a set context, since indexing/slicing doesn't produce sets
-    if ctx.typechecking_context == TypecheckingContext::Set {
-        ctx.record_error(RecoverableParseError::new(
-            format!(
-                "Type error: {}\n\tExpected: set\n\tGot: index or slice",
-                ctx.source_code[node.start_byte()..node.end_byte()].trim()
-            ),
-            Some(node.range()),
-        ));
-        return Ok(None);
-    }
-
     // An aggregate constrains the projected elements. Its input can still
     // have whole rows before the selectors remove the other axes.
     let saved_context = ctx.typechecking_context;
@@ -1186,8 +1173,16 @@ fn parse_index_or_slice(
         return Ok(None);
     };
 
-    let indices_field = field!(node, "indices");
-    let mut idx_nodes = named_children(&indices_field).collect::<VecDeque<_>>();
+    let selection = node.child_by_field_name("selection");
+    let indices_field = if let Some(field) = selection {
+        field
+    } else {
+        field!(node, "indices")
+    };
+    let mut idx_nodes = match selection {
+        Some(field) => VecDeque::from([field]),
+        None => named_children(&indices_field).collect::<VecDeque<_>>(),
+    };
 
     // If LHS is a record, parse first index as a record field
     if let ReturnType::Record(ents) | ReturnType::Variant(ents) = collection.return_type() {
@@ -1197,7 +1192,8 @@ fn parse_index_or_slice(
                 "Expected at least one indexing expression".into(),
                 Some(indices_field.range()),
             ))?;
-        let name = Name::user(ctx.source_code[idx.start_byte()..idx.end_byte()].trim());
+        let raw = ctx.source_code[idx.byte_range()].trim();
+        let name = Name::user(raw.strip_prefix('.').unwrap_or(raw));
         let has_name = ents.iter().any(|e| e.name == name);
         if !has_name {
             ctx.record_error(RecoverableParseError::new(
@@ -1218,6 +1214,28 @@ fn parse_index_or_slice(
                 saved_inner_context,
             ));
         }
+    }
+
+    if let Some(field) = selection {
+        ctx.record_error(RecoverableParseError::new(
+            format!(
+                "Expected a record or variant before `{}`, got {}",
+                &ctx.source_code[field.byte_range()],
+                collection.return_type()
+            ),
+            Some(field.range()),
+        ));
+        return Ok(None);
+    }
+    if saved_context == TypecheckingContext::Set {
+        ctx.record_error(RecoverableParseError::new(
+            format!(
+                "Type error: {}\n\tExpected: set\n\tGot: index or slice",
+                ctx.source_code[node.byte_range()].trim()
+            ),
+            Some(node.range()),
+        ));
+        return Ok(None);
     }
 
     // Parse the rest of the indices as normal
@@ -1274,13 +1292,32 @@ fn index_error(
         match subject {
             ReturnType::Matrix(_) => {
                 if offset != 0 {
-                    // A tuple's return type does not retain the nested matrix's axes.
+                    // Recovering axis labels through a tuple projection requires its domain.
                     break;
                 }
-                let Some((_, axes)) = collection.domain_of().and_then(|d| d.as_matrix()) else {
-                    break;
-                };
-                if axes.len() != indices.len() {
+                // An empty literal only supplies a label for its outer axis.
+                // A type annotation can tell us how many more axes there are.
+                let matrix = collection
+                    .with_resolved(|body| match body {
+                        Expression::TypeAnnotation(_, value, domain)
+                            if value.is_empty_matrix_literal() =>
+                        {
+                            domain.as_matrix()
+                        }
+                        _ => None,
+                    })
+                    .flatten()
+                    .or_else(|| collection.domain_of().and_then(|d| d.as_matrix()));
+                // A generated row can have a symbolic width. Its nested
+                // matrix type still gives a lower bound on the rank.
+                let mut depth = 0;
+                let mut inner = subject;
+                while let ReturnType::Matrix(element) = inner {
+                    depth += 1;
+                    inner = element;
+                }
+                let rank = matrix.as_ref().map_or(depth, |(_, axes)| axes.len());
+                if rank != indices.len() && (matrix.is_some() || rank > indices.len()) {
                     let operation = if indices.iter().any(|idx| idx.index().is_none()) {
                         "slice"
                     } else {
@@ -1289,12 +1326,13 @@ fn index_error(
                     return Some(RecoverableParseError::new(
                         format!(
                             "Invalid matrix {operation}: expected {} indices (one per dimension), but got {}",
-                            axes.len(),
+                            rank,
                             indices.len()
                         ),
                         Some(indices_field.range()),
                     ));
                 }
+                let Some((_, axes)) = matrix else { break };
                 for ((axis, index), node) in axes.iter().zip(indices).zip(nodes) {
                     let expected = axis.return_type();
                     if index.is_limited() && !type_accepts(&ReturnType::Int, &expected) {
@@ -1366,7 +1404,7 @@ fn index_error(
 }
 
 /// Checks the scalar or element type expected by the enclosing expression.
-fn typecheck_result(
+pub(super) fn typecheck_result(
     ctx: &mut ParseContext,
     node: &Node,
     expression: Expression,
@@ -1544,24 +1582,6 @@ fn typecheck_variable(
     let domain = decl.domain()?;
     let ground_domain = domain.resolve().ok()?;
 
-    // Determine what type is expected
-    let expected = match context {
-        TypecheckingContext::Boolean => "bool",
-        TypecheckingContext::Arithmetic => "int",
-        TypecheckingContext::Set => "set",
-        TypecheckingContext::SetOrMatrix => "set or matrix",
-        TypecheckingContext::MSet => "mset",
-        TypecheckingContext::Matrix => "matrix",
-        TypecheckingContext::Tuple => "tuple",
-        TypecheckingContext::Record => "record",
-        TypecheckingContext::Partition => "partition",
-        TypecheckingContext::Permutation => "permutation",
-        TypecheckingContext::Sequence => "sequence",
-        TypecheckingContext::Function => "function",
-        TypecheckingContext::Relation => "relation",
-        TypecheckingContext::Unknown => return None, // shouldn't reach here
-    };
-
     // Determine what type we actually have
     let actual = match ground_domain.as_ref() {
         GroundDomain::Empty(_) => "empty",
@@ -1582,17 +1602,16 @@ fn typecheck_variable(
         GroundDomain::Permutation(_, _) => "permutation",
     };
 
-    // If types match, no error
-    if expected == actual
-        || (context == TypecheckingContext::SetOrMatrix && matches!(actual, "set" | "matrix"))
-    {
+    if context.accepts(actual) {
         return None;
     }
 
     // Otherwise, report the type mismatch
     Some(format!(
         "Type error: {}\n\tExpected: {}\n\tGot: {}",
-        raw_name, expected, actual
+        raw_name,
+        context.expected(),
+        actual
     ))
 }
 
@@ -1645,23 +1664,6 @@ fn parse_constant(ctx: &mut ParseContext, node: &Node) -> Result<Option<Literal>
 
     // Type check the constant against the expected context
     if ctx.typechecking_context != TypecheckingContext::Unknown {
-        let expected = match ctx.typechecking_context {
-            TypecheckingContext::Boolean => "bool",
-            TypecheckingContext::Arithmetic => "int",
-            TypecheckingContext::Set => "set",
-            TypecheckingContext::SetOrMatrix => "set or matrix",
-            TypecheckingContext::MSet => "mset",
-            TypecheckingContext::Matrix => "matrix",
-            TypecheckingContext::Tuple => "tuple",
-            TypecheckingContext::Record => "record",
-            TypecheckingContext::Partition => "partition",
-            TypecheckingContext::Permutation => "permutation",
-            TypecheckingContext::Sequence => "sequence",
-            TypecheckingContext::Function => "function",
-            TypecheckingContext::Relation => "relation",
-            TypecheckingContext::Unknown => "",
-        };
-
         let actual = match &lit {
             Literal::Bool(_) => "bool",
             Literal::Int(_) => "int",
@@ -1670,11 +1672,13 @@ fn parse_constant(ctx: &mut ParseContext, node: &Node) -> Result<Option<Literal>
             Literal::AbstractLiteral(_) => return Ok(None), // Abstract literals aren't type-checked here
         };
 
-        if expected != actual {
+        if !ctx.typechecking_context.accepts(actual) {
             ctx.record_error(RecoverableParseError::new(
                 format!(
                     "Type error: {}\n\tExpected: {}\n\tGot: {}",
-                    raw_value, expected, actual
+                    raw_value,
+                    ctx.typechecking_context.expected(),
+                    actual
                 ),
                 Some(node.range()),
             ));

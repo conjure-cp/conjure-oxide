@@ -657,13 +657,18 @@ fn validate_parts(parts: Vec<Vec<Lit>>) -> anyhow::Result<()> {
     else {
         unreachable!()
     };
+    validate_disjoint_parts(&parts)
+}
+
+/// Check the parts once repeated values and repeated parts have been removed.
+fn validate_disjoint_parts(parts: &[Vec<Lit>]) -> anyhow::Result<()> {
     if parts.iter().any(Vec::is_empty) {
         anyhow::bail!("partition literal contains an empty part");
     }
-    let mut participants: Vec<_> = parts.into_iter().flatten().collect();
-    participants.sort_unstable_by(Lit::essence_cmp);
+    let mut participants: Vec<_> = parts.iter().flatten().collect();
+    participants.sort_unstable_by(|a, b| a.essence_cmp(b));
     for pair in participants.windows(2) {
-        if pair[0].essence_eq(&pair[1]) {
+        if pair[0].essence_eq(pair[1]) {
             anyhow::bail!("partition literal contains `{}` in distinct parts", pair[0]);
         }
     }
@@ -708,7 +713,10 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             {
                 None
             }
-            Expr::UnsafeIndex(..) | Expr::Image(..) | Expr::Bubble(..)
+            Expr::UnsafeIndex(..)
+            | Expr::Image(..)
+            | Expr::Bubble(..)
+            | Expr::DomainAnnotation(..)
                 if constant_failure(expr) && expr.try_return_type() == Some(ReturnType::Bool) =>
             {
                 Some(Lit::Bool(false))
@@ -719,10 +727,19 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             | Expr::Gt(_, a, b)
             | Expr::Leq(_, a, b)
             | Expr::Geq(_, a, b)
+            | Expr::In(_, a, b)
                 if constant_undefined(a) || constant_undefined(b) =>
             {
                 Some(Lit::Bool(false))
             }
+            Expr::InDomain(_, item, _) if constant_undefined(item) => Some(Lit::Bool(false)),
+            Expr::Min(..)
+            | Expr::Eq(..)
+            | Expr::Neq(..)
+            | Expr::Lt(..)
+            | Expr::Gt(..)
+            | Expr::Leq(..)
+            | Expr::Geq(..) => expr.constant_sum_use(),
             _ => None,
         })
 }
@@ -739,8 +756,16 @@ fn constant_failure(expr: &Expr) -> bool {
         Expr::Atomic(_, Atom::Reference(reference)) => reference
             .with_alias_body(constant_undefined)
             .unwrap_or(false),
-        Expr::TypeAnnotation(_, inner, _) | Expr::DomainAnnotation(_, inner, _) => {
+        Expr::TypeAnnotation(_, inner, _) => constant_undefined(inner),
+        Expr::DomainAnnotation(_, inner, domain) => {
             constant_undefined(inner)
+                || eval_constant(inner)
+                    .is_some_and(|v| domain.resolve().and_then(|d| d.contains(&v)) == Ok(false))
+        }
+        Expr::AbstractLiteral(_, _) => {
+            let mut failed = false;
+            expr.for_each_expr_child(&mut |child| failed |= constant_undefined(child));
+            failed
         }
         Expr::Bubble(_, _, guard) => matches!(eval_constant(guard), Some(Lit::Bool(false))),
         Expr::CatchUndefined(_, value, default) => {
@@ -821,8 +846,15 @@ fn constant_failure(expr: &Expr) -> bool {
 /// Evaluate one node. All children go through the same collection normalisation as the root.
 fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
     match expr {
-        Expr::TypeAnnotation(_, expr, _) | Expr::DomainAnnotation(_, expr, _) => {
-            eval_constant(expr)
+        Expr::TypeAnnotation(_, expr, _) => eval_constant(expr),
+        Expr::DomainAnnotation(_, inner, domain) => {
+            let value = eval_constant(inner)?;
+            domain
+                .resolve()
+                .ok()?
+                .contains(&value)
+                .ok()?
+                .then_some(value)
         }
         Expr::Subset(_, a, b)
         | Expr::SubsetEq(_, a, b)
@@ -918,11 +950,8 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         Expr::FromSolution(_, _) => None,
         Expr::DominanceRelation(_, _) => None,
         Expr::InDomain(_, e, domain) => {
-            let Expr::Atomic(_, Atom::Literal(lit)) = e.as_ref() else {
-                return None;
-            };
-
-            domain.contains(lit).ok().map(Into::into)
+            let value = eval_constant(e)?;
+            domain.resolve().ok()?.contains(&value).ok().map(Into::into)
         }
         Expr::Atomic(_, Atom::Literal(c)) => Some(c.clone()),
         Expr::Atomic(_, Atom::Reference(reference)) => reference.resolve_constant(),
@@ -1545,15 +1574,23 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             super::literals::canonical_rows(&mut projected);
             Some(AbstractLiteral::Relation(projected).into())
         }
-        // Not yet needed by any in-scope partition case; the partial evaluator already refuses
-        // these gracefully (Err(RuleNotApplicable)) rather than panicking. Constant partition
-        // literal equality/membership already works via the generic Literal equality path above,
-        // without going through these operators at all.
+        // After substituting two solutions, a Pareto comparison can
+        // still contain |parts(p)| on either side.
+        Expr::Parts(_, p) => {
+            let Lit::AbstractLiteral(AbstractLiteral::Partition(parts)) = eval_constant(p)? else {
+                return None;
+            };
+            validate_disjoint_parts(&parts).ok()?;
+            let sets = parts
+                .into_iter()
+                .map(|part| AbstractLiteral::Set(part).into())
+                .collect();
+            Some(AbstractLiteral::Set(sets).into())
+        }
         Expr::Apart(_, _, _) => None,
         Expr::Together(_, _, _) => None,
         Expr::Participants(_, _) => None,
         Expr::Party(_, _, _) => None,
-        Expr::Parts(_, _) => None,
         Expr::Freq(_, multiset, member) => {
             let Lit::AbstractLiteral(AbstractLiteral::MSet(values)) = eval_constant(multiset)?
             else {
@@ -1563,22 +1600,7 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             let count = values.iter().filter(|v| v.essence_eq(&member)).count();
             i32::try_from(count).ok().map(Lit::Int)
         }
-        Expr::Card(_, collection) => {
-            let Lit::AbstractLiteral(collection) = eval_constant(collection)? else {
-                return None;
-            };
-            let length = match collection {
-                AbstractLiteral::Set(values)
-                | AbstractLiteral::MSet(values)
-                | AbstractLiteral::Sequence(values)
-                | AbstractLiteral::Matrix(values, _) => values.len(),
-                AbstractLiteral::Function(entries) => super::literals::mapping_count(&entries)?,
-                AbstractLiteral::Relation(rows) => super::literals::relation_count(&rows),
-                AbstractLiteral::Permutation(cycles) => super::literals::moved_point_count(&cycles),
-                _ => return None,
-            };
-            i32::try_from(length).ok().map(Lit::Int)
-        }
+        Expr::Card(_, collection) => eval_constant(collection)?.cardinality().map(Lit::Int),
         Expr::FlatLexLt(_, a, b) => {
             let lt = atoms_pairs_op::<i32, _>(a, b, |pairs, (a_len, b_len)| {
                 pairs
@@ -1723,7 +1745,7 @@ pub fn unwrap_expr<T: TryFrom<Lit>>(expr: &Expr) -> Option<T> {
 }
 
 /// Evaluate the elements of a constant aggregate operand.
-fn eval_list_items<T>(expr: &Expr) -> Option<Vec<T>>
+pub(super) fn eval_list_items<T>(expr: &Expr) -> Option<Vec<T>>
 where
     T: TryFrom<Lit>,
 {

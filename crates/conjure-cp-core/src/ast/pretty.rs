@@ -84,8 +84,84 @@ fn pretty_expression_annotation(
     operator: &str,
     annotation: impl Display,
 ) -> String {
-    let expr = Operand::Above(Precedence::Annotation).display(expr);
+    // An annotation has a narrower grammar than an operand in an
+    // arithmetic expression. Even a call such as product([2,i]) needs
+    // parentheses here, despite binding more tightly than the colon.
+    use Expression as E;
+    let operand = match expr {
+        E::Atomic(_, super::Atom::Literal(super::Literal::Int(n))) if *n < 0 => {
+            Operand::Parenthesised
+        }
+        E::Atomic(..)
+        | E::AbstractLiteral(..)
+        | E::Comprehension(..)
+        | E::Metavar(..)
+        | E::RecordField(..)
+        | E::UnsafeIndex(..)
+        | E::UnsafeSlice(..)
+        | E::Flatten(..)
+        | E::ElementId(..) => Operand::Above(Precedence::Annotation),
+        _ => Operand::Parenthesised,
+    };
+    let expr = operand.display(expr);
     format!("{expr} {operator} {annotation}")
+}
+
+/// Quantifiers are stored as operators on comprehensions. Use the shorter
+/// syntax when the generator and guard can be written that way. In particular,
+/// `forAll x in a.b . x.c` needs a gap at the separator, never at a selection.
+pub(super) fn quantified(expr: &Expression) -> Option<String> {
+    use super::{
+        AbstractLiteral as A, Atom, Expression as E,
+        ac_operators::ACOperatorKind as Op,
+        comprehension::{ComprehensionKind, ComprehensionQualifier as Q},
+    };
+    let (word, op, source) = match expr {
+        E::And(_, x) => ("forAll", Op::And, x),
+        E::Or(_, x) => ("exists", Op::Or, x),
+        E::Sum(_, x) => ("sum", Op::Sum, x),
+        E::Min(_, x) => ("min", Op::Min, x),
+        E::Max(_, x) => ("max", Op::Max, x),
+        _ => return None,
+    };
+    let E::Comprehension(_, c) = source.as_ref() else {
+        return None;
+    };
+    if c.kind != ComprehensionKind::Matrix || c.skip_operator != Some(op) {
+        return None;
+    }
+    let (generator, guard) = match c.qualifiers.as_slice() {
+        [g] => (g, String::new()),
+        [g, Q::Condition(p)] if matches!(op, Op::And | Op::Or) => (g, format!(", {p}")),
+        _ => return None,
+    };
+    let binding = match generator {
+        Q::Generator { ptr } => format!("{} : {}", ptr.name(), ptr.domain()?),
+        Q::ExpressionGenerator { ptr } => {
+            let source = ptr.as_quantified_expr()?;
+            // Keep the comprehension syntax for sources outside quantifierCollection.
+            match &*source {
+                E::Atomic(_, Atom::Reference(_))
+                | E::RecordField(..)
+                | E::UnsafeIndex(..)
+                | E::UnsafeSlice(..)
+                | E::Comprehension(..)
+                | E::Flatten(..)
+                | E::Parts(..)
+                | E::Party(..)
+                | E::Participants(..)
+                | E::AbstractLiteral(
+                    _,
+                    A::Matrix(..) | A::Set(..) | A::Tuple(..) | A::Record(..),
+                ) => {}
+                _ => return None,
+            }
+            format!("{} in {source}", ptr.name())
+        }
+        _ => return None,
+    };
+    let body = &c.return_expression;
+    Some(format!("{word} {binding}{guard} . {body}"))
 }
 
 /// Binding strength of the outermost operator in the printed Essence expression.
@@ -232,14 +308,14 @@ mod tests {
     }
 
     #[test]
-    fn domain_annotation_does_not_parenthesise_unary_or_atom_lhs() {
+    fn domain_annotation_parenthesises_cardinality_but_not_an_atom() {
         let x = atom("x");
         let card = Expression::Card(Metadata::new(), Moo::new(x.clone()));
 
         assert_eq!(pretty_expression_domain_annotation(&x, "int"), "x : int");
         assert_eq!(
             pretty_expression_domain_annotation(&card, "int"),
-            "|x| : int"
+            "(|x|) : int"
         );
     }
 

@@ -102,11 +102,11 @@ fn filtered_occurrences(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult
         _ => return Err(RuleNotApplicable),
     };
     // A slice can be partial. The guarded entries carry its source checks.
-    if !bounds.is_safe_resolving_lettings() {
-        return Err(RuleNotApplicable);
-    }
     if let Some(comp) = as_comprehension(bounds) {
-        if !vars.is_safe_resolving_lettings() {
+        // The checks below establish agreement between active mappings.
+        if !comp.return_expression.is_safe_resolving_lettings()
+            || !vars.is_safe_resolving_lettings()
+        {
             return Err(RuleNotApplicable);
         }
         let mut symbols = symbols.clone();
@@ -153,6 +153,9 @@ fn filtered_occurrences(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult
             Expr::And(Metadata::new(), Moo::new(into_matrix_expr![checks])),
             symbols,
         ));
+    }
+    if !bounds.is_safe_resolving_lettings() {
+        return Err(RuleNotApplicable);
     }
     compare_occurrences(expr, Some(symbols))
 }

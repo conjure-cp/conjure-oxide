@@ -27,6 +27,16 @@ use crate::backends::sat::boolean::{
 use crate::backends::sat::int::log::bit_magnitude;
 use uniplate::Uniplate;
 
+// The baseline rewriter visits lettings before their uses. Preserve a
+// wide linear expression for a threshold or minimum to refine. A matrix
+// literal alone cannot tell us how its enclosing operation uses the
+// operands. Encoding a weight there can introduce a full multiplier.
+fn wide_linear_expression(expr: &Expr) -> bool {
+    matches!(expr, Expr::Product(..) | Expr::Sum(..))
+        && expr.domain_of().is_none()
+        && crate::backends::sat::pseudo_boolean::integer_view(expr).is_some()
+}
+
 /// Put every `SATInt` operand of an operation into the logarithmic encoding.
 ///
 /// This is a fallback, and sits below every encoding-specific operation rule on purpose. An
@@ -35,6 +45,9 @@ use uniplate::Uniplate;
 /// no rule for the operation, or include Boolean indicators needing an actual-value circuit view.
 #[register_rule("SAT", 4000, [Eq, Neq, Lt, Gt, Leq, Geq, AllDifferent, AllDifferentExcept, Table, NegativeTable, SatElement, SatObjective, Sum, Product, Min, Max, Abs, Neg, SafeDiv, SafeMod, SafePow])]
 fn unify_sat_int_encodings(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
+    if expr.is_matrix_literal() || wide_linear_expression(expr) {
+        return Err(RuleNotApplicable);
+    }
     let mut encodings = HashSet::new();
     let mut has_indicator = false;
     let mut operands_ready = true;
@@ -428,6 +441,9 @@ fn encode_sat_int_literals(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     };
 
+    if expr.is_matrix_literal() || wide_linear_expression(expr) {
+        return Err(RuleNotApplicable);
+    }
     let encode = |expr: Expr| match expr {
         Expr::Atomic(_, Atom::Literal(Literal::Int(value))) => sat_int_literal(&encoding, value),
         other => other,

@@ -113,30 +113,42 @@ impl Domain {
             }
         };
         let zero_max = |size: &Range<IntVal>| matches!(size.high(), Some(IntVal::Const(0)));
+        let empty = |d: &DomainPtr| d.resolve().is_ok_and(|d| d.is_known_empty());
+        let only_empty = || {
+            self.resolve()
+                .is_ok_and(|d| d.sole_empty_collection().is_some())
+        };
         match domain {
             UnresolvedDomain::Int(ranges, _) => ranges.iter().all(Range::is_finite),
             UnresolvedDomain::IntFromValues(_)
             | UnresolvedDomain::EnumeratedType(_, _)
             | UnresolvedDomain::UnnamedType(_) => true,
-            UnresolvedDomain::Tuple(fields, _) => fields.iter().all(|d| d.has_finite_bounds()),
-            UnresolvedDomain::Record(fields, _) | UnresolvedDomain::Variant(fields, _) => {
+            UnresolvedDomain::Tuple(fields, _) => {
+                fields.iter().all(|d| d.has_finite_bounds()) || fields.iter().any(empty)
+            }
+            UnresolvedDomain::Record(fields, _) => {
+                fields.iter().all(|field| field.value.has_finite_bounds())
+                    || fields.iter().any(|field| empty(&field.value))
+            }
+            UnresolvedDomain::Variant(fields, _) => {
                 fields.iter().all(|field| field.value.has_finite_bounds())
             }
             UnresolvedDomain::Matrix(inner, indices, _) => {
-                inner.has_finite_bounds() && indices.iter().all(|d| d.has_finite_bounds())
+                indices.iter().all(|d| d.has_finite_bounds())
+                    && (inner.has_finite_bounds() || indices.iter().any(empty))
             }
             UnresolvedDomain::Set(attrs, inner) => {
                 zero_max(&attrs.size) || inner.has_finite_bounds()
             }
             UnresolvedDomain::MSet(attrs, inner) => {
-                zero_max(&attrs.size)
-                    || zero_max(&attrs.occurrence)
-                    || crate::ast::collection_domains::capacity(inner) == Some(0)
+                empty(inner)
+                    || ((zero_max(&attrs.size) || zero_max(&attrs.occurrence)) && only_empty())
                     || ((attrs.size.high().is_some() || attrs.occurrence.high().is_some())
                         && inner.has_finite_bounds())
             }
             UnresolvedDomain::Sequence(attrs, inner) => {
-                zero_max(&attrs.size)
+                empty(inner)
+                    || (zero_max(&attrs.size) && only_empty())
                     || ((attrs.size.high().is_some()
                         || matches!(
                             attrs.jectivity,
@@ -145,11 +157,12 @@ impl Domain {
                         ))
                         && inner.has_finite_bounds())
             }
-            UnresolvedDomain::Function(attrs, from, to) => {
-                zero_max(&attrs.size) || (from.has_finite_bounds() && to.has_finite_bounds())
+            UnresolvedDomain::Function(_, from, to) => {
+                (from.has_finite_bounds() && to.has_finite_bounds()) || only_empty()
             }
             UnresolvedDomain::Relation(attrs, fields) => {
-                zero_max(&attrs.size) || fields.iter().all(|d| d.has_finite_bounds())
+                (zero_max(&attrs.size) && attrs.binary.is_empty())
+                    || fields.iter().all(|d| d.has_finite_bounds())
             }
             UnresolvedDomain::Partition(_, inner) | UnresolvedDomain::Permutation(_, inner) => {
                 inner.has_finite_bounds()
@@ -567,18 +580,18 @@ impl Domain {
         None
     }
 
-    /// If this is a matrix domain, get pointers to its element domain
-    /// and index domains.
+    /// Get a matrix's element and index domains, following domain lettings
+    /// without requiring the sizes of the axes to be known.
     pub fn as_matrix(&self) -> Option<(DomainPtr, Vec<DomainPtr>)> {
-        if let Some(GroundDomain::Matrix(inner_dom_gd, idx_doms_gds, _)) = self.as_ground() {
-            let idx_doms: Vec<DomainPtr> = idx_doms_gds.iter().cloned().map(|d| d.into()).collect();
-            let inner_dom: DomainPtr = inner_dom_gd.clone().into();
-            return Some((inner_dom, idx_doms));
-        }
-        if let Some(UnresolvedDomain::Matrix(inner_dom, idx_doms, _)) = self.as_unresolved() {
-            return Some((inner_dom.clone(), idx_doms.clone()));
-        }
-        None
+        self.with_domain_lettings(|domain| {
+            if let Some(GroundDomain::Matrix(inner, axes, _)) = domain.as_ground() {
+                return Some((inner.into(), axes.iter().map(Into::into).collect()));
+            }
+            let UnresolvedDomain::Matrix(inner, axes, _) = domain.as_unresolved()? else {
+                return None;
+            };
+            Some((inner.clone(), axes.clone()))
+        })
     }
 
     /// If this is a matrix domain, get mutable references to its element
@@ -818,7 +831,10 @@ impl Domain {
     }
 
     /// Inspect the domain at the end of a chain of domain lettings, preserving symbolic bounds.
-    fn with_domain_lettings<T>(&self, inspect: impl FnOnce(&Domain) -> Option<T>) -> Option<T> {
+    pub(crate) fn with_domain_lettings<T>(
+        &self,
+        inspect: impl FnOnce(&Domain) -> Option<T>,
+    ) -> Option<T> {
         let mut seen = HashSet::new();
         let mut domain = self;
         let mut body;

@@ -22,7 +22,7 @@ tickTackToe[3, 1, 2] = BLACK,
 tickTackToe[4, 1, 1] = BLACK,
 tickTackToe[4, 1, 2] = BLACK,
 tickTackToe[4, 1, 3] = BLACK,
-and([ (sum([ tickTackToe[(step - 1), row, col] | row : LENGTH, col : LENGTH ]) - sum([step % 2,1;int(1..)])) = sum([ tickTackToe[step, row, col] | row : LENGTH, col : LENGTH ]) | step : STEPS1 ])
+forAll step : STEPS1 . (sum([ tickTackToe[(step - 1), row, col] | row : LENGTH, col : LENGTH ]) - sum([step % 2,1;int(1..)])) = sum([ tickTackToe[step, row, col] | row : LENGTH, col : LENGTH ])
 
 --
 
@@ -78,7 +78,7 @@ tickTackToe[3, 1, 2] = 0,
 tickTackToe[4, 1, 1] = 0,
 tickTackToe[4, 1, 2] = 0,
 tickTackToe[4, 1, 3] = 0,
-and([ (sum([ tickTackToe[(step - 1), row, col] | row : LENGTH, col : LENGTH ]) - sum([step % 2,1;int(1..)])) = sum([ tickTackToe[step, row, col] | row : LENGTH, col : LENGTH ]) | step : STEPS1 ])
+forAll step : STEPS1 . (sum([ tickTackToe[(step - 1), row, col] | row : LENGTH, col : LENGTH ]) - sum([step % 2,1;int(1..)])) = sum([ tickTackToe[step, row, col] | row : LENGTH, col : LENGTH ])
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 and([ tickTackToe[0, i, j] = EMPTY | i : LENGTH, j : LENGTH ]),
 tickTackToe[1, 1, 1] = 0,
@@ -88,7 +88,7 @@ tickTackToe[3, 1, 2] = 0,
 tickTackToe[4, 1, 1] = 0,
 tickTackToe[4, 1, 2] = 0,
 tickTackToe[4, 1, 3] = 0,
-and([ (sum([ tickTackToe[(step - 1), row, col] | row : LENGTH, col : LENGTH ]) - sum([step % 2,1;int(1..)])) = sum([ tickTackToe[step, row, col] | row : LENGTH, col : LENGTH ]) | step : STEPS1 ])
+forAll step : STEPS1 . (sum([ tickTackToe[(step - 1), row, col] | row : LENGTH, col : LENGTH ]) - sum([step % 2,1;int(1..)])) = sum([ tickTackToe[step, row, col] | row : LENGTH, col : LENGTH ])
 new variables:
   find tickTackToe#array_1#bv_1: matrix indexed by [int(0..4), int(1..3), int(1..3)] of int(0..2)
 

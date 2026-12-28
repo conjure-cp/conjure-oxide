@@ -24,17 +24,17 @@ new variables:
   find r#occurrence_1: matrix indexed by [int(1..2), int(1..2)] of bool
 new constraints:
   and([sum([ toInt(SafeIndex(r#occurrence_1,[i0, i1])) | i0 : int(1..2), i1 : int(1..2) ]) >= 0,sum([ toInt(SafeIndex(r#occurrence_1,[i0, i1])) | i0 : int(1..2), i1 : int(1..2) ]) <= 4;int(1..)])
-  and([ SafeIndex(r#occurrence_1,[x, x]) | x : int(1..2) ])
+  forAll x : int(1..2) . SafeIndex(r#occurrence_1,[x, x])
 
 --
 
 true,
 and([sum([ toInt(SafeIndex(r#occurrence_1,[i0, i1])) | i0 : int(1..2), i1 : int(1..2) ]) >= 0,sum([ toInt(SafeIndex(r#occurrence_1,[i0, i1])) | i0 : int(1..2), i1 : int(1..2) ]) <= 4;int(1..)]),
-and([ SafeIndex(r#occurrence_1,[x, x]) | x : int(1..2) ])
+forAll x : int(1..2) . SafeIndex(r#occurrence_1,[x, x])
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 true,
 and([sum([ toInt(SafeIndex(r#occurrence_1,[i0, i1])) | i0 : int(1..2), i1 : int(1..2) ]) >= 0,sum([ toInt(SafeIndex(r#occurrence_1,[i0, i1])) | i0 : int(1..2), i1 : int(1..2) ]) <= 4;int(1..)]),
-and([ SafeIndex(r#occurrence_1,[x, x]) | x : int(1..2) ])
+forAll x : int(1..2) . SafeIndex(r#occurrence_1,[x, x])
 new variables:
   find r#occurrence_1#components_1: bool
   find r#occurrence_1#components_2: bool

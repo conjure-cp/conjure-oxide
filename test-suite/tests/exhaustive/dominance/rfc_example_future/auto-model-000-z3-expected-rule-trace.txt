@@ -8,7 +8,7 @@ find total_carbon: int(0..1000)
 
 such that
 
-sum([ toInt(selected[i]) | i : int(1..10) ]) = 2,
+(sum i : int(1..10) . toInt(selected[i])) = 2,
 total_cost = sum([ cost[i] | i : int(1..10), selected[i] ]),
 total_carbon = sum([ carbon_footprint[i] | i : int(1..10), selected[i] ])
 
@@ -32,11 +32,11 @@ new variables:
 
 --
 
-sum([ toInt(selected[i]) | i : int(1..10) ]) = 2,
+(sum i : int(1..10) . toInt(selected[i])) = 2,
 total_cost = sum([ cost[i] | i : int(1..10), selected[i] ]),
 total_carbon = sum([ carbon_footprint[i] | i : int(1..10), selected[i] ])
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-sum([ toInt(selected[i]) | i : int(1..10) ]) = 2,
+(sum i : int(1..10) . toInt(selected[i])) = 2,
 total_cost = sum([ cost[i] | i : int(1..10), selected[i] ]),
 total_carbon = sum([ carbon_footprint[i] | i : int(1..10), selected[i] ])
 new variables:
@@ -56,11 +56,11 @@ total_carbon#bv_1
 
 --
 
-sum([ toInt(selected[i]) | i : int(1..10) ]) = 2,
+(sum i : int(1..10) . toInt(selected[i])) = 2,
 total_cost#bv_1 = sum([ cost[i] | i : int(1..10), selected[i] ]),
 total_carbon#bv_1 = sum([ carbon_footprint[i] | i : int(1..10), selected[i] ])
    ~~> select_matrix_components ([("ReprMatrixComponents", 8500)])
-sum([ toInt(selected[i]) | i : int(1..10) ]) = 2,
+(sum i : int(1..10) . toInt(selected[i])) = 2,
 total_cost#bv_1 = sum([ cost[i] | i : int(1..10), selected[i] ]),
 total_carbon#bv_1 = sum([ carbon_footprint[i] | i : int(1..10), selected[i] ])
 
