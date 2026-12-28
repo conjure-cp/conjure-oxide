@@ -313,6 +313,15 @@ impl SymbolTable {
         SymbolTable::new_inner(None)
     }
 
+    /// Start an append-only rule effect. References already carry their declarations,
+    /// so rules which only allocate auxiliaries need the name supply, not a copy of
+    /// the old bindings. Merge the selected effect back with `extend`.
+    pub fn auxiliary_bindings(&self) -> Self {
+        let mut additions = Self::new();
+        additions.next_machine_name = self.next_machine_name;
+        additions
+    }
+
     /// Creates an empty symbol table with the given parent.
     pub fn with_parent(parent: SymbolTablePtr) -> SymbolTable {
         SymbolTable::new_inner(Some(parent))
@@ -470,6 +479,10 @@ impl SymbolTable {
     pub fn insert(&mut self, declaration: DeclarationPtr) -> Option<()> {
         self.ensure_local_binding_hashes_current();
         let name = declaration.name().clone();
+        // Imported names must also be reserved in subsequent auxiliary effects.
+        if let Name::Machine(id) = name {
+            self.next_machine_name = self.next_machine_name.max(id.saturating_add(1));
+        }
         let contribution = Self::binding_contribution(&name, &declaration);
         if let Entry::Vacant(e) = self.table.entry(name) {
             self.local_bindings_xor ^= contribution;
@@ -485,6 +498,10 @@ impl SymbolTable {
     pub fn update_insert(&mut self, declaration: DeclarationPtr) {
         self.ensure_local_binding_hashes_current();
         let name = declaration.name().clone();
+        // Imported names must also be reserved in subsequent auxiliary effects.
+        if let Name::Machine(id) = name {
+            self.next_machine_name = self.next_machine_name.max(id.saturating_add(1));
+        }
         if let Some(existing) = self.table.get(&name).cloned() {
             self.xor_binding_out(&name, &existing);
         }
@@ -821,6 +838,21 @@ mod tests {
 
     use super::*;
     use crate::ast::{Domain, Range, Reference};
+
+    #[test]
+    fn auxiliary_bindings_reserve_imported_names_without_copying_declarations() {
+        let mut symbols = SymbolTable::new();
+        symbols
+            .insert(DeclarationPtr::new_find(Name::Machine(4), Domain::bool()))
+            .unwrap();
+        let mut additions = symbols.auxiliary_bindings();
+        assert_eq!(additions.iter_local().count(), 0);
+        let aux = additions.gen_find_auxiliary(&Domain::bool());
+        assert_eq!(*aux.name(), Name::Machine(5));
+        symbols.extend(additions);
+        assert_eq!(symbols.gen_sym(), Name::Machine(6));
+        assert_eq!(symbols.iter_local().count(), 2);
+    }
 
     #[test]
     fn reference_observes_in_place_domain_update() {
