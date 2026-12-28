@@ -207,6 +207,18 @@ fn expression_depends_only_on_quantified_decisions(
     expression: &Expr,
     quantified_vars: &BTreeSet<Name>,
 ) -> bool {
+    // A nested comprehension is a leaf of the name traversal. Its decision
+    // variables would otherwise be invisible here, making a sum over decisions
+    // look like a filter on the outer generators.
+    if expression.any_expression(|node| {
+        matches!(node, Expr::Comprehension(_, inner)
+            if inner.return_expression.any_expression(|term| matches!(term,
+                Expr::Atomic(_, conjure_cp::ast::Atom::Reference(r)) if r.ptr().as_find().is_some()
+            ))
+        )
+    }) {
+        return false;
+    }
     let referenced_names = Biplate::<Name>::universe_bi(expression);
     referenced_names
         .iter()
@@ -913,6 +925,26 @@ mod tests {
 
         assert_eq!(
             auto_comprehension_expander(&comprehension),
+            QuantifiedExpander::Native
+        );
+    }
+
+    #[test]
+    fn auto_sees_decisions_inside_nested_sums() {
+        let parent = SymbolTablePtr::new();
+        let x = DeclarationPtr::new_find(Name::user("x"), Domain::int(vec![Range::Bounded(1, 2)]));
+        parent.write().insert(x.clone());
+        let (mut outer, i) = comprehension_with_int_generator(AUTO_SOLVER_THRESHOLD as i32, parent);
+        let inner =
+            ComprehensionBuilder::new(SymbolTablePtr::new()).with_return_value(reference(x));
+        let sum = Expr::Sum(
+            Metadata::new(),
+            Moo::new(Expr::Comprehension(Metadata::new(), Moo::new(inner))),
+        );
+        outer.return_expression = eq(sum, reference(i));
+        outer.skip_operator = Some(ACOperatorKind::And);
+        assert_eq!(
+            auto_comprehension_expander(&outer),
             QuantifiedExpander::Native
         );
     }
