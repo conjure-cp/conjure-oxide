@@ -119,6 +119,9 @@ fn decl_needs_matrix_components_init(decl: &conjure_cp::ast::DeclarationPtr) -> 
         && decl
             .resolved_domain()
             .is_some_and(|gd| matches!(gd.as_ref(), GroundDomain::Matrix(..)))
+        // A whole-value representation (e.g. an SMT array) stays intact. It
+        // must not keep the root traversal active after initialisation.
+        && !crate::passes::representation::holds_whole_value_of_source(decl)
 }
 
 /// True when a reference can select `MatrixComponents` but has not yet done so.
@@ -182,7 +185,7 @@ fn select_matrix_components_on_biplate_refs(expr: &Expression, changed: &Cell<bo
 }
 
 /// Special-case repr selection for matrices as their only representation is MatrixComponents
-#[register_rule("ReprMatrixComponents", 8500, [Root])]
+#[register_rule("ReprMatrixComponents", 8500, [Root], symbols_only)]
 fn select_matrix_components(expr: &Expression, symtab: &SymbolTable) -> ApplicationResult {
     let Expression::Root(..) = expr else {
         return Err(RuleNotApplicable);
@@ -207,22 +210,10 @@ fn select_matrix_components(expr: &Expression, symtab: &SymbolTable) -> Applicat
     let mut new_constraints = Vec::new();
     let changed = Cell::new(false);
     for (_, decl) in symtab.iter_local() {
-        guard!(
-            // this is a variable or constant
-            matches!(&decl.kind() as &DeclarationKind, DeclarationKind::Find(..) | DeclarationKind::FindAuxiliary(..) | DeclarationKind::ValueLetting(..)) &&
-            // ...which hasn't been represented yet
-            decl.reprs().is_empty() &&
-            // ...and is not a matrix another layout is already holding whole, which is the
-            // solver's own variable and must not be taken apart underneath it
-            !crate::passes::representation::holds_whole_value_of_source(decl) &&
-            // ...and its domain resolves to a matrix
-            let mut new_decl = decl.clone() &&
-            let Some(gd) = new_decl.resolved_domain() &&
-            matches!(gd.as_ref(), GroundDomain::Matrix(..))
-            else {
-                continue;
-            }
-        );
+        if !decl_needs_matrix_components_init(decl) {
+            continue;
+        }
+        let mut new_decl = decl.clone();
 
         let Ok((symbols, new_top)) = MatrixComponents::init_for(&mut new_decl) else {
             continue;
