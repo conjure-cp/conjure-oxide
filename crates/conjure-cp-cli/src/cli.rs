@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 
@@ -312,8 +313,13 @@ pub struct GlobalArgs {
     /// Stop the solver after the given cumulative wall-clock timeout.
     ///
     /// Minion has one-second timeout resolution, so finer durations are rounded up.
-    #[arg(long, global = true, help_heading = CONFIGURATION_HELP_HEADING)]
-    pub solver_timeout: Option<humantime::Duration>,
+    #[arg(
+        long,
+        global = true,
+        value_parser = parse_solver_timeout,
+        help_heading = CONFIGURATION_HELP_HEADING
+    )]
+    pub solver_timeout: Option<Duration>,
 
     /// Write general logs to this file
     #[arg(long, value_name = "PATH", global = true, help_heading = LOGGING_HELP_HEADING)]
@@ -353,7 +359,7 @@ impl GlobalArgs {
             minion_valorder: self.minion_valorder,
             sat_backend: self.sat_backend,
             solver_seed: self.solver_seed,
-            solver_timeout: self.solver_timeout.map(std::time::Duration::from),
+            solver_timeout: self.solver_timeout,
             trace: TraceConfig {
                 rules: self.rule_trace.is_some(),
                 attempts: self.rule_attempt_trace.is_some(),
@@ -413,6 +419,54 @@ fn parse_cli_channelling(input: &str) -> Result<Channelling, String> {
 
 fn parse_rewriter(input: &str) -> Result<Rewriter, String> {
     input.parse::<Rewriter>()
+}
+
+fn parse_solver_timeout(input: &str) -> Result<Duration, String> {
+    if input == "0" {
+        return Ok(Duration::ZERO);
+    }
+
+    // Parse each term separately so units can repeat or appear in any order.
+    let parser = jiff::fmt::friendly::SpanParser::new();
+    let parse = |s: &str| {
+        parser
+            .parse_unsigned_duration(s)
+            .map_err(|err| err.to_string())
+    };
+    let mut rest = input.trim();
+    let mut total = Duration::ZERO;
+    loop {
+        let unit_start = rest
+            .find(char::is_alphabetic)
+            .ok_or("expected a duration such as 5s or 2h30m")?;
+        let next = rest[unit_start..].trim_start_matches(char::is_alphabetic);
+        let term = &rest[..rest.len() - next.len()];
+        let (value, unit) = term.split_at(unit_start);
+
+        // Jiff treats days and larger units as calendar spans. Keep the fixed
+        // lengths used by humantime, including fractional values such as 1.5d.
+        let scale = match unit {
+            "d" | "day" | "days" => Some(86_400),
+            "w" | "wk" | "wks" | "week" | "weeks" => Some(604_800),
+            "M" | "month" | "months" => Some(2_630_016),
+            "y" | "yr" | "yrs" | "year" | "years" => Some(31_557_600),
+            _ => None,
+        };
+        let duration = if let Some(scale) = scale {
+            parse(&format!("{value}s"))?
+                .checked_mul(scale)
+                .ok_or("solver timeout too large")?
+        } else {
+            parse(term)?
+        };
+        total = total
+            .checked_add(duration)
+            .ok_or("solver timeout too large")?;
+        rest = next.trim_start();
+        if rest.is_empty() {
+            return Ok(total);
+        }
+    }
 }
 
 fn parse_solver_family(input: &str) -> Result<SolverFamily, String> {
