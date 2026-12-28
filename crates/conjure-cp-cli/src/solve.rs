@@ -206,8 +206,10 @@ fn run_solve(
         if let Some(ref path) = global_args.save_solver_input_file {
             pipeline.with_settings(|| -> anyhow::Result<()> {
                 let solver = pipeline.solver()?.load_model(rewritten_model)?;
-                let mut file: Box<dyn std::io::Write> = Box::new(File::create(path)?);
+                let mut file: Box<dyn std::io::Write> =
+                    Box::new(std::io::BufWriter::new(File::create(path)?));
                 solver.write_solver_input_file(&mut file)?;
+                file.flush()?;
                 Ok(())
             })?;
         }
