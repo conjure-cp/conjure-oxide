@@ -126,15 +126,48 @@ fn reference_needs_matrix_components_selection(re: &Reference) -> bool {
     re.repr.is_none() && re.ptr.reprs().has_repr(MatrixComponents::STORED)
 }
 
-/// True when a top-most `Reference` under the expression (via `Biplate`) still needs selection.
-///
-/// Prefer this over `universe_bi`: that expands each `Reference` into declaration domains and
-/// dominated EFPA samples on the hot fail path. Top-most biplate children cover expression and
-/// in-expression domain refs; nested declaration-domain refs are not required for MatrixComponents.
+/// Inspect the common expanded forms by reference. Building a Biplate tree for a
+/// large conjunction on every child rewrite copies even the already flat operands.
+/// Keep the general traversal for forms carrying other references (e.g. in domains).
 fn expression_needs_matrix_components_selection(expr: &Expression) -> bool {
-    Biplate::<Reference>::children_bi(expr)
-        .into_iter()
-        .any(|re| reference_needs_matrix_components_selection(&re))
+    use Expression as E;
+    let needs = |atom: &Atom| matches!(atom, Atom::Reference(r) if reference_needs_matrix_components_selection(r));
+    match expr {
+        E::Atomic(_, atom) | E::MinionWInIntervalSet(_, atom, _) => return needs(atom),
+        E::FlatWatchedLiteral(_, r, _) => return reference_needs_matrix_components_selection(r),
+        E::FlatTable(_, atoms, ..) => return atoms.iter().any(needs),
+        E::MinionElementOne(_, atoms, index, result) => {
+            return needs(index) || needs(result) || atoms.iter().any(needs);
+        }
+        E::AbstractLiteral(_, AbstractLiteral::Matrix(items, axis))
+            if axis.as_ground().is_some() =>
+        {
+            return items
+                .iter()
+                .any(expression_needs_matrix_components_selection);
+        }
+        E::And(..)
+        | E::Or(..)
+        | E::Sum(..)
+        | E::Product(..)
+        | E::ToInt(..)
+        | E::Eq(..)
+        | E::Neq(..)
+        | E::Leq(..)
+        | E::Geq(..)
+        | E::UnsafeIndex(..)
+        | E::SafeIndex(..) => {}
+        _ => {
+            return Biplate::<Reference>::children_bi(expr)
+                .iter()
+                .any(reference_needs_matrix_components_selection);
+        }
+    }
+    let mut found = false;
+    expr.for_each_expr_child(&mut |child| {
+        found = found || expression_needs_matrix_components_selection(child);
+    });
+    found
 }
 
 /// Select `MatrixComponents` on top-most biplate `Reference` children (shallow `descend_bi`).
