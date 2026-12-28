@@ -3285,7 +3285,7 @@ fn flatten_matrix_literal(expr: &Expr, symtab: &SymbolTable) -> ApplicationResul
         return Err(RuleNotApplicable);
     }
 
-    let mut symbols = symtab.clone();
+    let mut symbols = symtab.auxiliary_bindings();
     let mut top_level_exprs = vec![];
 
     // flatten any children that are matrix literals
