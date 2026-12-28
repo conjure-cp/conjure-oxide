@@ -421,6 +421,8 @@ fn parse_rewriter(input: &str) -> Result<Rewriter, String> {
     input.parse::<Rewriter>()
 }
 
+/// Parse `--solver-timeout` as a duration, e.g. `500ms` or `2h30m`.
+/// Jiff treats days and weeks as calendar units, so use `24h` for a day and `168h` for a week.
 fn parse_solver_timeout(input: &str) -> Result<Duration, jiff::Error> {
     jiff::fmt::friendly::SpanParser::new().parse_unsigned_duration(input)
 }
