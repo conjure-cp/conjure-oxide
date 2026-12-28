@@ -63,7 +63,7 @@ fn share_sum_indicators(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult
                 ));
                 var
             });
-            let updated = replacement.get_or_insert_with(|| items.to_vec());
+            let updated = replacement.get_or_insert_with(|| items.clone());
             updated[n] = Expr::ToInt(Metadata::new(), Moo::new(var.clone().into()));
         }
         if let Some(updated) = replacement {
@@ -79,7 +79,7 @@ fn share_sum_indicators(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult
     if rewritten.is_empty() {
         return Err(RuleNotApplicable);
     }
-    let mut updated = constraints.to_vec();
+    let mut updated = constraints.clone();
     for (i, replacement) in rewritten {
         updated[i] = replacement;
     }
