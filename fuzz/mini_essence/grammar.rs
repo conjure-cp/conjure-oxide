@@ -1,9 +1,16 @@
+use core::fmt;
 use std::fmt::Debug;
 use arbitrary::{Arbitrary, Unstructured};
 // Entrypoint of the fuzzer, each set of random bits will be converted into a "Problem" and then this will be converted into appropriate strings
 
-#[derive(Debug)]
 pub struct Problem(pub Vec<Stmt>);
+
+impl fmt::Debug for Problem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.transform())
+    }
+    
+}
 
 impl <'a> Arbitrary <'a> for Problem {
     fn arbitrary(u: &mut Unstructured<'a>) -> arbitrary::Result<Self>{
