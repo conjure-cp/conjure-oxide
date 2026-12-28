@@ -72,7 +72,7 @@ fn index_of_general_matrix(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     } else {
         domain
     };
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let output: Expr = Reference::new(symbols.gen_find_auxiliary(&domain)).into();
     let mut definitions = Vec::new();
     let mut remaining: Expr = true.into();

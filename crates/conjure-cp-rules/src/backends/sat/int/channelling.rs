@@ -105,7 +105,7 @@ fn unify_sat_int_encodings(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     }
 
     let mut decisions = Vec::new();
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
 
     let mut convert = |input: Expr| {
         if (retains_views

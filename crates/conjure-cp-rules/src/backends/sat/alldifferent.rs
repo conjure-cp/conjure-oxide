@@ -23,7 +23,7 @@ fn select_alldifferent(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult 
         .map(super::pseudo_boolean::integer_view)
         .collect::<Option<Vec<_>>>()
         .ok_or(RuleNotApplicable)?;
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let output = super::boolean::create_bool_aux(&mut symbols);
     Ok(RuleEffect::sat(
         output.clone(),
@@ -59,7 +59,7 @@ fn introduce_compound_alldifferent(expr: &Expr, symbols: &SymbolTable) -> Applic
     {
         return Err(RuleNotApplicable);
     }
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let mut definitions = Vec::new();
     let mut conditions = Vec::new();
     for (index, left) in inputs.iter().enumerate() {
@@ -114,7 +114,7 @@ fn select_compound_alldifferent(expr: &Expr, symbols: &SymbolTable) -> Applicati
     }) {
         return Err(RuleNotApplicable);
     }
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let output = super::boolean::create_bool_aux(&mut symbols);
     Ok(RuleEffect::sat(
         output.clone(),

@@ -332,8 +332,8 @@ fn product_boolean_indicators(expr: &Expr, _: &SymbolTable) -> ApplicationResult
 
 /// Extract ready, asserted linear comparisons before integer circuits consume them.
 #[register_rule("SAT", 19000, [Root])]
-fn select_pseudo_boolean(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
-    super::asserted::select_asserted(expr, symbols, |child| {
+fn select_pseudo_boolean(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    super::asserted::select_asserted(expr, |child| {
         let (left, right, relation, strict) = match child {
             Expr::Leq(_, left, right) => (left, right, CardinalityRelation::AtMost, false),
             Expr::Lt(_, left, right) => (left, right, CardinalityRelation::AtMost, true),
@@ -496,7 +496,7 @@ fn count_relation(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     };
     let inputs = super::boolean::count_inputs(sum).ok_or(RuleNotApplicable)?;
     let bound = i64::from(bound);
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let output = super::boolean::create_bool_aux(&mut symbols);
     Ok(RuleEffect::sat(
         output.clone(),
@@ -543,7 +543,7 @@ fn integer_relation(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
         .map(|(weight, input)| i64::try_from(weight).map(|weight| (weight, input)))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| RuleNotApplicable)?;
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let output = super::boolean::create_bool_aux(&mut symbols);
     Ok(RuleEffect::sat(
         output.clone(),
@@ -573,6 +573,6 @@ fn select_sat_objective(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult
             value,
             encoding: None,
         }],
-        symbols.clone(),
+        symbols.auxiliary_bindings(),
     ))
 }
