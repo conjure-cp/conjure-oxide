@@ -392,21 +392,30 @@ fn load_intdomain_var(
 ) -> Result<(), SolverError> {
     let str_name = name_to_string(name.to_owned());
 
-    // If the int domain has holes, e.g x: int(1, 3, 5..8)
-    // convert it to a single range x: int(1..8)
-    // and add a w-inset constraint, e.g. w-inset(x, [1, 3, 5, 6, 7, 8])
+    // Minion requires disjoint, non-adjacent intervals. Keep the common
+    // single-range case allocation-free.
+    let ranges = if ranges.len() > 1 {
+        &Range::normalise(ranges)
+    } else {
+        ranges
+    };
+
+    // Both BOUND and DISCRETE support w-inintervalset. Send two endpoints
+    // per interval, even when the domain contains billions of values.
     if ranges.len() > 1 {
-        let values = Range::values(ranges)
-            .ok_or_else(|| {
-                ModelFeatureNotSupported(format!(
+        let mut endpoints = Vec::with_capacity(2 * ranges.len());
+        for range in ranges {
+            let (Some(&lo), Some(&hi)) = (range.low(), range.high()) else {
+                return Err(ModelFeatureNotSupported(format!(
                     "non-finite int domain with multiple ranges for variable {name}"
-                ))
-            })?
-            .map(Constant::Integer)
-            .collect_vec();
-        minion_model
-            .constraints
-            .push(Constraint::WInset(Var::NameRef(str_name.clone()), values));
+                )));
+            };
+            endpoints.extend([Constant::Integer(lo), Constant::Integer(hi)]);
+        }
+        minion_model.constraints.push(Constraint::WInIntervalSet(
+            Var::NameRef(str_name.clone()),
+            endpoints,
+        ));
     }
     let (low, high) = if ranges.is_empty() {
         // Minion needs a variable for references to the find, even in an unsatisfiable model.
