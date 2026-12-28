@@ -516,6 +516,33 @@ pub(super) fn try_partial_flatten<T: MatrixValue>(
     Some(AbstractLiteral::matrix_implied_indices(rows))
 }
 
+/// Look up one cell without cloning the matrix or enumerating its Cartesian product.
+/// For sparse and non-integer axes only the labels of that axis need to be visited.
+pub fn literal_cell<'a>(mut value: &'a Literal, indices: &[Literal]) -> Option<&'a Literal> {
+    for index in indices {
+        let Literal::AbstractLiteral(AbstractLiteral::Matrix(cells, axis)) = value else {
+            return None;
+        };
+        let position = match (axis.as_ref(), index) {
+            (GroundDomain::Int(ranges, _), Literal::Int(i))
+                if let [range] = ranges.as_slice()
+                    && let Some(low) = range.low() =>
+            {
+                if range.high().is_some_and(|high| i > high) {
+                    return None;
+                }
+                usize::try_from(i.checked_sub(*low)?).ok()?
+            }
+            _ => bound_index_domain_from_length(axis.clone(), cells.len())
+                .values()
+                .ok()?
+                .position(|label| label.essence_eq(index))?,
+        };
+        value = cells.get(position)?;
+    }
+    Some(value)
+}
+
 /// Get the realised index labels in each dimension of a literal matrix.
 pub fn literal_index_domains(matrix: &AbstractLiteral<Literal>) -> Option<Vec<Moo<GroundDomain>>> {
     let mut axes = Vec::new();
