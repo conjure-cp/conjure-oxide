@@ -9,14 +9,12 @@ use super::{
     domains::HasDomain,
     records::Field,
 };
-use derivative::Derivative;
 use parking_lot::MappedRwLockReadGuard;
 use polyquine::Quine;
 use serde::{Deserialize, Serialize};
 
 /// An `Atom` is an indivisible expression, such as a literal or a reference.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Uniplate, Derivative, Quine)]
-#[derivative(Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Uniplate, Quine)]
 #[uniplate()]
 #[biplate(to=Literal)]
 #[biplate(to=Expression)]
