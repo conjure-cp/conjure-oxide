@@ -18,7 +18,9 @@ use crate::ast::{Atom, Expression, GroundDomain, Literal, Metadata, Moo, Name, O
 use crate::collections::HashMap;
 use crate::representation::util::try_up;
 use crate::rule_engine::{get_rule_sets_for_solver_family, rewrite_model_with_configured_rewriter};
-use crate::settings::{RewriteConfig, Rewriter, current_rewriter, set_current_rewriter};
+use crate::settings::{
+    RewriteConfig, Rewriter, SavedSettings, current_rewriter, set_current_rewriter,
+};
 use crate::solver::adaptors::SolveTimeBudget;
 use crate::{Model, solver::*};
 
@@ -311,9 +313,12 @@ impl SolverAdaptor for Smt {
         let budget = SolveTimeBudget::new(self.timeout);
         let mut stats: SolverStats = Default::default();
 
-        // Apply config when getting solutions
+        // with_z3_config runs on a new thread. Rewriting dominance constraints
+        // there needs the same thread-local settings as the original model.
+        let settings = SavedSettings::capture();
         let (search_status, final_z3_time) =
             with_z3_config(&self.solver_cfg, move || -> Result<_, SolverError> {
+                settings.restore();
                 let solver = Solver::new();
                 for assertion in assertions_send.recover() {
                     solver.assert(assertion);

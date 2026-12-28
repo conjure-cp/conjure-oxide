@@ -778,7 +778,7 @@ pub struct SolverArgs {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct SavedSettings {
+pub(crate) struct SavedSettings {
     rewriter: Option<Rewriter>,
     expander: Option<QuantifiedExpander>,
     solver_family: Option<SolverFamily>,
@@ -802,7 +802,7 @@ struct SavedSettings {
 }
 
 impl SavedSettings {
-    fn capture() -> Self {
+    pub(crate) fn capture() -> Self {
         Self {
             rewriter: CURRENT_REWRITER.with(Cell::get),
             expander: COMPREHENSION_EXPANDER.with(Cell::get),
@@ -827,7 +827,7 @@ impl SavedSettings {
         }
     }
 
-    fn restore(self) {
+    pub(crate) fn restore(self) {
         CURRENT_REWRITER.with(|current| current.set(self.rewriter));
         COMPREHENSION_EXPANDER.with(|current| current.set(self.expander));
         CURRENT_SOLVER_FAMILY.with(|current| current.set(self.solver_family));
