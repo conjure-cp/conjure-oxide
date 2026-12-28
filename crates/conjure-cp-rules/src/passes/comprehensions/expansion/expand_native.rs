@@ -297,6 +297,11 @@ fn with_temporary_quantified_binding<T>(
 
 /// Returns `Ok(Some(bool))` for constant guards, `Ok(None)` for symbolic guards.
 fn evaluate_bool_guard(guard: &Expression) -> Result<Option<bool>, SolverError> {
+    // A ground guard can be evaluated under the current generator bindings.
+    // In particular, a parameter lookup need not materialise its whole matrix.
+    if let Some(Literal::Bool(value)) = eval_constant(guard) {
+        return Ok(Some(value));
+    }
     let simplified = simplify_expression(detach_comprehension_scopes(guard.clone()));
     match eval_constant(&simplified) {
         Some(Literal::Bool(value)) => Ok(Some(value)),
