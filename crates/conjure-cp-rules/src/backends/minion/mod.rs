@@ -1,5 +1,6 @@
 mod gcc;
 mod lex;
+mod matrix_table;
 mod normalise;
 mod set;
 mod short_table;
