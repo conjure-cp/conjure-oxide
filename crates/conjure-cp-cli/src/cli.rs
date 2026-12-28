@@ -421,52 +421,8 @@ fn parse_rewriter(input: &str) -> Result<Rewriter, String> {
     input.parse::<Rewriter>()
 }
 
-fn parse_solver_timeout(input: &str) -> Result<Duration, String> {
-    if input == "0" {
-        return Ok(Duration::ZERO);
-    }
-
-    // Parse each term separately so units can repeat or appear in any order.
-    let parser = jiff::fmt::friendly::SpanParser::new();
-    let parse = |s: &str| {
-        parser
-            .parse_unsigned_duration(s)
-            .map_err(|err| err.to_string())
-    };
-    let mut rest = input.trim();
-    let mut total = Duration::ZERO;
-    loop {
-        let unit_start = rest
-            .find(char::is_alphabetic)
-            .ok_or("expected a duration such as 5s or 2h30m")?;
-        let next = rest[unit_start..].trim_start_matches(char::is_alphabetic);
-        let term = &rest[..rest.len() - next.len()];
-        let (value, unit) = term.split_at(unit_start);
-
-        // Jiff treats days and larger units as calendar spans. Keep the fixed
-        // lengths used by humantime, including fractional values such as 1.5d.
-        let scale = match unit {
-            "d" | "day" | "days" => Some(86_400),
-            "w" | "wk" | "wks" | "week" | "weeks" => Some(604_800),
-            "M" | "month" | "months" => Some(2_630_016),
-            "y" | "yr" | "yrs" | "year" | "years" => Some(31_557_600),
-            _ => None,
-        };
-        let duration = if let Some(scale) = scale {
-            parse(&format!("{value}s"))?
-                .checked_mul(scale)
-                .ok_or("solver timeout too large")?
-        } else {
-            parse(term)?
-        };
-        total = total
-            .checked_add(duration)
-            .ok_or("solver timeout too large")?;
-        rest = next.trim_start();
-        if rest.is_empty() {
-            return Ok(total);
-        }
-    }
+fn parse_solver_timeout(input: &str) -> Result<Duration, jiff::Error> {
+    jiff::fmt::friendly::SpanParser::new().parse_unsigned_duration(input)
 }
 
 fn parse_solver_family(input: &str) -> Result<SolverFamily, String> {
