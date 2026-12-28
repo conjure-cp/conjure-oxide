@@ -810,12 +810,23 @@ fn constant_failure(expr: &Expr) -> bool {
             if constant_undefined(subject) || indices.iter().any(constant_undefined) {
                 return true;
             }
-            let Some(Lit::AbstractLiteral(matrix @ AbstractLiteral::Matrix(..))) =
-                eval_constant(subject)
-            else {
-                return false;
-            };
-            matrix::literal_index_domains(&matrix).is_some_and(|axes| {
+            // A variable subscript is not evidence of a failed lookup. Check
+            // the constant coordinates against the borrowed axes when possible.
+            let axes = subject
+                .with_resolved(|body| match body {
+                    Expr::Atomic(
+                        _,
+                        Atom::Literal(Lit::AbstractLiteral(m @ AbstractLiteral::Matrix(..))),
+                    ) => matrix::literal_index_domains(m),
+                    _ => match eval_constant(body)? {
+                        Lit::AbstractLiteral(m @ AbstractLiteral::Matrix(..)) => {
+                            matrix::literal_index_domains(&m)
+                        }
+                        _ => None,
+                    },
+                })
+                .flatten();
+            axes.is_some_and(|axes| {
                 axes.len() == indices.len()
                     && axes.iter().zip(indices).any(|(axis, index)| {
                         eval_constant(index).is_some_and(|value| axis.contains(&value) == Ok(false))

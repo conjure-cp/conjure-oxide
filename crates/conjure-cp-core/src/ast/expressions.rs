@@ -2195,6 +2195,11 @@ impl From<Moo<Expression>> for Expression {
 
 impl CategoryOf for Expression {
     fn category_of(&self) -> Category {
+        // A literal cannot contain decision references. Generic leaf traversal
+        // otherwise rebuilds the entire parameter matrix on every category check.
+        if matches!(self, Expression::Atomic(_, Atom::Literal(_))) {
+            return Category::Constant;
+        }
         // take highest category of all the expressions children
         let category = self.cata(&move |x,children| {
 
