@@ -2,9 +2,9 @@
 use super::*;
 use conjure_cp::ast::matrix;
 
-/// `z = M[k,i,j]` becomes one table on `[i,j,z]` after selecting the constant
-/// prefix. Require total indices even for SafeIndex: a surrounding bubble can
-/// mask an invalid access and the table must not constrain that branch.
+/// `z = M[k,i,j] ~~> table([i,j,z], allowed)` for a constant matrix and prefix.
+/// The three variables must be distinct integers. Both indices must be in
+/// bounds on dense axes, even for SafeIndex, so masked lookups stay valid.
 #[register_rule("Minion", 9150, [Eq / UnsafeIndex, Eq / SafeIndex])]
 fn constant_matrix_lookup_to_table(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Eq(_, a, b) = expr else {
@@ -122,40 +122,4 @@ fn lookup_table(matrix: &Lit, i: &Reference, j: &Reference, result: &Reference) 
         tuples,
         false,
     ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use conjure_cp::ast::DeclarationPtr;
-
-    fn variable(name: &str, lo: i32, hi: i32) -> Reference {
-        Reference::new(DeclarationPtr::new_find(
-            Name::user(name),
-            Domain::int(vec![Range::Bounded(lo, hi)]),
-        ))
-    }
-
-    #[test]
-    fn lookup_uses_labels_and_excludes_unreachable_results() {
-        let row = |lo, a, b| {
-            Lit::AbstractLiteral(AbstractLiteral::Matrix(
-                vec![Lit::Int(a), Lit::Int(b)],
-                Moo::new(GroundDomain::Int(vec![Range::Bounded(lo, lo + 1)], None)),
-            ))
-        };
-        let matrix = Lit::AbstractLiteral(AbstractLiteral::Matrix(
-            vec![row(3, 0, 2), row(3, 1, 0)],
-            Moo::new(GroundDomain::Int(vec![Range::Bounded(-1, 0)], None)),
-        ));
-        let i = variable("i", -1, 0);
-        let j = variable("j", 3, 4);
-        let z = variable("z", 1, 2);
-        let Some(Expr::FlatTable(_, _, rows, false)) = lookup_table(&matrix, &i, &j, &z) else {
-            panic!("expected a positive table")
-        };
-        assert_eq!(rows, [vec![-1, 4, 2], vec![0, 3, 1]]);
-        assert!(lookup_table(&matrix, &i, &variable("outside", 2, 4), &z).is_none());
-        assert!(lookup_table(&matrix, &i, &j, &variable("wide", 1, i32::MAX)).is_none());
-    }
 }

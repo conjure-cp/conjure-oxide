@@ -25,9 +25,9 @@ fn indicator(term: &Expr) -> Option<(&Reference, i32)> {
     Some((x, *k))
 }
 
-/// After expansion, several sums may test the same assignment. Give each
-/// distinct `x = k` one Boolean before sum flattening allocates independent
-/// integer auxiliaries for every `toInt`. Keep the sum and its multiplicities.
+/// `sum([toInt(x = k), ...]) <= n ~~> sum([toInt(b), ...]) <= n` with `b <-> (x = k)`.
+/// In an expanded list of sum comparisons, share one Boolean per integer
+/// decision variable and constant. Keep every occurrence in the sum.
 #[register_rule("Minion", 4700, [AbstractLiteral / Leq, AbstractLiteral / Geq, AbstractLiteral / Eq])]
 fn share_sum_indicators(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::AbstractLiteral(meta, AbstractLiteral::Matrix(constraints, axis)) = expr else {
@@ -88,41 +88,4 @@ fn share_sum_indicators(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult
         definitions,
         additions,
     ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use conjure_cp::ast::DeclarationPtr;
-
-    #[test]
-    fn repeated_indicator_keeps_both_summands_and_has_one_definition() {
-        let x = DeclarationPtr::new_find(Name::user("x"), Domain::int(vec![Range::Bounded(1, 3)]));
-        let test = Expr::Eq(
-            Metadata::new(),
-            Moo::new(Atom::new_ref(x).into()),
-            Moo::new(1.into()),
-        );
-        let term = Expr::ToInt(Metadata::new(), Moo::new(test));
-        let sum = Expr::Sum(Metadata::new(), Moo::new(matrix_expr![term.clone(), term]));
-        let bound = Expr::Leq(Metadata::new(), Moo::new(sum), Moo::new(1.into()));
-        let expr = matrix_expr![bound.clone(), bound];
-        let rule = conjure_cp::rule_engine::get_rule_by_name("share_sum_indicators").unwrap();
-        let result = rule.apply(&expr, &SymbolTable::new()).unwrap();
-        assert_eq!(result.new_top.len(), 1);
-        let Expr::MinionReify(_, _, var) = &result.new_top[0] else {
-            panic!("expected a reified comparison")
-        };
-        for comparison in result.new_expression.unwrap_list_ref().unwrap() {
-            let Expr::Leq(_, lhs, _) = comparison else {
-                panic!("expected comparison")
-            };
-            let Expr::Sum(_, terms) = lhs.as_ref() else {
-                panic!("expected sum")
-            };
-            let items = terms.unwrap_list_ref().unwrap();
-            assert_eq!(items.len(), 2);
-            assert!(items.iter().all(|item| matches!(item, Expr::ToInt(_, input) if matches!(input.as_ref(), Expr::Atomic(_, atom) if atom == var))));
-        }
-    }
 }

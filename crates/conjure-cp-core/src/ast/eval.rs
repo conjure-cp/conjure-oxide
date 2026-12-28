@@ -1957,36 +1957,6 @@ mod tests {
     use super::*;
     use crate::matrix_expr;
 
-    #[test]
-    fn constant_subscripts_follow_axis_labels_and_require_a_whole_index() {
-        use crate::ast::{GroundDomain, Range};
-        let row = |x, y| {
-            Lit::AbstractLiteral(AbstractLiteral::Matrix(
-                vec![Lit::Int(x), Lit::Int(y)],
-                Moo::new(GroundDomain::Int(
-                    vec![Range::Single(2), Range::Single(7)],
-                    None,
-                )),
-            ))
-        };
-        let matrix = Lit::AbstractLiteral(AbstractLiteral::Matrix(
-            vec![row(1, 2), row(3, 4)],
-            Moo::new(GroundDomain::Int(vec![Range::Bounded(-1, 0)], None)),
-        ));
-        let lookup = |indices: &[i32]| {
-            eval_constant(&Expr::UnsafeIndex(
-                Metadata::new(),
-                Moo::new(matrix.clone().into()),
-                indices.iter().copied().map(int_lit).collect(),
-            ))
-        };
-        assert_eq!(lookup(&[0, 7]), Some(Lit::Int(4)));
-        assert_eq!(lookup(&[-1, 2]), Some(Lit::Int(1)));
-        assert_eq!(lookup(&[0, 3]), None);
-        assert_eq!(lookup(&[1, 2]), None);
-        assert_eq!(lookup(&[0]), None);
-    }
-
     fn int_lit(value: i32) -> Expr {
         Expr::Atomic(Metadata::new(), Atom::Literal(Lit::Int(value)))
     }

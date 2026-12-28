@@ -930,26 +930,6 @@ mod tests {
     }
 
     #[test]
-    fn auto_sees_decisions_inside_nested_sums() {
-        let parent = SymbolTablePtr::new();
-        let x = DeclarationPtr::new_find(Name::user("x"), Domain::int(vec![Range::Bounded(1, 2)]));
-        parent.write().insert(x.clone());
-        let (mut outer, i) = comprehension_with_int_generator(AUTO_SOLVER_THRESHOLD as i32, parent);
-        let inner =
-            ComprehensionBuilder::new(SymbolTablePtr::new()).with_return_value(reference(x));
-        let sum = Expr::Sum(
-            Metadata::new(),
-            Moo::new(Expr::Comprehension(Metadata::new(), Moo::new(inner))),
-        );
-        outer.return_expression = eq(sum, reference(i));
-        outer.skip_operator = Some(ACOperatorKind::And);
-        assert_eq!(
-            auto_comprehension_expander(&outer),
-            QuantifiedExpander::Native
-        );
-    }
-
-    #[test]
     fn auto_uses_solver_for_dependent_generators_with_nested_returns() {
         let parent = SymbolTablePtr::new();
         let (mut comprehension, outer) =

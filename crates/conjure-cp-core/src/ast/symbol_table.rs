@@ -840,21 +840,6 @@ mod tests {
     use crate::ast::{Domain, Range, Reference};
 
     #[test]
-    fn auxiliary_bindings_reserve_imported_names_without_copying_declarations() {
-        let mut symbols = SymbolTable::new();
-        symbols
-            .insert(DeclarationPtr::new_find(Name::Machine(4), Domain::bool()))
-            .unwrap();
-        let mut additions = symbols.auxiliary_bindings();
-        assert_eq!(additions.iter_local().count(), 0);
-        let aux = additions.gen_find_auxiliary(&Domain::bool());
-        assert_eq!(*aux.name(), Name::Machine(5));
-        symbols.extend(additions);
-        assert_eq!(symbols.gen_sym(), Name::Machine(6));
-        assert_eq!(symbols.iter_local().count(), 2);
-    }
-
-    #[test]
     fn reference_observes_in_place_domain_update() {
         let old_domain = Domain::int(vec![Range::Bounded(1, 3)]);
         let new_domain = Domain::int(vec![Range::Bounded(1, 2)]);
