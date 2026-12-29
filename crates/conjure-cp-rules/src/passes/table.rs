@@ -96,6 +96,6 @@ fn normalise_table_collections(expr: &Expr, _: &SymbolTable) -> ApplicationResul
     Ok(RuleEffect::pure(match expr {
         Expr::Table(..) => Expr::Table(meta.clone(), inputs, new_rows),
         Expr::NegativeTable(..) => Expr::NegativeTable(meta.clone(), inputs, new_rows),
-        _ => unreachable!(),
+        _ => conjure_cp::bug!("expected a positive or negative table constraint"),
     }))
 }

@@ -931,7 +931,9 @@ where
                 (
                     Tree::One(self_as_to),
                     Box::new(move |x| {
-                        let Tree::One(x) = x else { panic!() };
+                        let Tree::One(x) = x else {
+                            crate::bug!("expected Tree::One")
+                        };
 
                         let x_as_self = std::mem::transmute::<&To, &Self>(&x);
                         x_as_self.clone()
@@ -1062,7 +1064,7 @@ fn biplate_declaration_kind_references(
                 Tree::Many(VecDeque::from([domain_tree, generator_tree])),
                 Box::new(move |x| {
                     let Tree::Many(mut children) = x else {
-                        panic!("unexpected biplate tree shape for quantified declaration")
+                        crate::bug!("unexpected biplate tree shape for quantified declaration")
                     };
 
                     let domain = children.pop_front().unwrap_or(Tree::Zero);

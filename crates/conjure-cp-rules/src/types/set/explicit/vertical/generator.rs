@@ -106,14 +106,14 @@ mod tests {
         .new_expression;
 
         let Expr::Comprehension(_, rewritten) = rewritten else {
-            panic!("expected a comprehension");
+            conjure_cp::bug!("expected a comprehension");
         };
         let [
             ComprehensionQualifier::Generator { ptr },
             ComprehensionQualifier::Condition(Expr::Leq(_, index, cardinality)),
         ] = rewritten.qualifiers.as_slice()
         else {
-            panic!("expected slot iteration followed by an active-slot guard");
+            conjure_cp::bug!("expected slot iteration followed by an active-slot guard");
         };
         assert_eq!(ptr.domain(), Some(domain_int!(1..2)));
         assert_eq!(index.as_ref(), &Expr::from(Reference::new(ptr.clone())));

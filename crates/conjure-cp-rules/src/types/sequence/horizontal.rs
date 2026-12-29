@@ -115,7 +115,7 @@ fn fixed_sequence_table_inputs(expr: &Expr, _: &SymbolTable) -> ApplicationResul
         Expr::Table(..) => Expr::Table(meta.clone(), inputs, rows.clone()),
         Expr::NegativeTable(..) => Expr::NegativeTable(meta.clone(), inputs, rows.clone()),
         Expr::ShortTable(..) => Expr::ShortTable(meta.clone(), inputs, rows.clone()),
-        _ => unreachable!(),
+        _ => conjure_cp::bug!("expected a table constraint with sequence inputs"),
     }))
 }
 

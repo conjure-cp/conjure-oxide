@@ -16,7 +16,7 @@ impl LettingApplication {
     pub fn expand_value(&self) -> E {
         let def = self.definition();
         let Arg::Value(body) = &def.body else {
-            unreachable!("expected a value letting")
+            crate::bug!("expected a value letting")
         };
         let frame = Frame::new(&def, &self.arguments);
         let value = frame.expression(body);
@@ -35,7 +35,7 @@ impl LettingApplication {
     pub fn expand_domain(&self) -> DomainPtr {
         let def = self.definition();
         let Arg::Domain(body) = &def.body else {
-            unreachable!("expected a domain letting")
+            crate::bug!("expected a domain letting")
         };
         Frame::new(&def, &self.arguments).domain(body)
     }
@@ -67,7 +67,7 @@ impl<'a> Frame<'a> {
     fn reference(&self, r: &Reference) -> E {
         if let Some(i) = self.def.slot(r) {
             let Arg::Value(value) = &self.arguments[i] else {
-                unreachable!("expected a value argument")
+                crate::bug!("expected a value argument")
             };
             if !self.in_annotation
                 && let Some(annotation) = &self.def.parameters[i].annotation
@@ -332,7 +332,7 @@ impl<'a> Frame<'a> {
                     name.clone(),
                     inner.expression(&ptr.as_value_letting().unwrap()),
                 ),
-                Q::Condition(_) => unreachable!(),
+                Q::Condition(_) => crate::bug!("a comprehension condition cannot bind a name"),
             };
             let new = scope.read().lookup_local(&name).unwrap();
             inner.locals.push((ptr.clone(), new));

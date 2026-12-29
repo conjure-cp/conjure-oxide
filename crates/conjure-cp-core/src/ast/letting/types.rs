@@ -253,7 +253,7 @@ impl Types {
                 }
             }
             Type::Applied(c, fields) => c.build(fields.iter().map(|&v| self.get(v)).collect()),
-            Type::Link(_) => unreachable!(),
+            Type::Link(_) => crate::bug!("type variable root is still a link"),
         }
     }
 

@@ -49,7 +49,7 @@ where
         let children = ::uniplate::Tree::Many(VecDeque::from([tree_value, ::uniplate::Tree::Zero]));
         let ctx = Box::new(move |x: ::uniplate::Tree<Field<T>>| {
             let ::uniplate::Tree::Many(xs) = x else {
-                panic!()
+                crate::bug!("expected Tree::Many")
             };
             let tree_value = xs[0].clone();
             let value = ctx_value(tree_value);
@@ -81,7 +81,7 @@ where
                 let tree = Tree::One(self_to);
                 let ctx = Box::new(move |x| {
                     let Tree::One(x) = x else {
-                        panic!();
+                        crate::bug!("expected Tree::One");
                     };
 
                     std::mem::transmute::<&To, &Field<U>>(&x).clone()
@@ -106,14 +106,14 @@ where
                 let ctx = Box::new(move |x| {
                     // deconstruct tree into tree_name and tree_val
                     let Tree::Many(xs) = x else {
-                        panic!();
+                        crate::bug!("expected Tree::Many");
                     };
 
                     let tree_name = xs[0].clone();
                     let tree_val = xs[1].clone();
 
                     let Tree::One(name) = tree_name else {
-                        panic!();
+                        crate::bug!("expected Tree::One");
                     };
 
                     // SAFETY: asserted previously that To == Name
@@ -140,7 +140,7 @@ where
             let ctx = Box::new(move |x| {
                 // deconstruct tree into tree_name and tree_val
                 let Tree::Many(xs) = x else {
-                    panic!();
+                    crate::bug!("expected Tree::Many");
                 };
 
                 let tree_val = xs[0].clone();

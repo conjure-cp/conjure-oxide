@@ -245,7 +245,7 @@ pub(super) fn integer_view(
             .iter()
             .try_fold(i128::from(constant), |value, (weight, input)| {
                 let Expr::Atomic(_, Atom::Literal(Literal::Bool(bit))) = input else {
-                    unreachable!()
+                    conjure_cp::bug!("expected a Boolean literal in a constant weighted sum")
                 };
                 value.checked_add(i128::from(*weight) * i128::from(*bit))
             })

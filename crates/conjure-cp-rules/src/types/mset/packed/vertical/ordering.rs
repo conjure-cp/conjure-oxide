@@ -43,6 +43,6 @@ fn order_packed_msets(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
             Moo::new(lhs.packed_expr()),
             Moo::new(rhs.packed_expr()),
         ),
-        _ => unreachable!(),
+        _ => conjure_cp::bug!("expected LexLt or LexLeq for multiset ordering"),
     }))
 }

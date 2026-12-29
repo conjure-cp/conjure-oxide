@@ -566,7 +566,7 @@ pub fn literal_index_domains(matrix: &AbstractLiteral<Literal>) -> Option<Vec<Mo
 /// + If `matrix` is not a matrix.
 pub fn flatten<T: MatrixValue>(matrix: &AbstractLiteral<T>) -> impl Iterator<Item = &T> {
     let AbstractLiteral::Matrix(elems, _) = matrix else {
-        panic!("expected a matrix");
+        bug!("expected a matrix");
     };
     flatten_inner(elems)
 }
@@ -590,7 +590,7 @@ fn flatten_inner<'a, T: MatrixValue>(elems: &'a [T]) -> impl Iterator<Item = &'a
 /// + If `matrix` is not a matrix.
 pub fn flatten_owned<T: MatrixValue>(matrix: AbstractLiteral<T>) -> impl Iterator<Item = T> {
     let AbstractLiteral::Matrix(elems, _) = matrix else {
-        panic!("expected a matrix");
+        bug!("expected a matrix");
     };
     flatten_owned_inner(elems)
 }

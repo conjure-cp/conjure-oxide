@@ -154,7 +154,7 @@ fn translate_solution(
         let conjure_const = match minion_const {
             minion_ast::Constant::Bool(x) => conjure_ast::Literal::Bool(x),
             minion_ast::Constant::Integer(x) => conjure_ast::Literal::Int(x),
-            _ => todo!(),
+            _ => crate::bug!("unexpected Minion constant {minion_const:?} for {minion_name}"),
         };
 
         let conjure_name = parse_name(&minion_name);

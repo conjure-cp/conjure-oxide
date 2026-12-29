@@ -51,7 +51,9 @@ fn satisfies_jectivity<'a>(
         JectivityAttr::Injective => Ok(distinct == size),
         JectivityAttr::Surjective => covers_domain(distinct, codomain),
         JectivityAttr::Bijective => Ok(distinct == size && covers_domain(distinct, codomain)?),
-        JectivityAttr::None => unreachable!(),
+        JectivityAttr::None => {
+            crate::bug!("the unrestricted case should have returned before counting images")
+        }
     }
 }
 
@@ -1116,7 +1118,7 @@ impl GroundDomain {
                         let Some((current_index_domain, remaining_index_domains)) =
                             index_domains.split_first()
                         else {
-                            panic!("a matrix should have at least one index domain");
+                            crate::bug!("a matrix should have at least one index domain");
                         };
 
                         let realised =
@@ -2712,7 +2714,7 @@ mod tests {
             GroundDomain::from_literal_vec(&[variant("a", 10), variant("a", 13), variant("b", 7)])
                 .unwrap();
         let GroundDomain::Variant(fields, _) = domain else {
-            panic!("expected variant domain");
+            crate::bug!("expected variant domain");
         };
 
         assert_eq!(fields.len(), 2);

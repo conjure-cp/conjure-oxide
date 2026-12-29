@@ -148,7 +148,7 @@ mod tests {
         let result = rule.apply(&expr, &symbols).expect("should lower image");
 
         let Expr::SafeIndex(_, matrix, indices) = &result.new_expression else {
-            panic!("expected a SafeIndex, got {}", result.new_expression);
+            conjure_cp::bug!("expected a SafeIndex, got {}", result.new_expression);
         };
         assert!(matches!(
             matrix.as_ref(),

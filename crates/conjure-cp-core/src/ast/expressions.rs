@@ -2045,7 +2045,7 @@ impl Expression {
                 children.extend(exprs);
                 Expression::Root(meta, children)
             }
-            _ => panic!("extend_root called on a non-Root expression"),
+            _ => bug!("extend_root called on a non-Root expression"),
         }
     }
 

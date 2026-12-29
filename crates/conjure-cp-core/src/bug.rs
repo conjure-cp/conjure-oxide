@@ -3,15 +3,15 @@ use std::fmt::Display;
 #[doc(hidden)]
 pub const BUG_REPORT_VERSION: &str = git_version::git_version!();
 
-/// Triggers a panic with a detailed bug report message, while ensuring the panic is ignored in coverage reports.
+/// Panics with a bug report that includes the version and call site.
 ///
-/// This macro is useful in situations where an unreachable code path is hit or when a bug occurs.
+/// Use this macro for internal errors in both production code and tests.
+/// The coverage script excludes lines devoted to this macro from line coverage.
 ///
 /// # Parameters
 ///
-/// - `msg`: A string expression describing the cause of the panic or bug.
-///
-/// ```
+/// - `msg`: A format string describing the bug.
+/// - `arg`: Optional arguments for the format string.
 #[macro_export]
 macro_rules! bug {
     ($msg:expr)=> {
@@ -42,7 +42,7 @@ location: {}:{}:{}
     }};
 }
 
-/// Like [assert!], but formats the error message using [bug!]
+/// Checks an invariant and reports failures with [bug!]. The same line exemption applies.
 #[macro_export]
 macro_rules! bug_assert {
     ($cond:expr, $msg:expr, $($arg:tt)*) => {

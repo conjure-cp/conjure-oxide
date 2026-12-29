@@ -59,7 +59,7 @@ pub(super) fn generator_model(comprehension: &Comprehension) -> Model {
     if comprehension.has_local_lettings() {
         let expr = Expression::Comprehension(Metadata::new(), Moo::new(comprehension.clone()));
         let Expression::Comprehension(_, detached) = detach_comprehension_scopes(expr) else {
-            unreachable!()
+            conjure_cp::bug!("detaching scopes must preserve the comprehension")
         };
         let mut model = detached.to_generator_model();
         // Symbolic guards and the result use the original lettings after

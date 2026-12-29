@@ -82,7 +82,7 @@ impl Compiler<'_> {
                 AmoEncoding::PindakaasBitwise => {
                     BitwiseEncoder::default().encode(&mut sink, &cardinality)
                 }
-                _ => unreachable!(),
+                _ => crate::bug!("expected a Pindakaas at-most-one encoding, got {algorithm:?}"),
             };
             if result.is_err() {
                 self.assert_guarded(Term::Constant(false), guard);
@@ -102,7 +102,9 @@ impl Compiler<'_> {
             }
             AmoEncoding::PindakaasPairwise
             | AmoEncoding::PindakaasLadder
-            | AmoEncoding::PindakaasBitwise => unreachable!(),
+            | AmoEncoding::PindakaasBitwise => {
+                crate::bug!("Pindakaas encoding {algorithm:?} reached the RustSAT encoder")
+            }
         };
         result.map_err(|error| SolverError::Runtime(format!("AMO encoder failed: {error}")))?;
         for mut clause in cnf {

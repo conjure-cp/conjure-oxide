@@ -70,7 +70,9 @@ impl Compiler<'_> {
                 self.combine(false, matches)
             }
             TableEncoding::Mdd => self.table_mdd(0, relation, &cells, &mut HashMap::new()),
-            TableEncoding::BinarySupport => unreachable!(),
+            TableEncoding::BinarySupport => {
+                crate::bug!("binary support reached the general table encoder")
+            }
         };
         self.equate(output, if negative { truth.negated() } else { truth });
         Ok(())

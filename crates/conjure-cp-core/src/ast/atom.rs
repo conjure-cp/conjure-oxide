@@ -38,7 +38,7 @@ impl Atom {
     pub fn into_declaration(self) -> DeclarationPtr {
         match self {
             Atom::Reference(reference) => reference.into_ptr(),
-            _ => panic!("Called into_declaration on a non-reference Atom"),
+            _ => crate::bug!("Called into_declaration on a non-reference Atom"),
         }
     }
 }

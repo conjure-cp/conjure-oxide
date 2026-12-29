@@ -46,7 +46,7 @@ fn lex_packed_sets(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let rewritten = match expr {
         Expr::LexLt(..) => Expr::Lt(Metadata::new(), Moo::new(lhs_packed), Moo::new(rhs_packed)),
         Expr::LexLeq(..) => Expr::Leq(Metadata::new(), Moo::new(lhs_packed), Moo::new(rhs_packed)),
-        _ => unreachable!(),
+        _ => conjure_cp::bug!("expected LexLt or LexLeq for set ordering"),
     };
     Ok(RuleEffect::pure(rewritten))
 }

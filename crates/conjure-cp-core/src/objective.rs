@@ -200,7 +200,7 @@ pub fn pareto_constraints(objectives: Vec<Objective>) -> Expression {
                     Expression::Gt(Metadata::new(), Moo::new(current), Moo::new(previous)),
                 ),
             },
-            _ => unreachable!("checked Pareto component"),
+            _ => crate::bug!("expected a Boolean or integer Pareto component"),
         };
         non_worsening.push(weak);
         strict_improvements.push(strict);

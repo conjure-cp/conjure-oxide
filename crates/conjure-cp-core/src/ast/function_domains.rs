@@ -363,12 +363,12 @@ mod tests {
                                     );
                                     let GroundDomain::Function(attrs, _, _) = domain.as_ref()
                                     else {
-                                        unreachable!()
+                                        crate::bug!("expected a function domain after restriction")
                                     };
                                     let Literal::AbstractLiteral(AbstractLiteral::Function(pairs)) =
                                         value
                                     else {
-                                        unreachable!()
+                                        crate::bug!("expected a function literal after restriction")
                                     };
                                     if attrs.partiality == PartialityAttr::Total {
                                         assert_eq!(pairs.len() as u32, mask.count_ones());

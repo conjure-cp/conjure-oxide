@@ -55,7 +55,7 @@ fn the_limit_counts_distinct_optima_and_keeps_a_witness() {
             let mut seen = BTreeSet::new();
             for solution in &solutions {
                 let Literal::Int(x) = solution[&Name::user("x")] else {
-                    panic!("expected integer x")
+                    conjure_cp::bug!("expected integer x")
                 };
                 assert!(seen.insert(x), "{solver:?} repeated x = {x}");
                 assert_eq!(solution[&Name::user("y")], Literal::Int(3));
@@ -124,7 +124,7 @@ fn solve_parameterised(solver: SolverFamily) {
         .iter()
         .map(|solution| match solution.get(&Name::user("x")).unwrap() {
             Literal::Int(value) => *value,
-            value => panic!("expected integer x, got {value}"),
+            value => conjure_cp::bug!("expected integer x, got {value}"),
         })
         .collect();
     assert_eq!(values, BTreeSet::from([1, 2]));

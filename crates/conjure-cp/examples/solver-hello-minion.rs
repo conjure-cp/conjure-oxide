@@ -116,7 +116,7 @@ pub fn main() {
     let solver: Solver<ExecutionSuccess> = match result {
         Ok(s) => s,
         Err(e) => {
-            panic!("Error! {e:?}");
+            conjure_cp::bug!("Error! {e:?}");
         }
     };
 

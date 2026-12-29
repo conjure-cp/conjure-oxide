@@ -804,7 +804,7 @@ mod tests {
         let Literal::AbstractLiteral(AbstractLiteral::Set(elems)) =
             solutions[0].get(&Name::user("s")).unwrap()
         else {
-            panic!("expected set");
+            conjure_cp::bug!("expected set");
         };
         assert_eq!(elems, &vec![Literal::Int(1), Literal::Int(3)]);
 
@@ -841,7 +841,7 @@ mod tests {
         let json = serde_json::json!({"m":["Alpha","Zulu"]});
         let params = params_from_simplified_json(&json, &domains).unwrap();
         let Literal::AbstractLiteral(AbstractLiteral::Matrix(elems, index)) = &params[&m] else {
-            panic!("expected a matrix")
+            conjure_cp::bug!("expected a matrix")
         };
         assert_eq!(index.as_ref(), axis.as_ground().unwrap());
         assert_eq!(
@@ -898,7 +898,7 @@ mod tests {
         let json = serde_json::json!({"a": true, "b": 3});
         let literal = literal_from_simplified_json(&json, None).unwrap();
         let Literal::AbstractLiteral(AbstractLiteral::Record(fields)) = literal else {
-            panic!("expected record, got {literal:?}");
+            conjure_cp::bug!("expected record, got {literal:?}");
         };
         assert_eq!(fields.len(), 2);
         assert_eq!(fields[0].name, Name::user("a"));

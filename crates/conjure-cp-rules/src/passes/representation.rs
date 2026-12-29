@@ -824,7 +824,7 @@ mod tests {
             .unwrap()
             .new_expression;
         let Expression::AuxDeclaration(_, selected, _) = rewritten else {
-            panic!("expected an auxiliary declaration, got {rewritten}");
+            conjure_cp::bug!("expected an auxiliary declaration, got {rewritten}");
         };
         assert_eq!(selected.get_repr().unwrap().0.short_name(), "counts");
     }
@@ -850,7 +850,7 @@ mod tests {
 
         let result = select_representation_from_annotation(&annotated, &symbols).unwrap();
         let Expression::Atomic(_, Atom::Reference(selected)) = result.new_expression else {
-            panic!("expected a reference, got {}", result.new_expression);
+            conjure_cp::bug!("expected a reference, got {}", result.new_expression);
         };
         assert_eq!(selected.get_repr().unwrap().0.short_name(), "packed");
         assert_eq!(

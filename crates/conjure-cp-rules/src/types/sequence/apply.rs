@@ -72,7 +72,9 @@ mod tests {
     #[test]
     fn constant_index_inside_min_length_has_no_length_bubble() {
         let result = apply_at_position(dummy_positions(), 2.into(), (3, 5), || {
-            panic!("length should not be needed when the index is inside the active prefix")
+            conjure_cp::bug!(
+                "length should not be needed when the index is inside the active prefix"
+            )
         });
         assert!(
             !matches!(result, Expr::Bubble(..)),
@@ -85,7 +87,7 @@ mod tests {
         let length = Expr::from(4);
         let result = apply_at_position(dummy_positions(), 4.into(), (3, 5), || length.clone());
         let Expr::Bubble(_, _, condition) = result else {
-            panic!("expected a bubble for an index that may exceed the active length");
+            conjure_cp::bug!("expected a bubble for an index that may exceed the active length");
         };
         assert!(matches!(condition.as_ref(), Expr::Leq(..)));
     }

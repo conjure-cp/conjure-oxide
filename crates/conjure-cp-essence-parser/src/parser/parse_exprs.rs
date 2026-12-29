@@ -168,13 +168,13 @@ mod test {
 
         let set_expr = parse_expr("|s| = 1", symbols.clone()).unwrap().unwrap();
         let Expression::Eq(_, set_left, _) = set_expr else {
-            panic!("expected set cardinality comparison");
+            conjure_cp_core::bug!("expected set cardinality comparison");
         };
         assert!(matches!(*set_left, Expression::Card(..)));
 
         let int_expr = parse_expr("|x| = 1", symbols).unwrap().unwrap();
         let Expression::Eq(_, int_left, _) = int_expr else {
-            panic!("expected integer absolute-value comparison");
+            conjure_cp_core::bug!("expected integer absolute-value comparison");
         };
         assert!(matches!(*int_left, Expression::Abs(..)));
     }
@@ -225,7 +225,7 @@ mod test {
             .unwrap()
             .unwrap();
         let Expression::DomainAnnotation(_, _, domain) = find_domain else {
-            panic!("expected domain annotation");
+            conjure_cp_core::bug!("expected domain annotation");
         };
         assert_eq!(domain.representation_preference(), Some("packed"));
         assert_eq!(domain.to_string(), "set (representation packed) of int");
@@ -241,7 +241,7 @@ mod test {
             "(x :: set (representation occurrence) of int)"
         );
         let Expression::TypeAnnotation(_, _, ty_domain) = type_ann else {
-            panic!("expected type annotation");
+            conjure_cp_core::bug!("expected type annotation");
         };
         assert_eq!(ty_domain.representation_preference(), Some("occurrence"));
 
@@ -252,7 +252,7 @@ mod test {
         .unwrap()
         .unwrap();
         let Expression::DomainAnnotation(_, _, nested_domain) = nested else {
-            panic!("expected domain annotation");
+            conjure_cp_core::bug!("expected domain annotation");
         };
         assert_eq!(nested_domain.representation_preference(), Some("explicit"));
         let (_, inner) = nested_domain.as_set().unwrap();
@@ -273,7 +273,7 @@ mod test {
         .unwrap()
         .unwrap();
         let Expression::DomainAnnotation(_, _, domain) = annotation else {
-            panic!("expected domain annotation");
+            conjure_cp_core::bug!("expected domain annotation");
         };
 
         assert!(domain.has_representation_preference());
@@ -305,7 +305,7 @@ mod test {
 
         let expr = parse_expr("x + 1 : int", symbols).unwrap().unwrap();
         let Expression::Sum(_, terms) = expr else {
-            panic!("expected a sum expression");
+            conjure_cp_core::bug!("expected a sum expression");
         };
         let terms = (*terms).clone().unwrap_list().unwrap();
         assert_eq!(terms.len(), 2);
@@ -324,7 +324,7 @@ mod test {
 
         let expr = parse_expr("(x + 1) : int", symbols).unwrap().unwrap();
         let Expression::DomainAnnotation(_, inner, _) = expr else {
-            panic!("expected a domain annotation");
+            conjure_cp_core::bug!("expected a domain annotation");
         };
         assert!(matches!(*inner, Expression::Sum(_, _)));
     }
@@ -353,7 +353,7 @@ mod test {
             "expected In, got {expr:?}"
         );
         let Expression::In(_, _, rhs) = &expr else {
-            unreachable!()
+            conjure_cp_core::bug!("expected an In expression")
         };
         assert!(
             matches!(rhs.as_ref(), Expression::TypeAnnotation(_, _, _)),
@@ -365,7 +365,7 @@ mod test {
             .unwrap();
         println!("with parens: {expr}");
         let Expression::In(_, _, rhs) = expr else {
-            panic!("expected In, got {expr:?}");
+            conjure_cp_core::bug!("expected In, got {expr:?}");
         };
         // Parentheses may wrap as Atomic-ish structure; accept TypeAnnotation directly or inside.
         let rhs_str = rhs.to_string();

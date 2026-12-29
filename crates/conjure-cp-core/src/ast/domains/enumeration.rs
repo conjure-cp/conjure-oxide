@@ -702,7 +702,7 @@ pub(super) fn multisets(
                     .iter()
                     .map(|count| match count {
                         Literal::Int(count) => *count as usize,
-                        _ => unreachable!(),
+                        _ => crate::bug!("expected an integer occurrence count"),
                     })
                     .collect_vec();
                 let size = counts
@@ -901,7 +901,7 @@ pub(super) fn relations(
                     .into_iter()
                     .map(|tuple| match tuple {
                         Literal::AbstractLiteral(AbstractLiteral::Tuple(values)) => values,
-                        _ => unreachable!(),
+                        _ => crate::bug!("expected a tuple when enumerating a relation"),
                     })
                     .collect_vec()
             })

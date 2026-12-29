@@ -123,7 +123,7 @@ fn order_by_complexity(factors: Vec<Expr>) -> Option<(i32, Vec<Expr>)> {
             // -1 * literal
             Expr::Neg(_, expr2) if matches!(*expr2, Expr::Atomic(_, Atom::Literal(_))) => {
                 let Expr::Atomic(_, Atom::Literal(lit)) = &*expr2 else {
-                    unreachable!()
+                    conjure_cp::bug!("expected a literal inside the negation")
                 };
 
                 let Lit::Int(i) = lit else {

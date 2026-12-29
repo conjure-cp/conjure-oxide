@@ -86,13 +86,13 @@ mod tests {
             .unwrap()
             .new_expression;
         let Expr::And(_, terms) = &lowered else {
-            panic!("expected guarded membership, got {lowered}");
+            conjure_cp::bug!("expected guarded membership, got {lowered}");
         };
         let terms = terms.unwrap_list_ref().unwrap();
         assert!(matches!(terms[0], Expr::Geq(..)));
         assert!(matches!(terms[1], Expr::Leq(..)));
         let Expr::SafeIndex(_, subject, indices) = &terms[2] else {
-            panic!("expected an indexed lookup, got {lowered}");
+            conjure_cp::bug!("expected an indexed lookup, got {lowered}");
         };
         assert_eq!(indices.len(), 1);
         assert_eq!(subject.unwrap_list().unwrap().len(), occurs.len());

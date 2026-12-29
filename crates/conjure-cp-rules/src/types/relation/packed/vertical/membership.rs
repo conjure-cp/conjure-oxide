@@ -101,9 +101,9 @@ mod tests {
             "expected the membership rule to build SafeIndex nodes into `member`"
         );
         for node in &safe_indices {
-            index_rule
-                .apply(node, &symbols)
-                .unwrap_or_else(|e| panic!("tuple_literal_index should reduce {node}, got {e:?}"));
+            index_rule.apply(node, &symbols).unwrap_or_else(|e| {
+                conjure_cp::bug!("tuple_literal_index should reduce {node}, got {e:?}")
+            });
         }
     }
 }

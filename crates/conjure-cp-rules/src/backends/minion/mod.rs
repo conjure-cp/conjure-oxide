@@ -3562,7 +3562,7 @@ fn not_constraint_to_reify(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     }
 
     let Expr::Not(m, e) = expr else {
-        unreachable!();
+        conjure_cp::bug!("expected a negated constraint");
     };
 
     extra_check! {
@@ -3926,7 +3926,7 @@ mod tests {
                     result.new_expression
                 );
             }
-            other => panic!("expected and of sumleq/sumgeq, got {other:?}"),
+            other => conjure_cp::bug!("expected and of sumleq/sumgeq, got {other:?}"),
         }
     }
 

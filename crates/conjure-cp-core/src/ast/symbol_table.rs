@@ -177,7 +177,9 @@ where
                 (
                     Tree::One(self_as_to),
                     Box::new(move |x| {
-                        let Tree::One(x) = x else { panic!() };
+                        let Tree::One(x) = x else {
+                            crate::bug!("expected Tree::One")
+                        };
 
                         let x_as_self = std::mem::transmute::<&To, &Self>(&x);
                         x_as_self.clone()
@@ -761,7 +763,7 @@ impl Biplate<Expression> for SymbolTable {
         let self2 = self.clone();
         let ctx = Box::new(move |tree| {
             let Tree::Many(exprs) = tree else {
-                panic!("unexpected children structure");
+                crate::bug!("unexpected children structure");
             };
 
             let mut self3 = self2.clone();

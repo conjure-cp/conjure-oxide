@@ -117,7 +117,9 @@ where
         (
             Tree::Many(VecDeque::from([tree.clone()])),
             Box::new(move |x| {
-                let Tree::Many(trees) = x else { panic!() };
+                let Tree::Many(trees) = x else {
+                    crate::bug!("expected Tree::Many")
+                };
                 let new_tree = trees.into_iter().next().unwrap();
                 let mut this = Moo::clone(&this);
 
@@ -145,7 +147,9 @@ where
             // To = Self -> return self
             let tree = Tree::One(self_as_to.clone());
             let ctx = Box::new(move |x| {
-                let Tree::One(self_as_to) = x else { panic!() };
+                let Tree::One(self_as_to) = x else {
+                    crate::bug!("expected Tree::One")
+                };
 
                 let self_as_self = try_transmute_if_same_type::<To, Self>(&self_as_to);
 
@@ -164,7 +168,9 @@ where
             (
                 Tree::Many(VecDeque::from([tree.clone()])),
                 Box::new(move |x| {
-                    let Tree::Many(trees) = x else { panic!() };
+                    let Tree::Many(trees) = x else {
+                        crate::bug!("expected Tree::Many")
+                    };
                     let new_tree = trees.into_iter().next().unwrap();
                     let mut this = Moo::clone(&this);
 
@@ -353,7 +359,7 @@ mod replacement_tests {
                 Tree::One(self.clone()),
                 Box::new(|tree| {
                     let Tree::One(value) = tree else {
-                        panic!("expected one child")
+                        crate::bug!("expected one child")
                     };
                     value
                 }),

@@ -366,7 +366,7 @@ mod tests {
             guard,
         } = outer.definedness()
         else {
-            panic!("expected a guarded value");
+            crate::bug!("expected a guarded value");
         };
         assert_eq!(actual, value);
         assert_eq!(

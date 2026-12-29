@@ -38,7 +38,7 @@ fn lex_occurrence_sets(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let rewritten = match expr {
         Expr::LexLt(..) => Expr::LexLt(Metadata::new(), Moo::new(lhs_order), Moo::new(rhs_order)),
         Expr::LexLeq(..) => Expr::LexLeq(Metadata::new(), Moo::new(lhs_order), Moo::new(rhs_order)),
-        _ => unreachable!(),
+        _ => conjure_cp::bug!("expected LexLt or LexLeq for set ordering"),
     };
     Ok(RuleEffect::pure(rewritten))
 }

@@ -219,7 +219,9 @@ fn wrap_ac(kind: ACOperatorKind, comprehension: Comprehension) -> Expression {
         ACOperatorKind::Sum => Expression::Sum(Metadata::new(), Moo::new(wrapped)),
         ACOperatorKind::Product => Expression::Product(Metadata::new(), Moo::new(wrapped)),
         // Every caller in this file passes And/Or only.
-        ACOperatorKind::Min | ACOperatorKind::Max => unreachable!(),
+        ACOperatorKind::Min | ACOperatorKind::Max => {
+            conjure_cp::bug!("unexpected operator {kind:?} in a relation attribute constraint")
+        }
     }
 }
 

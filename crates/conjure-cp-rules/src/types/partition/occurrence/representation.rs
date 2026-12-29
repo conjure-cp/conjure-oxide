@@ -304,7 +304,9 @@ fn forall_nested(
         ACOperatorKind::Sum => Expression::Sum(Metadata::new(), Moo::new(inner_wrapped)),
         ACOperatorKind::Product => Expression::Product(Metadata::new(), Moo::new(inner_wrapped)),
         // Every caller in this file passes And/Or/Sum only.
-        ACOperatorKind::Min | ACOperatorKind::Max => unreachable!(),
+        ACOperatorKind::Min | ACOperatorKind::Max => {
+            conjure_cp::bug!("unexpected operator {inner_kind:?} in nested partition quantifier")
+        }
     };
 
     let outer_return = outer_body(&outer_ref, inner_expr);

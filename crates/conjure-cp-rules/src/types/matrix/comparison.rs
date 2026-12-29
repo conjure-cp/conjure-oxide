@@ -54,7 +54,7 @@ fn flatten_matrix_eq_neq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
                 )),
             )
         }
-        _ => unreachable!(),
+        _ => conjure_cp::bug!("expected matrix equality or inequality"),
     };
 
     Ok(RuleEffect::pure(new_expr))
