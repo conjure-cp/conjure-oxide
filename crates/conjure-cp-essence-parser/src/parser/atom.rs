@@ -1333,7 +1333,7 @@ fn parse_index_or_slice(
             .into_iter()
             .map(|idx| match idx {
                 SliceIndex::At(value) => value,
-                SliceIndex::Range(..) => unreachable!("ranges produce a slice"),
+                SliceIndex::Range(..) => conjure_cp_core::bug!("ranges produce a slice"),
             })
             .collect();
         Expression::UnsafeIndex(Metadata::new(), Moo::new(collection), idx_exprs)

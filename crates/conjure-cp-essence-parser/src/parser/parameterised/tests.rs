@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 fn parse(source: &str) -> Model {
     parse_essence(source)
-        .unwrap_or_else(|err| panic!("{err}"))
+        .unwrap_or_else(|err| conjure_cp_core::bug!("{err}"))
         .0
 }
 
@@ -30,11 +30,11 @@ fn parsing_and_printing_preserve_definitions_and_named_calls() {
     let m = parse(source);
     let def = declaration(&m, "both").as_parameterised_letting().unwrap();
     let Arg::Value(body) = &def.body else {
-        panic!()
+        conjure_cp_core::bug!("expected a value for the body of both")
     };
     assert!(body.any_expression(|e| matches!(e, E::LettingApplication(..))));
     let E::LettingApplication(_, call) = value(&m, "ok") else {
-        panic!()
+        conjure_cp_core::bug!("expected a call to both")
     };
     assert_eq!(call.named, [3, 2]);
     assert_eq!(call.result_type, ReturnType::Bool);
@@ -63,7 +63,7 @@ fn resolving_a_head_leaves_nested_calls_and_unused_arguments_alone() {
     let m = parse(&source);
     assert!(m.to_string().contains("letting huge be f40(1)"));
     let E::Eq(_, left, _) = &m.constraints()[0] else {
-        panic!()
+        conjure_cp_core::bug!("expected an equality constraint")
     };
     let head = left.with_resolved(Clone::clone).unwrap();
     assert!(matches!(head, E::Sum(..)));
@@ -147,7 +147,7 @@ fn a_partial_flatten_retains_the_inner_matrix_axis() {
     ",
     );
     let E::LettingApplication(_, call) = value(&m, "a") else {
-        panic!()
+        conjure_cp_core::bug!("expected a call to rows")
     };
     assert_eq!(call.result_axes, [ReturnType::Int, ReturnType::Int]);
     assert_eq!(
@@ -167,11 +167,11 @@ fn expanding_a_comprehension_allocates_fresh_locals_and_preserves_free_names() {
     ",
     );
     let E::LettingApplication(_, call) = value(&model, "xs") else {
-        panic!()
+        conjure_cp_core::bug!("expected a call to row")
     };
     let expand = || {
         let E::Comprehension(_, c) = call.expand_value() else {
-            panic!()
+            conjure_cp_core::bug!("expected a comprehension")
         };
         let local = c.symbols().iter_local().next().unwrap().1.clone();
         let mut refs = vec![];

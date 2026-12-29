@@ -118,7 +118,7 @@ impl Model {
     pub fn replace_root(&mut self, new_root: Expression) -> Expression {
         let Expression::Root(_, _) = new_root else {
             tracing::error!(new_root=?new_root,"new_root is not an Expression::Root");
-            panic!("new_root is not an Expression::Root");
+            bug!("new_root is not an Expression::Root");
         };
 
         std::mem::replace(self.root_mut_unchecked(), new_root)
@@ -345,29 +345,29 @@ impl Biplate<Expression> for Model {
         let self2 = self.clone();
         let ctx = Box::new(move |x| {
             let Tree::Many(xs) = x else {
-                panic!("Expected a tree with six children");
+                bug!("Expected a tree with six children");
             };
             if xs.len() != 6 {
-                panic!("Expected a tree with six children");
+                bug!("Expected a tree with six children");
             }
 
             let Tree::One(root) = xs[0].clone() else {
-                panic!("Expected root expression tree");
+                bug!("Expected root expression tree");
             };
 
             let Tree::Many(instantiation_conditions) = xs[1].clone() else {
-                panic!("Expected instantiation-condition expression tree");
+                bug!("Expected instantiation-condition expression tree");
             };
             let symtab = symtab_ctx(xs[2].clone());
             let dominance = match xs[3].clone() {
                 Tree::One(expr) => Some(expr),
                 Tree::Zero => None,
-                _ => panic!("Expected dominance tree"),
+                _ => bug!("Expected dominance tree"),
             };
             let objective_expr = match xs[4].clone() {
                 Tree::One(expr) => Some(expr),
                 Tree::Zero => None,
-                _ => panic!("Expected objective tree"),
+                _ => bug!("Expected objective tree"),
             };
 
             let mut self3 = self2.clone();
@@ -381,7 +381,7 @@ impl Biplate<Expression> for Model {
                 .into_iter()
                 .map(|tree| match tree {
                     Tree::One(expr) => expr,
-                    _ => panic!("Expected instantiation condition expression"),
+                    _ => bug!("Expected instantiation condition expression"),
                 })
                 .collect();
             *self3.symbols_mut() = symtab;
@@ -393,11 +393,11 @@ impl Biplate<Expression> for Model {
                         .into_iter()
                         .map(|item| match item {
                             Tree::One(expr) => expr,
-                            _ => panic!("Expected branching expression"),
+                            _ => bug!("Expected branching expression"),
                         })
                         .collect(),
                 ),
-                _ => panic!("Expected branching expression list"),
+                _ => bug!("Expected branching expression list"),
             };
             self3.objective = match (obj_direction, objective_expr) {
                 (Some(direction), Some(expression)) => Some(Objective {
@@ -427,7 +427,7 @@ impl Biplate<Atom> for Model {
         let tree = Tree::Many(atom_trees);
         let ctx = Box::new(move |atom_tree: Tree<Atom>| {
             let Tree::Many(atoms) = atom_tree else {
-                panic!();
+                bug!("expected Tree::Many");
             };
 
             assert_eq!(
@@ -462,7 +462,7 @@ impl Biplate<Comprehension> for Model {
         let self2 = self.clone();
         let ctx = Box::new(move |x| {
             let Tree::Many(xs) = x else {
-                panic!();
+                bug!("expected Tree::Many");
             };
 
             let root = f1_ctx(xs[0].clone());
@@ -679,7 +679,7 @@ impl SerdeModel {
             all_declarations
                 .get(&id)
                 .unwrap_or_else(|| {
-                    panic!(
+                    bug!(
                         "A declaration used in the expression tree should exist in the symbol table. The missing declaration has id {id}."
                     )
                 })

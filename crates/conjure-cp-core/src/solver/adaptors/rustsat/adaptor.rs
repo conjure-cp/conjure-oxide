@@ -956,7 +956,7 @@ mod tests {
             sat.decision_refs = Some(Vec::new());
             let result = sat
                 .solve(
-                    Box::new(|_| panic!("unsatisfiable CNF has no solutions")),
+                    Box::new(|_| crate::bug!("unsatisfiable CNF has no solutions")),
                     private::Internal,
                 )
                 .unwrap();

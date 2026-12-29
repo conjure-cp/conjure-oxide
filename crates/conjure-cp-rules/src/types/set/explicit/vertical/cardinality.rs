@@ -42,7 +42,7 @@ mod tests {
             .unwrap()
             .new_expression;
         let Expr::Atomic(_, Atom::Reference(marker)) = rewritten else {
-            panic!("expected the marker reference");
+            conjure_cp::bug!("expected the marker reference");
         };
         assert_eq!(Some(marker.ptr()), repr.set_size.as_ref());
     }

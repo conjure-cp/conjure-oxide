@@ -10,6 +10,8 @@ on:
     - test-suite/**
     - tools/nextest.py
     - tools/coverage.sh
+    - tools/ci/bug-coverage.py
+    - tools/ci/test-bug-coverage.py
     - tools/diff-branch-coverage.py
     - .github/workflows/tools/lcov-totals.awk
     - .github/workflows/code-coverage.yml
@@ -24,6 +26,8 @@ on:
     - test-suite/**
     - tools/nextest.py
     - tools/coverage.sh
+    - tools/ci/bug-coverage.py
+    - tools/ci/test-bug-coverage.py
     - tools/diff-branch-coverage.py
     - .github/workflows/tools/lcov-totals.awk
     - .github/workflows/code-coverage.yml
@@ -88,8 +92,11 @@ jobs:
           cargo +nightly install cargo-llvm-cov --version "$LLVM_COV_VERSION" --locked --force
         fi
 
-    - name: Install diff-cover
-      run: python3 -m pip install --upgrade pip diff-cover
+    - name: Install coverage dependencies
+      run: python3 -m pip install --upgrade pip diff-cover tree-sitter tree-sitter-rust lxml
+
+    - name: Test coverage exclusions
+      run: python3 tools/ci/test-bug-coverage.py
 
     - uses: ./.github/actions/install-conjure
       with:
@@ -102,7 +109,7 @@ jobs:
         BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || 'origin/main' }}
         DIFF_COVER_FAIL_UNDER: 0
       run: |
-        ./tools/coverage.sh --branch
+        ./tools/coverage.sh
 
     - name: Prepare deploy folder
       run: |

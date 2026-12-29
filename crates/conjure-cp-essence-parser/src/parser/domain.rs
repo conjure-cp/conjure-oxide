@@ -624,7 +624,9 @@ fn parse_sequence_domain(
                                 "size" => size = Range::Single(value),
                                 "minSize" => min_size = Some(value),
                                 "maxSize" => max_size = Some(value),
-                                _ => unreachable!(),
+                                _ => conjure_cp_core::bug!(
+                                    "unexpected sequence size attribute {name}"
+                                ),
                             }
                         }
                         "injective" => jectivity = JectivityAttr::Injective,
@@ -708,7 +710,7 @@ fn parse_function_domain(
                             "size" => size = Range::Single(value),
                             "minSize" => min_size = Some(value),
                             "maxSize" => max_size = Some(value),
-                            _ => unreachable!(),
+                            _ => conjure_cp_core::bug!("unexpected function size attribute {name}"),
                         }
                     }
                     "total" => partiality = PartialityAttr::Total,
@@ -804,7 +806,7 @@ fn parse_relation_domain(
                             "size" => size = Range::Single(value),
                             "minSize" => min_size = Some(value),
                             "maxSize" => max_size = Some(value),
-                            _ => unreachable!(),
+                            _ => conjure_cp_core::bug!("unexpected relation size attribute {name}"),
                         }
                     }
                     "representation" => representation = attribute_value_text(ctx, attribute),
@@ -893,7 +895,9 @@ fn parse_partition_domain(
                             "partSize" => part_len = Range::Single(value),
                             "minPartSize" => min_part_len = Some(value),
                             "maxPartSize" => max_part_len = Some(value),
-                            _ => unreachable!(),
+                            _ => {
+                                conjure_cp_core::bug!("unexpected partition size attribute {name}")
+                            }
                         }
                     }
                     "regular" => is_regular = true,

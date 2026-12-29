@@ -101,7 +101,9 @@ mod tests {
             .expect("should lower to a matrix SafeIndex")
             .new_expression;
         let Expr::SafeIndex(_, matrix, indices) = &after_membership else {
-            panic!("expected a SafeIndex into the occurrence matrix, got {after_membership}");
+            conjure_cp::bug!(
+                "expected a SafeIndex into the occurrence matrix, got {after_membership}"
+            );
         };
         assert!(matches!(
             matrix.as_ref(),

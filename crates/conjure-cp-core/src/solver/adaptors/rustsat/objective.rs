@@ -151,7 +151,9 @@ impl CompiledObjective {
         let units = match &mut self.encoder {
             UpperEncoder::Totalizer(encoder) => tighten!(encoder),
             UpperEncoder::Watchdog(encoder) => tighten!(encoder),
-            UpperEncoder::OneShot => unreachable!("handled above"),
+            UpperEncoder::OneShot => {
+                crate::bug!("one-shot objective reached incremental bound tightening")
+            }
         };
         for clause in cnf {
             instance.add_clause(clause);

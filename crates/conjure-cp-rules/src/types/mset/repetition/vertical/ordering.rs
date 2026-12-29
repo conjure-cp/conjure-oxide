@@ -49,6 +49,6 @@ fn order_repetition_msets(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     Ok(RuleEffect::pure(match expr {
         Expr::LexLt(..) => Expr::LexLt(Metadata::new(), Moo::new(lhs_order), Moo::new(rhs_order)),
         Expr::LexLeq(..) => Expr::LexLeq(Metadata::new(), Moo::new(lhs_order), Moo::new(rhs_order)),
-        _ => unreachable!(),
+        _ => conjure_cp::bug!("expected LexLt or LexLeq for multiset ordering"),
     }))
 }

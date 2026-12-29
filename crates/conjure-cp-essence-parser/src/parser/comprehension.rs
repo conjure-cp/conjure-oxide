@@ -331,7 +331,7 @@ pub fn parse_comprehension(
         Some("relation") => ComprehensionKind::Relation,
         Some("partition") => ComprehensionKind::Partition,
         Some("permutation") => ComprehensionKind::Permutation,
-        _ => unreachable!("grammar restricts collection constructors"),
+        _ => conjure_cp_core::bug!("grammar restricts collection constructors"),
     };
     if ctx.typechecking_context == TypecheckingContext::Set && kind != ComprehensionKind::Set {
         ctx.record_error(crate::errors::RecoverableParseError::new(
@@ -680,6 +680,6 @@ pub fn parse_quantifier_or_aggregate_expr(
             Metadata::new(),
             Moo::new(wrapped_comprehension),
         ))),
-        _ => unreachable!(),
+        _ => conjure_cp_core::bug!("unexpected quantifier or aggregate wrapper {wrapper}"),
     }
 }

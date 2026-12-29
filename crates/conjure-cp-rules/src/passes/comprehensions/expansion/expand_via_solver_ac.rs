@@ -345,7 +345,7 @@ fn derive_return_expression_constraint(
                     continue;
                 }
             }
-            unreachable!();
+            conjure_cp::bug!("no enclosing expression can be replaced by a dummy variable");
         }
         // If the expression contains quantified variables as well as non-quantified
         // variables, try to retain the quantified variables by finding a child that can be
@@ -374,7 +374,7 @@ fn derive_return_expression_constraint(
                 };
             }
         } else {
-            unreachable!()
+            conjure_cp::bug!("unhandled combination of quantified variables and eligible children")
         }
     }
 
@@ -459,7 +459,7 @@ fn localise_non_local_references_shallow(expr: Expression, symtab: &mut SymbolTa
         } else {
             let new_dummy = {
                 let domain = decl.domain().unwrap_or_else(|| {
-                    panic!("non-local reference '{}' has no domain", decl.name())
+                    conjure_cp::bug!("non-local reference '{}' has no domain", decl.name())
                 });
                 symtab.borrow_mut().gen_find_auxiliary(&domain)
             };

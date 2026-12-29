@@ -200,7 +200,7 @@ mod tests {
             Expr::RecordField(Metadata::new(), Moo::new(reference.into()), Name::user("a"));
         let result = record_components_field(&expression, &symbols).unwrap();
         let Expr::Atomic(_, Atom::Reference(selected)) = result.new_expression else {
-            panic!("expected a component reference");
+            conjure_cp::bug!("expected a component reference");
         };
         assert_eq!(selected.domain_of(), Domain::bool());
     }

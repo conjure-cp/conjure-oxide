@@ -306,7 +306,7 @@ mod tests {
         let result = rule().apply(&tree, &symbols).expect("should lift size");
 
         let Expr::Root(_, kept) = &result.new_expression else {
-            panic!("expected Root")
+            conjure_cp::bug!("expected Root")
         };
         assert!(
             kept.is_empty(),
@@ -334,7 +334,7 @@ mod tests {
         let result = rule().apply(&tree, &symbols).expect("should lift both");
 
         let Expr::Root(_, kept) = &result.new_expression else {
-            panic!("expected Root")
+            conjure_cp::bug!("expected Root")
         };
         assert!(kept.is_empty());
         // Only one declaration update should be recorded for `s`, reflecting both narrowings.
@@ -396,7 +396,7 @@ mod tests {
             .expect("should lift reflexive");
 
         let Expr::Root(_, kept) = &result.new_expression else {
-            panic!("expected Root")
+            conjure_cp::bug!("expected Root")
         };
         assert!(kept.is_empty());
     }

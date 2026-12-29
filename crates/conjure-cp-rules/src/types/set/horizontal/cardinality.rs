@@ -94,17 +94,17 @@ mod tests {
             .unwrap()
             .new_expression;
         let Expr::Sum(_, child) = lowered else {
-            panic!("expected a sum")
+            conjure_cp::bug!("expected a sum")
         };
         let Expr::Comprehension(_, comprehension) = child.as_ref() else {
-            panic!("expected a comprehension")
+            conjure_cp::bug!("expected a comprehension")
         };
         assert_eq!(comprehension.return_expression, 1.into());
         assert_eq!(comprehension.skip_operator, Some(ACOperatorKind::Sum));
         let [ComprehensionQualifier::ExpressionGenerator { ptr }] =
             comprehension.qualifiers.as_slice()
         else {
-            panic!("expected one expression generator")
+            conjure_cp::bug!("expected one expression generator")
         };
         assert_eq!(ptr.as_quantified_expr().as_deref(), Some(&source));
     }
@@ -155,15 +155,15 @@ mod tests {
                 .unwrap()
                 .new_expression;
         let Expr::Sum(_, child) = result else {
-            panic!("expected sum")
+            conjure_cp::bug!("expected sum")
         };
         let Expr::Comprehension(_, comprehension) = child.as_ref() else {
-            panic!("expected comprehension")
+            conjure_cp::bug!("expected comprehension")
         };
         let [ComprehensionQualifier::ExpressionGenerator { ptr }] =
             comprehension.qualifiers.as_slice()
         else {
-            panic!("expected generator")
+            conjure_cp::bug!("expected generator")
         };
         let original_name = declaration.name().clone();
         assert_ne!(&*ptr.name(), &original_name);

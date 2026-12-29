@@ -701,7 +701,7 @@ mod tests {
     fn select_matrix_components_after_comprehension_expansion_selects_emergent_refs() {
         let (symbols, root, _) = matrix_and_unselected_refs(8);
         let Expression::Root(_, children) = &root else {
-            panic!("expected root");
+            conjure_cp::bug!("expected root");
         };
         let and_expr = &children[0];
         assert!(expression_needs_matrix_components_selection(and_expr));
@@ -812,7 +812,7 @@ mod tests {
             .unwrap()
             .new_expression;
         let Expression::And(_, comparisons) = lowered else {
-            panic!("expected element-wise conjunction");
+            conjure_cp::bug!("expected element-wise conjunction");
         };
         assert_eq!(comparisons.unwrap_list().unwrap().len(), 3);
     }

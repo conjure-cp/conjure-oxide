@@ -51,7 +51,7 @@ fn promote_abstract_cmp_to_lex(expr: &Expr, _: &SymbolTable) -> ApplicationResul
         Expr::Gt(metadata, lhs, rhs) => Expr::LexGt(metadata.clone(), wrap(lhs), wrap(rhs)),
         Expr::Leq(metadata, lhs, rhs) => Expr::LexLeq(metadata.clone(), wrap(lhs), wrap(rhs)),
         Expr::Geq(metadata, lhs, rhs) => Expr::LexGeq(metadata.clone(), wrap(lhs), wrap(rhs)),
-        _ => unreachable!(),
+        _ => conjure_cp::bug!("expected an ordering comparison"),
     };
     Ok(RuleEffect::pure(new_expr))
 }

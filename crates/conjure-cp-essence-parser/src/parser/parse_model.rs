@@ -473,7 +473,7 @@ mod test {
         assert_eq!(constraints.len(), 2);
         for constraint in constraints {
             let Expression::Eq(_, lhs, _) = constraint else {
-                panic!("expected an equality constraint");
+                conjure_cp_core::bug!("expected an equality constraint");
             };
             assert_eq!(lhs.return_type(), ReturnType::Bool);
         }
@@ -489,7 +489,7 @@ mod test {
         let (model, _source_map) = parse_essence(src).unwrap();
         let constraints = model.constraints();
         let Expression::Eq(_, lhs, _) = &constraints[0] else {
-            panic!("expected an equality constraint");
+            conjure_cp_core::bug!("expected an equality constraint");
         };
         assert_eq!(lhs.return_type(), ReturnType::Int);
     }
@@ -549,10 +549,10 @@ mod test {
         assert_eq!(constraints.len(), 1);
 
         let Expression::And(_, comprehension_expr) = &constraints[0] else {
-            panic!("expected forAll to parse as an And over a comprehension");
+            conjure_cp_core::bug!("expected forAll to parse as an And over a comprehension");
         };
         let Expression::Comprehension(_, comprehension) = comprehension_expr.as_ref() else {
-            panic!("expected forAll body to be a comprehension");
+            conjure_cp_core::bug!("expected forAll body to be a comprehension");
         };
 
         assert!(matches!(
@@ -724,10 +724,10 @@ mod test {
         let (model, _) = parse_essence(function).unwrap();
         let constraints = model.constraints();
         let Expression::Eq(_, lhs, _) = &constraints[0] else {
-            panic!("expected equality");
+            conjure_cp_core::bug!("expected equality");
         };
         let Expression::Image(_, _, key) = lhs.as_ref() else {
-            panic!("expected a function application");
+            conjure_cp_core::bug!("expected a function application");
         };
         assert!(matches!(
             key.as_ref(),
@@ -754,7 +754,7 @@ mod test {
         let p = st.lookup(&Name::user("p")).unwrap();
         let ground = p.domain().unwrap().resolve().unwrap();
         let conjure_cp_core::ast::GroundDomain::Permutation(attrs, inner) = ground.as_ref() else {
-            panic!("expected a permutation domain, got {ground}");
+            conjure_cp_core::bug!("expected a permutation domain, got {ground}");
         };
         assert_eq!(attrs.num_moved, range!(3));
         assert_eq!(**inner, *domain_int!(1..5).resolve().unwrap());
@@ -765,15 +765,15 @@ mod test {
         assert!(matches!(constraints[1], Expression::Inverse(_, _, _)));
         assert!(matches!(constraints[2], Expression::Eq(_, _, _)));
         let Expression::Eq(_, _, rhs) = &constraints[2] else {
-            unreachable!()
+            conjure_cp_core::bug!("expected equality for the inverse constraint")
         };
         assert!(matches!(rhs.as_ref(), Expression::PermInverse(_, _)));
         assert!(matches!(constraints[3], Expression::Eq(_, _, _)));
         let Expression::Eq(_, _, rhs) = &constraints[3] else {
-            unreachable!()
+            conjure_cp_core::bug!("expected equality for the composition constraint")
         };
         let Expression::Image(_, compose_expr, _) = rhs.as_ref() else {
-            unreachable!()
+            conjure_cp_core::bug!("expected an image of the composed permutations")
         };
         assert!(matches!(
             compose_expr.as_ref(),
@@ -783,11 +783,8 @@ mod test {
 
     #[test]
     pub fn test_parse_permutation_unattributed_domain_and_empty_literal() {
-        // `letting q be permutation()`'s own domain would need type inference from its (empty)
-        // literal, which -- like the equivalent empty-partition-literal case -- is not yet
-        // implemented (`GroundDomain::from_literal_vec`'s `AbstractLiteral::Permutation` arm is a
-        // deliberate `todo!()`, mirroring Partition's own pre-existing gap); so this test only
-        // inspects the parsed literal's AST shape directly, without triggering that inference.
+        // Check the empty permutation literal directly. It has no elements
+        // from which to infer the domain of q.
         let src = "
         find p : permutation of int(1..3)
         letting q be permutation()
@@ -801,7 +798,7 @@ mod test {
         let p = st.lookup(&Name::user("p")).unwrap();
         let ground = p.domain().unwrap().resolve().unwrap();
         let conjure_cp_core::ast::GroundDomain::Permutation(attrs, _) = ground.as_ref() else {
-            panic!("expected a permutation domain, got {ground}");
+            conjure_cp_core::bug!("expected a permutation domain, got {ground}");
         };
         assert_eq!(attrs.num_moved, conjure_cp_core::ast::Range::Unbounded);
 

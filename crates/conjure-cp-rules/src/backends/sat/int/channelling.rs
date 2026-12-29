@@ -199,7 +199,7 @@ fn operands(expr: &Expr) -> impl Iterator<Item = Expr> {
 fn to_log(expr: Expr, decisions: &mut Vec<SatEncodingDecision>, symbols: &mut SymbolTable) -> Expr {
     if ready_indicator(&expr) {
         let Expr::ToInt(_, input) = expr else {
-            unreachable!()
+            conjure_cp::bug!("expected a ToInt expression for a ready indicator")
         };
         return Expr::SATInt(
             Metadata::new(),

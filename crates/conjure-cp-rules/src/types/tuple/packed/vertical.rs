@@ -229,7 +229,7 @@ fn packed_cmp(op: &Expr, lhs: Expr, rhs: Expr) -> Expr {
         Expr::Leq(..) | Expr::LexLeq(..) => Expr::Leq(Metadata::new(), lhs, rhs),
         Expr::Gt(..) | Expr::LexGt(..) => Expr::Gt(Metadata::new(), lhs, rhs),
         Expr::Geq(..) | Expr::LexGeq(..) => Expr::Geq(Metadata::new(), lhs, rhs),
-        _ => unreachable!("packed_cmp: unexpected operator"),
+        _ => conjure_cp::bug!("packed_cmp: unexpected operator"),
     }
 }
 
@@ -352,7 +352,7 @@ mod tests {
 
         let Expr::AbstractLiteral(_, AbstractLiteral::Tuple(fields)) = &result.new_expression
         else {
-            panic!(
+            conjure_cp::bug!(
                 "expected the compound field to come back as an inline tuple literal, got {}",
                 result.new_expression
             );
@@ -393,7 +393,7 @@ mod tests {
 
         let Expr::AbstractLiteral(_, AbstractLiteral::Record(fields)) = &result.new_expression
         else {
-            panic!(
+            conjure_cp::bug!(
                 "expected the compound field to come back as an inline record literal, got {}",
                 result.new_expression
             );

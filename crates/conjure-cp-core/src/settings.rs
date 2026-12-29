@@ -1183,7 +1183,7 @@ mod saved_settings_tests {
             let result = std::panic::catch_unwind(|| {
                 with_saved_settings(|| {
                     configure_settings();
-                    panic!("interrupted library run");
+                    crate::bug!("interrupted library run");
                 });
             });
 

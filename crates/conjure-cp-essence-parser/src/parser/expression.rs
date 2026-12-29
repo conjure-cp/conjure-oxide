@@ -682,7 +682,7 @@ fn parse_global_cardinality_comparison(
         AT_LEAST => Expression::AtLeast,
         AT_MOST => Expression::AtMost,
         GLOBAL_CARDINALITY => Expression::GlobalCardinality,
-        _ => unreachable!("grammar restricts occurrence operators"),
+        _ => conjure_cp_core::bug!("grammar restricts occurrence operators"),
     };
     Ok(Some(make(
         Metadata::new(),

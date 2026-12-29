@@ -302,7 +302,9 @@ such that x
                     ranges[0]
                 );
             }
-            other => panic!("expected ValueLetting with retained domain, got {other:?}"),
+            other => {
+                conjure_cp_core::bug!("expected ValueLetting with retained domain, got {other:?}")
+            }
         }
     }
 
@@ -334,7 +336,9 @@ such that x = 1
                     ranges[0]
                 );
             }
-            other => panic!("expected ValueLetting with retained domain, got {other:?}"),
+            other => {
+                conjure_cp_core::bug!("expected ValueLetting with retained domain, got {other:?}")
+            }
         }
     }
 }

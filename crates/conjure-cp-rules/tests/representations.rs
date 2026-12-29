@@ -180,7 +180,7 @@ fn matrix_components_instantiate_uses_per_cell_element_domains() {
         .map(|elem| {
             let domain = elem.domain().unwrap();
             let GroundDomain::Sequence(attr, _) = domain.as_ground().unwrap() else {
-                panic!("expected a sequence component domain, got {domain}");
+                conjure_cp::bug!("expected a sequence component domain, got {domain}");
             };
             attr.size.clone()
         })
@@ -665,7 +665,7 @@ fn explicit_sequence_pads_variable_length_with_the_first_domain_value() {
     assert_eq!(assignment.length, Some(Literal::Int(1)));
     let Literal::AbstractLiteral(AbstractLiteral::Matrix(elems, _)) = &assignment.values_matrix
     else {
-        panic!("expected a matrix");
+        conjure_cp::bug!("expected a matrix");
     };
     // Order is preserved; inactive positions are padded with the domain's first value (not
     // sorted, unlike a set's canonical symmetry-breaking padding).
@@ -1886,7 +1886,7 @@ fn check_round_trip<R: ReprRule>(domain: conjure_cp::ast::DomainPtr, expected: u
             assert!(value.essence_eq(&spelling));
             let result = state
                 .down(spelling.clone())
-                .unwrap_or_else(|e| panic!("{} rejected {spelling}: {e}", R::NAME))
+                .unwrap_or_else(|e| conjure_cp::bug!("{} rejected {spelling}: {e}", R::NAME))
                 .up();
             assert!(
                 result.essence_eq(&value),

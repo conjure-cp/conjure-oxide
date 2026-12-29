@@ -197,14 +197,14 @@ mod tests {
         .new_expression;
 
         let Expr::Comprehension(_, rewritten) = rewritten else {
-            panic!("expected a comprehension");
+            conjure_cp::bug!("expected a comprehension");
         };
         let [
             ComprehensionQualifier::Generator { ptr },
             ComprehensionQualifier::Condition(Expr::Or(_, guards)),
         ] = rewritten.qualifiers.as_slice()
         else {
-            panic!("expected one domain generator and one disjunctive membership guard");
+            conjure_cp::bug!("expected one domain generator and one disjunctive membership guard");
         };
         assert_eq!(ptr.domain(), Some(domain_int!(1..3)));
         assert!(

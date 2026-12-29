@@ -53,7 +53,7 @@ fn lex_explicit_sets(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         Expr::LexLeq(..) => {
             Expr::LexLeq(Metadata::new(), Moo::new(lhs_values), Moo::new(rhs_values))
         }
-        _ => unreachable!(),
+        _ => conjure_cp::bug!("expected LexLt or LexLeq for set ordering"),
     };
 
     Ok(RuleEffect::pure(Expr::Or(

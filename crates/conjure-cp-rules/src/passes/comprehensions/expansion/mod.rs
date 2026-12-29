@@ -801,7 +801,7 @@ mod tests {
             .generator(declaration)
             .with_return_value(literal(Literal::Bool(true)));
         let ComprehensionQualifier::Generator { ptr } = &comprehension.qualifiers[0] else {
-            panic!("expected generator qualifier");
+            conjure_cp::bug!("expected generator qualifier");
         };
 
         (comprehension.clone(), ptr.clone())
@@ -997,13 +997,13 @@ mod tests {
             replace_declaration_ptrs_in_expr(expr, &replacements_by_id, &replacements_by_name);
 
         let Expr::Comprehension(_, comprehension) = rewritten else {
-            panic!("expected a comprehension expression");
+            conjure_cp::bug!("expected a comprehension expression");
         };
         let Expr::SafeIndex(_, subject, _) = &comprehension.return_expression else {
-            panic!("expected a safe index return expression");
+            conjure_cp::bug!("expected a safe index return expression");
         };
         let Expr::Atomic(_, Atom::Reference(reference)) = subject.as_ref() else {
-            panic!("expected a reference subject");
+            conjure_cp::bug!("expected a reference subject");
         };
         assert_eq!(reference.id(), replacement.id());
     }

@@ -1512,7 +1512,7 @@ mod tests {
 
         let reduced = run_partial_evaluator_local(&expr).unwrap().new_expression;
         let Expr::And(_, operands) = reduced else {
-            panic!("expected And, got {reduced}");
+            crate::bug!("expected And, got {reduced}");
         };
         let list = Moo::unwrap_or_clone(operands).unwrap_list().unwrap();
         assert_eq!(list.len(), 1);
@@ -1534,7 +1534,7 @@ mod tests {
 
         let reduced = run_partial_evaluator_local(&expr).unwrap().new_expression;
         let Expr::And(_, operands) = reduced else {
-            panic!("expected And, got {reduced}");
+            crate::bug!("expected And, got {reduced}");
         };
         let list = Moo::unwrap_or_clone(operands).unwrap_list().unwrap();
         assert_eq!(list.len(), 1);

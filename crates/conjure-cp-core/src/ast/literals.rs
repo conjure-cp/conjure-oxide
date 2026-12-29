@@ -532,7 +532,7 @@ pub(super) fn set_essence_cmp(lhs: &[Literal], rhs: &[Literal]) -> Ordering {
         (false, false) => Ordering::Equal,
         (true, false) => Ordering::Greater,
         (false, true) => Ordering::Less,
-        (true, true) => unreachable!(),
+        (true, true) => crate::bug!("set comparison stopped before exhausting either set"),
     }
 }
 
@@ -1228,7 +1228,7 @@ where
                 let tree = Tree::One(self_to);
                 let ctx = Box::new(move |x| {
                     let Tree::One(x) = x else {
-                        panic!();
+                        crate::bug!("expected Tree::One");
                     };
 
                     std::mem::transmute::<&To, &AbstractLiteral<U>>(&x).clone()

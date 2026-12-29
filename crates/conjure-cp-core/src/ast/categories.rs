@@ -229,7 +229,7 @@ pub(super) fn letting_dependencies(
         visitor.domain(d);
     }
     let Query::Capture(captures) = visitor.query else {
-        unreachable!()
+        crate::bug!("expected a capture query after collecting letting dependencies")
     };
     captures
 }

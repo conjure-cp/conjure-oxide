@@ -54,14 +54,14 @@ mod tests {
         .new_expression;
 
         let Expr::Comprehension(_, rewritten) = rewritten else {
-            panic!("expected a comprehension");
+            conjure_cp::bug!("expected a comprehension");
         };
         let [
             ComprehensionQualifier::Generator { ptr },
             ComprehensionQualifier::Condition(Expr::In(_, member, source)),
         ] = rewritten.qualifiers.as_slice()
         else {
-            panic!("expected a domain generator followed by membership");
+            conjure_cp::bug!("expected a domain generator followed by membership");
         };
         assert_eq!(ptr.domain(), Some(domain_int!(1..2)));
         assert_eq!(member.as_ref(), &Expr::from(Reference::new(ptr.clone())));
@@ -100,14 +100,14 @@ mod tests {
         .new_expression;
 
         let Expr::Comprehension(_, rewritten) = rewritten else {
-            panic!("expected a comprehension");
+            conjure_cp::bug!("expected a comprehension");
         };
         let [
             ComprehensionQualifier::Generator { .. },
             ComprehensionQualifier::Condition(Expr::In(_, _, source)),
         ] = rewritten.qualifiers.as_slice()
         else {
-            panic!("expected a domain generator followed by membership");
+            conjure_cp::bug!("expected a domain generator followed by membership");
         };
         assert_eq!(source.as_ref(), &constant_set);
     }

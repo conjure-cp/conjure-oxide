@@ -109,7 +109,9 @@ fn merge_nested_ac_comprehensions_impl(expr: &Expr) -> Option<Expr> {
         // `expr.to_ac_operator_kind()` above never returns Min/Max (they aren't in
         // `TryFrom<&Expression> for ACOperatorKind`, deliberately -- see that type's doc comment),
         // so `ac_operator_kind` can never actually be one of these here.
-        ACOperatorKind::Min | ACOperatorKind::Max => unreachable!(),
+        ACOperatorKind::Min | ACOperatorKind::Max => {
+            conjure_cp::bug!("cannot merge Min or Max as a quantifier with an identity")
+        }
     };
 
     Some(wrapped)

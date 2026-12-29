@@ -126,7 +126,7 @@ fn read_config_or_default(path: &str) -> TestConfig {
     let config_path = format!("{path}/config.toml");
     if let Ok(contents) = std::fs::read_to_string(&config_path) {
         toml::from_str(&contents)
-            .unwrap_or_else(|err| panic!("failed to parse {config_path}: {err}"))
+            .unwrap_or_else(|err| conjure_cp::bug!("failed to parse {config_path}: {err}"))
     } else {
         TestConfig::default()
     }
@@ -135,8 +135,9 @@ fn read_config_or_default(path: &str) -> TestConfig {
 fn read_stats_or_default(path: &str) -> TestRunStats {
     let stats_path = stats_path(Path::new(path));
     if let Ok(contents) = std::fs::read_to_string(&stats_path) {
-        toml::from_str(&contents)
-            .unwrap_or_else(|err| panic!("failed to parse {}: {err}", stats_path.display()))
+        toml::from_str(&contents).unwrap_or_else(|err| {
+            conjure_cp::bug!("failed to parse {}: {err}", stats_path.display())
+        })
     } else {
         TestRunStats::default()
     }

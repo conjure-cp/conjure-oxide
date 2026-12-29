@@ -215,7 +215,7 @@ mod tests {
             .apply(&expr, &SymbolTable::new())
             .expect("should index the outer field first");
         let Expr::SafeIndex(..) = &first.new_expression else {
-            panic!(
+            conjure_cp::bug!(
                 "expected a partially-applied SafeIndex, got {}",
                 first.new_expression
             );

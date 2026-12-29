@@ -296,7 +296,7 @@ impl Display for Comprehension {
                     if let Some(expr) = ptr.as_quantified_expr() {
                         format!("{name} <- {expr}")
                     } else {
-                        panic!("Oh nein! Dat is nicht gut!")
+                        crate::bug!("expected a quantified expression for {name}")
                     }
                 }
                 ComprehensionQualifier::Letting { ptr } => {

@@ -61,7 +61,9 @@ fn record_literal_eq_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
             .iter()
             .position(|field| field.name == name)
             .unwrap_or_else(|| {
-                panic!("equality on record literals with mismatched field names: missing `{name}`")
+                conjure_cp::bug!(
+                    "equality on record literals with mismatched field names: missing `{name}`"
+                )
             });
         let rhs_value = rhs_fields.remove(position).value;
         pairs.push((lhs_value, rhs_value));
@@ -86,7 +88,7 @@ fn record_literal_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let field = fields
         .into_iter()
         .find(|field| &field.name == field_name)
-        .unwrap_or_else(|| panic!("record literal has no field named `{field_name}`"));
+        .unwrap_or_else(|| conjure_cp::bug!("record literal has no field named `{field_name}`"));
     Ok(Reduction::pure(field.value))
 }
 

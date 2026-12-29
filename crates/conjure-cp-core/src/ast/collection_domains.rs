@@ -411,23 +411,23 @@ mod tests {
                     for a in a_values {
                         for b in b_values {
                             let Literal::AbstractLiteral(AbstractLiteral::Set(a)) = a else {
-                                unreachable!()
+                                crate::bug!("expected a set for the left operand")
                             };
                             let Literal::AbstractLiteral(AbstractLiteral::Set(b)) = b else {
-                                unreachable!()
+                                crate::bug!("expected a set for the right operand")
                             };
                             let a = a
                                 .iter()
                                 .map(|x| match x {
                                     Literal::Int(n) => *n,
-                                    _ => unreachable!(),
+                                    _ => crate::bug!("expected an integer in the left set"),
                                 })
                                 .collect::<BTreeSet<_>>();
                             let b = b
                                 .iter()
                                 .map(|x| match x {
                                     Literal::Int(n) => *n,
-                                    _ => unreachable!(),
+                                    _ => crate::bug!("expected an integer in the right set"),
                                 })
                                 .collect::<BTreeSet<_>>();
                             let elems = match op {

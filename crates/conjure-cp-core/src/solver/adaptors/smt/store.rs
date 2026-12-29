@@ -180,11 +180,11 @@ impl Solvable for LiteralStore {
     type ModelInstance = Self;
 
     fn read_from_model(&self, _: &Model, _: bool) -> Option<Self::ModelInstance> {
-        unimplemented!()
+        crate::bug!("cannot read a Z3 model into an already interpreted LiteralStore")
     }
 
     fn generate_constraint(&self, _: &Self::ModelInstance) -> Bool {
-        unimplemented!()
+        crate::bug!("expected a SymbolStore when generating a blocking constraint")
     }
 }
 

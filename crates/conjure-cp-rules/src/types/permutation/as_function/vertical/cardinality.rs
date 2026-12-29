@@ -56,7 +56,7 @@ mod tests {
         // identity -- check the shape instead: a Sum wrapping a comprehension.
         assert!(matches!(result.new_expression, Expr::Sum(..)));
         let Expr::Sum(_, inner) = &result.new_expression else {
-            unreachable!()
+            conjure_cp::bug!("expected a sum over the inner domain")
         };
         assert!(matches!(**inner, Expr::Comprehension(..)));
     }

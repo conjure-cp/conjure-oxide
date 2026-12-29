@@ -220,7 +220,7 @@ impl ExpressionArena {
             .collect::<Vec<_>>();
         let root_node = self.node_mut(root);
         let Expression::Root(_, payload) = &mut root_node.expr else {
-            unreachable!()
+            crate::bug!("arena root changed while appending constraints")
         };
         payload.extend(appended);
         root_node.payload_child_generations.extend(generations);
@@ -510,13 +510,13 @@ impl ExpressionArena {
     fn node(&self, id: ExpressionNodeId) -> &ExpressionArenaNode {
         self.nodes
             .get(id.0)
-            .unwrap_or_else(|| panic!("invalid expression node id: {id:?}"))
+            .unwrap_or_else(|| crate::bug!("invalid expression node id: {id:?}"))
     }
 
     fn node_mut(&mut self, id: ExpressionNodeId) -> &mut ExpressionArenaNode {
         self.nodes
             .get_mut(id.0)
-            .unwrap_or_else(|| panic!("invalid expression node id: {id:?}"))
+            .unwrap_or_else(|| crate::bug!("invalid expression node id: {id:?}"))
     }
 
     fn assert_valid_id(&self, id: ExpressionNodeId) {
@@ -804,11 +804,11 @@ mod tests {
         arena.sync_payload_for_changed_child(and_id, matrix_id);
 
         let Expression::And(_, inner) = arena.expression(and_id) else {
-            panic!("expected And");
+            crate::bug!("expected And");
         };
         let Expression::AbstractLiteral(_, AbstractLiteral::Matrix(elems, _)) = inner.as_ref()
         else {
-            panic!("expected matrix");
+            crate::bug!("expected matrix");
         };
         assert_eq!(elems.len(), 32);
         assert_eq!(elems[17], int(99));

@@ -660,7 +660,7 @@ fn validate_parts(parts: Vec<Vec<Lit>>) -> anyhow::Result<()> {
     let Lit::AbstractLiteral(AbstractLiteral::Partition(parts)) =
         Lit::AbstractLiteral(AbstractLiteral::Partition(parts)).normalise_collection()
     else {
-        unreachable!()
+        crate::bug!("normalising a partition must produce a partition")
     };
     validate_disjoint_parts(&parts)
 }
@@ -2079,7 +2079,7 @@ mod tests {
     fn local_root_partial_eval_strips_true_constraints() {
         let expr = root(vec![bool_lit(true), int_lit(1)]);
         let Expr::Root(_, exprs) = &expr else {
-            panic!("expected root");
+            crate::bug!("expected root");
         };
         let normalised = normalise_root_constraints_local(exprs).unwrap();
         assert_eq!(normalised, root(vec![int_lit(1)]));
@@ -2089,7 +2089,7 @@ mod tests {
     fn local_root_partial_eval_propagates_false() {
         let expr = root(vec![bool_lit(false), int_lit(1)]);
         let Expr::Root(_, exprs) = &expr else {
-            panic!("expected root");
+            crate::bug!("expected root");
         };
         let normalised = normalise_root_constraints_local(exprs).unwrap();
         assert_eq!(normalised, root(vec![bool_lit(false)]));

@@ -279,7 +279,7 @@ fn packed_cmp(operator: &Expr, lhs: Expr, rhs: Expr) -> Expr {
         Expr::Leq(..) | Expr::LexLeq(..) => Expr::Leq(Metadata::new(), lhs, rhs),
         Expr::Gt(..) | Expr::LexGt(..) => Expr::Gt(Metadata::new(), lhs, rhs),
         Expr::Geq(..) | Expr::LexGeq(..) => Expr::Geq(Metadata::new(), lhs, rhs),
-        _ => unreachable!("packed variant comparison requires an ordering operator"),
+        _ => conjure_cp::bug!("packed variant comparison requires an ordering operator"),
     }
 }
 
