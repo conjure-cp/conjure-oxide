@@ -212,11 +212,11 @@ types.essence:12:14:
   |              ^
 Type error in argument 'x' of 'bothInts': expected int, got bool
 
-types.essence:13:5:
+types.essence:13:15:
   |
 13 |     belongs(3,4)
-  |     ^
-In application of 'belongs': Cannot test membership of int in int
+  |               ^
+In application of 'belongs': cannot test membership of int in int
 
 types.essence:14:21:
   |
@@ -236,22 +236,22 @@ types.essence:18:29:
   |                             ^
 Type error in argument 'x' of 'right': expected variant {None: tuple of (), Some: int}, got variant {Other: tuple of ()}
 
-types.essence:19:21:
+types.essence:19:38:
   |
 19 | letting badTuple be belongs((1,true),tuple(int,int))
-  |                     ^
-In application of 'belongs': Cannot test membership of tuple of (int, bool) in a domain of type tuple of (int, int)
+  |                                      ^
+In application of 'belongs': cannot test membership of tuple of (int, bool) in tuple of (int, int)
 category.essence:4:29:
   |
 4 | find a : matrix indexed by [int(1..first(5,k))] of bool
   |                             ^
-Category error in matrix index domain `int(1..((5 : int(1..k))))`: `k` has category decision. The index domain must be known at instantiation time.
+Category error in matrix index domain `int(1..(first(5, k)))`: `k` has category decision. The index domain must be known at instantiation time.
 
 category.essence:5:10:
   |
 5 | find b : Vector(k, bool)
   |          ^
-In application of 'Vector': Category error in matrix index domain `int(1..k)`: `k` has category decision. The index domain must be known at instantiation time.
+In application of 'Vector': Category error in matrix index domain: `k` has category decision. The index domain must be known at instantiation time.
 
 category.essence:6:7:
   |

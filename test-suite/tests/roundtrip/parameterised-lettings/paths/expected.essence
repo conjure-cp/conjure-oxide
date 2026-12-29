@@ -1,7 +1,9 @@
 letting Vertex be domain int(1..5)
 find edges: set of set (size 2) of Vertex
+letting adjacent(u :: int, v :: int) :: bool be {u,v} in edges
+letting twoSteps(u, v) be exists w : Vertex . and([adjacent(u, w),adjacent(w, v);int(1..)])
 
 such that
 
-forAll w : int(2..5) . exists __0 : Vertex . and([(({1,__0} in edges) :: bool),(({__0,w} in edges) :: bool);int(1..)])
+forAll w : int(2..5) . twoSteps(v be w, u be 1)
 
