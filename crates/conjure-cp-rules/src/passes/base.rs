@@ -12,6 +12,17 @@ use ApplicationError::RuleNotApplicable;
 
 register_rule_set!("Base", ());
 
+/// `twice(i) ~~> i + i` for `letting twice(x) be x + x`.
+/// Instantiate this occurrence only. Nested calls retain their own
+/// definitions and unused arguments introduce no definedness conditions.
+#[register_rule("Base", 21100, [LettingApplication])]
+fn apply_parameterised_letting(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::LettingApplication(_, call) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    Ok(RuleEffect::pure(call.expand_value()))
+}
+
 /// `min([2, sum([2147483647,1])]) ~~> 2`. A minimum or threshold
 /// only needs a capped total when non-negative terms may overflow.
 #[register_rule("Base", 19010, [Min, Eq, Neq, Geq, Gt, Lt, Leq])]

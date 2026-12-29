@@ -167,6 +167,7 @@ impl Domain {
             UnresolvedDomain::Partition(_, inner) | UnresolvedDomain::Permutation(_, inner) => {
                 inner.has_finite_bounds()
             }
+            UnresolvedDomain::LettingApplication(call) => call.expand_domain().has_finite_bounds(),
             UnresolvedDomain::Reference(reference) => reference
                 .domain()
                 .is_some_and(|domain| domain.has_finite_bounds()),
@@ -319,7 +320,12 @@ impl Domain {
 
     /// Keep a domain letting or enum parameter linked to its declaration until instantiation.
     pub fn reference(ptr: DeclarationPtr) -> Option<DomainPtr> {
-        if ptr.as_domain_letting().is_none() && ptr.as_enumerated_type().is_none() {
+        if !matches!(
+            &*ptr.kind(),
+            crate::ast::DeclarationKind::DomainLetting(_)
+                | crate::ast::DeclarationKind::EnumeratedType(_)
+                | crate::ast::DeclarationKind::LettingParameter(..)
+        ) {
             return None;
         }
         Some(Moo::new(Domain::Unresolved(Moo::new(
@@ -718,6 +724,7 @@ impl Domain {
                 UnresolvedDomain::Partition(attr, _) => attr.representation.as_deref(),
                 UnresolvedDomain::Permutation(attr, _) => attr.representation.as_deref(),
                 UnresolvedDomain::IntFromValues(_)
+                | UnresolvedDomain::LettingApplication(_)
                 | UnresolvedDomain::Reference(_)
                 | UnresolvedDomain::EnumeratedType(_, _)
                 | UnresolvedDomain::UnnamedType(_) => None,
@@ -761,6 +768,7 @@ impl Domain {
                 UnresolvedDomain::Partition(attr, _) => attr.representation = representation,
                 UnresolvedDomain::Permutation(attr, _) => attr.representation = representation,
                 UnresolvedDomain::IntFromValues(_)
+                | UnresolvedDomain::LettingApplication(_)
                 | UnresolvedDomain::Reference(_)
                 | UnresolvedDomain::EnumeratedType(_, _)
                 | UnresolvedDomain::UnnamedType(_) => {}
@@ -838,12 +846,17 @@ impl Domain {
         let mut seen = HashSet::new();
         let mut domain = self;
         let mut body;
-        while let Some(UnresolvedDomain::Reference(reference)) = domain.as_unresolved() {
-            if !seen.insert(reference.id()) {
-                return None;
-            }
-            let next = reference.domain()?;
-            body = next;
+        loop {
+            body = match domain.as_unresolved() {
+                Some(UnresolvedDomain::Reference(reference)) => {
+                    if !seen.insert(reference.id()) {
+                        return None;
+                    }
+                    reference.domain()?
+                }
+                Some(UnresolvedDomain::LettingApplication(call)) => call.expand_domain(),
+                _ => break,
+            };
             domain = body.as_ref();
         }
         inspect(domain)
@@ -1241,6 +1254,12 @@ impl Domain {
     /// Domain-letting references are transparent here: the result may remain unresolved when the
     /// referenced domain has symbolic bounds.
     pub fn union(&self, other: &Domain) -> Result<Domain, DomainOpError> {
+        if let Some(UnresolvedDomain::LettingApplication(call)) = self.as_unresolved() {
+            return call.expand_domain().as_ref().union(other);
+        }
+        if let Some(UnresolvedDomain::LettingApplication(call)) = other.as_unresolved() {
+            return self.union(&call.expand_domain());
+        }
         if let Domain::Unresolved(domain) = self
             && let UnresolvedDomain::Reference(reference) = domain.as_ref()
         {

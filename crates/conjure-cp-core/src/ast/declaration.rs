@@ -411,12 +411,17 @@ impl DeclarationPtr {
             }
             DeclarationKind::TemporaryValueLetting(e) => e.domain_of_uncached(),
             DeclarationKind::DomainLetting(domain) => Some(domain.clone()),
+            DeclarationKind::LettingParameter(..) | DeclarationKind::ParameterisedLetting(_) => {
+                None
+            }
             DeclarationKind::Given(domain) => Some(domain.clone()),
             DeclarationKind::Quantified(inner) => Some(inner.domain.clone()),
             DeclarationKind::QuantifiedExpr(expr) => expr.domain_of_uncached()?.element_domain(),
             DeclarationKind::EnumeratedType(et) => Some(et.to_domain()),
             DeclarationKind::UnnamedType(size) => {
-                if let Ok(size) = size.unnamed_size() {
+                if matches!(size, IntVal::Const(_))
+                    && let Ok(size) = size.unnamed_size()
+                {
                     Some(
                         Moo::new(GroundDomain::UnnamedType(Moo::new(
                             crate::ast::unnamed::UnnamedType {
@@ -432,6 +437,14 @@ impl DeclarationPtr {
                     ))))
                 }
             }
+        }
+    }
+
+    /// Inspect a parameterised letting without holding its declaration lock.
+    pub fn as_parameterised_letting(&self) -> Option<Moo<super::ParameterisedLetting>> {
+        match &*self.kind() {
+            DeclarationKind::ParameterisedLetting(definition) => Some(definition.clone()),
+            _ => None,
         }
     }
 
@@ -825,6 +838,9 @@ impl CategoryOf for DeclarationPtr {
             DeclarationKind::ValueLetting(expression, _)
             | DeclarationKind::TemporaryValueLetting(expression) => expression.category_of(),
             DeclarationKind::DomainLetting(_) => Category::Constant,
+            DeclarationKind::LettingParameter(..) | DeclarationKind::ParameterisedLetting(_) => {
+                Category::Bottom
+            }
             DeclarationKind::Given(_) => Category::Parameter,
             DeclarationKind::Quantified(..) => Category::Quantified,
             DeclarationKind::QuantifiedExpr(..) => Category::Quantified,
@@ -863,6 +879,8 @@ impl Typeable for DeclarationPtr {
             DeclarationKind::ValueLetting(expression, _)
             | DeclarationKind::TemporaryValueLetting(expression) => expression.return_type(),
             DeclarationKind::DomainLetting(domain) => domain.return_type(),
+            DeclarationKind::LettingParameter(ty, _) => ty.clone(),
+            DeclarationKind::ParameterisedLetting(d) => d.signature.types.get(d.signature.result),
             DeclarationKind::Given(domain) => domain.return_type(),
             DeclarationKind::Quantified(inner) => inner.domain.return_type(),
             DeclarationKind::QuantifiedExpr(expr) => expr.return_type(),
@@ -870,7 +888,10 @@ impl Typeable for DeclarationPtr {
             DeclarationKind::UnnamedType(size) => {
                 // Before instantiation only the nominal identity is known. Zero is reserved
                 // for the type descriptor and cannot become a ground carrier size.
-                let size = size.unnamed_size().unwrap_or(0);
+                let size = match size {
+                    IntVal::Const(_) => size.unnamed_size().unwrap_or(0),
+                    _ => 0,
+                };
                 ReturnType::UnnamedType(Moo::new(crate::ast::unnamed::UnnamedType {
                     name: declaration.name.clone(),
                     size,
@@ -1061,9 +1082,10 @@ fn biplate_declaration_kind_references(
                 Box::new(move |x| DeclarationKind::QuantifiedExpr(recons_expr(x))),
             )
         }
-        kind @ (DeclarationKind::EnumeratedType(_) | DeclarationKind::UnnamedType(_)) => {
-            (Tree::Zero, Box::new(move |_| kind.clone()))
-        }
+        kind @ (DeclarationKind::EnumeratedType(_)
+        | DeclarationKind::UnnamedType(_)
+        | DeclarationKind::ParameterisedLetting(_)
+        | DeclarationKind::LettingParameter(..)) => (Tree::Zero, Box::new(move |_| kind.clone())),
     }
 }
 
@@ -1158,6 +1180,11 @@ pub enum DeclarationKind {
     ValueLetting(Expression, Option<DomainPtr>),
     DomainLetting(DomainPtr),
 
+    /// A checked expression or domain with formal parameters.
+    ParameterisedLetting(Moo<super::ParameterisedLetting>),
+    /// A bound name in a parameterised letting. It has no value of its own.
+    LettingParameter(ReturnType, Option<super::letting::types::Kind>),
+
     /// A short-lived value binding used internally during rewrites (e.g. comprehension unrolling).
     ///
     /// Unlike `ValueLetting`, this is not intended to represent a user-visible top-level `letting`.
@@ -1204,6 +1231,8 @@ impl DeclarationKind {
                 expr.to_string().hash(state);
             }
             DeclarationKind::EnumeratedType(ty) => ty.hash(state),
+            DeclarationKind::LettingParameter(ty, _) => ty.hash(state),
+            DeclarationKind::ParameterisedLetting(definition) => definition.hash(state),
             DeclarationKind::UnnamedType(size) => size.hash(state),
             DeclarationKind::ValueLetting(expr, domain) => {
                 expr.cached_content_hash().hash(state);

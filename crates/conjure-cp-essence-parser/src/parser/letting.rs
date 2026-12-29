@@ -38,13 +38,17 @@ fn value_letting_domain(expr: &Expression) -> Option<DomainPtr> {
     match expr.return_type() {
         ReturnType::Bool => Some(Domain::bool()),
         ReturnType::Int => {
-            if let Some(Literal::Int(value)) = eval_constant(expr) {
+            if !expr.depends_on_application()
+                && let Some(Literal::Int(value)) = eval_constant(expr)
+            {
                 return Some(Domain::int(vec![Range::Single(value)]));
             }
             IntVal::new_expr(Moo::new(expr.clone()))
                 .ok()
                 .map(|value| Domain::int(vec![Range::Single(value)]))
         }
+        // DeclarationPtr::domain will infer the domain when requested.
+        _ if expr.depends_on_application() => None,
         // A slice limit can be a given. Keeping the provisional axis on
         // the declaration would hide the labels after parameter binding.
         ReturnType::Matrix(_) => expr.domain_of().filter(|domain| {
@@ -56,13 +60,13 @@ fn value_letting_domain(expr: &Expression) -> Option<DomainPtr> {
     }
 }
 
-/// Parse a letting statement into a SymbolTable containing the declared symbols
-pub fn parse_letting_statement(
-    ctx: &mut ParseContext,
-    letting_statement: Node,
-) -> Result<Option<SymbolTable>, FatalParseError> {
+/// Enter each binding after its definition, including comma-separated lettings.
+pub fn parse_letting_statement<'a>(
+    ctx: &mut ParseContext<'a>,
+    letting_statement: Node<'a>,
+) -> Result<(), FatalParseError> {
     let Some(keyword) = field!(recover, ctx, letting_statement, "letting_keyword") else {
-        return Ok(None);
+        return Ok(());
     };
     span_with_hover(
         &keyword,
@@ -77,169 +81,179 @@ pub fn parse_letting_statement(
         },
     );
 
-    let mut symbol_table = SymbolTable::new();
-
-    for variable_decl in named_children(&letting_statement) {
-        let mut temp_symbols = BTreeSet::new();
-
-        let Some(variable_list) = field!(recover, ctx, variable_decl, "variable_list") else {
-            return Ok(None);
-        };
-        for variable in named_children(&variable_list) {
-            let variable_name = &ctx.source_code[variable.start_byte()..variable.end_byte()];
-
-            if is_keyword_identifier(variable_name) {
-                ctx.errors.push(RecoverableParseError::new(
-                    format!("Keyword '{variable_name}' used as identifier"),
-                    Some(variable.range()),
-                ));
-                // still add variable to symbol table to avoid follow-up errors
-            }
-
-            // Check for duplicate within the same statement
-            if temp_symbols.contains(variable_name) {
-                ctx.errors.push(RecoverableParseError::new(
-                    format!(
-                        "Variable '{}' is already declared in this letting statement",
-                        variable_name
-                    ),
-                    Some(variable.range()),
-                ));
-                // don't return here, as we can still add the other variables to the symbol table
-                continue;
-            }
-
-            // Check for duplicate declaration across statements
-            let name = Name::user(variable_name);
-            if let Some(symbols) = &ctx.symbols
-                && symbols.read().lookup(&name).is_some()
-            {
-                let previous_line = ctx.lookup_decl_line(&name);
-                ctx.errors.push(RecoverableParseError::new(
-                    match previous_line {
-                        Some(line) => format!(
-                            "Variable '{}' is already declared in a previous statement on line {}",
-                            variable_name, line
-                        ),
-                        None => format!(
-                            "Variable '{}' is already declared in a previous statement",
-                            variable_name
-                        ),
-                    },
-                    Some(variable.range()),
-                ));
-                // don't return here, as we can still add the other variables to the symbol table
-                continue;
-            }
-
-            temp_symbols.insert(variable_name);
-            let hover = HoverInfo {
-                description: format!("Letting variable: {variable_name}"),
-                doc_key: None,
-                kind: Some(SymbolKind::LettingVar),
-                ty: None,
-                decl_span: None,
-            };
-            let span_id = span_with_hover(&variable, ctx.source_code, ctx.source_map, hover);
-            ctx.save_decl_span(name, span_id);
-        }
-
-        let Some(expr_or_domain) = field!(recover, ctx, variable_decl, "expr_or_domain") else {
-            return Ok(None);
-        };
-
-        if expr_or_domain.kind() == "unnamed_type_declaration" {
-            let Some(size_node) = field!(recover, ctx, expr_or_domain, "size") else {
-                return Ok(None);
-            };
-            let Some(size_expr) = parse_expression(ctx, size_node)? else {
-                return Ok(None);
-            };
-            let size = match eval_constant(&size_expr) {
-                Some(Literal::Int(n)) if n > 0 => IntVal::new_const(n),
-                None if size_expr.try_return_type() == Some(ReturnType::Int)
-                    && size_expr.category_of() == Category::Parameter =>
-                {
-                    IntVal::Expr(Moo::new(size_expr))
-                }
-                value => {
-                    let reason = if matches!(value, Some(Literal::Int(_))) {
-                        "Unnamed type size must be positive"
-                    } else {
-                        "Unnamed type size must be a constant integer or an integer parameter"
-                    };
-                    ctx.record_error(RecoverableParseError::new(
-                        reason.to_string(),
-                        Some(size_node.range()),
-                    ));
-                    return Ok(None);
-                }
-            };
-            for name in temp_symbols {
-                symbol_table.insert(DeclarationPtr::new_unnamed(Name::user(name), size.clone()));
-            }
-        } else if expr_or_domain.kind() == "enum_type_declaration" {
-            let Some(members) = field!(recover, ctx, expr_or_domain, "members") else {
-                return Ok(None);
-            };
-            let variants = named_children(&members)
-                .map(|node| Name::user(&ctx.source_code[node.start_byte()..node.end_byte()]))
-                .collect::<Vec<_>>();
-            for name in temp_symbols {
-                let ty = Moo::new(EnumeratedType::new(Name::user(name), variants.clone()));
-                for (index, (variant, node)) in
-                    variants.iter().zip(named_children(&members)).enumerate()
-                {
-                    if symbol_table.lookup(variant).is_some()
-                        || ctx
-                            .symbols
-                            .as_ref()
-                            .is_some_and(|symbols| symbols.read().lookup(variant).is_some())
-                        || variant == &ty.name
-                    {
-                        ctx.record_error(RecoverableParseError::new(
-                            format!("Enum member '{variant}' is already declared"),
-                            Some(node.range()),
-                        ));
-                        continue;
-                    }
-                    let value = Expression::Atomic(
-                        Metadata::new(),
-                        Atom::Literal(Literal::EnumVariant(EnumVariant::new(
-                            ty.clone(),
-                            index as u32,
-                        ))),
-                    );
-                    symbol_table.insert(DeclarationPtr::new_value_letting(variant.clone(), value));
-                }
-                symbol_table.insert(DeclarationPtr::new_enumerated(Name::user(name), ty));
-            }
-        } else if variable_decl.child_by_field_name("domain").is_some() {
-            for name in temp_symbols {
-                let Some(domain) = parse_domain(ctx, expr_or_domain)? else {
-                    continue;
-                };
-
-                symbol_table.insert(DeclarationPtr::new_domain_letting(Name::user(name), domain));
-            }
-        } else {
-            for name in temp_symbols {
-                let Some(expr) = parse_expression(ctx, expr_or_domain)? else {
-                    continue;
-                };
-                let declaration = match value_letting_domain(&expr) {
-                    Some(domain) => DeclarationPtr::new_value_letting_with_domain(
-                        Name::user(name),
-                        expr,
-                        domain,
-                    ),
-                    None => DeclarationPtr::new_value_letting(Name::user(name), expr),
-                };
-                symbol_table.insert(declaration);
-            }
+    for declaration in named_children(&letting_statement).filter(|n| !n.is_extra()) {
+        if declaration.kind() == "parameterised_letting" {
+            super::parameterised::declare(ctx, declaration)?;
+        } else if let Some(bindings) = parse_bindings(ctx, declaration)?
+            && let Some(scope) = &ctx.symbols
+        {
+            scope.write().extend(bindings);
         }
     }
+    Ok(())
+}
 
+fn parse_bindings(
+    ctx: &mut ParseContext,
+    variable_decl: Node,
+) -> Result<Option<SymbolTable>, FatalParseError> {
+    let mut symbol_table = SymbolTable::new();
+    let mut temp_symbols = BTreeSet::new();
+
+    let Some(variable_list) = field!(recover, ctx, variable_decl, "variable_list") else {
+        return Ok(None);
+    };
+    for variable in named_children(&variable_list) {
+        let variable_name = &ctx.source_code[variable.start_byte()..variable.end_byte()];
+
+        if is_keyword_identifier(variable_name) {
+            ctx.errors.push(RecoverableParseError::new(
+                format!("Keyword '{variable_name}' used as identifier"),
+                Some(variable.range()),
+            ));
+            // still add variable to symbol table to avoid follow-up errors
+        }
+
+        // Check for duplicate within the same statement
+        if temp_symbols.contains(variable_name) {
+            ctx.errors.push(RecoverableParseError::new(
+                format!(
+                    "Variable '{}' is already declared in this letting statement",
+                    variable_name
+                ),
+                Some(variable.range()),
+            ));
+            // don't return here, as we can still add the other variables to the symbol table
+            continue;
+        }
+
+        // Check for duplicate declaration across statements
+        let name = Name::user(variable_name);
+        if ctx.is_declared(&name) {
+            let previous_line = ctx.lookup_decl_line(&name);
+            ctx.errors.push(RecoverableParseError::new(
+                match previous_line {
+                    Some(line) => format!(
+                        "Variable '{}' is already declared in a previous statement on line {}",
+                        variable_name, line
+                    ),
+                    None => format!(
+                        "Variable '{}' is already declared in a previous statement",
+                        variable_name
+                    ),
+                },
+                Some(variable.range()),
+            ));
+            // don't return here, as we can still add the other variables to the symbol table
+            continue;
+        }
+
+        temp_symbols.insert(variable_name);
+        let hover = HoverInfo {
+            description: format!("Letting variable: {variable_name}"),
+            doc_key: None,
+            kind: Some(SymbolKind::LettingVar),
+            ty: None,
+            decl_span: None,
+        };
+        let span_id = span_with_hover(&variable, ctx.source_code, ctx.source_map, hover);
+        ctx.save_decl_span(name, span_id);
+    }
+
+    let Some(expr_or_domain) = field!(recover, ctx, variable_decl, "expr_or_domain") else {
+        return Ok(None);
+    };
+
+    if expr_or_domain.kind() == "unnamed_type_declaration" {
+        let Some(size_node) = field!(recover, ctx, expr_or_domain, "size") else {
+            return Ok(None);
+        };
+        let Some(size_expr) = parse_expression(ctx, size_node)? else {
+            return Ok(None);
+        };
+        let constant = if size_expr.depends_on_application() {
+            None
+        } else {
+            eval_constant(&size_expr)
+        };
+        let size = match constant {
+            Some(Literal::Int(n)) if n > 0 => IntVal::new_const(n),
+            None if size_expr.try_return_type() == Some(ReturnType::Int)
+                && size_expr.category_of() <= Category::Parameter =>
+            {
+                IntVal::Expr(Moo::new(size_expr))
+            }
+            value => {
+                let reason = if matches!(value, Some(Literal::Int(_))) {
+                    "Unnamed type size must be positive"
+                } else {
+                    "Unnamed type size must be a constant integer or an integer parameter"
+                };
+                ctx.record_error(RecoverableParseError::new(
+                    reason.to_string(),
+                    Some(size_node.range()),
+                ));
+                return Ok(None);
+            }
+        };
+        for name in temp_symbols {
+            symbol_table.insert(DeclarationPtr::new_unnamed(Name::user(name), size.clone()));
+        }
+    } else if expr_or_domain.kind() == "enum_type_declaration" {
+        let Some(members) = field!(recover, ctx, expr_or_domain, "members") else {
+            return Ok(None);
+        };
+        let variants = named_children(&members)
+            .map(|node| Name::user(&ctx.source_code[node.start_byte()..node.end_byte()]))
+            .collect::<Vec<_>>();
+        for name in temp_symbols {
+            let ty = Moo::new(EnumeratedType::new(Name::user(name), variants.clone()));
+            for (index, (variant, node)) in
+                variants.iter().zip(named_children(&members)).enumerate()
+            {
+                if symbol_table.lookup(variant).is_some()
+                    || ctx.is_declared(variant)
+                    || variant == &ty.name
+                {
+                    ctx.record_error(RecoverableParseError::new(
+                        format!("Enum member '{variant}' is already declared"),
+                        Some(node.range()),
+                    ));
+                    continue;
+                }
+                let value = Expression::Atomic(
+                    Metadata::new(),
+                    Atom::Literal(Literal::EnumVariant(EnumVariant::new(
+                        ty.clone(),
+                        index as u32,
+                    ))),
+                );
+                symbol_table.insert(DeclarationPtr::new_value_letting(variant.clone(), value));
+            }
+            symbol_table.insert(DeclarationPtr::new_enumerated(Name::user(name), ty));
+        }
+    } else if variable_decl.child_by_field_name("domain").is_some() {
+        for name in temp_symbols {
+            let Some(domain) = parse_domain(ctx, expr_or_domain)? else {
+                continue;
+            };
+
+            symbol_table.insert(DeclarationPtr::new_domain_letting(Name::user(name), domain));
+        }
+    } else {
+        for name in temp_symbols {
+            let Some(expr) = parse_expression(ctx, expr_or_domain)? else {
+                continue;
+            };
+            let declaration = match value_letting_domain(&expr) {
+                Some(domain) => {
+                    DeclarationPtr::new_value_letting_with_domain(Name::user(name), expr, domain)
+                }
+                None => DeclarationPtr::new_value_letting(Name::user(name), expr),
+            };
+            symbol_table.insert(declaration);
+        }
+    }
     Ok(Some(symbol_table))
 }
 

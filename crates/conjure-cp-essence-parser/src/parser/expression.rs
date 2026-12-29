@@ -12,8 +12,7 @@ use crate::{child, field, named_child};
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
 use conjure_cp_core::ast::categories::{Category, CategoryOf};
 use conjure_cp_core::ast::{
-    Atom, DeclarationKind, DomainPtr, Expression, GroundDomain, Literal, Metadata, Moo, Name,
-    ReturnType, Typeable,
+    Atom, DomainPtr, Expression, Literal, Metadata, Moo, ReturnType, Typeable,
 };
 use conjure_cp_core::{domain_int, matrix_expr, range};
 use tree_sitter::Node;
@@ -38,6 +37,7 @@ fn parse_expression_in_context(
     node: Node,
 ) -> Result<Option<Expression>, FatalParseError> {
     match node.kind() {
+        "membership_domain" => super::abstract_literal::parse_argument_literal(ctx, node),
         "atom"
         | "sub_atom_expr"
         | "primary_atom"
@@ -643,7 +643,11 @@ fn parse_global_cardinality_comparison(
         }
     };
     let expected = ReturnType::Function(Box::new(element.clone()), Box::new(ReturnType::Int));
-    let entries = conjure_cp_core::ast::eval::function_mappings(&counts);
+    let entries = if counts.depends_on_application() {
+        None
+    } else {
+        conjure_cp_core::ast::eval::function_mappings(&counts)
+    };
     let valid = counts
         .try_return_type()
         .is_none_or(|ty| type_accepts(&expected, &ty))
@@ -687,38 +691,6 @@ fn parse_global_cardinality_comparison(
     )))
 }
 
-/// Does the right operand of `in` name a domain? The grammar cannot
-/// distinguish a restricted enum from a lookup such as `f(i)`.
-fn membership_domain_node<'tree>(ctx: &ParseContext, right: Node<'tree>) -> Option<Node<'tree>> {
-    if right.kind() == "membership_domain" {
-        return Some(right);
-    }
-    let node = if right.kind() == "atom" {
-        right.named_child(0)?
-    } else {
-        right
-    };
-    let name = match node.kind() {
-        "identifier" => node,
-        "apply_expr" => node.child_by_field_name("function")?,
-        _ => return None,
-    };
-    if name.kind() != "identifier" {
-        return None;
-    }
-    let name = Name::user(&ctx.source_code[name.byte_range()]);
-    let declaration = ctx.symbols.as_ref()?.read().lookup(&name)?;
-    match &*declaration.kind() {
-        DeclarationKind::EnumeratedType(_) => Some(node),
-        DeclarationKind::DomainLetting(_) | DeclarationKind::UnnamedType(_)
-            if node.kind() == "identifier" =>
-        {
-            Some(node)
-        }
-        _ => None,
-    }
-}
-
 /// A domain tests a whole value. In particular, for a domain of sets
 /// the left operand must itself be a set.
 fn domain_membership(
@@ -745,7 +717,7 @@ fn domain_membership(
 
 /// Check a membership test against the type of a collection entry.
 /// A function contains pairs and a partition contains sets.
-fn accepts_member(source: &ReturnType, member: &ReturnType) -> bool {
+pub(super) fn accepts_member(source: &ReturnType, member: &ReturnType) -> bool {
     use ReturnType::{Function, MSet, Partition, Relation, Set, Tuple, Unknown};
     let item = match source {
         Set(t) | MSet(t) => *t.clone(),
@@ -934,7 +906,7 @@ pub fn parse_binary_expression(
         return Ok(None);
     };
     if op_str == "in"
-        && let Some(domain_node) = membership_domain_node(ctx, right_node)
+        && let Some(domain_node) = super::parameterised::domain_argument(ctx, right_node, false)
     {
         let Some(domain) = parse_domain(ctx, domain_node)? else {
             return Ok(None);
@@ -1304,8 +1276,6 @@ pub fn parse_annotation_expression(
     let Some(operator_node) = field!(recover, ctx, &annotation_node, "operator") else {
         return Ok(None);
     };
-    let operator_str = &ctx.source_code[operator_node.start_byte()..operator_node.end_byte()];
-
     let target = match annotation_node.kind() {
         "type_annotation" => "type",
         "domain_annotation" => "domain",
@@ -1320,6 +1290,19 @@ pub fn parse_annotation_expression(
     let Some(domain_node) = field!(recover, ctx, &annotation_node, target) else {
         return Ok(None);
     };
+    annotate(ctx, node, left, operator_node, domain_node)
+}
+
+/// Attach a type or domain annotation to the complete value, including a letting result.
+pub(super) fn annotate(
+    ctx: &mut ParseContext,
+    node: &Node,
+    left: Expression,
+    operator_node: Node,
+    domain_node: Node,
+) -> Result<Option<Expression>, FatalParseError> {
+    let saved_context = ctx.typechecking_context;
+    let operator_str = &ctx.source_code[operator_node.byte_range()];
     let Some(domain) = parse_domain(ctx, domain_node)? else {
         return Ok(None);
     };
@@ -1328,7 +1311,7 @@ pub fn parse_annotation_expression(
     if !type_accepts(&expected, &actual) {
         ctx.record_error(RecoverableParseError::new(
             format!("Type error in {operator_str} annotation: expected {expected}, got {actual}"),
-            Some(annotation_node.range()),
+            Some(node.range()),
         ));
         return Ok(None);
     }
@@ -1339,7 +1322,7 @@ pub fn parse_annotation_expression(
         None,
         None,
     );
-    let annotate = if target == "type" {
+    let annotate = if operator_str == "::" {
         Expression::TypeAnnotation
     } else {
         Expression::DomainAnnotation
@@ -1365,32 +1348,7 @@ fn inferred_context_from_expression(expr: &Expression) -> TypecheckingContext {
         return TypecheckingContext::Unknown;
     }
 
-    let Some(domain) = expr.domain_of() else {
-        return TypecheckingContext::Unknown;
-    };
-    let Ok(ground) = domain.resolve() else {
-        return TypecheckingContext::Unknown;
-    };
-
-    match ground.as_ref() {
-        GroundDomain::Empty(_) => TypecheckingContext::Unknown,
-        GroundDomain::Bool => TypecheckingContext::Boolean,
-        GroundDomain::Int(_, _) => TypecheckingContext::Arithmetic,
-        GroundDomain::Tuple(_, _) => TypecheckingContext::Tuple,
-        GroundDomain::Record(_, _) => TypecheckingContext::Record,
-        GroundDomain::Variant(_, _) => TypecheckingContext::Unknown,
-        GroundDomain::Matrix(_, _, _) => TypecheckingContext::Matrix,
-        GroundDomain::Sequence(_, _) => TypecheckingContext::Sequence,
-        GroundDomain::Set(_, _) => TypecheckingContext::Set,
-        GroundDomain::MSet(_, _) => TypecheckingContext::MSet,
-        GroundDomain::EnumeratedType(_, _) | GroundDomain::UnnamedType(_) => {
-            TypecheckingContext::Unknown
-        }
-        GroundDomain::Function(_, _, _) => TypecheckingContext::Function,
-        GroundDomain::Relation(_, _) => TypecheckingContext::Relation,
-        GroundDomain::Partition(_, _) => TypecheckingContext::Partition,
-        GroundDomain::Permutation(_, _) => TypecheckingContext::Permutation,
-    }
+    TypecheckingContext::from_type(expr.try_return_type().unwrap_or(ReturnType::Unknown))
 }
 
 fn list_combining_skip_operator(operator_str: &str) -> Option<ACOperatorKind> {

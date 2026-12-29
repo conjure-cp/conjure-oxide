@@ -124,20 +124,6 @@ pub fn parse_essence_with_context_and_map(
     parse_into_model(src, Model::new(context), errors, tree)
 }
 
-/// Searching an auxiliary can enumerate the same assignment to the visible finds twice.
-fn uses_auxiliary(expr: &conjure_cp_core::ast::Expression) -> bool {
-    use conjure_cp_core::ast::{Atom, Expression};
-    expr.any_expression(|node| {
-        matches!(node, Expression::Atomic(_, Atom::Reference(_)))
-            && node
-                .with_resolved(|body| match body {
-                    Expression::Atomic(_, Atom::Reference(r)) => r.ptr().is_find_auxiliary(),
-                    _ => uses_auxiliary(body),
-                })
-                .unwrap_or(false)
-    })
-}
-
 /// Parse into the supplied scope, optionally reusing an existing syntax tree.
 fn parse_into_model(
     src: &str,
@@ -237,10 +223,7 @@ fn parse_into_model(
             }
             "language_label" => {}
             "letting_statement" => {
-                let Some(letting_vars) = parse_letting_statement(&mut ctx, statement)? else {
-                    continue;
-                };
-                model.symbols_mut().extend(letting_vars);
+                parse_letting_statement(&mut ctx, statement)?;
             }
             "dominance_relation" => {
                 let Some(dominance) = parse_dominance_relation(&mut ctx, &statement)? else {
@@ -274,7 +257,7 @@ fn parse_into_model(
                     let Some(item) = parse_expression(&mut ctx, node)? else {
                         continue;
                     };
-                    if item.category_of() != Category::Decision || uses_auxiliary(&item) {
+                    if item.category_of() != Category::Decision || item.uses_auxiliary() {
                         ctx.record_error(RecoverableParseError::new(
                             format!("Expected a decision expression without findAux in branching on, got {item}"),
                             Some(node.range()),
@@ -282,7 +265,7 @@ fn parse_into_model(
                         continue;
                     }
                     // Compare the keys through aliases, but keep the spelling for pretty-printing.
-                    let Some(key) = item.with_resolved(Clone::clone) else {
+                    let Some(key) = item.with_value_lettings(Clone::clone) else {
                         ctx.record_error(RecoverableParseError::new(
                             format!("Cyclic branching expression {item}"),
                             Some(node.range()),

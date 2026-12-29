@@ -117,7 +117,12 @@ impl IntVal {
                     _ => Err(DomainOpError::WrongType),
                 }
             }
-            DeclarationKind::DomainLetting(_)
+            DeclarationKind::LettingParameter(ReturnType::Int | ReturnType::Unknown, _) => {
+                Ok(IntVal::Reference(re.clone()))
+            }
+            DeclarationKind::LettingParameter(..)
+            | DeclarationKind::ParameterisedLetting(_)
+            | DeclarationKind::DomainLetting(_)
             | DeclarationKind::EnumeratedType(_)
             | DeclarationKind::UnnamedType(_) => Err(DomainOpError::WrongType),
         }

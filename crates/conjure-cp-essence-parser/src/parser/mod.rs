@@ -10,6 +10,7 @@ pub mod keyword_checks;
 pub mod letting;
 mod macros;
 mod objective;
+mod parameterised;
 pub mod parse_exprs;
 pub mod parse_literal;
 pub mod parse_model;

@@ -71,22 +71,26 @@ fn fixed_universes(model: &Model) -> HashSet<ObjId> {
         if let Expr::AttributeAsConstraint(_, target, name, None, _) = node
             && name.as_str() != "injective"
         {
-            target.for_each_expression(&mut |term| {
+            target.any_instantiated_expression(|term| {
                 if let Expr::Atomic(_, Atom::Reference(r)) = term
                     && let Ok(resolved) = r.resolve()
                 {
                     fixed.insert(resolved.into_target().id());
                 }
+                false
             });
         }
+        false
     };
-    model.root().for_each_expression(&mut inspect);
+    model.root().any_instantiated_expression(&mut inspect);
     if let Some(objective) = &model.objective {
-        objective.expression.for_each_expression(&mut inspect);
+        objective
+            .expression
+            .any_instantiated_expression(&mut inspect);
     }
     for (_, decl) in model.symbols().iter_local() {
         if let Some(body) = decl.as_value_letting() {
-            body.for_each_expression(&mut inspect);
+            body.any_instantiated_expression(&mut inspect);
         }
     }
     fixed
@@ -147,6 +151,18 @@ impl Pass {
     /// Send necessary conditions from one asserted predicate to its operands.
     fn propagate(&mut self, expr: &Expr) {
         match expr {
+            Expr::LettingApplication(..) | Expr::Atomic(_, Atom::Reference(_)) => {
+                expr.with_resolved(|expanded| {
+                    if matches!(expanded, Expr::Atomic(..)) {
+                        return;
+                    }
+                    let mut parts = Vec::new();
+                    conjuncts(expanded, &mut parts);
+                    for part in parts {
+                        self.propagate(part);
+                    }
+                });
+            }
             Expr::Eq(_, x, y) => {
                 let left = self.domain(x);
                 let right = self.domain(y);
@@ -379,6 +395,7 @@ impl Pass {
     /// folding or `domain_of` on comprehensions, which can expand large generators.
     fn domain(&mut self, expr: &Expr) -> Option<Moo<D>> {
         match expr {
+            Expr::LettingApplication(_, call) => self.domain(&call.expand_value()),
             Expr::Atomic(_, Atom::Reference(r)) => {
                 let target = r.resolve().ok()?.into_target();
                 if let Some((id, axis)) = &self.axis
@@ -481,6 +498,7 @@ impl Pass {
     /// Only an actual change to a declaration schedules its readers again.
     fn narrow(&mut self, expr: &Expr, hint: &D) {
         match expr {
+            Expr::LettingApplication(_, call) => self.narrow(&call.expand_value(), hint),
             Expr::Atomic(_, Atom::Reference(r)) => {
                 let Ok(resolved) = r.resolve() else { return };
                 let target = resolved.into_target();

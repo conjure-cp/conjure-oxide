@@ -104,6 +104,9 @@ impl GeneratorBindings {
         if node.kind() == "tuple"
             || source == "_"
             || self.generators.read().lookup_local(&name).is_some()
+            // An expansion can refer to both a shadowed name and its new
+            // binding. They must still be distinct when we print the model.
+            || ctx.may_capture(*node, &name)
             || self
                 .shadowing_scope
                 .as_ref()
@@ -111,7 +114,7 @@ impl GeneratorBindings {
         {
             loop {
                 let fresh = self.generators.write().gen_sym();
-                if !ctx.source_code.contains(&fresh.to_string()) {
+                if !ctx.source_code.contains(&fresh.to_string()) && !ctx.is_declared(&fresh) {
                     return fresh;
                 }
             }
@@ -197,7 +200,7 @@ fn parse_generator_domain(
     };
     // A parameter may force a collection to be empty. Check symbolic
     // domains after instantiation, with the decision declarations.
-    if !domain.has_finite_bounds() && domain.resolve().is_ok() {
+    if !domain.depends_on_application() && !domain.has_finite_bounds() && domain.resolve().is_ok() {
         ctx.record_error(RecoverableParseError::new(
             format!(
                 "Generator domain must be finite: {}",
@@ -301,6 +304,10 @@ pub(super) fn substitute_patterns(
     }
 
     expr.transform(&|expr| match &expr {
+        Expression::LettingApplication(meta, call) => Expression::LettingApplication(
+            meta.clone(),
+            call.map_values(|arg| substitute_patterns(arg, projections)),
+        ),
         Expression::Atomic(_, Atom::Reference(reference)) => projections
             .iter()
             .find(|(decl, _)| decl.id() == reference.id())

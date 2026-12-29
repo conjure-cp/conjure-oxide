@@ -4,7 +4,8 @@ module.exports = grammar ({
   // While reading a parenthesised tuple after "in", a name can still be
   // either a field domain (including a restricted enum) or an expression.
   conflicts: $ => [
-    [$.range_list, $.apply_expr],
+    [$.enum_domain, $.apply_expr],
+    [$.domain, $.atom],
     // "mset (size (n) ...)" can start a literal or a domain.
     [$.attribute_as_constraint_expr, $.sub_arith_expr],
     [$.attribute_as_constraint_expr, $.sub_atom_expr],
@@ -115,13 +116,14 @@ module.exports = grammar ({
     variable_list: $ => commaSep1($.identifier),
 
     domain: $ => choice(
-      field("variable_domain", $.identifier),
+      field("variable_domain", prec(-1, $.identifier)),
       field("enum_domain", $.enum_domain),
       ...inlineDomains($)
     ),
+    // A restricted enumeration and a domain letting have the same call syntax.
     enum_domain: $ => seq(
-      field("name", $.identifier),
-      "(", field("ranges", $.range_list), ")"
+      field("function", $.identifier),
+      applicationArguments($)
     ),
 
     bool_domain: $ => "bool",
@@ -512,18 +514,19 @@ module.exports = grammar ({
       ")"
     ),
 
-    // The target type distinguishes function and sequence lookup from relation membership or projection.
+    // Resolve the callee before deciding whether this is a letting or a lookup.
     apply_expr: $ => prec.left(seq(
       field("function", choice(
         $.identifier, $.from_solution, $.index_or_slice, $.apply_expr, $.sub_atom_expr, $.comprehension,
         $.function_literal, $.sequence_literal, $.relation_literal, $.permutation_literal,
         $.perm_inverse_expr, $.compose_expr,
       )),
-      "(",
-      // Only a restricted enum on the right of "in" can take a range.
-      commaSep1(field("argument", choice($.arithmetic_expr, $.atom, $.int_range))),
-      ")"
+      applicationArguments($)
     )),
+
+    named_argument: $ => seq(
+      field("name", $.identifier), "be", field("value", argumentValue($))
+    ),
 
     image_set_expr: $ => seq(
       "imageSet",
@@ -641,7 +644,27 @@ module.exports = grammar ({
     //letting statements
     letting_statement: $ => seq(
       field("letting_keyword", "letting"),
-      field("letting_variable_declaration", commaSep1($.letting_variable_declaration))
+      commaSep1(choice(
+        field("letting_variable_declaration", $.letting_variable_declaration),
+        field("parameterised_letting", $.parameterised_letting)
+      ))
+    ),
+
+    parameterised_letting: $ => seq(
+      field("name", $.identifier),
+      "(", commaSep1(field("parameter", $.formal_parameter)), ")",
+      optional(seq(field("operator", choice("::", ":")), field("annotation", $.annotation_domain))),
+      "be",
+      choice(
+        field("body", choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.annotation_expr, $.atom)),
+        seq("domain", field("body", $.domain))
+      )
+    ),
+
+    // Keep ':' so we can point to a domain annotation on a formal parameter.
+    formal_parameter: $ => seq(
+      field("name", $.identifier),
+      optional(seq(field("operator", choice("::", ":")), field("annotation", $.annotation_domain)))
     ),
 
     letting_variable_declaration: $ => seq(
@@ -888,7 +911,7 @@ module.exports = grammar ({
       field("constant", $.constant),
       field("variable", $.identifier),
       field("metavar", $.metavar),
-      field("tuple", $.tuple),
+      field("tuple", prec.dynamic(1, $.tuple)),
       field("matrix", $.matrix),
       field("comprehension", $.comprehension),
       field("record", $.record),
@@ -1075,6 +1098,7 @@ module.exports = grammar ({
       $.sub_atom_expr,
       $.constant,
       $.identifier,
+      $.apply_expr,
       $.metavar,
       $.matrix,
       $.comprehension,
@@ -1235,36 +1259,36 @@ module.exports = grammar ({
     element_id: $ => seq(
       "elementId",
       "(",
-      field("matrix", choice($.matrix, $.identifier, $.index_or_slice, $.flatten)),
+      field("matrix", choice($.matrix, $.identifier, $.index_or_slice, $.apply_expr, $.flatten)),
       ",",
-      field("value", choice($.identifier, $.index_or_slice, $.constant, $.sub_arith_expr, $.negative_expr, $.abs_value, $.factorial_expr)),
+      field("value", choice($.identifier, $.index_or_slice, $.apply_expr, $.constant, $.sub_arith_expr, $.negative_expr, $.abs_value, $.factorial_expr)),
       ")"
     ),
 
     table: $ => seq(
       "table",
       "(",
-      field("variables", choice($.sequence_literal, $.matrix, $.identifier, $.index_or_slice, $.flatten)),
+      field("variables", choice($.sequence_literal, $.matrix, $.identifier, $.index_or_slice, $.apply_expr, $.flatten)),
       ",",
-      field("rows", choice($.set_literal, $.matrix, $.identifier, $.index_or_slice, $.flatten)),
+      field("rows", choice($.set_literal, $.matrix, $.identifier, $.index_or_slice, $.apply_expr, $.flatten)),
       ")"
     ),
 
     short_table: $ => seq(
       "shortTable",
       "(",
-      field("variables", choice($.sequence_literal, $.matrix, $.identifier, $.index_or_slice, $.flatten)),
+      field("variables", choice($.sequence_literal, $.matrix, $.identifier, $.index_or_slice, $.apply_expr, $.flatten)),
       ",",
-      field("rows", choice($.set_literal, $.matrix, $.identifier, $.index_or_slice, $.flatten)),
+      field("rows", choice($.set_literal, $.matrix, $.identifier, $.index_or_slice, $.apply_expr, $.flatten)),
       ")"
     ),
 
     negative_table: $ => seq(
       "negativeTable",
       "(",
-      field("variables", choice($.sequence_literal, $.matrix, $.identifier, $.index_or_slice, $.flatten)),
+      field("variables", choice($.sequence_literal, $.matrix, $.identifier, $.index_or_slice, $.apply_expr, $.flatten)),
       ",",
-      field("rows", choice($.set_literal, $.matrix, $.identifier, $.index_or_slice, $.flatten)),
+      field("rows", choice($.set_literal, $.matrix, $.identifier, $.index_or_slice, $.apply_expr, $.flatten)),
       ")"
     ),
 
@@ -1364,10 +1388,20 @@ function identifierPattern() {
 
 function quantifierCollection($) {
   return choice(
-    $.set_literal, $.matrix, $.tuple, $.record, $.identifier, $.index_or_slice,
+    $.set_literal, $.matrix, $.tuple, $.record, $.identifier, $.index_or_slice, $.apply_expr,
     $.comprehension, $.flatten,
     $.parts_expr, $.party_expr, $.participants_expr
   );
+}
+
+// As after 'in', a name or an application can denote a value or a domain.
+function argumentValue($) {
+  return choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.annotation_expr, $.atom, $.membership_domain);
+}
+
+function applicationArguments($) {
+  // Only a restricted enum can take a range.
+  return seq("(", optional(commaSep1(field("argument", choice(argumentValue($), $.named_argument, $.int_range)))), ")");
 }
 
 function commaSep1(rule) {

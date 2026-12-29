@@ -72,6 +72,9 @@ impl Expression {
     /// conditions on their operands, so false is a perfectly good value.
     pub fn require_value(&self, checks: &mut Vec<Self>) {
         use super::{ReturnType, ac_operators::ACOperatorKind, comprehension::ComprehensionKind};
+        if let Self::LettingApplication(_, call) = self {
+            return call.expand_value().require_value(checks);
+        }
         if self.is_safe()
             || self.try_return_type() == Some(ReturnType::Bool)
             || super::eval_constant(self).is_some()
@@ -133,6 +136,7 @@ impl Expression {
     /// Cache each declaration for this query, treating recursive references as unknown.
     fn inspect_definedness(&self, aliases: &mut HashMap<ObjId, Definedness>) -> Definedness {
         match self {
+            Self::LettingApplication(_, call) => call.expand_value().inspect_definedness(aliases),
             // The baseline rewriter can lower a guard inside a letting before
             // the enclosing catchUndefined sees it. Its operands still need checking.
             Self::FlatWatchedLiteral(_, reference, _) => {

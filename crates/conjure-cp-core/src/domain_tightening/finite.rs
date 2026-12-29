@@ -131,7 +131,7 @@ pub(crate) fn check_generators(expr: &Expression) -> Result<bool, RewriteError> 
     }
     let mut symbolic = false;
     let mut result = Ok(());
-    expr.any_expression(|e| {
+    expr.any_instantiated_expression(|e| {
         if let Expression::Comprehension(_, c) = e {
             result = check(c).map(|needs_filter| symbolic |= needs_filter);
         }

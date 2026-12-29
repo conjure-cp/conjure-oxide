@@ -3,17 +3,12 @@ use crate::expression::parse_expression;
 use crate::field;
 use crate::parser::ParseContext;
 use crate::util::{TypecheckingContext, named_children};
-use conjure_cp_core::ast::{Expression, Metadata, Moo, ReturnType, Typeable};
-use conjure_cp_core::into_matrix_expr;
-use conjure_cp_core::objective::{expand_value_lettings, lift_to_previous_solution};
+use conjure_cp_core::ast::{
+    Expression, Metadata, Moo, Objective, OptimiseDirection, ReturnType, Typeable,
+};
+use conjure_cp_core::objective::pareto_constraints;
 use tree_sitter::Node;
 use uniplate::Uniplate;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ParetoDirection {
-    Minimising,
-    Maximising,
-}
 
 /// Parse a dominance relation in its own expression context.
 pub fn parse_dominance_relation(
@@ -33,17 +28,10 @@ pub fn parse_dominance_relation(
     };
 
     // Create a nested context so downstream parsing knows it is inside a dominance relation.
-    let mut inner_ctx = ParseContext {
-        source_code: ctx.source_code,
-        root: node,
-        symbols: ctx.symbols.clone(),
-        pattern_bindings: ctx.pattern_bindings,
-        errors: ctx.errors,
-        source_map: &mut *ctx.source_map,
-        decl_spans: ctx.decl_spans,
-        typechecking_context: TypecheckingContext::Unknown,
-        inner_typechecking_context: TypecheckingContext::Unknown,
-    };
+    let mut inner_ctx = ctx.with_new_symbols(ctx.symbols.clone());
+    inner_ctx.root = node;
+    inner_ctx.typechecking_context = TypecheckingContext::Unknown;
+    inner_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
 
     let Some(inner) = parse_expression(&mut inner_ctx, inner_node)? else {
         return Ok(None);
@@ -67,8 +55,7 @@ pub fn parse_pareto_expression(
         return Ok(None);
     }
 
-    let mut non_worsening = Vec::new();
-    let mut strict_improvements = Vec::new();
+    let mut objectives = Vec::new();
     let components = field!(node, "components");
 
     if components.kind() != "pareto_items" {
@@ -83,8 +70,8 @@ pub fn parse_pareto_expression(
         let direction_str =
             &ctx.source_code[direction_node.start_byte()..direction_node.end_byte()];
         let direction = match direction_str {
-            "minimising" => ParetoDirection::Minimising,
-            "maximising" => ParetoDirection::Maximising,
+            "minimising" => OptimiseDirection::Minimising,
+            "maximising" => OptimiseDirection::Maximising,
             _ => {
                 return Err(FatalParseError::internal_error(
                     format!("Unexpected pareto direction: '{direction_str}'"),
@@ -97,19 +84,25 @@ pub fn parse_pareto_expression(
         let Some(component_expr) = parse_pareto_component(ctx, &component_node)? else {
             return Ok(None);
         };
-        let Some((non_worse, strict)) =
-            build_pareto_constraints(ctx, &component_node, component_expr, direction)
-        else {
+        if !check_component(ctx, &component_node, &component_expr) {
             return Ok(None);
-        };
-        non_worsening.push(non_worse);
-        strict_improvements.push(strict);
+        }
+        objectives.push(Objective {
+            direction,
+            expression: component_expr,
+        });
     }
 
-    let mut conjuncts = non_worsening;
-    conjuncts.push(combine_with_and_or(strict_improvements, true));
-
-    Ok(Some(combine_with_and_or(conjuncts, false)))
+    // Lifting decisions to the previous solution requires knowing which
+    // actual arguments and captured names the definition uses.
+    if objectives
+        .iter()
+        .any(|o| o.expression.depends_on_application())
+    {
+        Ok(Some(Expression::Pareto(Metadata::new(), objectives)))
+    } else {
+        Ok(Some(pareto_constraints(objectives)))
+    }
 }
 
 fn parse_pareto_component(
@@ -128,108 +121,35 @@ fn parse_pareto_component(
     parsed
 }
 
-fn build_pareto_constraints(
-    ctx: &mut ParseContext,
-    node: &Node,
-    component: Expression,
-    direction: ParetoDirection,
-) -> Option<(Expression, Expression)> {
-    if component
-        .universe()
-        .iter()
-        .any(|expr| matches!(expr, Expression::FromSolution(_, _)))
-    {
+fn contains_from_solution(component: &Expression) -> bool {
+    component.universe().iter().any(|expr| {
+        match expr {
+        Expression::FromSolution(..) => true,
+        Expression::LettingApplication(_, call) => {
+            call.definition().requires_dominance || call.arguments.iter().any(|arg| {
+                matches!(arg, super::parameterised::Argument::Value(e) if contains_from_solution(e))
+            })
+        }
+        _ => false,
+    }
+    })
+}
+
+fn check_component(ctx: &mut ParseContext, node: &Node, component: &Expression) -> bool {
+    if contains_from_solution(component) {
         ctx.record_error(RecoverableParseError::new(
             "pareto(...) components cannot contain fromSolution(...) explicitly".to_string(),
             Some(node.range()),
         ));
-        return None;
+        return false;
     }
-
-    let current = expand_value_lettings(&component);
-    let previous = lift_to_previous_solution(&current);
-
-    match current.return_type() {
-        ReturnType::Bool => Some(match direction {
-            ParetoDirection::Minimising => (
-                Expression::Imply(
-                    Metadata::new(),
-                    Moo::new(current.clone()),
-                    Moo::new(previous.clone()),
-                ),
-                combine_with_and_or(
-                    vec![
-                        Expression::Not(Metadata::new(), Moo::new(current)),
-                        previous,
-                    ],
-                    false,
-                ),
-            ),
-            ParetoDirection::Maximising => (
-                Expression::Imply(
-                    Metadata::new(),
-                    Moo::new(previous.clone()),
-                    Moo::new(current.clone()),
-                ),
-                combine_with_and_or(
-                    vec![
-                        current,
-                        Expression::Not(Metadata::new(), Moo::new(previous)),
-                    ],
-                    false,
-                ),
-            ),
-        }),
-        ReturnType::Int => Some(match direction {
-            ParetoDirection::Minimising => (
-                Expression::Leq(
-                    Metadata::new(),
-                    Moo::new(current.clone()),
-                    Moo::new(previous.clone()),
-                ),
-                Expression::Lt(Metadata::new(), Moo::new(current), Moo::new(previous)),
-            ),
-            ParetoDirection::Maximising => (
-                Expression::Geq(
-                    Metadata::new(),
-                    Moo::new(current.clone()),
-                    Moo::new(previous.clone()),
-                ),
-                Expression::Gt(Metadata::new(), Moo::new(current), Moo::new(previous)),
-            ),
-        }),
-        found => {
-            ctx.record_error(RecoverableParseError::new(
-                format!(
-                    "pareto(...) only supports int or bool components, found '{}'",
-                    found
-                ),
-                Some(node.range()),
-            ));
-            None
-        }
+    let found = component.return_type();
+    if !matches!(found, ReturnType::Int | ReturnType::Bool) {
+        ctx.record_error(RecoverableParseError::new(
+            format!("pareto(...) only supports int or bool components, found '{found}'"),
+            Some(node.range()),
+        ));
+        return false;
     }
-}
-
-fn combine_with_and_or(exprs: Vec<Expression>, is_or: bool) -> Expression {
-    match exprs.len() {
-        0 => {
-            if is_or {
-                Expression::Or(Metadata::new(), Moo::new(into_matrix_expr![exprs]))
-            } else {
-                Expression::And(Metadata::new(), Moo::new(into_matrix_expr![exprs]))
-            }
-        }
-        1 => match exprs.into_iter().next() {
-            Some(expr) => expr,
-            None => unreachable!("vector length already checked"),
-        },
-        _ => {
-            if is_or {
-                Expression::Or(Metadata::new(), Moo::new(into_matrix_expr![exprs]))
-            } else {
-                Expression::And(Metadata::new(), Moo::new(into_matrix_expr![exprs]))
-            }
-        }
-    }
+    true
 }

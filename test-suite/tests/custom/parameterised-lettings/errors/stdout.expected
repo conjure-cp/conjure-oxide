@@ -1,0 +1,266 @@
+definitions.essence:1:9:
+  |
+1 | letting atLeast(n) be n > 0
+  |         ^
+Cannot use built-in name 'atLeast' for a parameterised letting
+
+definitions.essence:2:14:
+  |
+2 | letting f(x, x) be x
+  |              ^
+Duplicate parameter 'x' of 'f'
+
+definitions.essence:3:13:
+  |
+3 | letting p(x : int(1..3)) be x
+  |             ^
+Parameter 'x' cannot have a domain annotation. Use '::' for a type annotation.
+
+definitions.essence:5:9:
+  |
+5 | letting inc(x, y) be x+y
+  |         ^
+'inc' is already declared in this scope
+
+definitions.essence:6:6:
+  |
+6 | find inc : bool
+  |      ^
+Variable 'inc' is already declared in a previous statement on line 4
+
+definitions.essence:7:25:
+  |
+7 | letting badResult(x) :: bool be x+1
+  |                         ^
+Type error in definition of 'badResult': expected bool, got int
+
+definitions.essence:8:22:
+  |
+8 | letting badDomain(n) : int be domain int(1..n)
+  |                      ^
+Only a value result can have a type or domain annotation
+
+definitions.essence:9:25:
+  |
+9 | letting recursive(x) be recursive(x)
+  |                         ^
+Recursive definition of 'recursive'
+
+definitions.essence:10:25:
+  |
+10 | letting ahead(n) be n + later
+  |                         ^
+The identifier 'later' is not defined
+
+definitions.essence:14:41:
+  |
+14 | letting Bad(T) be domain Vector(T, Pair(T))
+  |                                         ^
+Parameter 'T' of 'Bad' is used as both a value and a domain
+
+definitions.essence:16:48:
+  |
+16 | letting inconsistent(x) be same(x,1) /\ same(x,true)
+  |                                                ^
+Type error in definition of 'inconsistent': expected int, got bool
+
+definitions.essence:17:43:
+  |
+17 | letting illTyped(x :: record {v: int}) be x+1
+  |                                           ^
+Type error in definition of 'illTyped': expected int, got record of {v: int}
+
+definitions.essence:18:28:
+  |
+18 | letting circular(x) be x = {x}
+  |                            ^
+Type error in definition of 'circular': a type cannot contain itself
+
+definitions.essence:19:44:
+  |
+19 | letting badElements(x) be sum([x]) + toInt(x)
+  |                                            ^
+Type error in definition of 'badElements': expected bool, got int
+
+definitions.essence:20:35:
+  |
+20 | letting incompatible(x) be x(1) = x[1]
+  |                                   ^
+Expected a matrix, tuple, record or variant, got a function, sequence, permutation or relation
+
+definitions.essence:22:23:
+  |
+22 | letting badCall(x) be twice(function(1 --> 2), true)
+  |                       ^
+Type error in definition of 'badCall': expected int, got bool
+
+definitions.essence:23:35:
+  |
+23 | letting badFrequency(x :: int) be freq(x,1)
+  |                                   ^
+Type error in definition of 'badFrequency': expected mset of int, got int
+
+definitions.essence:24:47:
+  |
+24 | letting badCollection(x) be sum(x) = 1 /\ x = {true}
+  |                                               ^
+Type error in definition of 'badCollection': expected a matrix, set or multiset of integers, got set of bool
+
+definitions.essence:25:30:
+  |
+25 | letting badAlternative(x) :: variant {None} be variant {Other}
+  |                              ^
+Type error in definition of 'badAlternative': expected variant {None: tuple of ()}, got variant {Other: tuple of ()}
+arguments.essence:2:14:
+  |
+2 | letting a be first(1)
+  |              ^
+Missing argument 'y' of 'first'
+
+arguments.essence:3:14:
+  |
+3 | letting b be first(y be 2)
+  |              ^
+Missing argument 'x' of 'first'
+
+arguments.essence:4:28:
+  |
+4 | letting c be first(x be 1, 2)
+  |                            ^
+Positional arguments must precede named arguments
+
+arguments.essence:5:23:
+  |
+5 | letting d be first(1, x be 2)
+  |                       ^
+Parameter 'x' of 'first' was supplied more than once
+
+arguments.essence:6:23:
+  |
+6 | letting e be first(1, z be 2)
+  |                       ^
+Unknown parameter 'z' of 'first'
+
+arguments.essence:7:26:
+  |
+7 | letting f be first(1, 2, 3)
+  |                          ^
+Too many arguments for 'first', expected 2
+
+arguments.essence:8:23:
+  |
+8 | letting g be first(1, true)
+  |                       ^
+Type error in argument 'y' of 'first': expected int, got bool
+
+arguments.essence:9:23:
+  |
+9 | letting h be first(1, typo)
+  |                       ^
+The identifier 'typo' is not defined
+
+arguments.essence:12:20:
+  |
+12 | letting i be twice(inc,1)
+  |                    ^
+Parameterised letting 'inc' must be fully applied
+
+arguments.essence:14:10:
+  |
+14 | find j : Prefix
+  |          ^
+Parameterised letting 'Prefix' must be fully applied
+
+arguments.essence:15:14:
+  |
+15 | letting k be inc()
+  |              ^
+Missing argument 'x' of 'inc'
+
+arguments.essence:17:24:
+  |
+17 | letting t be successor(x be 1)
+  |                        ^
+Named arguments require a parameterised letting
+types.essence:8:29:
+  |
+8 |     same(true,true), same(1,true), same(1,1),
+  |                             ^
+Type error in argument 'y' of 'same': expected int, got bool
+
+types.essence:9:23:
+  |
+9 |     same(1,1), same(1,true), same(true,true),
+  |                       ^
+Type error in argument 'y' of 'same': expected int, got bool
+
+types.essence:10:12:
+  |
+10 |     both(1,true,1,true),
+  |            ^
+Type error in argument 'b' of 'both': expected int, got bool
+
+types.essence:11:11:
+  |
+11 |     isOne(false),
+  |           ^
+Type error in argument 'x' of 'isOne': expected int, got bool
+
+types.essence:12:14:
+  |
+12 |     bothInts(true,true),
+  |              ^
+Type error in argument 'x' of 'bothInts': expected int, got bool
+
+types.essence:13:15:
+  |
+13 |     belongs(3,4)
+  |               ^
+In application of 'belongs': cannot test membership of int in int
+
+types.essence:14:21:
+  |
+14 | find invalid : Pair(3)
+  |                     ^
+Parameter 'D' of 'Pair' expects a domain, got a value
+
+types.essence:16:30:
+  |
+16 | letting badRecord be left(1, record {v=true})
+  |                              ^
+Type error in argument 'y' of 'left': expected record of {v: int}, got record of {v: bool}
+
+types.essence:18:29:
+  |
+18 | letting badVariant be right(variant {Other}, 1)
+  |                             ^
+Type error in argument 'x' of 'right': expected variant {None: tuple of (), Some: int}, got variant {Other: tuple of ()}
+
+types.essence:19:38:
+  |
+19 | letting badTuple be belongs((1,true),tuple(int,int))
+  |                                      ^
+In application of 'belongs': cannot test membership of tuple of (int, bool) in tuple of (int, int)
+category.essence:4:29:
+  |
+4 | find a : matrix indexed by [int(1..first(5,k))] of bool
+  |                             ^
+Category error in matrix index domain `int(1..(first(5, k)))`: `k` has category decision. The index domain must be known at instantiation time.
+
+category.essence:5:10:
+  |
+5 | find b : Vector(k, bool)
+  |          ^
+In application of 'Vector': Category error in matrix index domain: `k` has category decision. The index domain must be known at instantiation time.
+
+category.essence:6:7:
+  |
+6 | where first(5,k) = 5
+  |       ^
+Category error in `where`: `k` has category decision. The condition must be known at instantiation time.
+
+category.essence:8:7:
+  |
+8 | where difference(k) = 0
+  |       ^
+Category error in `where`: `k` has category decision. The condition must be known at instantiation time.

@@ -1789,7 +1789,7 @@ fn domain_needs_abstract_repr_at(domain: &crate::ast::DomainPtr, is_value: bool)
 fn contains_abstract_literal(expression: &Expr) -> bool {
     use crate::ast::{AbstractLiteral, Literal, comprehension::ComprehensionQualifier as Q};
 
-    expression.any_expression(|expr| match expr {
+    expression.any_instantiated_expression(|expr| match expr {
         Expr::AbstractLiteral(_, abs) => !matches!(abs, AbstractLiteral::Matrix(..)),
         Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(abs))) => {
             !matches!(abs, AbstractLiteral::Matrix(..))
@@ -2011,6 +2011,9 @@ pub fn rewrite_model<'a>(
             ),
             crate::ast::Moo::new(objective.expression.clone()),
         ));
+    }
+    if let Some(relation) = &mut model.dominance {
+        *relation = crate::objective::resolve_dominance_calls(relation);
     }
     if minion {
         lower_branching(&mut model)?;

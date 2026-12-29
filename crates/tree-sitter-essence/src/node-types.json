@@ -64,6 +64,10 @@
         "required": false,
         "types": [
           {
+            "type": "apply_expr",
+            "named": true
+          },
+          {
             "type": "comprehension",
             "named": true
           },
@@ -763,6 +767,10 @@
       "required": true,
       "types": [
         {
+          "type": "apply_expr",
+          "named": true
+        },
+        {
           "type": "comprehension",
           "named": true
         },
@@ -955,8 +963,12 @@
     "fields": {
       "argument": {
         "multiple": true,
-        "required": true,
+        "required": false,
         "types": [
+          {
+            "type": "annotation_expr",
+            "named": true
+          },
           {
             "type": "arithmetic_expr",
             "named": true
@@ -966,7 +978,23 @@
             "named": true
           },
           {
+            "type": "bool_expr",
+            "named": true
+          },
+          {
+            "type": "comparison_expr",
+            "named": true
+          },
+          {
             "type": "int_range",
+            "named": true
+          },
+          {
+            "type": "membership_domain",
+            "named": true
+          },
+          {
+            "type": "named_argument",
             "named": true
           }
         ]
@@ -2535,6 +2563,10 @@
         "required": true,
         "types": [
           {
+            "type": "apply_expr",
+            "named": true
+          },
+          {
             "type": "flatten",
             "named": true
           },
@@ -2558,6 +2590,10 @@
         "types": [
           {
             "type": "abs_value",
+            "named": true
+          },
+          {
+            "type": "apply_expr",
             "named": true
           },
           {
@@ -2592,22 +2628,50 @@
     "type": "enum_domain",
     "named": true,
     "fields": {
-      "name": {
+      "argument": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "annotation_expr",
+            "named": true
+          },
+          {
+            "type": "arithmetic_expr",
+            "named": true
+          },
+          {
+            "type": "atom",
+            "named": true
+          },
+          {
+            "type": "bool_expr",
+            "named": true
+          },
+          {
+            "type": "comparison_expr",
+            "named": true
+          },
+          {
+            "type": "int_range",
+            "named": true
+          },
+          {
+            "type": "membership_domain",
+            "named": true
+          },
+          {
+            "type": "named_argument",
+            "named": true
+          }
+        ]
+      },
+      "function": {
         "multiple": false,
         "required": true,
         "types": [
           {
             "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "ranges": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "range_list",
             "named": true
           }
         ]
@@ -2883,6 +2947,46 @@
           {
             "type": "atom",
             "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "formal_parameter",
+    "named": true,
+    "fields": {
+      "annotation": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "annotation_domain",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": ":",
+            "named": false
+          },
+          {
+            "type": "::",
+            "named": false
           }
         ]
       }
@@ -3716,14 +3820,20 @@
       },
       "letting_variable_declaration": {
         "multiple": true,
-        "required": true,
+        "required": false,
         "types": [
           {
-            "type": ",",
-            "named": false
-          },
-          {
             "type": "letting_variable_declaration",
+            "named": true
+          }
+        ]
+      },
+      "parameterised_letting": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "parameterised_letting",
             "named": true
           }
         ]
@@ -4323,6 +4433,52 @@
     }
   },
   {
+    "type": "named_argument",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "annotation_expr",
+            "named": true
+          },
+          {
+            "type": "arithmetic_expr",
+            "named": true
+          },
+          {
+            "type": "atom",
+            "named": true
+          },
+          {
+            "type": "bool_expr",
+            "named": true
+          },
+          {
+            "type": "comparison_expr",
+            "named": true
+          },
+          {
+            "type": "membership_domain",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "negative_expr",
     "named": true,
     "fields": {
@@ -4351,6 +4507,10 @@
         "required": true,
         "types": [
           {
+            "type": "apply_expr",
+            "named": true
+          },
+          {
             "type": "flatten",
             "named": true
           },
@@ -4376,6 +4536,10 @@
         "multiple": false,
         "required": true,
         "types": [
+          {
+            "type": "apply_expr",
+            "named": true
+          },
           {
             "type": "flatten",
             "named": true
@@ -4512,6 +4676,86 @@
           },
           {
             "type": "comparison_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "parameterised_letting",
+    "named": true,
+    "fields": {
+      "annotation": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "annotation_domain",
+            "named": true
+          }
+        ]
+      },
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "annotation_expr",
+            "named": true
+          },
+          {
+            "type": "arithmetic_expr",
+            "named": true
+          },
+          {
+            "type": "atom",
+            "named": true
+          },
+          {
+            "type": "bool_expr",
+            "named": true
+          },
+          {
+            "type": "comparison_expr",
+            "named": true
+          },
+          {
+            "type": "domain",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": ":",
+            "named": false
+          },
+          {
+            "type": "::",
+            "named": false
+          }
+        ]
+      },
+      "parameter": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "formal_parameter",
             "named": true
           }
         ]
@@ -5198,6 +5442,10 @@
         "multiple": false,
         "required": false,
         "types": [
+          {
+            "type": "apply_expr",
+            "named": true
+          },
           {
             "type": "comprehension",
             "named": true
@@ -6136,6 +6384,10 @@
         "required": true,
         "types": [
           {
+            "type": "apply_expr",
+            "named": true
+          },
+          {
             "type": "flatten",
             "named": true
           },
@@ -6161,6 +6413,10 @@
         "multiple": false,
         "required": true,
         "types": [
+          {
+            "type": "apply_expr",
+            "named": true
+          },
           {
             "type": "flatten",
             "named": true
@@ -6302,6 +6558,10 @@
         "required": true,
         "types": [
           {
+            "type": "apply_expr",
+            "named": true
+          },
+          {
             "type": "flatten",
             "named": true
           },
@@ -6327,6 +6587,10 @@
         "multiple": false,
         "required": true,
         "types": [
+          {
+            "type": "apply_expr",
+            "named": true
+          },
           {
             "type": "flatten",
             "named": true
