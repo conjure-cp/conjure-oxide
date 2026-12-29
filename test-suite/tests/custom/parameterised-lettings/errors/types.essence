@@ -1,0 +1,19 @@
+letting same(x, y) be x = y
+letting isOne(x) be same(x,1)
+letting both(a, b, c, d) be same(a,b) /\ same(c,d)
+letting bothInts(x :: int, y) be x = y
+letting belongs(x, ys) be x in ys
+letting Pair(D) be domain tuple(D,D)
+such that
+    same(true,true), same(1,true), same(1,1),
+    same(1,1), same(1,true), same(true,true),
+    both(1,true,1,true),
+    isOne(false),
+    bothInts(true,true),
+    belongs(3,4)
+find invalid : Pair(3)
+letting left(x, y :: record {v: int}) be x
+letting badRecord be left(1, record {v=true})
+letting right(x :: variant {None, Some: int}, y) be y
+letting badVariant be right(variant {Other}, 1)
+letting badTuple be belongs((1,true),tuple(int,int))

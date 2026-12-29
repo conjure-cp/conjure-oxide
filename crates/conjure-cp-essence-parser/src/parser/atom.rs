@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 
+use super::parameterised::{Argument, checked_value};
 use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::diagnostics::source_map::{HoverInfo, span_with_hover};
 use crate::errors::{FatalParseError, RecoverableParseError};
@@ -14,8 +15,8 @@ use crate::util::{TypecheckingContext, named_children};
 use crate::{field, named_child};
 
 use conjure_cp_core::ast::{
-    AbstractLiteral, Atom, DeclarationKind, DeclarationPtr, Expression, GroundDomain, Literal,
-    Metadata, Moo, Name, ReturnType, SliceIndex, Typeable,
+    AbstractLiteral, Atom, DeclarationKind, Expression, Literal, Metadata, Moo, Name, ReturnType,
+    SliceIndex, Typeable,
     categories::{Category, CategoryOf},
 };
 
@@ -45,13 +46,17 @@ pub fn parse_atom(
             )))
         }
         "identifier" => {
+            if let Some(def) = ctx.definition(*node) {
+                ctx.record_error(def.requires_arguments(*node));
+                return Ok(None);
+            }
             let Some(var) = parse_variable(ctx, node)? else {
                 return Ok(None);
             };
             Ok(Some(Expression::Atomic(Metadata::new(), var)))
         }
         "from_solution" => {
-            if ctx.root.kind() != "dominance_relation" {
+            if ctx.template.is_none() && ctx.root.kind() != "dominance_relation" {
                 ctx.record_error(RecoverableParseError::new(
                     "fromSolution only allowed inside dominance relations".to_string(),
                     Some(node.range()),
@@ -62,10 +67,24 @@ pub fn parse_atom(
             let Some(var_node) = field!(recover, ctx, node, "variable") else {
                 return Ok(None);
             };
-            let Some(inner) = parse_variable(ctx, &var_node)? else {
+            // The name may be a formal. Check the argument after substitution.
+            let Some(value) = parse_atom(ctx, &var_node)? else {
+                return Ok(None);
+            };
+            let Expression::Atomic(_, inner @ Atom::Reference(_)) = value else {
+                ctx.record_error(RecoverableParseError::new(
+                    "fromSolution expects a variable".to_owned(),
+                    Some(var_node.range()),
+                ));
                 return Ok(None);
             };
 
+            if let Some(req) = &mut ctx.template
+                && let Atom::Reference(r) = &inner
+            {
+                req.dominance = true;
+                req.variables.push(r.ptr().clone());
+            }
             Ok(Some(Expression::FromSolution(
                 Metadata::new(),
                 Moo::new(inner),
@@ -120,7 +139,10 @@ pub fn parse_atom(
             let Some(expression) = parsed? else {
                 return Ok(None);
             };
-            if !matches!(expression.return_type(), ReturnType::EnumeratedType(_)) {
+            let ty = expression.return_type();
+            if !matches!(ty, ReturnType::EnumeratedType(_))
+                && !(ctx.template.is_some() && ty == ReturnType::Unknown)
+            {
                 ctx.record_error(RecoverableParseError::new(
                     "Expected an enum member".to_owned(),
                     Some(argument.range()),
@@ -210,7 +232,7 @@ fn parse_flatten(
         let Some(depth) = parse_int(ctx, &depth_node) else {
             return Ok(None);
         };
-        if let Some((_, axes)) = expr.domain_of().and_then(|domain| domain.as_matrix())
+        if let Some(axes) = matrix_axis_types(&expr)
             && !matches!(usize::try_from(depth), Ok(n) if n < axes.len())
         {
             ctx.record_error(RecoverableParseError::new(
@@ -274,6 +296,9 @@ fn table_error(inputs: &Expression, rows: &Expression, sparse: bool) -> Option<S
                 "shortTable expects {expected}. Use {{function(position --> value, ...), ...}}."
             ));
         }
+        if inputs.depends_on_application() || rows.depends_on_application() {
+            return None;
+        }
         return conjure_cp_core::ast::matrix::validate_short_table(inputs, rows)
             .err()
             .map(|error| error.to_string());
@@ -305,6 +330,9 @@ fn table_error(inputs: &Expression, rows: &Expression, sparse: bool) -> Option<S
                 "Expected a matrix or sequence for each table row, got {other}"
             ));
         }
+    }
+    if inputs.depends_on_application() || rows.depends_on_application() {
+        return None;
     }
     conjure_cp_core::ast::matrix::validate_table_width(inputs, rows)
         .err()
@@ -614,7 +642,7 @@ fn parse_attribute_as_constraint(
     // Constant folding can leave only the members seen in a parameter file.
     // Keep the universe that totality, surjectivity and relation attributes quantify over.
     let declared = target
-        .with_resolved(|expr| match expr {
+        .with_value_lettings(|expr| match expr {
             Expression::Atomic(_, Atom::Reference(reference)) => {
                 reference.ptr().as_given().map(|domain| domain.clone())
             }
@@ -779,6 +807,32 @@ fn parse_apply_expr(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<Expression>, FatalParseError> {
+    let Some(function_node) = field!(recover, ctx, node, "function") else {
+        return Ok(None);
+    };
+    if let Some(def) = ctx.definition(function_node) {
+        let Some(Argument::Value(value)) = def.apply(ctx, *node, false)? else {
+            return Ok(None);
+        };
+        return Ok(checked_value(ctx, *node, value));
+    }
+    if node.child_by_field_name("argument").is_none() {
+        ctx.record_error(RecoverableParseError::new(
+            "Expected an argument".to_owned(),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
+    if let Some(named) = node
+        .children_by_field_name("argument", &mut node.walk())
+        .find(|n| n.kind() == "named_argument")
+    {
+        ctx.record_error(RecoverableParseError::new(
+            "Named arguments require a parameterised letting".to_owned(),
+            Some(named.range()),
+        ));
+        return Ok(None);
+    }
     let saved_context = ctx.typechecking_context;
     ctx.typechecking_context = TypecheckingContext::Unknown;
 
@@ -793,14 +847,16 @@ fn parse_apply_expr(
             ));
             return Ok(None);
         }
-        let Some(function_node) = field!(recover, ctx, node, "function") else {
-            return Ok(None);
-        };
         let Some(function) = parse_expression(ctx, function_node)? else {
             return Ok(None);
         };
 
-        if is_relation_application_target(&function) {
+        if is_relation_application_target(&function)
+            || ctx.template.is_some()
+                && function
+                    .try_return_type()
+                    .is_none_or(|ty| ty == ReturnType::Unknown)
+        {
             return parse_relation_application(ctx, node, function);
         }
 
@@ -834,7 +890,7 @@ fn parse_apply_expr(
 fn accepts_argument(source: &Expression, expected: &ReturnType, actual: &ReturnType) -> bool {
     type_accepts(expected, actual)
         || (type_accepts(actual, expected)
-            && source.with_resolved(|value| {
+            && source.with_value_lettings(|value| {
                 matches!(
                     value,
                     Expression::AbstractLiteral(..)
@@ -941,7 +997,14 @@ fn parse_relation_application(
         }
         pattern.push(Some(value));
     }
-    if projection {
+    // For a polymorphic f(x), keep the separate arguments until we
+    // know whether this denotes a lookup or a relation membership test.
+    if projection
+        || ctx.template.is_some()
+            && relation
+                .try_return_type()
+                .is_none_or(|ty| ty == ReturnType::Unknown)
+    {
         Ok(Some(Expression::RelationProj(
             Metadata::new(),
             Moo::new(relation),
@@ -998,9 +1061,7 @@ fn is_relation_application_target(expr: &Expression) -> bool {
             Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Relation(_))),
         ) => true,
         Expression::Atomic(_, Atom::Reference(reference)) => {
-            reference
-                .domain()
-                .is_some_and(|domain| domain.as_relation().is_some())
+            matches!(expr.try_return_type(), Some(ReturnType::Relation(_)))
                 || reference
                     .with_alias_body(is_relation_application_target)
                     .unwrap_or(false)
@@ -1184,8 +1245,17 @@ fn parse_index_or_slice(
         None => named_children(&indices_field).collect::<VecDeque<_>>(),
     };
 
-    // If LHS is a record, parse first index as a record field
-    if let ReturnType::Record(ents) | ReturnType::Variant(ents) = collection.return_type() {
+    // A label on a polymorphic formal is checked against the actual
+    // fields by the instantiated signature.
+    let ty = collection.return_type();
+    let label = ctx.template.is_some()
+        && ty == ReturnType::Unknown
+        && (selection.is_some()
+            || idx_nodes.front().is_some_and(|n| {
+                n.child_by_field_name("variable").is_some()
+                    && !ctx.is_declared(&Name::user(&ctx.source_code[n.byte_range()]))
+            }));
+    if label || matches!(ty, ReturnType::Record(_) | ReturnType::Variant(_)) {
         let idx = idx_nodes
             .pop_front()
             .ok_or(FatalParseError::internal_error(
@@ -1194,8 +1264,9 @@ fn parse_index_or_slice(
             ))?;
         let raw = ctx.source_code[idx.byte_range()].trim();
         let name = Name::user(raw.strip_prefix('.').unwrap_or(raw));
-        let has_name = ents.iter().any(|e| e.name == name);
-        if !has_name {
+        if let ReturnType::Record(ents) | ReturnType::Variant(ents) = &ty
+            && !ents.iter().any(|e| e.name == name)
+        {
             ctx.record_error(RecoverableParseError::new(
                 format!("Unknown field '{name}' in {collection}"),
                 Some(idx.range()),
@@ -1277,6 +1348,59 @@ fn parse_index_or_slice(
     ))
 }
 
+/// Inspect the index types recorded in a declaration or a checked call.
+/// No bound needs a value to decide whether an index is Boolean or integer.
+pub(super) fn domain_axis_types(domain: &conjure_cp_core::ast::Domain) -> Option<Vec<ReturnType>> {
+    use conjure_cp_core::ast::UnresolvedDomain as D;
+    match domain.as_unresolved() {
+        Some(D::LettingApplication(call)) => Some(call.result_axes.clone()),
+        Some(D::Reference(r)) => domain_axis_types(r.ptr().as_domain_letting()?.as_ref()),
+        _ => domain
+            .as_matrix()
+            .map(|(_, axes)| axes.iter().map(|d| d.return_type()).collect()),
+    }
+}
+
+/// The axes of a matrix may be known before its bounds or elements.
+pub(super) fn matrix_axis_types(collection: &Expression) -> Option<Vec<ReturnType>> {
+    collection
+        .with_value_lettings(|body| {
+            if !body.depends_on_application() {
+                if let Expression::TypeAnnotation(_, value, domain) = body
+                    && value.is_empty_matrix_literal()
+                {
+                    return domain_axis_types(domain);
+                }
+                return domain_axis_types(collection.domain_of()?.as_ref());
+            }
+            match body {
+                Expression::LettingApplication(_, call) => Some(call.result_axes.clone()),
+                Expression::TypeAnnotation(_, _, d) | Expression::DomainAnnotation(_, _, d) => {
+                    domain_axis_types(d)
+                }
+                Expression::Atomic(_, Atom::Reference(r)) => match &*r.ptr().kind() {
+                    DeclarationKind::Find(var) | DeclarationKind::FindAuxiliary(var) => {
+                        domain_axis_types(&var.domain)
+                    }
+                    DeclarationKind::Given(domain) => domain_axis_types(domain),
+                    DeclarationKind::Quantified(q) => domain_axis_types(q.domain()),
+                    _ => None,
+                },
+                Expression::AbstractLiteral(_, AbstractLiteral::Matrix(items, axis)) => {
+                    let mut axes = vec![axis.return_type()];
+                    if let Some(row) = items.first()
+                        && matches!(row.try_return_type(), Some(ReturnType::Matrix(_)))
+                    {
+                        axes.extend(matrix_axis_types(row)?);
+                    }
+                    Some(axes)
+                }
+                _ => None,
+            }
+        })
+        .flatten()
+}
+
 /// A tuple index selects the type to check next. A matrix consumes all its axes at once.
 fn index_error(
     collection: &Expression,
@@ -1295,19 +1419,7 @@ fn index_error(
                     // Recovering axis labels through a tuple projection requires its domain.
                     break;
                 }
-                // An empty literal only supplies a label for its outer axis.
-                // A type annotation can tell us how many more axes there are.
-                let matrix = collection
-                    .with_resolved(|body| match body {
-                        Expression::TypeAnnotation(_, value, domain)
-                            if value.is_empty_matrix_literal() =>
-                        {
-                            domain.as_matrix()
-                        }
-                        _ => None,
-                    })
-                    .flatten()
-                    .or_else(|| collection.domain_of().and_then(|d| d.as_matrix()));
+                let axes = matrix_axis_types(collection);
                 // A generated row can have a symbolic width. Its nested
                 // matrix type still gives a lower bound on the rank.
                 let mut depth = 0;
@@ -1316,8 +1428,8 @@ fn index_error(
                     depth += 1;
                     inner = element;
                 }
-                let rank = matrix.as_ref().map_or(depth, |(_, axes)| axes.len());
-                if rank != indices.len() && (matrix.is_some() || rank > indices.len()) {
+                let rank = axes.as_ref().map_or(depth, Vec::len);
+                if rank != indices.len() && (axes.is_some() || rank > indices.len()) {
                     let operation = if indices.iter().any(|idx| idx.index().is_none()) {
                         "slice"
                     } else {
@@ -1332,9 +1444,8 @@ fn index_error(
                         Some(indices_field.range()),
                     ));
                 }
-                let Some((_, axes)) = matrix else { break };
-                for ((axis, index), node) in axes.iter().zip(indices).zip(nodes) {
-                    let expected = axis.return_type();
+                let Some(axes) = axes else { break };
+                for ((expected, index), node) in axes.into_iter().zip(indices).zip(nodes) {
                     if index.is_limited() && !type_accepts(&ReturnType::Int, &expected) {
                         return Some(RecoverableParseError::new(
                             format!("Expected an integer axis for a bounded slice, got {expected}"),
@@ -1494,11 +1605,8 @@ fn parse_variable(ctx: &mut ParseContext, node: &Node) -> Result<Option<Atom>, F
     let raw_name = &ctx.source_code[node.start_byte()..node.end_byte()];
 
     let name = Name::user(raw_name.trim());
-    if let Some(symbols) = &ctx.symbols {
-        let lookup_result = {
-            let symbols_read = symbols.read();
-            symbols_read.lookup(&name)
-        };
+    if ctx.symbols.is_some() {
+        let lookup_result = ctx.declaration(*node);
 
         if let Some(decl) = lookup_result {
             let symbol_kind = match &decl.kind().clone() as &DeclarationKind {
@@ -1519,17 +1627,24 @@ fn parse_variable(ctx: &mut ParseContext, node: &Node) -> Result<Option<Atom>, F
                 _ => SymbolKind::LettingVar,
             };
 
+            let variable = Expression::from(conjure_cp_core::ast::Reference::new(decl.clone()));
             let hover = HoverInfo {
                 description: format!("Variable: {name}"),
                 doc_key: None,
                 kind: Some(symbol_kind),
-                ty: decl.domain().map(|d| d.to_string()),
+                ty: if variable.depends_on_application() {
+                    variable.try_return_type().map(|ty| ty.to_string())
+                } else {
+                    decl.domain().map(|d| d.to_string())
+                },
                 decl_span: ctx.lookup_decl_span(&name),
             };
             span_with_hover(node, ctx.source_code, ctx.source_map, hover);
 
             // Type check the variable against the expected context
-            if let Some(error_msg) = typecheck_variable(&decl, ctx.typechecking_context, raw_name) {
+            if let Some(error_msg) =
+                typecheck_variable(&variable, ctx.typechecking_context, raw_name)
+            {
                 ctx.record_error(RecoverableParseError::new(error_msg, Some(node.range())));
                 return Ok(None);
             }
@@ -1569,37 +1684,19 @@ fn parse_variable(ctx: &mut ParseContext, node: &Node) -> Result<Option<Atom>, F
 /// Type check a variable declaration against the expected expression context.
 /// Returns an error message if the variable type doesn't match the context.
 fn typecheck_variable(
-    decl: &DeclarationPtr,
+    variable: &Expression,
     context: TypecheckingContext,
     raw_name: &str,
 ) -> Option<String> {
-    // Only type check when context is known
     if context == TypecheckingContext::Unknown {
         return None;
     }
-
-    // Get the variable's domain and resolve it
-    let domain = decl.domain()?;
-    let ground_domain = domain.resolve().ok()?;
-
-    // Determine what type we actually have
-    let actual = match ground_domain.as_ref() {
-        GroundDomain::Empty(_) => "empty",
-        GroundDomain::Bool => "bool",
-        GroundDomain::Int(_, _) => "int",
-        GroundDomain::Tuple(_, _) => "tuple",
-        GroundDomain::Record(_, _) => "record",
-        GroundDomain::Variant(_, _) => "variant",
-        GroundDomain::Matrix(_, _, _) => "matrix",
-        GroundDomain::Sequence(_, _) => "sequence",
-        GroundDomain::Set(_, _) => "set",
-        GroundDomain::MSet(_, _) => "mset",
-        GroundDomain::Function(_, _, _) => "function",
-        GroundDomain::Relation(_, _) => "relation",
-        GroundDomain::Partition(_, _) => "partition",
-        GroundDomain::EnumeratedType(_, _) => "enum",
-        GroundDomain::UnnamedType(_) => "unnamed",
-        GroundDomain::Permutation(_, _) => "permutation",
+    let actual = match variable.try_return_type()? {
+        ReturnType::Unknown => return None,
+        ReturnType::Variant(_) => "variant",
+        ReturnType::EnumeratedType(_) => "enum",
+        ReturnType::UnnamedType(_) => "unnamed",
+        ty => TypecheckingContext::from_type(ty).expected(),
     };
 
     if context.accepts(actual) {

@@ -449,7 +449,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         {
             Ok(RuleEffect::pure(false.into()))
         }
-        Expr::Difference(_, _, _) => Err(RuleNotApplicable),
+        Expr::LettingApplication(..) | Expr::Difference(_, _, _) => Err(RuleNotApplicable),
         Expr::Union(_, _, _) => Err(RuleNotApplicable),
         Expr::In(_, _, _) => Err(RuleNotApplicable),
         Expr::Intersect(_, _, _) => Err(RuleNotApplicable),
@@ -460,7 +460,7 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         Expr::AbstractLiteral(_, _) => Err(RuleNotApplicable),
         Expr::CatchUndefined(_, _, _) => Err(RuleNotApplicable),
         Expr::Comprehension(_, _) => Err(RuleNotApplicable),
-        Expr::DominanceRelation(_, _) => Err(RuleNotApplicable),
+        Expr::DominanceRelation(..) | Expr::Pareto(..) => Err(RuleNotApplicable),
         Expr::TypeAnnotation(_, _, _) => Err(RuleNotApplicable),
         Expr::DomainAnnotation(_, _, _) => Err(RuleNotApplicable),
         Expr::FromSolution(_, _) => Err(RuleNotApplicable),

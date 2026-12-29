@@ -1,0 +1,1208 @@
+//! Check a definition in its lexical scope. Record constraints on overloaded
+//! operations so applications can be checked without visiting the body.
+
+use super::{Argument, Check, Definition, Formal, Kind, ParseContext, error, field};
+use crate::parser::atom::type_accepts;
+use crate::parser::util::named_children;
+use conjure_cp_core::ast::letting::types::{
+    Constructor as C, Operation, Parameter, Position, Requirement, Signature, Types, Var,
+};
+use conjure_cp_core::ast::{DeclarationKind, Field, Name, ReturnType as R, Typeable};
+use tree_sitter::Node;
+
+/// Instantiate only the type variables at this call site.
+pub(super) fn check(
+    def: &Definition,
+    call: Node,
+    nodes: &[Node],
+    actuals: &[Argument],
+) -> Check<(R, Vec<R>)> {
+    let mut types = Types::default();
+    let (fresh, result, mut operations) = def
+        .signature
+        .specialise(&mut types, |i| actuals[i].position());
+    for (i, arg) in actuals.iter().enumerate() {
+        let formal = &def.parameters[i];
+        let parameter = formal.declaration.name();
+        if let Some(kind) = fresh[i].kind
+            && kind != arg.kind()
+        {
+            return Err(error(
+                nodes[i],
+                format!(
+                    "Parameter '{parameter}' of '{}' expects {}, got {}",
+                    def.name,
+                    kind.description(),
+                    arg.kind().description()
+                ),
+            ));
+        }
+        let ty = arg.return_type();
+        let actual = types.known(ty.clone());
+        if matches!(ty, R::Matrix(_)) {
+            let axes = match arg {
+                Argument::Value(expr) => super::super::atom::matrix_axis_types(expr),
+                Argument::Domain(d) => super::super::atom::domain_axis_types(d),
+            };
+            let mut matrix = actual;
+            for axis in axes.unwrap_or_default() {
+                let Some((C::Matrix, &[element, key])) = types.components(matrix) else {
+                    break;
+                };
+                let label = types.known(axis);
+                types.unify(key, label);
+                matrix = element;
+            }
+        }
+        let expected = types.get(fresh[i].ty);
+        if (formal.annotation.is_some() && !type_accepts(&expected, &ty))
+            || !types.unify(fresh[i].ty, actual)
+        {
+            return Err(error(
+                nodes[i],
+                format!(
+                    "Type error in argument '{parameter}' of '{}': expected {}, got {ty}",
+                    def.name,
+                    types.expected(fresh[i].ty)
+                ),
+            ));
+        }
+    }
+    for (i, param) in fresh.iter().enumerate() {
+        let Some(member) = param.member else { continue };
+        let valid = match &actuals[i] {
+            Argument::Domain(_) => types.unify(param.ty, member),
+            Argument::Value(_) => {
+                types.require(param.ty, Requirement::Collection)
+                    && super::super::expression::accepts_member(
+                        &types.get(param.ty),
+                        &types.get(member),
+                    )
+            }
+        };
+        if !valid {
+            return Err(error(
+                nodes[i],
+                format!(
+                    "In application of '{}': cannot test membership of {} in {}",
+                    def.name,
+                    types.get(member),
+                    types.get(param.ty)
+                ),
+            ));
+        }
+    }
+    types
+        .resolve_operations(&mut operations)
+        .map_err(|message| error(call, format!("In application of '{}': {message}", def.name)))?;
+    Ok((types.get(result), types.axes(result)))
+}
+
+/// Resolve the definition and collect the type requirements imposed by its uses.
+pub(super) fn signature(
+    ctx: &ParseContext,
+    name: &Name,
+    parameters: &[Formal],
+    body: Node,
+    annotation: Option<(Node, Node)>,
+) -> Check<Signature> {
+    let mut types = Types::default();
+    let variables = parameters
+        .iter()
+        .map(|_| Parameter {
+            kind: None,
+            ty: types.fresh(),
+            member: None,
+        })
+        .collect();
+    let mut check = Inference {
+        ctx,
+        name,
+        parameters,
+        locals: Vec::new(),
+        formals: variables,
+        operations: Vec::new(),
+        types,
+    };
+    for (i, formal) in parameters.iter().enumerate() {
+        if let Some(ty) = formal.annotation() {
+            check.require_kind(i, Kind::Value, formal.node)?;
+            let expected = check.domain(ty)?;
+            check.same(expected, check.formals[i].ty, ty)?;
+        }
+    }
+    let result = if body.kind() == "domain" {
+        check.domain(body)?
+    } else {
+        check.value(body)?
+    };
+    if let Some((_, annotation)) = annotation {
+        let expected = check.domain(annotation)?;
+        check.annotated(expected, result, annotation)?;
+    }
+    // Later operands can determine an earlier lookup's target type.
+    check.resolve_operations(body)?;
+    for (i, formal) in parameters.iter().enumerate() {
+        let param = check.formals[i];
+        if let (Some(kind), Some(member)) = (param.kind, param.member) {
+            check.membership(member, param.ty, kind, formal.node)?;
+            check.formals[i].member = None;
+        }
+    }
+    Ok(Signature::new(
+        check.types,
+        check.formals,
+        result,
+        check.operations,
+    ))
+}
+
+struct Inference<'a, 'tree> {
+    ctx: &'a ParseContext<'tree>,
+    name: &'a Name,
+    parameters: &'a [Formal<'tree>],
+    locals: Vec<(Name, Var)>,
+    formals: Vec<Parameter>,
+    operations: Vec<Operation>,
+    types: Types,
+}
+
+fn inner(node: Node) -> Check<Node> {
+    named_children(&node)
+        .find(|n| !n.is_extra())
+        .ok_or_else(|| error(node, "Missing expression or domain"))
+}
+
+fn index_position(
+    ctx: &ParseContext,
+    parameters: &[Formal],
+    locals: &[(Name, Var)],
+    node: Node,
+) -> Position {
+    let text = &ctx.source_code[node.byte_range()];
+    if let Ok(n) = text.parse() {
+        return Position::Literal(n);
+    }
+    let name = Name::user(text);
+    if !locals.iter().any(|(local, _)| local == &name)
+        && let Some(i) = parameters.iter().position(|p| p.name == name)
+    {
+        return Position::Parameter(i);
+    }
+    Position::Dynamic
+}
+
+impl Inference<'_, '_> {
+    fn name(&self, node: Node) -> Name {
+        Name::user(&self.ctx.source_code[node.byte_range()])
+    }
+
+    fn same(&mut self, expected: Var, actual: Var, at: Node) -> Check<()> {
+        if self.types.unify(expected, actual) {
+            Ok(())
+        } else {
+            self.mismatch(expected, actual, at)
+        }
+    }
+
+    fn mismatch(&self, expected: Var, actual: Var, at: Node) -> Check<()> {
+        let reason = if self.types.recursive(expected, actual) {
+            "a type cannot contain itself".to_string()
+        } else {
+            format!(
+                "expected {}, got {}",
+                self.types.expected(expected),
+                self.types.get(actual)
+            )
+        };
+        Err(error(
+            at,
+            format!("Type error in definition of '{}': {reason}", self.name),
+        ))
+    }
+
+    // Literal variants can be combined, but an explicit type restricts
+    // the alternatives which may be supplied.
+    fn annotated(&mut self, expected: Var, actual: Var, at: Node) -> Check<()> {
+        if !type_accepts(&self.types.get(expected), &self.types.get(actual)) {
+            return self.mismatch(expected, actual, at);
+        }
+        self.same(expected, actual, at)
+    }
+
+    fn expect(&mut self, node: Node, expected: R) -> Check<Var> {
+        let actual = self.value(node)?;
+        let expected = self.types.known(expected);
+        self.same(expected, actual, node)?;
+        Ok(actual)
+    }
+
+    fn require_kind(&mut self, i: usize, kind: Kind, at: Node) -> Check<()> {
+        if let Some(old) = self.formals[i].kind
+            && old != kind
+        {
+            return Err(error(
+                at,
+                format!(
+                    "Parameter '{}' of '{}' is used as both a value and a domain",
+                    self.parameters[i].name, self.name
+                ),
+            ));
+        }
+        self.formals[i].kind = Some(kind);
+        Ok(())
+    }
+
+    fn local(&self, name: &Name) -> Option<Var> {
+        self.locals
+            .iter()
+            .rev()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
+    }
+
+    fn reference(&mut self, node: Node, expected: Option<Kind>) -> Check<Var> {
+        let name = self.name(node);
+        let (kind, var) = if let Some(local) = self.local(&name) {
+            (Kind::Value, local)
+        } else if let Some(i) = self.parameters.iter().position(|p| p.name == name) {
+            if let Some(kind) = expected {
+                self.require_kind(i, kind, node)?;
+            }
+            return Ok(self.formals[i].ty);
+        } else if let Some(decl) = self.ctx.declaration(node) {
+            let kind = match &*decl.kind() {
+                DeclarationKind::DomainLetting(_)
+                | DeclarationKind::EnumeratedType(_)
+                | DeclarationKind::UnnamedType(_) => Kind::Domain,
+                _ => Kind::Value,
+            };
+            let ty = decl.return_type();
+            (kind, self.types.known(ty))
+        } else if let Some(def) = self.ctx.definition(node) {
+            return Err(Box::new(def.requires_arguments(node)));
+        } else if name == *self.name {
+            return Err(error(node, format!("Recursive definition of '{name}'")));
+        } else {
+            return Err(error(
+                node,
+                format!("The identifier '{name}' is not defined"),
+            ));
+        };
+        if let Some(required) = expected
+            && kind != required
+        {
+            return Err(error(
+                node,
+                format!(
+                    "Expected {}, got {} '{name}'",
+                    required.description(),
+                    kind.description()
+                ),
+            ));
+        }
+        Ok(var)
+    }
+
+    /// Resolve an argument whose kind may be selected by the caller.
+    fn argument(&mut self, node: Node, required: Option<Kind>, membership: bool) -> Check<Var> {
+        let node = if node.kind() == "atom" {
+            inner(node)?
+        } else {
+            node
+        };
+        if node.kind() == "identifier" {
+            return self.reference(node, required);
+        }
+        if matches!(node.kind(), "apply_expr" | "enum_domain") {
+            return self.application(node, required);
+        }
+        if required != Some(Kind::Domain)
+            && !membership
+            && let Some(literal) = super::ambiguous_literal(node)
+        {
+            return Ok(self.types.known(match literal.kind() {
+                "tuple_domain" => R::Tuple(Vec::new()),
+                "record_domain" => R::Record(Vec::new()),
+                _ => return self.named_fields(literal, true),
+            }));
+        }
+        let domain = matches!(
+            node.kind(),
+            "membership_domain" | "domain" | "annotation_domain"
+        ) || (node.kind() == "tuple"
+            && (required == Some(Kind::Domain)
+                || membership
+                || required.is_none() && self.tuple_domain(node)));
+        match (domain, required) {
+            (true, Some(Kind::Value)) => Err(error(node, "Expected a value, got a domain")),
+            (false, Some(Kind::Domain)) => Err(error(node, "Expected a domain, got a value")),
+            (true, _) => self.domain(node),
+            _ => self.value(node),
+        }
+    }
+
+    // The grammar also accepts (D,D) as a tuple literal. Resolve its first
+    // component in the scope of this definition, respecting shadowing.
+    fn tuple_domain(&self, node: Node) -> bool {
+        let Ok(mut first) = inner(node) else {
+            return false;
+        };
+        if first.kind() == "atom"
+            && let Ok(value) = inner(first)
+        {
+            first = value;
+        }
+        if first.kind() == "tuple" {
+            return self.tuple_domain(first);
+        }
+        let name = self.name(first.child_by_field_name("function").unwrap_or(first));
+        if self.local(&name).is_some() {
+            return false;
+        }
+        if let Some(i) = self.parameters.iter().position(|p| p.name == name) {
+            return self.formals[i].kind == Some(Kind::Domain);
+        }
+        super::domain_argument(self.ctx, first, false).is_some()
+    }
+
+    fn application(&mut self, node: Node, required: Option<Kind>) -> Check<Var> {
+        let callee = field(node, "function")?;
+        let name = self.name(callee);
+        if callee.kind() == "identifier"
+            && self.local(&name).is_none()
+            && !self.parameters.iter().any(|p| p.name == name)
+        {
+            if let Some(def) = self.ctx.definition(callee) {
+                if let Some(kind) = required
+                    && def.is_domain() != (kind == Kind::Domain)
+                {
+                    return Err(error(
+                        node,
+                        format!(
+                            "Expected {}, got an application of '{name}'",
+                            kind.description()
+                        ),
+                    ));
+                }
+                let args = def.match_arguments(self.ctx.source_code, node)?;
+                let sig = &def.signature;
+                let (fresh, result, operations) = sig.specialise(&mut self.types, |i| {
+                    index_position(self.ctx, self.parameters, &self.locals, args[i])
+                });
+                for ((param, formal), arg) in fresh.iter().zip(&def.parameters).zip(args) {
+                    let actual = self.argument(arg, param.kind, param.member.is_some())?;
+                    if formal.annotation.is_some() {
+                        self.annotated(param.ty, actual, arg)?;
+                    } else {
+                        self.same(param.ty, actual, arg)?;
+                    }
+                    if let Some(member) = param.member {
+                        self.require_member(member, actual, arg)?;
+                    }
+                }
+                if !operations.is_empty() {
+                    self.operations.extend(operations);
+                    self.resolve_operations(node)?;
+                }
+                return Ok(result);
+            }
+            if let Some(decl) = self.ctx.declaration(callee)
+                && decl.as_enumerated_type().is_some()
+            {
+                if required == Some(Kind::Value) {
+                    return Err(error(
+                        node,
+                        format!("'{name}' is an enumerated type, not a function"),
+                    ));
+                }
+                let ty = self.reference(callee, Some(Kind::Domain))?;
+                if node.child_by_field_name("argument").is_none() {
+                    return Err(error(
+                        node,
+                        "Expected one or more enumerated values or ranges",
+                    ));
+                }
+                for arg in node.children_by_field_name("argument", &mut node.walk()) {
+                    if arg.kind() == "named_argument" {
+                        return Err(error(
+                            arg,
+                            "Named arguments require a parameterised letting",
+                        ));
+                    }
+                    if arg.kind() == "int_range" {
+                        for bound in named_children(&arg) {
+                            let value = self.value(bound)?;
+                            self.same(ty, value, bound)?;
+                        }
+                    } else {
+                        let value = self.value(arg)?;
+                        self.same(ty, value, arg)?;
+                    }
+                }
+                return Ok(ty);
+            }
+        }
+
+        // An ordinary function, sequence or relation may itself be a formal.
+        let function = self.value(callee)?;
+        if required == Some(Kind::Domain) {
+            return Err(error(node, "Expected a domain application"));
+        }
+        let explicit_image = matches!(node.kind(), "image_expr" | "image_set_expr");
+        self.require(
+            function,
+            if explicit_image {
+                Requirement::Image
+            } else {
+                Requirement::Callable
+            },
+            callee,
+        )?;
+        let mut args = Vec::new();
+        let mut projection = Vec::new();
+        for arg in node.children_by_field_name("argument", &mut node.walk()) {
+            if arg.kind() == "named_argument" {
+                return Err(error(
+                    arg,
+                    "Named arguments require a parameterised letting",
+                ));
+            }
+            if arg.kind() == "int_range" {
+                return Err(error(
+                    arg,
+                    "A range in an application requires an enumerated domain",
+                ));
+            }
+            if !explicit_image && &self.ctx.source_code[arg.byte_range()] == "_" {
+                let column = self.types.fresh();
+                args.push(column);
+                projection.push(column);
+            } else {
+                args.push(self.value(arg)?);
+            }
+        }
+        if args.is_empty() {
+            return Err(error(node, "Expected an argument"));
+        }
+        if !projection.is_empty() {
+            let relation = self.types.construct(C::Relation, args);
+            self.same(relation, function, node)?;
+            return Ok(self.types.construct(C::Relation, projection));
+        }
+        let result = self.types.fresh();
+        self.operations.push(Operation::Lookup {
+            function,
+            arguments: args,
+            result,
+        });
+        if self.types.components(function).is_some() {
+            self.resolve_operations(node)?;
+        }
+        if node.kind() == "image_set_expr" {
+            Ok(self.types.construct(C::Set, vec![result]))
+        } else {
+            Ok(result)
+        }
+    }
+
+    fn resolve_operations(&mut self, node: Node) -> Check<()> {
+        self.types
+            .resolve_operations(&mut self.operations)
+            .map_err(|message| {
+                error(
+                    node,
+                    format!("Type error in definition of '{}': {message}", self.name),
+                )
+            })
+    }
+
+    fn domain(&mut self, node: Node) -> Check<Var> {
+        let kind = node
+            .kind()
+            .strip_prefix("annotation_")
+            .unwrap_or(node.kind());
+        match kind {
+            "domain" | "membership_domain" | "atom" => return self.domain(inner(node)?),
+            "identifier" => return self.reference(node, Some(Kind::Domain)),
+            "enum_domain" | "apply_expr" => return self.application(node, Some(Kind::Domain)),
+            "record_domain" | "variant_domain" => {
+                return self.named_fields(node, kind == "variant_domain");
+            }
+            "bool_domain" => return Ok(self.types.known(R::Bool)),
+            "int_domain" => {
+                if let Some(ranges) = node.child_by_field_name("ranges") {
+                    for item in named_children(&ranges).filter(|n| !n.is_extra()) {
+                        if item.kind() == "int_range" {
+                            for bound in named_children(&item).filter(|n| !n.is_extra()) {
+                                self.expect(bound, R::Int)?;
+                            }
+                        } else {
+                            // A single expression may also be a collection of integers.
+                            let value = self.value(item)?;
+                            if ranges.named_child_count() > 1 {
+                                let int = self.types.known(R::Int);
+                                self.same(int, value, item)?;
+                            } else {
+                                self.require(value, Requirement::IntegerSource, item)?;
+                            }
+                        }
+                    }
+                }
+                return Ok(self.types.known(R::Int));
+            }
+            _ => {}
+        }
+
+        let mut fields = Vec::new();
+        for child in named_children(&node).filter(|n| !n.is_extra()) {
+            match child.kind() {
+                "representation_attribute" => {}
+                "index_domain_list" | "relation_domain_list" => {
+                    for d in named_children(&child).filter(|n| !n.is_extra()) {
+                        fields.push(self.domain(d)?);
+                    }
+                }
+                name if name.ends_with("_attributes") => {
+                    for attr in named_children(&child) {
+                        if let Some(value) = attr.child_by_field_name("value")
+                            && value.kind() != "identifier"
+                        {
+                            self.expect(value, R::Int)?;
+                        }
+                    }
+                }
+                _ => fields.push(self.domain(child)?),
+            }
+        }
+        let head = match kind {
+            "tuple_domain" | "tuple" => C::Tuple,
+            "matrix_domain" => {
+                let mut element = fields
+                    .pop()
+                    .ok_or_else(|| error(node, "Missing matrix element domain"))?;
+                for axis in fields.into_iter().rev() {
+                    element = self.types.construct(C::Matrix, vec![element, axis]);
+                }
+                return Ok(element);
+            }
+            "set_domain" => C::Set,
+            "mset_domain" => C::MSet,
+            "sequence_domain" => C::Sequence,
+            "function_domain" => C::Function,
+            "relation_domain" => C::Relation,
+            "partition_domain" => C::Partition,
+            "permutation_domain" => C::Permutation,
+            _ => return Ok(self.types.fresh()),
+        };
+        Ok(self.types.construct(head, fields))
+    }
+
+    fn named_fields(&mut self, node: Node, variant: bool) -> Check<Var> {
+        let mut fields = Vec::new();
+        for entry in named_children(&node)
+            .filter(|n| !n.is_extra() && n.kind() != "representation_attribute")
+        {
+            let name = self.name(field(entry, "name")?);
+            let value = if entry.kind() == "unit_variant" {
+                self.types.construct(C::Tuple, Vec::new())
+            } else if let Some(domain) = entry.child_by_field_name("domain") {
+                self.domain(domain)?
+            } else {
+                self.value(field(entry, "value")?)?
+            };
+            fields.push(Field { name, value });
+        }
+        Ok(self.types.named_fields(fields, variant))
+    }
+
+    // Use the same key and value variables as an application. In particular
+    // a sequence has integer keys even in a generic definition of defined(f).
+    fn function_operator(&mut self, node: Node) -> Check<Var> {
+        let function = self.value(field(node, "function")?)?;
+        if matches!(node.kind(), "to_set_expr" | "to_mset_expr") {
+            let (required, head) = if node.kind() == "to_set_expr" {
+                (Requirement::ToSet, C::Set)
+            } else {
+                (Requirement::ToMSet, C::MSet)
+            };
+            self.require(function, required, node)?;
+            let element = self.types.fresh();
+            self.operations.push(Operation::Element {
+                source: function,
+                element,
+                generator: true,
+            });
+            self.resolve_operations(node)?;
+            return Ok(self.types.construct(head, vec![element]));
+        }
+        let key = self.types.fresh();
+        let value = self.types.fresh();
+        if matches!(node.kind(), "restrict_expr" | "to_relation_expr") {
+            let ty = self.types.construct(C::Function, vec![key, value]);
+            self.same(ty, function, node)?;
+            if let Some(d) = node.child_by_field_name("domain") {
+                let domain = self.domain(d)?;
+                self.same(key, domain, d)?;
+                return Ok(function);
+            }
+            return Ok(self.types.construct(C::Relation, vec![key, value]));
+        }
+        self.require(function, Requirement::FunctionOrSequence, node)?;
+        self.operations.push(Operation::Lookup {
+            function,
+            arguments: vec![key],
+            result: value,
+        });
+        if let Some(arg) = node.child_by_field_name("argument") {
+            let target = self.value(arg)?;
+            self.same(value, target, arg)?;
+        }
+        self.resolve_operations(node)?;
+        let element = if node.kind() == "range_expr" {
+            value
+        } else {
+            key
+        };
+        Ok(self.types.construct(C::Set, vec![element]))
+    }
+
+    fn partition_operator(&mut self, node: Node) -> Check<Var> {
+        let source = self.value(field(node, "partition")?)?;
+        let element = self.types.fresh();
+        let partition = self.types.construct(C::Partition, vec![element]);
+        self.same(partition, source, node)?;
+        let part = self.types.construct(C::Set, vec![element]);
+        if let Some(elements) = node.child_by_field_name("elements") {
+            let set = self.value(elements)?;
+            self.same(part, set, elements)?;
+            return Ok(self.types.known(R::Bool));
+        }
+        if let Some(arg) = node.child_by_field_name("element") {
+            let target = self.value(arg)?;
+            self.same(element, target, arg)?;
+        }
+        if node.kind() == "parts_expr" {
+            return Ok(self.types.construct(C::Set, vec![part]));
+        }
+        Ok(part)
+    }
+
+    fn value(&mut self, node: Node) -> Check<Var> {
+        let ty = match node.kind() {
+            "atom" | "comparison_expr" | "annotation_expr" | "annotation_subject"
+            | "sub_atom_expr" | "sub_arith_expr" | "sub_bool_expr" => {
+                return self.value(inner(node)?);
+            }
+            "identifier" => return self.reference(node, Some(Kind::Value)),
+            "from_solution" => return self.reference(field(node, "variable")?, Some(Kind::Value)),
+            "constant" => {
+                if inner(node)?.kind() == "integer" {
+                    R::Int
+                } else {
+                    R::Bool
+                }
+            }
+            "apply_expr" | "image_expr" | "image_set_expr" => {
+                return self.application(node, Some(Kind::Value));
+            }
+            "enum_operator" => {
+                let arg = self.value(field(node, "argument")?)?;
+                self.require(arg, Requirement::EnumMember, node)?;
+                return Ok(arg);
+            }
+            "defined_expr" | "range_expr" | "pre_image_expr" | "to_set_expr" | "to_mset_expr"
+            | "to_relation_expr" | "restrict_expr" => {
+                return self.function_operator(node);
+            }
+            "parts_expr" | "participants_expr" | "party_expr" | "together_expr" | "apart_expr" => {
+                return self.partition_operator(node);
+            }
+            "inverse_expr" => {
+                let left = self.value(field(node, "left")?)?;
+                let right = self.value(field(node, "right")?)?;
+                self.require(left, Requirement::Invertible, node)?;
+                self.require(right, Requirement::Invertible, node)?;
+                self.operations.push(Operation::Inverse { left, right });
+                self.resolve_operations(node)?;
+                R::Bool
+            }
+            "perm_inverse_expr" | "compose_expr" => {
+                let element = self.types.fresh();
+                let permutation = self.types.construct(C::Permutation, vec![element]);
+                for operand in named_children(&node).filter(|n| !n.is_extra()) {
+                    let operand_ty = self.value(operand)?;
+                    self.same(permutation, operand_ty, operand)?;
+                }
+                return Ok(permutation);
+            }
+            "bool_expr" => return self.expect(inner(node)?, R::Bool),
+            "arithmetic_expr" => return self.value(inner(node)?),
+            "type_annotation" | "domain_annotation" => {
+                let lhs = self.value(field(node, "left")?)?;
+                let key = if node.kind() == "type_annotation" {
+                    "type"
+                } else {
+                    "domain"
+                };
+                let rhs = self.domain(field(node, key)?)?;
+                self.annotated(rhs, lhs, node)?;
+                return Ok(rhs);
+            }
+            "and_expr" | "or_expr" | "iff_expr" | "implication" => {
+                self.expect(field(node, "left")?, R::Bool)?;
+                self.expect(field(node, "right")?, R::Bool)?;
+                R::Bool
+            }
+            "not_expr" | "toInt_expr" => {
+                self.expect(field(node, "expression")?, R::Bool)?;
+                if node.kind() == "not_expr" {
+                    R::Bool
+                } else {
+                    R::Int
+                }
+            }
+            "negative_expr" | "factorial_expr" => {
+                self.expect(field(node, "expression")?, R::Int)?;
+                R::Int
+            }
+            "abs_value" => {
+                let operand = self.value(field(node, "expression")?)?;
+                self.require(operand, Requirement::Cardinality, node)?;
+                R::Int
+            }
+            "list_combining_expr_arith" | "list_combining_expr_bool" => {
+                let collection = self.value(field(node, "arg")?)?;
+                if node.kind() == "list_combining_expr_bool" {
+                    self.require(collection, Requirement::BooleanAggregate, node)?;
+                    R::Bool
+                } else {
+                    self.require(collection, Requirement::IntegerAggregate, node)?;
+                    R::Int
+                }
+            }
+            "freq_expr" => {
+                let entry = self.value(field(node, "member")?)?;
+                let collection = self.value(field(node, "multiset")?)?;
+                let expected = self.types.construct(C::MSet, vec![entry]);
+                self.same(expected, collection, node)?;
+                R::Int
+            }
+            "active_expr" => {
+                self.expect(field(node, "variant")?, R::Variant(Vec::new()))?;
+                R::Bool
+            }
+            "flatten" => {
+                let matrix =
+                    self.expect(field(node, "expression")?, R::Matrix(Box::new(R::Unknown)))?;
+                let depth = node
+                    .child_by_field_name("depth")
+                    .and_then(|n| self.ctx.source_code[n.byte_range()].parse::<u32>().ok())
+                    .map(|n| n as usize);
+                if depth == Some(0) {
+                    return Ok(matrix);
+                }
+                let element = self.types.fresh();
+                let index = self.types.known(R::Int);
+                self.operations.push(Operation::Flatten {
+                    matrix,
+                    depth,
+                    element,
+                });
+                self.resolve_operations(node)?;
+                return Ok(self.types.construct(C::Matrix, vec![element, index]));
+            }
+            "all_different_comparison" => {
+                self.expect(field(node, "arg")?, R::Matrix(Box::new(R::Unknown)))?;
+                R::Bool
+            }
+            "sum_expr" | "product_expr" | "exponent" => {
+                let op = field(node, "operator")?;
+                if &self.ctx.source_code[op.byte_range()] == "-" {
+                    // Subtraction and set difference have the same spelling.
+                    let left = self.value(field(node, "left")?)?;
+                    let right = self.value(field(node, "right")?)?;
+                    self.same(left, right, node)?;
+                    self.require(left, Requirement::Difference, node)?;
+                    return Ok(left);
+                }
+                self.expect(field(node, "left")?, R::Int)?;
+                self.expect(field(node, "right")?, R::Int)?;
+                R::Int
+            }
+            "arithmetic_comparison"
+            | "equality_comparison"
+            | "set_comparison"
+            | "sequence_comparison"
+            | "set_operation" => {
+                let left = self.value(field(node, "left")?)?;
+                let right = field(node, "right")?;
+                if field(node, "operator")?.kind() == "in" {
+                    let source = self.argument(right, None, true)?;
+                    self.require_member(left, source, right)?;
+                } else {
+                    let other = self.value(right)?;
+                    self.same(left, other, right)?;
+                    if matches!(node.kind(), "set_operation" | "set_comparison") {
+                        self.require(left, Requirement::SetOperation, node)?;
+                    }
+                    if node.kind() == "sequence_comparison" {
+                        let element = self.types.fresh();
+                        let sequence = self.types.construct(C::Sequence, vec![element]);
+                        self.same(sequence, left, node)?;
+                    }
+                    if node.kind() == "set_operation" {
+                        return Ok(left);
+                    }
+                }
+                R::Bool
+            }
+            "catch_undefined_expr" => {
+                let value = self.value(field(node, "expression")?)?;
+                let default = self.value(field(node, "default")?)?;
+                self.same(value, default, node)?;
+                return Ok(value);
+            }
+            "record" | "variant" => return self.named_fields(node, node.kind() == "variant"),
+            "partition_literal" | "permutation_literal" => {
+                let element = self.types.fresh();
+                for group in named_children(&node).filter(|n| !n.is_extra()) {
+                    for item in named_children(&group).filter(|n| !n.is_extra()) {
+                        let value = self.value(item)?;
+                        self.same(element, value, item)?;
+                    }
+                }
+                let head = if node.kind() == "partition_literal" {
+                    C::Partition
+                } else {
+                    C::Permutation
+                };
+                return Ok(self.types.construct(head, vec![element]));
+            }
+            "relation_literal" => {
+                let row = self.types.fresh();
+                for tuple in named_children(&node).filter(|n| !n.is_extra()) {
+                    let next = self.value(tuple)?;
+                    self.same(row, next, tuple)?;
+                }
+                if let Some((C::Tuple, columns)) = self.types.components(row) {
+                    return Ok(self.types.construct(C::Relation, columns.to_vec()));
+                }
+                R::Relation(vec![R::Unknown])
+            }
+            "function_literal" => {
+                let key = self.types.fresh();
+                let value = self.types.fresh();
+                for pair in named_children(&node).filter(|n| !n.is_extra()) {
+                    let k = self.value(field(pair, "key")?)?;
+                    let v = self.value(field(pair, "value")?)?;
+                    self.same(key, k, pair)?;
+                    self.same(value, v, pair)?;
+                }
+                return Ok(self.types.construct(C::Function, vec![key, value]));
+            }
+            "tuple"
+            | "function_literal_pair"
+            | "relation_literal_tuple"
+            | "permutation_literal_cycle" => {
+                let fields = named_children(&node)
+                    .filter(|n| !n.is_extra())
+                    .map(|n| self.value(n))
+                    .collect::<Check<_>>()?;
+                return Ok(self.types.construct(C::Tuple, fields));
+            }
+            "matrix" | "sequence_literal" | "set_literal" | "mset_literal" => {
+                let element = self.types.fresh();
+                let axis = node.child_by_field_name("domain");
+                let mut index = self.types.known(R::Int);
+                for item in named_children(&node).filter(|n| !n.is_extra()) {
+                    if Some(item) == axis {
+                        index = self.domain(item)?;
+                    } else {
+                        let value = self.value(item)?;
+                        self.same(element, value, item)?;
+                    }
+                }
+                let head = match node.kind() {
+                    "matrix" => return Ok(self.types.construct(C::Matrix, vec![element, index])),
+                    "sequence_literal" => C::Sequence,
+                    "set_literal" => C::Set,
+                    _ => C::MSet,
+                };
+                return Ok(self.types.construct(head, vec![element]));
+            }
+            "comprehension" | "quantifier_expr" | "aggregate_expr" => {
+                let previous = self.locals.len();
+                let result = self.comprehension(node);
+                self.locals.truncate(previous);
+                return result;
+            }
+            "index_or_slice" => return self.index(node),
+            // Other built-ins resolve all operands now. Their concrete
+            // overloads are checked by the normal expression parser.
+            _ => {
+                for child in named_children(&node).filter(|n| !n.is_extra()) {
+                    if node.child_by_field_name("name") == Some(child)
+                        || node.child_by_field_name("operator") == Some(child)
+                    {
+                        continue;
+                    }
+                    if child.kind() == "domain" {
+                        self.domain(child)?;
+                    } else {
+                        self.value(child)?;
+                    }
+                }
+                match node.kind() {
+                    "element_id" => R::Int,
+                    "table"
+                    | "short_table"
+                    | "negative_table"
+                    | "all_different_except_comparison"
+                    | "global_cardinality_comparison"
+                    | "attribute_as_constraint_expr" => R::Bool,
+                    _ => R::Unknown,
+                }
+            }
+        };
+        Ok(self.types.known(ty))
+    }
+
+    fn index(&mut self, node: Node) -> Check<Var> {
+        let mut collection = self.value(field(node, "collection")?)?;
+        self.require(collection, Requirement::Indexable, node)?;
+        let indices = node.child_by_field_name("indices");
+        let mut selectors = indices
+            .iter()
+            .flat_map(named_children)
+            .filter(|n| !n.is_extra())
+            .peekable();
+        let selection = node.child_by_field_name("selection");
+        let first = selection
+            .or_else(|| selectors.peek().copied())
+            .ok_or_else(|| error(node, "Missing index"))?;
+        let name = Name::user(self.ctx.source_code[first.byte_range()].trim_start_matches('.'));
+        let ty = self.types.get(collection);
+        // Both r.v and r[v] select the field v. An unbound name in the
+        // latter spelling can only be a label, never a caller's variable.
+        let label = selection.is_some()
+            || matches!(ty, R::Record(_) | R::Variant(_))
+            || (ty == R::Unknown
+                && first.child_by_field_name("variable").is_some()
+                && self.local(&name).is_none()
+                && !self.parameters.iter().any(|p| p.name == name)
+                && !self.ctx.is_declared(&name));
+        if label {
+            self.require(collection, Requirement::NamedFields, first)?;
+            if selection.is_none() {
+                selectors.next();
+            }
+            let result = self.types.fresh();
+            self.operations.push(Operation::Field {
+                record: collection,
+                name,
+                result,
+            });
+            collection = result;
+        }
+        let mut retained = 0;
+        for index in selectors {
+            let ty = self.value(index)?;
+            if index.kind() == "int_range" {
+                retained += 1;
+            }
+            let result = self.types.fresh();
+            let position = index_position(self.ctx, self.parameters, &self.locals, index);
+            self.operations.push(Operation::Index {
+                collection,
+                index: ty,
+                position,
+                result,
+            });
+            collection = result;
+        }
+        self.resolve_operations(node)?;
+        for _ in 0..retained {
+            collection = self.types.construct(C::Matrix, vec![collection]);
+        }
+        Ok(collection)
+    }
+
+    fn require(&mut self, var: Var, constraint: Requirement, node: Node) -> Check<()> {
+        if !self.types.require(var, constraint) {
+            return Err(error(
+                node,
+                format!(
+                    "Expected {}, got {}",
+                    constraint.description(),
+                    self.types.expected(var)
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn require_member(&mut self, member: Var, source: Var, right: Node) -> Check<()> {
+        let node = if right.kind() == "atom" {
+            inner(right)?
+        } else {
+            right
+        };
+        let kind = match node.kind() {
+            "membership_domain" | "tuple" => Kind::Domain,
+            "apply_expr" | "identifier" => {
+                let name = self.name(node.child_by_field_name("function").unwrap_or(node));
+                if self.local(&name).is_some() {
+                    Kind::Value
+                } else if let Some(i) = self.parameters.iter().position(|p| p.name == name) {
+                    if node.kind() == "identifier" {
+                        if let Some(previous) = self.formals[i].member.replace(member) {
+                            self.same(previous, member, right)?;
+                        }
+                        return Ok(());
+                    }
+                    Kind::Value
+                } else if super::domain_argument(self.ctx, node, false).is_some() {
+                    Kind::Domain
+                } else {
+                    Kind::Value
+                }
+            }
+            _ => Kind::Value,
+        };
+        self.membership(member, source, kind, right)
+    }
+
+    fn membership(&mut self, member: Var, source: Var, kind: Kind, node: Node) -> Check<()> {
+        if kind == Kind::Domain {
+            return self.same(source, member, node);
+        }
+        self.require(source, Requirement::Collection, node)?;
+        if member == source {
+            return Err(error(node, "A collection cannot contain itself"));
+        }
+        self.operations.push(Operation::Element {
+            source,
+            element: member,
+            generator: false,
+        });
+        self.resolve_operations(node)
+    }
+
+    fn pattern(&mut self, node: Node, ty: Var) -> Check<()> {
+        match node.kind() {
+            "identifier" => {
+                let name = self.name(node);
+                if name != Name::user("_") {
+                    self.locals.push((name, ty));
+                }
+            }
+            "tuple" => {
+                let mut fields = Vec::new();
+                for item in named_children(&node).filter(|n| !n.is_extra()) {
+                    let field = self.types.fresh();
+                    self.pattern(item, field)?;
+                    fields.push(field);
+                }
+                let tuple = self.types.construct(C::Tuple, fields);
+                self.same(tuple, ty, node)?;
+            }
+            "atom" => self.pattern(inner(node)?, ty)?,
+            _ => return Err(error(node, "Expected a name or tuple pattern")),
+        }
+        Ok(())
+    }
+
+    fn generator(&mut self, node: Node, variable: &str) -> Check<()> {
+        let ty = if let Some(domain) = node.child_by_field_name("domain") {
+            self.domain(domain)?
+        } else {
+            let collection = self.value(field(node, "collection")?)?;
+            self.require(collection, Requirement::Collection, node)?;
+            let element = self.types.fresh();
+            self.operations.push(Operation::Element {
+                source: collection,
+                element,
+                generator: true,
+            });
+            self.resolve_operations(node)?;
+            element
+        };
+        for var in node
+            .children_by_field_name("prefix", &mut node.walk())
+            .chain(node.children_by_field_name(variable, &mut node.walk()))
+        {
+            self.pattern(var, ty)?;
+        }
+        Ok(())
+    }
+
+    fn comprehension(&mut self, node: Node) -> Check<Var> {
+        let expression = field(node, "expression")?;
+        if node.kind() != "comprehension" {
+            self.generator(node, "variables")?;
+            if let Some(guard) = node.child_by_field_name("guard") {
+                self.expect(guard, R::Bool)?;
+            }
+            let result = if node.kind() == "aggregate_expr" {
+                R::Int
+            } else {
+                R::Bool
+            };
+            return self.expect(expression, result);
+        }
+        for q in named_children(&node).filter(|n| !n.is_extra() && *n != expression) {
+            if q.kind() == "generator" {
+                self.generator(q, "variable")?;
+                continue;
+            }
+            for guard in q
+                .children_by_field_name("prefix", &mut q.walk())
+                .chain(q.child_by_field_name("expression"))
+            {
+                self.expect(guard, R::Bool)?;
+            }
+            if q.kind() == "comprehension_letting" {
+                let value = self.value(field(q, "value")?)?;
+                self.pattern(field(q, "name")?, value)?;
+            }
+        }
+        let value = self.value(expression)?;
+        let head = match node.child(0).map(|n| n.kind()) {
+            Some("[") => C::Matrix,
+            Some("{") => C::Set,
+            Some("mset") => C::MSet,
+            Some("sequence") => C::Sequence,
+            Some("function" | "relation") => {
+                let head = if node.child(0).unwrap().kind() == "function" {
+                    C::Function
+                } else {
+                    C::Relation
+                };
+                if let Some((C::Tuple, fields)) = self.types.components(value) {
+                    return Ok(self.types.construct(head, fields.to_vec()));
+                }
+                return Ok(self.types.fresh());
+            }
+            Some("partition") => {
+                let element = self.types.fresh();
+                let part = self.types.construct(C::Set, vec![element]);
+                self.same(part, value, node)?;
+                return Ok(self.types.construct(C::Partition, vec![element]));
+            }
+            Some("permutation") => {
+                let element = self.types.fresh();
+                if let Some((C::Tuple, fields)) = self.types.components(value) {
+                    // Unification can change the type links in the tuple.
+                    let members = fields.to_vec();
+                    for ty in members {
+                        self.same(element, ty, node)?;
+                    }
+                }
+                return Ok(self.types.construct(C::Permutation, vec![element]));
+            }
+            _ => return Ok(self.types.fresh()),
+        };
+        Ok(self.types.construct(head, vec![value]))
+    }
+}

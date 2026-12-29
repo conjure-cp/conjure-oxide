@@ -14,6 +14,7 @@ mod expression_domains;
 mod expressions;
 mod function_domains;
 mod integer_arithmetic;
+pub mod letting;
 mod literals;
 pub mod matrix;
 mod metadata;
@@ -56,6 +57,7 @@ pub use expressions::{
     Expression, SliceIndex, WeightedTerm, discriminant_from_value, print_hash_stats,
 };
 pub use integer_arithmetic::{floor_div, floor_mod};
+pub use letting::{LettingApplication, LettingArgument, LettingParameter, ParameterisedLetting};
 pub use literals::AbstractLiteral;
 pub use literals::{EssenceValue, EssenceValueMap, EssenceValueSet, Literal, distinct_mappings};
 pub use metadata::Metadata;

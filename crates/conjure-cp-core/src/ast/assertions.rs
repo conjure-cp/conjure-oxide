@@ -56,7 +56,15 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
                 ));
             }
 
-            if let Some(domain) = decl.domain() {
+            // This is a structural check. Inferring a value's domain
+            // here can instantiate a call just to check a parsed model.
+            let stored_domain = match &*decl.kind() {
+                super::DeclarationKind::ValueLetting(_, domain) => domain.clone(),
+                super::DeclarationKind::QuantifiedExpr(_)
+                | super::DeclarationKind::TemporaryValueLetting(_) => None,
+                _ => decl.domain(),
+            };
+            if let Some(domain) = stored_domain {
                 referenced_names.extend(
                     Biplate::<Reference>::universe_bi(domain.as_ref())
                         .into_iter()

@@ -159,8 +159,15 @@ pub fn instantiate_model_with(
 
     for (name, decl) in symbol_table.iter_local() {
         if let Some(size) = decl.as_unnamed_type() {
-            size.unnamed_size()
+            let n = size
+                .unnamed_size()
                 .map_err(|_| anyhow!("Unnamed type size must be positive for `{name}`"))?;
+            if !matches!(*size, crate::ast::IntVal::Const(_)) {
+                drop(size);
+                let _ = decl
+                    .clone()
+                    .replace_kind(DeclarationKind::UnnamedType(n.into()));
+            }
         }
     }
     drop(symbol_table);
@@ -183,7 +190,7 @@ fn validate_instantiated_literals(model: &Model) -> anyhow::Result<()> {
 
     for root in Biplate::<Expression>::children_bi(model) {
         let mut result = Ok(());
-        root.any_expression(|expr| {
+        root.any_instantiated_expression(|expr| {
             result = match expr {
                 Expression::Comprehension(_, comp)
                     if matches!(

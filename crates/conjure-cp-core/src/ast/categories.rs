@@ -3,8 +3,9 @@ use std::fmt::Display;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AbstractLiteral, Atom, DeclarationKind, DeclarationPtr, Domain, Expression, IntVal, Name,
-    Range,
+    AbstractLiteral, Atom, DeclarationKind, DeclarationPtr, Domain, Expression, IntVal,
+    LettingApplication, LettingArgument, Name, Range, Reference,
+    letting::ResultAnnotation,
     serde::{HasId as _, ObjId},
 };
 
@@ -49,17 +50,47 @@ pub trait CategoryOf {
 /// names themselves are local. Their sources and guards can still use
 /// decisions from the enclosing model.
 #[derive(Default)]
-struct DecisionDependency {
+struct Dependencies {
     seen: crate::collections::HashSet<ObjId>,
+    query: Query,
 }
 
-impl DecisionDependency {
+#[derive(Default)]
+enum Query {
+    #[default]
+    Decision,
+    Auxiliary,
+    // Stop before looking inside a call or a formal.
+    Application,
+    // Record free declarations without following them to their values.
+    Capture(Vec<Reference>),
+}
+
+impl Dependencies {
     fn declaration(&mut self, decl: &DeclarationPtr) -> Option<Name> {
         if !self.seen.insert(decl.id()) {
             return None;
         }
+        if let Query::Capture(captures) = &mut self.query {
+            captures.push(Reference::new(decl.clone()));
+            return None;
+        }
+        self.binding(decl)
+    }
+
+    fn binding(&mut self, decl: &DeclarationPtr) -> Option<Name> {
         match &*decl.kind() {
-            DeclarationKind::Find(_) | DeclarationKind::FindAuxiliary(_) => {
+            DeclarationKind::Find(var) | DeclarationKind::FindAuxiliary(var) => match self.query {
+                Query::Application => self.domain(&var.domain),
+                Query::Decision => Some(decl.name().clone()),
+                Query::Auxiliary if decl.is_find_auxiliary() => Some(decl.name().clone()),
+                _ => None,
+            },
+            DeclarationKind::Given(domain) if matches!(self.query, Query::Application) => {
+                self.domain(domain)
+            }
+            DeclarationKind::UnnamedType(IntVal::Expr(e)) => self.expression(e),
+            DeclarationKind::LettingParameter(..) if matches!(self.query, Query::Application) => {
                 Some(decl.name().clone())
             }
             DeclarationKind::ValueLetting(value, _)
@@ -69,6 +100,24 @@ impl DecisionDependency {
             DeclarationKind::Quantified(q) => self.domain(q.domain()),
             _ => None,
         }
+    }
+
+    fn argument(&mut self, arg: &LettingArgument) -> Option<Name> {
+        match arg {
+            LettingArgument::Value(e) => self.expression(e),
+            LettingArgument::Domain(d) => self.domain(d),
+        }
+    }
+
+    fn application(&mut self, call: &LettingApplication) -> Option<Name> {
+        if matches!(self.query, Query::Application) {
+            return Some(call.function.name().clone());
+        }
+        let def = call.definition();
+        def.dependencies.iter().find_map(|dep| match def.slot(dep) {
+            Some(i) => self.argument(&call.arguments[i]),
+            None => self.declaration(dep.ptr()),
+        })
     }
 
     fn range(&mut self, range: &Range<IntVal>) -> Option<Name> {
@@ -88,6 +137,7 @@ impl DecisionDependency {
         // Bounds are stored in generic Range fields, outside the normal
         // expression traversal. Inspect them before attempting to resolve.
         match domain.as_unresolved()? {
+            D::LettingApplication(call) => self.application(call),
             D::Reference(r) | D::UnnamedType(r) => self.declaration(r.ptr()),
             D::Int(ranges, _) => ranges.iter().find_map(|r| self.range(r)),
             D::IntFromValues(values) => self.expression(values),
@@ -115,7 +165,13 @@ impl DecisionDependency {
                 .or_else(|| self.range(&a.part_len))
                 .or_else(|| self.domain(d)),
             D::Permutation(a, d) => self.range(&a.num_moved).or_else(|| self.domain(d)),
-            D::EnumeratedType(..) => None,
+            D::EnumeratedType(_, ranges) => ranges.iter().find_map(|range| {
+                range
+                    .low()
+                    .into_iter()
+                    .chain(range.high())
+                    .find_map(|e| self.declaration(e.0.ptr()))
+            }),
         }
     }
 
@@ -125,6 +181,11 @@ impl DecisionDependency {
         value.any_expression(|node| {
             found = match node {
                 Expression::Atomic(_, Atom::Reference(r)) => self.declaration(r.ptr()),
+                Expression::FromSolution(_, atom) => match atom.as_ref() {
+                    Atom::Reference(r) => self.declaration(r.ptr()),
+                    _ => None,
+                },
+                Expression::LettingApplication(_, call) => self.application(call),
                 Expression::InDomain(_, _, domain)
                 | Expression::Restrict(_, _, domain)
                 | Expression::TypeAnnotation(_, _, domain)
@@ -139,7 +200,10 @@ impl DecisionDependency {
                     .find_map(|q| match q {
                         Q::Generator { ptr }
                         | Q::ExpressionGenerator { ptr }
-                        | Q::Letting { ptr } => self.declaration(ptr),
+                        | Q::Letting { ptr } => {
+                            self.seen.insert(ptr.id());
+                            self.binding(ptr)
+                        }
                         Q::Condition(guard) => self.expression(guard),
                     })
                     .or_else(|| self.expression(&c.return_expression)),
@@ -151,17 +215,90 @@ impl DecisionDependency {
     }
 }
 
+/// Compute free names once, excluding bound generators and unused arguments.
+pub(super) fn letting_dependencies(
+    body: &LettingArgument,
+    annotation: Option<&ResultAnnotation>,
+) -> Vec<Reference> {
+    let mut visitor = Dependencies {
+        query: Query::Capture(Vec::new()),
+        ..Default::default()
+    };
+    visitor.argument(body);
+    if let Some(ResultAnnotation::Type(d) | ResultAnnotation::Domain(d)) = annotation {
+        visitor.domain(d);
+    }
+    let Query::Capture(captures) = visitor.query else {
+        unreachable!()
+    };
+    captures
+}
+
+impl CategoryOf for LettingApplication {
+    fn category_of(&self) -> Category {
+        let def = self.definition();
+        def.dependencies
+            .iter()
+            .map(|reference| match def.slot(reference) {
+                Some(i) => match &self.arguments[i] {
+                    LettingArgument::Value(e) => e.category_of(),
+                    LettingArgument::Domain(d) => {
+                        if d.decision_dependency().is_some() {
+                            Category::Decision
+                        } else {
+                            Category::Constant
+                        }
+                    }
+                },
+                None => reference.category_of(),
+            })
+            .max()
+            .unwrap_or(Category::Constant)
+    }
+}
+
 impl Expression {
+    /// Whether inspecting values or domains would require a parameterised
+    /// letting. Used by static checks which may not instantiate a call.
+    pub fn depends_on_application(&self) -> bool {
+        Dependencies {
+            query: Query::Application,
+            ..Default::default()
+        }
+        .expression(self)
+        .is_some()
+    }
+
+    /// Identify any auxiliary decision used in this expression.
+    pub fn uses_auxiliary(&self) -> bool {
+        Dependencies {
+            query: Query::Auxiliary,
+            ..Default::default()
+        }
+        .expression(self)
+        .is_some()
+    }
+
     /// Identify the decision responsible for a category error, including
     /// occurrences in annotations and through value or domain lettings.
     pub fn decision_dependency(&self) -> Option<Name> {
-        DecisionDependency::default().expression(self)
+        Dependencies::default().expression(self)
     }
 }
 
 impl Domain {
+    /// Whether inspecting bounds would require a parameterised letting.
+    pub fn depends_on_application(&self) -> bool {
+        Dependencies {
+            query: Query::Application,
+            ..Default::default()
+        }
+        .domain(self)
+        .is_some()
+    }
+
     /// Identify a decision needed to evaluate this domain.
     pub fn decision_dependency(&self) -> Option<Name> {
-        DecisionDependency::default().domain(self)
+        Dependencies::default().domain(self)
     }
 }

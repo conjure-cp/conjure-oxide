@@ -109,7 +109,7 @@ pub fn detach_comprehension_scopes(expr: Expression) -> Expression {
 
 /// Expression's DeclarationPtr traversal treats a comprehension as opaque. Rebind
 /// its body and qualifier pointers explicitly, including conditions that open scopes.
-fn rebind_comprehension_references(
+pub(crate) fn rebind_comprehension_references(
     expr: Expression,
     tables: &HashMap<ObjId, SymbolTablePtr>,
     declarations: &HashMap<ObjId, DeclarationPtr>,
@@ -211,7 +211,7 @@ pub fn replace_declaration_ptrs_in_domain(
         });
 
     // `Range<T>` does not participate in the generic biplate traversal, so recurse through
-    // unresolved domain structure once to rewrite symbolic integer bounds.
+    // unresolved domain structure once to rewrite symbolic integer and enum bounds.
     rewrite_int_ranges_in_domain_ptr(&mut rewritten, replacements_by_id, replacements_by_name);
 
     rewritten
@@ -355,7 +355,29 @@ fn rewrite_int_ranges_in_unresolved_domain(
             );
             rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
         }
-        UnresolvedDomain::EnumeratedType(_, _) | UnresolvedDomain::UnnamedType(_) => {}
+        UnresolvedDomain::EnumeratedType(_, ranges) => {
+            for range in ranges {
+                for_each_bound(range, |bound| {
+                    bound.0 = replace_reference(
+                        bound.0.clone(),
+                        replacements_by_id,
+                        replacements_by_name,
+                    );
+                });
+            }
+        }
+        UnresolvedDomain::UnnamedType(_) => {}
+        UnresolvedDomain::LettingApplication(call) => {
+            for argument in &mut Moo::make_mut(call).arguments {
+                if let crate::ast::LettingArgument::Domain(domain) = argument {
+                    rewrite_int_ranges_in_domain_ptr(
+                        domain,
+                        replacements_by_id,
+                        replacements_by_name,
+                    );
+                }
+            }
+        }
         UnresolvedDomain::Reference(_) => {}
     }
 }
@@ -365,13 +387,17 @@ fn rewrite_int_range(
     replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
     replacements_by_name: &HashMap<Name, DeclarationPtr>,
 ) {
+    for_each_bound(range, |v| {
+        rewrite_int_value(v, replacements_by_id, replacements_by_name)
+    });
+}
+
+fn for_each_bound<T>(range: &mut Range<T>, mut apply: impl FnMut(&mut T)) {
     match range {
-        Range::Single(value) | Range::UnboundedL(value) | Range::UnboundedR(value) => {
-            rewrite_int_value(value, replacements_by_id, replacements_by_name);
-        }
+        Range::Single(value) | Range::UnboundedL(value) | Range::UnboundedR(value) => apply(value),
         Range::Bounded(lower, upper) => {
-            rewrite_int_value(lower, replacements_by_id, replacements_by_name);
-            rewrite_int_value(upper, replacements_by_id, replacements_by_name);
+            apply(lower);
+            apply(upper);
         }
         Range::Unbounded => {}
     }

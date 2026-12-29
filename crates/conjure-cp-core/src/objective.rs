@@ -2,8 +2,12 @@
 
 use crate::ast::comprehension::{ComprehensionQualifier, scope::detach_comprehension_scopes};
 use crate::ast::serde::HasId;
-use crate::ast::{Atom, Expression, Metadata, Model, Moo, Reference, ResolvedReference};
+use crate::ast::{
+    Atom, Expression, Metadata, Model, Moo, Objective, OptimiseDirection, Reference,
+    ResolvedReference, ReturnType, Typeable,
+};
 use crate::collections::HashSet;
+use crate::into_matrix_expr;
 use crate::rule_engine::RewriteError;
 use uniplate::Uniplate;
 
@@ -119,6 +123,102 @@ pub fn lift_to_previous_solution(expr: &Expression) -> Expression {
         }
         node => node,
     })
+}
+
+/// A dominance comparison must expose its `fromSolution` operands
+/// before the solver substitutes a previous solution. Restrict this
+/// traversal to the relation itself.
+pub(crate) fn resolve_dominance_calls(expr: &Expression) -> Expression {
+    expr.transform(&|node| match node {
+        Expression::LettingApplication(_, call) => resolve_dominance_calls(&call.expand_value()),
+        Expression::Pareto(_, objectives) => pareto_constraints(objectives),
+        Expression::Atomic(_, Atom::Reference(ref r)) if node.depends_on_application() => {
+            r.with_alias_body(resolve_dominance_calls).unwrap_or(node)
+        }
+        _ => node,
+    })
+}
+
+/// Generate the weak comparisons and require a strict improvement in at
+/// least one objective. Each objective must have type bool or int.
+pub fn pareto_constraints(objectives: Vec<Objective>) -> Expression {
+    let mut non_worsening = Vec::new();
+    let mut strict_improvements = Vec::new();
+    for Objective {
+        direction,
+        expression,
+    } in objectives
+    {
+        let current = expand_value_lettings(&expression);
+        let previous = lift_to_previous_solution(&current);
+        let (weak, strict) = match current.return_type() {
+            ReturnType::Bool => match direction {
+                OptimiseDirection::Minimising => (
+                    Expression::Imply(
+                        Metadata::new(),
+                        Moo::new(current.clone()),
+                        Moo::new(previous.clone()),
+                    ),
+                    combine_with_and_or(
+                        vec![
+                            Expression::Not(Metadata::new(), Moo::new(current)),
+                            previous,
+                        ],
+                        false,
+                    ),
+                ),
+                OptimiseDirection::Maximising => (
+                    Expression::Imply(
+                        Metadata::new(),
+                        Moo::new(previous.clone()),
+                        Moo::new(current.clone()),
+                    ),
+                    combine_with_and_or(
+                        vec![
+                            current,
+                            Expression::Not(Metadata::new(), Moo::new(previous)),
+                        ],
+                        false,
+                    ),
+                ),
+            },
+            ReturnType::Int => match direction {
+                OptimiseDirection::Minimising => (
+                    Expression::Leq(
+                        Metadata::new(),
+                        Moo::new(current.clone()),
+                        Moo::new(previous.clone()),
+                    ),
+                    Expression::Lt(Metadata::new(), Moo::new(current), Moo::new(previous)),
+                ),
+                OptimiseDirection::Maximising => (
+                    Expression::Geq(
+                        Metadata::new(),
+                        Moo::new(current.clone()),
+                        Moo::new(previous.clone()),
+                    ),
+                    Expression::Gt(Metadata::new(), Moo::new(current), Moo::new(previous)),
+                ),
+            },
+            _ => unreachable!("checked Pareto component"),
+        };
+        non_worsening.push(weak);
+        strict_improvements.push(strict);
+    }
+    non_worsening.push(combine_with_and_or(strict_improvements, true));
+    combine_with_and_or(non_worsening, false)
+}
+
+fn combine_with_and_or(mut exprs: Vec<Expression>, is_or: bool) -> Expression {
+    if exprs.len() == 1 {
+        return exprs.pop().unwrap();
+    }
+    let items = Moo::new(into_matrix_expr![exprs]);
+    if is_or {
+        Expression::Or(Metadata::new(), items)
+    } else {
+        Expression::And(Metadata::new(), items)
+    }
 }
 
 /// Return the current form of a component and whether it refers to a previous solution.

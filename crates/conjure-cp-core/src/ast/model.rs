@@ -225,6 +225,12 @@ impl Model {
             let table_ref = symbol_table.read();
             table_ref.iter_local().for_each(|(_, decl)| {
                 id_list.insert(decl.id());
+                if let Some(def) = decl.as_parameterised_letting() {
+                    visit_symbol_table(def.scope.clone(), id_list);
+                    for table in Biplate::<SymbolTablePtr>::universe_bi(&def.body) {
+                        visit_symbol_table(table, id_list);
+                    }
+                }
             });
         }
 
@@ -494,8 +500,6 @@ impl Display for Model {
                     "letting {name} be new type enum {{{}}}",
                     ty.variants.iter().join(", ")
                 )?;
-            } else if let DeclarationKind::UnnamedType(size) = &decl.kind() as &DeclarationKind {
-                writeln!(f, "letting {name} be new type of size {size}")?;
             }
         }
         for (name, decl) in symbols.iter_local() {
@@ -525,6 +529,8 @@ impl Display for Model {
                         pretty_domain_letting_declaration(&symbols, name).unwrap()
                     )?;
                 }
+                DeclarationKind::ParameterisedLetting(def) => writeln!(f, "letting {name}{def}")?,
+                DeclarationKind::LettingParameter(..) => {}
                 DeclarationKind::Given(d) => {
                     writeln!(f, "given {name}: {d}")?;
                 }
@@ -534,7 +540,11 @@ impl Display for Model {
                 DeclarationKind::QuantifiedExpr(expr) => {
                     writeln!(f, "quantified expr {name} <- {}", expr)?;
                 }
-                DeclarationKind::EnumeratedType(_) | DeclarationKind::UnnamedType(_) => {}
+                // A symbolic size refers to earlier bindings, including parameterised lettings.
+                DeclarationKind::UnnamedType(size) => {
+                    writeln!(f, "letting {name} be new type of size {size}")?;
+                }
+                DeclarationKind::EnumeratedType(_) => {}
             }
         }
 
@@ -611,6 +621,20 @@ impl SerdeModel {
             exprs.push_back(objective.expression.clone());
         }
 
+        // Definitions own a scope which is deliberately outside the
+        // ordinary constraint traversal. Collect it before reconnecting
+        // the parents of any comprehensions in their bodies.
+        for (_, declaration) in self.symbols.read().iter_local() {
+            if let Some(def) = declaration.as_parameterised_letting() {
+                tables.insert(def.scope.id(), def.scope.clone());
+                for table in Biplate::<SymbolTablePtr>::universe_bi(&def.body) {
+                    tables.entry(table.id()).or_insert(table);
+                }
+            } else if let Some(e) = declaration.as_value_letting() {
+                exprs.push_back(e.clone());
+            }
+        }
+
         // Some expressions (e.g. abstract comprehensions) contain additional symbol tables.
         for table in Biplate::<SymbolTablePtr>::universe_bi(&exprs) {
             tables.entry(table.id()).or_insert(table);
@@ -628,10 +652,25 @@ impl SerdeModel {
         }
 
         let mut all_declarations: HashMap<ObjId, DeclarationPtr> = HashMap::new();
+        let mut stored_ids = IndexSet::new();
         for table in tables.values() {
-            for (_, decl) in table.read().iter_local() {
+            stored_ids.extend(table.read().iter_local().map(|(_, decl)| decl.id()));
+        }
+        // A serialised ID is local to that model. Give the live bindings
+        // distinct identities, both to avoid collisions with future allocations
+        // and so copy-on-write trees replace equal-ID placeholder pointers.
+        for table in tables.values() {
+            let mut table = table.write();
+            for (_, decl) in table.iter_local_mut() {
                 let id = decl.id();
-                all_declarations.insert(id, decl.clone());
+                let live = all_declarations.entry(id).or_insert_with(|| {
+                    let mut fresh = decl.clone().detach();
+                    while stored_ids.contains(&fresh.id()) {
+                        fresh = fresh.detach();
+                    }
+                    fresh
+                });
+                *decl = live.clone();
             }
         }
 
@@ -646,10 +685,82 @@ impl SerdeModel {
                 })
                 .clone()
         };
-        self.constraints = self.constraints.transform_bi(&rebind);
+        // Also restore calls in stored expressions, annotations and symbolic
+        // bounds. References are serialised by ID, including the callee.
+        use super::comprehension::scope::{
+            rebind_comprehension_references, replace_declaration_ptrs_in_domain,
+        };
+        use super::{DomainPtr, LettingArgument, letting::ResultAnnotation};
+        let by_name = HashMap::new();
+        let domain =
+            |d: DomainPtr| replace_declaration_ptrs_in_domain(d, &all_declarations, &by_name);
+        let expression = |e: Expression| {
+            rebind_comprehension_references(e, &tables, &all_declarations).descend_bi(&domain)
+        };
+        for decl in all_declarations.values() {
+            let mut kind = decl.kind().clone();
+            match &mut kind {
+                DeclarationKind::ParameterisedLetting(def) => {
+                    let def = Moo::make_mut(def);
+                    for param in &mut def.parameters {
+                        param.declaration = rebind(param.declaration.clone());
+                        param.annotation = param.annotation.take().map(domain);
+                    }
+                    for r in &mut def.dependencies {
+                        r.ptr = rebind(r.ptr.clone());
+                    }
+                    if let Some(ResultAnnotation::Type(d) | ResultAnnotation::Domain(d)) =
+                        &mut def.annotation
+                    {
+                        *d = domain(d.clone());
+                    }
+                    match &mut def.body {
+                        LettingArgument::Value(e) => *e = expression(e.clone()),
+                        LettingArgument::Domain(d) => *d = domain(d.clone()),
+                    }
+                }
+                DeclarationKind::Find(var) | DeclarationKind::FindAuxiliary(var) => {
+                    var.domain = domain(var.domain.clone())
+                }
+                DeclarationKind::Quantified(q) => {
+                    *q = super::declaration::Quantified::new(
+                        domain(q.domain().clone()),
+                        q.generator().cloned().map(rebind),
+                    );
+                }
+                DeclarationKind::DomainLetting(d) | DeclarationKind::Given(d) => {
+                    *d = domain(d.clone())
+                }
+                DeclarationKind::ValueLetting(e, d) => {
+                    *e = expression(e.clone());
+                    *d = d.take().map(domain);
+                }
+                DeclarationKind::TemporaryValueLetting(e) | DeclarationKind::QuantifiedExpr(e) => {
+                    *e = expression(e.clone())
+                }
+                DeclarationKind::UnnamedType(super::IntVal::Expr(e)) => {
+                    *e = Moo::new(expression(e.as_ref().clone()));
+                }
+                DeclarationKind::UnnamedType(super::IntVal::Reference(r)) => {
+                    r.ptr = rebind(r.ptr.clone());
+                }
+                _ => continue,
+            }
+            let _ = decl.clone().replace_kind(kind);
+        }
+        self.constraints = Moo::new(expression(Moo::unwrap_or_clone(self.constraints)));
+        self.instantiation_conditions = self
+            .instantiation_conditions
+            .into_iter()
+            .map(expression)
+            .collect();
+        self.dominance = self.dominance.map(expression);
+        if let Some(objective) = &mut self.objective {
+            objective.expression = expression(objective.expression.clone());
+        }
         if let Some(order) = &mut self.branching {
             for item in order {
-                *item = item.transform_bi(&rebind);
+                *item = expression(item.clone());
             }
         }
         self.sat_decisions = self.sat_decisions.transform_bi(&rebind);
