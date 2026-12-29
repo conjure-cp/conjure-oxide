@@ -95,6 +95,14 @@ complete answer for the same problem and input values. The outer
 solution limit never truncates a count or a set of solutions. A timeout
 in a separate search is an error.
 
+When a top-level constraint says `solve(M, count) >= 2`, folding can
+introduce two auxiliary witnesses. They must be optimal if the module
+has an objective and must differ on a visible decision. For a constraint
+like `|{s.p[1] | s <- solve(M, all)}| >= 2` it is the two values of
+`p[1]` that must differ. We currently use this rule for small literal
+lower bounds (one to four) when we can check the projection is defined.
+A separate use of the count still gets the exact value.
+
 ## Choosing a solution
 
 `find r be M` chooses one solution. Use `active(r,SAT)` to check

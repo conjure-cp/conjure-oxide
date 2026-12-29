@@ -1,67 +1,8 @@
-use crate::passes::comprehensions::membership::lower_membership_generator;
-use conjure_cp::ast::{Expression as Expr, ReturnType, SymbolTable, Typeable};
-use conjure_cp::rule_engine::{ApplicationResult, register_rule};
-
-/// `{s.x | s <- {record {x=i} | i : D, P(i)}} ~~> {i | i : D, P(i)}`.
-/// Both query refinements produce distinct records. Folding includes every
-/// visible generator in the record. A separate search indexes distinct answers.
-/// Keep the constraints guarding derived fields when projecting solutions.
-fn project_record_generator(expr: &Expr) -> ApplicationResult {
-    use conjure_cp::ast::{
-        AbstractLiteral, Moo,
-        comprehension::{ComprehensionKind, ComprehensionQualifier as Q},
-        letting::Substitution,
-    };
-    use conjure_cp::rule_engine::{ApplicationError::RuleNotApplicable, RuleEffect};
-    use uniplate::Uniplate;
-    let Expr::Comprehension(md, outer) = expr else {
-        return Err(RuleNotApplicable);
-    };
-    let [Q::ExpressionGenerator { ptr }, rest @ ..] = outer.qualifiers.as_slice() else {
-        return Err(RuleNotApplicable);
-    };
-    if rest.iter().any(|q| !matches!(q, Q::Condition(_))) {
-        return Err(RuleNotApplicable);
-    }
-    let source = ptr.as_quantified_expr().ok_or(RuleNotApplicable)?;
-    let projected = source
-        .with_resolved(|source| {
-            let Expr::Comprehension(_, inner) = source else {
-                return None;
-            };
-            if inner.kind != ComprehensionKind::Set || !inner.module_query {
-                return None;
-            }
-            let bindings = [(ptr.clone(), inner.return_expression.clone())];
-            let subst = Substitution::new(inner.symbols.clone(), &bindings);
-            let replace = |e: &Expr| {
-                subst.expression(e).transform(&|e| {
-                    if let Expr::RecordField(_, record, key) = &e
-                        && let Expr::AbstractLiteral(_, AbstractLiteral::Record(entries)) =
-                            record.as_ref()
-                        && let Some(f) = entries.iter().find(|f| f.name == *key)
-                    {
-                        return f.value.clone();
-                    }
-                    e
-                })
-            };
-            let mut result = inner.as_ref().clone();
-            result.kind = outer.kind;
-            result.module_query = outer.module_query;
-            result.skip_operator = outer.skip_operator;
-            result.return_expression = replace(&outer.return_expression);
-            for q in rest {
-                if let Q::Condition(guard) = q {
-                    result.qualifiers.push(Q::Condition(replace(guard)));
-                }
-            }
-            Some(Expr::Comprehension(md.clone(), Moo::new(result)))
-        })
-        .flatten()
-        .ok_or(RuleNotApplicable)?;
-    Ok(RuleEffect::pure(projected))
-}
+use crate::passes::comprehensions::{
+    membership::lower_membership_generator, modules::project_solutions,
+};
+use conjure_cp::ast::{Expression as Expr, Moo, ReturnType, SymbolTable, Typeable};
+use conjure_cp::rule_engine::{ApplicationResult, RuleEffect, register_rule};
 
 /// Lower iteration over a set to finite-domain iteration guarded by membership.
 ///
@@ -75,8 +16,13 @@ fn project_record_generator(expr: &Expr) -> ApplicationResult {
 /// unexpanded -- this is exactly what `A subsetEq B` desugars into, `and([ i in B | i <- A ])`).
 #[register_rule("Base", 8600, [Comprehension])]
 fn lower_set_expression_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    if let Ok(projected) = project_record_generator(expr) {
-        return Ok(projected);
+    if let Expr::Comprehension(md, outer) = expr
+        && let Some(projected) = project_solutions(outer)
+    {
+        return Ok(RuleEffect::pure(Expr::Comprehension(
+            md.clone(),
+            Moo::new(projected),
+        )));
     }
     lower_membership_generator(expr, |source| {
         matches!(source.return_type(), ReturnType::Set(_))
