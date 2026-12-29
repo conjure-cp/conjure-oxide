@@ -28,7 +28,7 @@ fn materialise_linear_operand(expr: &Expr, symbols: &SymbolTable) -> Application
     let mut path = Vec::new();
     let input = find_operand(expr, false, &mut path).ok_or(RuleNotApplicable)?;
     let domain = input.domain_of().ok_or(RuleNotApplicable)?;
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let result: Expr = Reference::new(symbols.gen_find_auxiliary(&domain)).into();
     let definition = Expr::Eq(Metadata::new(), Moo::new(result.clone()), Moo::new(input));
     let rewritten = replace_at(expr, &path, result);

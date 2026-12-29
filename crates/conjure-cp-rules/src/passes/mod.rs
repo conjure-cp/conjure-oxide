@@ -6,6 +6,7 @@ mod catch_undefined;
 pub(crate) mod comprehensions;
 mod domain_membership;
 mod element_id;
+mod indicators;
 mod lex;
 mod normalisers;
 pub(crate) mod representation;

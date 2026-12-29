@@ -154,7 +154,7 @@ fn safediv_sat_direct(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
         }
     }
 
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
     let mut quot_bits = Vec::new();
 
     // generate boolean variables for all possible quotients
@@ -234,7 +234,7 @@ fn abs_value_sat_direct(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult
     };
     let new_max = old_min.abs().max(old_max.abs());
 
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
     let mut new_sat_decisions = vec![];
 
     let bucket_count = (new_max - new_min + 1) as usize;

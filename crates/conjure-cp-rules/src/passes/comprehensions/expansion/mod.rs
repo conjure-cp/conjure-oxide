@@ -207,6 +207,18 @@ fn expression_depends_only_on_quantified_decisions(
     expression: &Expr,
     quantified_vars: &BTreeSet<Name>,
 ) -> bool {
+    // A nested comprehension is a leaf of the name traversal. Its decision
+    // variables would otherwise be invisible here, making a sum over decisions
+    // look like a filter on the outer generators.
+    if expression.any_expression(|node| {
+        matches!(node, Expr::Comprehension(_, inner)
+            if inner.return_expression.any_expression(|term| matches!(term,
+                Expr::Atomic(_, conjure_cp::ast::Atom::Reference(r)) if r.ptr().as_find().is_some()
+            ))
+        )
+    }) {
+        return false;
+    }
     let referenced_names = Biplate::<Name>::universe_bi(expression);
     referenced_names
         .iter()

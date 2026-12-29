@@ -251,7 +251,7 @@ fn cnf_int_product(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
         _ => Err(RuleNotApplicable),
     };
     let mut bounds = bounds_of(first)?;
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
     let mut new_sat_decisions = vec![];
 
     for (rhs, factor) in factors {
@@ -338,7 +338,7 @@ fn cnf_int_min(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
 
     let mut exprs_bits = validate_log_int_operands(exprs_list.clone(), None)?;
 
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
     let mut values;
     let mut new_sat_decisions = vec![];
 
@@ -459,7 +459,7 @@ fn cnf_int_max(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
 
     let mut exprs_bits = validate_log_int_operands(exprs_list.clone(), None)?;
 
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
     let mut values;
     let mut new_sat_decisions = vec![];
 
@@ -521,7 +521,7 @@ fn cnf_int_abs(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     };
 
     let mut new_sat_decisions = vec![];
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
 
     let mut result = vec![];
 
@@ -631,7 +631,7 @@ fn encode_div_mod(
     denom_bits.push(denom_bits.last().unwrap().clone());
     let bit_count = numer_bits.len();
 
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
     let mut new_sat_decisions = vec![];
     let mut quotient = vec![false.into(); bit_count];
 
@@ -861,7 +861,7 @@ fn cnf_int_safepow(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let mut result = vec![Expr::from(false); width];
     result[0] = true.into();
     let mut decisions = vec![];
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let mut result_is_one = true;
     // Only non-sign bits can participate in a defined, non-negative exponent.
     for (index, selected) in exponent_bits[..exponent_bits.len() - 1].iter().enumerate() {

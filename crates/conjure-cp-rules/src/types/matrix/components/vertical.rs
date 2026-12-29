@@ -119,6 +119,9 @@ fn decl_needs_matrix_components_init(decl: &conjure_cp::ast::DeclarationPtr) -> 
         && decl
             .resolved_domain()
             .is_some_and(|gd| matches!(gd.as_ref(), GroundDomain::Matrix(..)))
+        // A whole-value representation (e.g. an SMT array) stays intact. It
+        // must not keep the root traversal active after initialisation.
+        && !crate::passes::representation::holds_whole_value_of_source(decl)
 }
 
 /// True when a reference can select `MatrixComponents` but has not yet done so.
@@ -126,15 +129,48 @@ fn reference_needs_matrix_components_selection(re: &Reference) -> bool {
     re.repr.is_none() && re.ptr.reprs().has_repr(MatrixComponents::STORED)
 }
 
-/// True when a top-most `Reference` under the expression (via `Biplate`) still needs selection.
-///
-/// Prefer this over `universe_bi`: that expands each `Reference` into declaration domains and
-/// dominated EFPA samples on the hot fail path. Top-most biplate children cover expression and
-/// in-expression domain refs; nested declaration-domain refs are not required for MatrixComponents.
+/// Inspect the common expanded forms by reference. Building a Biplate tree for a
+/// large conjunction on every child rewrite copies even the already flat operands.
+/// Keep the general traversal for forms carrying other references (e.g. in domains).
 fn expression_needs_matrix_components_selection(expr: &Expression) -> bool {
-    Biplate::<Reference>::children_bi(expr)
-        .into_iter()
-        .any(|re| reference_needs_matrix_components_selection(&re))
+    use Expression as E;
+    let needs = |atom: &Atom| matches!(atom, Atom::Reference(r) if reference_needs_matrix_components_selection(r));
+    match expr {
+        E::Atomic(_, atom) | E::MinionWInIntervalSet(_, atom, _) => return needs(atom),
+        E::FlatWatchedLiteral(_, r, _) => return reference_needs_matrix_components_selection(r),
+        E::FlatTable(_, atoms, ..) => return atoms.iter().any(needs),
+        E::MinionElementOne(_, atoms, index, result) => {
+            return needs(index) || needs(result) || atoms.iter().any(needs);
+        }
+        E::AbstractLiteral(_, AbstractLiteral::Matrix(items, axis))
+            if axis.as_ground().is_some() =>
+        {
+            return items
+                .iter()
+                .any(expression_needs_matrix_components_selection);
+        }
+        E::And(..)
+        | E::Or(..)
+        | E::Sum(..)
+        | E::Product(..)
+        | E::ToInt(..)
+        | E::Eq(..)
+        | E::Neq(..)
+        | E::Leq(..)
+        | E::Geq(..)
+        | E::UnsafeIndex(..)
+        | E::SafeIndex(..) => {}
+        _ => {
+            return Biplate::<Reference>::children_bi(expr)
+                .iter()
+                .any(reference_needs_matrix_components_selection);
+        }
+    }
+    let mut found = false;
+    expr.for_each_expr_child(&mut |child| {
+        found = found || expression_needs_matrix_components_selection(child);
+    });
+    found
 }
 
 /// Select `MatrixComponents` on top-most biplate `Reference` children (shallow `descend_bi`).
@@ -149,7 +185,7 @@ fn select_matrix_components_on_biplate_refs(expr: &Expression, changed: &Cell<bo
 }
 
 /// Special-case repr selection for matrices as their only representation is MatrixComponents
-#[register_rule("ReprMatrixComponents", 8500, [Root])]
+#[register_rule("ReprMatrixComponents", 8500, [Root], symbols_only)]
 fn select_matrix_components(expr: &Expression, symtab: &SymbolTable) -> ApplicationResult {
     let Expression::Root(..) = expr else {
         return Err(RuleNotApplicable);
@@ -174,22 +210,10 @@ fn select_matrix_components(expr: &Expression, symtab: &SymbolTable) -> Applicat
     let mut new_constraints = Vec::new();
     let changed = Cell::new(false);
     for (_, decl) in symtab.iter_local() {
-        guard!(
-            // this is a variable or constant
-            matches!(&decl.kind() as &DeclarationKind, DeclarationKind::Find(..) | DeclarationKind::FindAuxiliary(..) | DeclarationKind::ValueLetting(..)) &&
-            // ...which hasn't been represented yet
-            decl.reprs().is_empty() &&
-            // ...and is not a matrix another layout is already holding whole, which is the
-            // solver's own variable and must not be taken apart underneath it
-            !crate::passes::representation::holds_whole_value_of_source(decl) &&
-            // ...and its domain resolves to a matrix
-            let mut new_decl = decl.clone() &&
-            let Some(gd) = new_decl.resolved_domain() &&
-            matches!(gd.as_ref(), GroundDomain::Matrix(..))
-            else {
-                continue;
-            }
-        );
+        if !decl_needs_matrix_components_init(decl) {
+            continue;
+        }
+        let mut new_decl = decl.clone();
 
         let Ok((symbols, new_top)) = MatrixComponents::init_for(&mut new_decl) else {
             continue;

@@ -357,8 +357,7 @@ pub fn expressions_to_atoms(exprs: &Vec<Expr>) -> Option<Vec<Atom>> {
 /// Replaces every direct child of `expr` that needs one with a fresh auxiliary variable.
 ///
 /// `applies` decides whether the rewrite goes ahead, given the number of children that need an
-/// auxiliary and the total number of children. It is consulted before the model-wide symbol table
-/// is cloned, so a rule that does not apply pays neither for the clone nor for the rebuild.
+/// auxiliary and the total number of children. Declining the rewrite avoids the rebuild.
 ///
 /// Child domains are derived once and reused for the rewrite. Deriving the domain of an expression
 /// can enumerate its whole value set, and expression clones start with an empty domain cache, so
@@ -379,7 +378,7 @@ pub fn flatten_children_to_aux_vars(
         return None;
     }
 
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let mut new_tops: Vec<Expr> = vec![];
     let mut new_children: VecDeque<Expr> = VecDeque::with_capacity(children.len());
     for (child, domain) in children.into_iter().zip(child_domains) {

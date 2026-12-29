@@ -33,7 +33,7 @@ type Int = i32;
 
 /// Lifts every top-level `AttributeAsConstraint` whose target can be merged into a declaration
 /// domain, dropping it from the constraint list and updating the declaration in its place.
-#[register_rule("Base", 10300, [Root])]
+#[register_rule("Base", 10300, [Root / AttributeAsConstraint])]
 fn lift_attribute_as_constraints(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::Root(meta, children) = expr else {
         return Err(RuleNotApplicable);

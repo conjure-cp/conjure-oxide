@@ -357,6 +357,24 @@ pub(super) fn retain_quantified_solution_values(
     quantified_values
 }
 
+/// A stored matrix is independent of the current generator bindings. Keep its
+/// reference so a parent index can borrow the cells. Temporary bindings still
+/// have to be captured before leaving the current iteration.
+fn stored_matrix(reference: &Reference) -> bool {
+    matches!(
+        &*reference.ptr().kind(),
+        DeclarationKind::ValueLetting(
+            Expression::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(
+                    conjure_cp::ast::AbstractLiteral::Matrix(..)
+                ))
+            ),
+            _
+        )
+    )
+}
+
 /// Simplifies an instantiated comprehension element before it enters the rewriter worklist.
 ///
 /// Applies constant folding and deep partial evaluation (including boolean `x = true` lowering in
@@ -367,6 +385,9 @@ pub(super) fn simplify_expression(mut expr: Expression) -> Expression {
     // Keep applying evaluators to a fixed point, or until no changes are made.
     for _ in 0..128 {
         let next = expr.clone().transform_bi(&|subexpr: Expression| {
+            if matches!(&subexpr, Expression::Atomic(_, Atom::Reference(r)) if stored_matrix(r)) {
+                return subexpr;
+            }
             if let Some(lit) = eval_constant(&subexpr) {
                 return materialise_constant(&subexpr, lit);
             }
@@ -476,6 +497,7 @@ pub(super) fn instantiate_expression(expr: Expression, symbols: &SymbolTable) ->
         .any(|(_, decl)| matches!(&*decl.kind(), DeclarationKind::ValueLetting(..)))
     {
         return expr.transform_bi(&|atom: Atom| match atom {
+            Atom::Reference(reference) if stored_matrix(&reference) => Atom::Reference(reference),
             Atom::Reference(reference) => reference
                 .resolve_constant()
                 // Keep a named empty matrix until simplify_expression can

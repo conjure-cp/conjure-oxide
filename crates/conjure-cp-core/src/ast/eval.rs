@@ -810,12 +810,23 @@ fn constant_failure(expr: &Expr) -> bool {
             if constant_undefined(subject) || indices.iter().any(constant_undefined) {
                 return true;
             }
-            let Some(Lit::AbstractLiteral(matrix @ AbstractLiteral::Matrix(..))) =
-                eval_constant(subject)
-            else {
-                return false;
-            };
-            matrix::literal_index_domains(&matrix).is_some_and(|axes| {
+            // A variable subscript is not evidence of a failed lookup. Check
+            // the constant coordinates against the borrowed axes when possible.
+            let axes = subject
+                .with_resolved(|body| match body {
+                    Expr::Atomic(
+                        _,
+                        Atom::Literal(Lit::AbstractLiteral(m @ AbstractLiteral::Matrix(..))),
+                    ) => matrix::literal_index_domains(m),
+                    _ => match eval_constant(body)? {
+                        Lit::AbstractLiteral(m @ AbstractLiteral::Matrix(..)) => {
+                            matrix::literal_index_domains(&m)
+                        }
+                        _ => None,
+                    },
+                })
+                .flatten();
+            axes.is_some_and(|axes| {
                 axes.len() == indices.len()
                     && axes.iter().zip(indices).any(|(axis, index)| {
                         eval_constant(index).is_some_and(|value| axis.contains(&value) == Ok(false))
@@ -978,18 +989,29 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             _ => None,
         },
         Expr::UnsafeIndex(_, subject, indices) | Expr::SafeIndex(_, subject, indices) => {
-            let subject: Lit = eval_constant(subject.as_ref())?;
             let indices: Vec<Lit> = indices
                 .iter()
                 .map(eval_constant)
                 .collect::<Option<Vec<Lit>>>()?;
 
-            match subject {
-                Lit::AbstractLiteral(subject @ AbstractLiteral::Matrix(_, _)) => {
-                    matrix::flatten_enumerate(subject)
-                        .find(|(i, _)| Lit::slice_essence_eq(i, &indices))
-                        .map(|(_, x)| x)
-                }
+            // Borrow bound parameters, including through aliases. A missing cell or
+            // a partial index is not a scalar constant.
+            let cell = |matrix: &Lit| {
+                let value = matrix::literal_cell(matrix, &indices)?;
+                (!matches!(value, Lit::AbstractLiteral(AbstractLiteral::Matrix(..))))
+                    .then(|| value.clone())
+            };
+            if let Some(result) = subject.with_resolved(|body| match body {
+                Expr::Atomic(
+                    _,
+                    Atom::Literal(value @ Lit::AbstractLiteral(AbstractLiteral::Matrix(..))),
+                ) => Some(cell(value)),
+                _ => None,
+            })? {
+                return result;
+            }
+            match eval_constant(subject)? {
+                matrix @ Lit::AbstractLiteral(AbstractLiteral::Matrix(..)) => cell(&matrix),
                 Lit::AbstractLiteral(subject @ AbstractLiteral::Tuple(_)) => {
                     let AbstractLiteral::Tuple(elems) = subject else {
                         return None;

@@ -121,6 +121,17 @@ pub fn instantiate_model_with(
                 }
                 _ => expr.domain_of().unwrap_or_else(|| domain.clone()),
             };
+            // Keep the evaluated scalar matrix. Re-evaluating the original expression for
+            // every subscript would reconstruct every cell on each lookup.
+            let expr = match ground_domain.as_ref() {
+                GroundDomain::Matrix(inner, axes, _)
+                    if matches!(inner.as_ref(), GroundDomain::Int(..) | GroundDomain::Bool)
+                        && axes.iter().all(|axis| axis.length() != Ok(0)) =>
+                {
+                    expr_value.into()
+                }
+                _ => expr,
+            };
             let new_decl = Declaration::new(
                 name.clone(),
                 DeclarationKind::ValueLetting(expr, Some(instantiated_domain)),

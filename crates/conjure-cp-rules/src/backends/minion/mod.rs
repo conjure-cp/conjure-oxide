@@ -526,6 +526,22 @@ fn table_by_equality(
     }))
 }
 
+/// `z = M[i,j] ~~> table([i,j,z], allowed)` for a total constant lookup.
+#[register_rule("Minion", 9150, [Eq / UnsafeIndex, Eq / SafeIndex])]
+fn constant_matrix_lookup_to_table(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let lookup = super::matrix_table::constant_lookup(expr).ok_or(RuleNotApplicable)?;
+    if lookup.rows.is_empty() {
+        return Ok(RuleEffect::pure(false.into()));
+    }
+    let inputs = lookup.inputs.map(|r| Atom::Reference(r.clone()));
+    Ok(RuleEffect::pure(Expr::FlatTable(
+        Metadata::new(),
+        inputs.into(),
+        lookup.rows,
+        false,
+    )))
+}
+
 /// Lower modelling collections to Minion's scalar table relation.
 #[register_rule("Minion", 4050, [Table, NegativeTable])]
 fn flatten_table(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
@@ -825,7 +841,7 @@ fn introduce_weighted_sumleq_sumgeq(expr: &Expr, symtab: &SymbolTable) -> Applic
     }?;
 
     let mut new_top_exprs: Vec<Expr> = vec![];
-    let mut symtab = symtab.clone();
+    let mut symtab = symtab.auxiliary_bindings();
 
     #[allow(clippy::mutable_key_type)]
     let mut coefficients_and_vars: HashMap<Atom, i32> = HashMap::new();
@@ -2920,7 +2936,7 @@ fn introduce_element_from_index(expr: &Expr, symtab: &SymbolTable) -> Applicatio
     // integer index domain does, which is why this rule used to decline for e.g.
     // `[10,20,30,40; int(0..3)][i]`.
     let subject = Moo::unwrap_or_clone(subject);
-    let mut symtab = symtab.clone();
+    let mut symtab = symtab.auxiliary_bindings();
     let mut top_level_exprs = vec![];
 
     let (list, index) = match subject.clone().into_list() {
@@ -3120,9 +3136,7 @@ fn flatten_generic(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     }
 
-    // Cloning the model-wide symbol table costs a clone per declaration, and most calls reach
-    // this rule with already-atomic children. Decide applicability from the child domains
-    // first, and hand those domains to the rewrite so they are only derived once.
+    // Decide applicability and derive each child domain in one pass.
     let (expr, new_tops, symbols) =
         flatten_children_to_aux_vars(expr, symbols, |needs_aux, _| needs_aux > 0)
             .ok_or(RuleNotApplicable)?;
@@ -3136,8 +3150,7 @@ fn flatten_eq(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     }
 
-    // eq: both sides have to be non flat for the rule to be applicable. Deciding that from the
-    // child domains keeps the symbol-table clone off the failure path.
+    // Both sides must need flattening.
     let (expr, new_tops, symbols) =
         flatten_children_to_aux_vars(expr, symbols, |needs_aux, num_children| {
             num_children == 2 && needs_aux == 2
@@ -3286,7 +3299,7 @@ fn flatten_matrix_literal(expr: &Expr, symtab: &SymbolTable) -> ApplicationResul
         return Err(RuleNotApplicable);
     }
 
-    let mut symbols = symtab.clone();
+    let mut symbols = symtab.auxiliary_bindings();
     let mut top_level_exprs = vec![];
 
     // flatten any children that are matrix literals
