@@ -1,4 +1,8 @@
 #![allow(dead_code)]
+mod solution;
+pub use solution::eval_solution;
+pub(super) use solution::with_solution_evaluation;
+
 use crate::ast::EssenceValueMap;
 use crate::ast::categories::{Category, CategoryOf};
 use crate::ast::enumerated::EnumVariant;
@@ -170,75 +174,6 @@ pub(super) fn all_different_literals(values: &[Expr]) -> Option<bool> {
         Expr::Atomic(_, Atom::Literal(value)) => Some(value),
         _ => None,
     }))
-}
-
-/// Table inputs and full rows are ordered. A short row constrains only
-/// the one-based positions in the graph of its partial function.
-fn constant_table(inputs: &Expr, rows: &Expr, short: bool) -> Option<bool> {
-    fn ordered(row: Lit) -> Option<Vec<Lit>> {
-        match row {
-            Lit::AbstractLiteral(
-                AbstractLiteral::Sequence(values) | AbstractLiteral::Matrix(values, _),
-            ) => Some(values),
-            _ => None,
-        }
-    }
-
-    let inputs = ordered(eval_constant(inputs)?)?;
-    let mut found = false;
-    for row in eval_list_items::<Lit>(rows)? {
-        if short {
-            let Lit::AbstractLiteral(AbstractLiteral::Function(entries)) = row else {
-                return None;
-            };
-            let mut matches = true;
-            for (position, value) in super::distinct_mappings(entries).ok()? {
-                let Lit::Int(position) = position else {
-                    return None;
-                };
-                let index = usize::try_from(position.checked_sub(1)?).ok()?;
-                matches &= inputs.get(index)?.essence_eq(&value);
-            }
-            found |= matches;
-        } else {
-            let row = ordered(row)?;
-            if row.len() != inputs.len() {
-                return None;
-            }
-            found |= Lit::slice_essence_eq(&inputs, &row);
-        }
-    }
-    Some(found)
-}
-
-/// Apply h then g on the union of their supports. A point omitted
-/// from one operand is fixed by that operand.
-fn compose_permutations(g: Lit, h: Lit) -> Option<Lit> {
-    fn successors(value: &Lit) -> Option<EssenceValueMap<'_, &Lit>> {
-        let Lit::AbstractLiteral(AbstractLiteral::Permutation(cycles)) = value else {
-            return None;
-        };
-        let mut map = EssenceValueMap::new();
-        for cycle in cycles {
-            for (key, next) in cycle.iter().zip(cycle.iter().cycle().skip(1)) {
-                if map.insert(key.into(), next).is_some() {
-                    return None;
-                }
-            }
-        }
-        Some(map)
-    }
-
-    let g = successors(&g)?;
-    let h = successors(&h)?;
-    let points: EssenceValueSet = g.keys().chain(h.keys()).cloned().collect();
-    let domain = points.iter().map(|x| x.as_ref().clone()).collect_vec();
-    let pairs = points.iter().map(|x| {
-        let y = h.get(x).copied().unwrap_or(x.as_ref());
-        let z = g.get(&EssenceValue::from(y)).copied().unwrap_or(y);
-        (x.as_ref(), z)
-    });
-    Lit::permutation_from_mapping(&domain, pairs)
 }
 
 fn inverse_permutation(value: Lit) -> Option<Lit> {
@@ -1069,7 +1004,11 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
                 .into_literals_with(|expr| eval_constant(&expr))?,
         )),
         Expr::Comprehension(_, comprehension) => {
-            eval_constant_comprehension(comprehension.as_ref())
+            if comprehension.module_query {
+                with_solution_evaluation(true, || eval_constant_comprehension(comprehension))
+            } else {
+                eval_constant_comprehension(comprehension)
+            }
         }
         Expr::RecordField(_, rec, fld_name) => match eval_constant(rec.as_ref())? {
             Lit::AbstractLiteral(AbstractLiteral::Record(ents)) => {
@@ -1206,11 +1145,9 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         Expr::And(_, e) => {
             vec_lit_op::<bool, bool>(|e| e.iter().all(|&e| e), e.as_ref()).map(Lit::Bool)
         }
-        Expr::Table(_, inputs, rows) | Expr::NegativeTable(_, inputs, rows) => {
-            let found = constant_table(inputs, rows, false)?;
-            Some(Lit::Bool(found != matches!(expr, Expr::NegativeTable(..))))
+        Expr::Table(..) | Expr::NegativeTable(..) | Expr::ShortTable(..) => {
+            solution::evaluate(expr)
         }
-        Expr::ShortTable(_, inputs, rows) => constant_table(inputs, rows, true).map(Lit::Bool),
         Expr::FlatTable(..) | Expr::FlatShortTable(..) => None,
         Expr::AtLeast(_, xs, function) => compare_occurrences(xs, function, |a, b| a >= b),
         Expr::AtMost(_, xs, function) => compare_occurrences(xs, function, |a, b| a <= b),
@@ -1220,10 +1157,17 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         Expr::MinionGcc(..) | Expr::MinionGccWeak(..) => None,
         Expr::Root(_, _) => None,
         Expr::Or(_, es) => {
-            // A literal true can decide a disjunction early. An indexed
-            // matrix or a comprehension may only become a list of values
-            // after substituting a particular solution.
-            if es.unwrap_list_cow().is_some_and(|items| {
+            // Leave ordinary existential generators to the rewriter. An
+            // output letting can itself be an existential or an indexed
+            // matrix of booleans, with no further rewriting to come.
+            let list = es.unwrap_list_cow();
+            if list.is_none()
+                && !solution::active()
+                && !matches!(es.as_ref(), Expr::Comprehension(_, c) if c.module_query)
+            {
+                return None;
+            }
+            if list.is_some_and(|items| {
                 items
                     .iter()
                     .any(|e| matches!(e, Expr::Atomic(_, Atom::Literal(Lit::Bool(true)))))
@@ -1597,25 +1541,8 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             let image = pairs.into_iter().find(|(key, _)| key.essence_eq(&argument));
             Some(AbstractLiteral::Set(image.into_iter().map(|(_, value)| value).collect()).into())
         }
-        Expr::Inverse(_, f, g) => {
-            let f = eval_constant(f)?;
-            if matches!(f, Lit::AbstractLiteral(AbstractLiteral::Permutation(_))) {
-                return equal_constant_literals(&inverse_permutation(f)?, &eval_constant(g)?)
-                    .map(Lit::Bool);
-            }
-            let reversed = super::distinct_mappings(literal_graph(f)?)
-                .ok()?
-                .into_iter()
-                .map(|(key, value)| (value, key))
-                .collect();
-            let other = super::distinct_mappings(constant_graph(g)?).ok()?;
-            let reversed = Lit::from(AbstractLiteral::Function(reversed));
-            Some(Lit::Bool(
-                reversed.essence_eq(&AbstractLiteral::Function(other).into()),
-            ))
-        }
+        Expr::Inverse(..) | Expr::Compose(..) => solution::evaluate(expr),
         Expr::PermInverse(_, operand) => inverse_permutation(eval_constant(operand)?),
-        Expr::Compose(_, g, h) => compose_permutations(eval_constant(g)?, eval_constant(h)?),
         Expr::Restrict(_, function, domain) => {
             let domain = domain.resolve().ok()?;
             let mut retained = vec![];
@@ -1725,25 +1652,7 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
                 .collect();
             Some(AbstractLiteral::Set(sets).into())
         }
-        Expr::Apart(_, elements, p) | Expr::Together(_, elements, p) => {
-            let elements = eval_constant_set(elements)?;
-            let parts = constant_partition(p)?;
-            let same = parts
-                .iter()
-                .any(|part| constant_set_is_subset(&elements, part, false));
-            if matches!(expr, Expr::Together(..)) {
-                return Some(Lit::Bool(same));
-            }
-            // Missing participants make both predicates false.
-            let participants = parts.into_iter().flatten().collect_vec();
-            Some(Lit::Bool(
-                !same && constant_set_is_subset(&elements, &participants, false),
-            ))
-        }
-        Expr::Participants(_, p) => {
-            let parts = constant_partition(p)?;
-            Some(AbstractLiteral::Set(parts.into_iter().flatten().collect()).into())
-        }
+        Expr::Apart(..) | Expr::Together(..) | Expr::Participants(..) => solution::evaluate(expr),
         Expr::Party(_, member, partition) => {
             let member = eval_constant(member)?;
             let parts = constant_partition(partition)?;

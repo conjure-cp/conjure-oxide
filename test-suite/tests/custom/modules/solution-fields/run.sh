@@ -43,7 +43,8 @@ printf '%s\n' "$direct" | jq -e '
     map(.x) == [1,2,3] and
     map(.productPerm) == [[[1,4,2]], [[1,2,4]], [[1,2],[3,4]]] and
     all(.[];
-        .allowed == (.x < 3) and .negative == (.x == 3) and .wildcard == (.x == 2) and
+        .small == (.x < 3) and .allowed == .small and
+        .negative == (.x == 3) and .wildcard == (.x == 2) and
         (.members | sort) == [.x,4,5] and .split and
         .same == (.x == 1) and .separated == (.x == 1) and
         .selfInverse == (.x == 1) and .backwards)

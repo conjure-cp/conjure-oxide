@@ -2,7 +2,7 @@
 //! checked definition can be narrowed or given a representation by this search.
 
 use super::{Body, E, Kind, LettingApplication, Model, Reference, Substitution, SymbolTablePtr};
-use crate::ast::{AbstractLiteral, DeclarationPtr, Literal, Name, eval_constant};
+use crate::ast::{AbstractLiteral, DeclarationPtr, Literal, Name, eval_solution};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 /// A pipeline can replace a query by an exact answer. Returning `None`
@@ -29,7 +29,7 @@ pub fn with_query_resolver<T>(resolver: Option<QueryResolver>, f: impl FnOnce() 
 pub(super) fn resolve(call: &LettingApplication) -> Option<E> {
     // A query may itself ask a query while solving a nested model.
     let resolver = RESOLVER.with(|slot| slot.borrow().clone())?;
-    resolver(call)
+    crate::ast::eval::with_solution_evaluation(false, || resolver(call))
 }
 
 /// Reconstruct the original solution fields, including derived values
@@ -52,7 +52,7 @@ impl Projection {
             .iter()
             .map(|d| Some((d.clone(), solution.get(&*d.name())?.clone().into())))
             .collect::<Option<Vec<_>>>()?;
-        eval_constant(&Substitution::new(SymbolTablePtr::new(), &bindings).expression(&self.record))
+        eval_solution(&Substitution::new(SymbolTablePtr::new(), &bindings).expression(&self.record))
     }
 }
 

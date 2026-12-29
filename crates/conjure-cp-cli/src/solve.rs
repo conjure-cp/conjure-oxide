@@ -10,7 +10,7 @@ use std::{
 use clap::ValueHint;
 use conjure_cp::Model;
 use conjure_cp::ast::{
-    DeclarationPtr, Expression, Literal, Name, SatEncodingDecision, SymbolTablePtr, eval_constant,
+    DeclarationPtr, Expression, Literal, Name, SatEncodingDecision, SymbolTablePtr, eval_solution,
     letting::Substitution,
 };
 use conjure_cp::instantiate::validate_instantiation_conditions;
@@ -461,7 +461,7 @@ impl OutputBindings {
                 .collect::<Vec<_>>();
             let subst = Substitution::new(SymbolTablePtr::new(), &bindings);
             for (name, body) in &self.derived {
-                let value = eval_constant(&subst.expression(body)).ok_or_else(|| {
+                let value = eval_solution(&subst.expression(body)).ok_or_else(|| {
                     anyhow::anyhow!("Cannot reconstruct solution letting '{name}'")
                 })?;
                 solution.insert(name.clone(), value);
