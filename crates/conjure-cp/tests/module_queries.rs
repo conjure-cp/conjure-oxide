@@ -57,6 +57,24 @@ fn discarded_arguments_do_not_open_shared_definitions() {
         let answers = p.solve(m, &SolutionOptions::default()).unwrap();
         assert_eq!(answers[0][&Name::user("n")], Literal::Int(7));
     });
+
+    // We do need the outer count. Checking the definedness of its local
+    // letting and forming a cache key must both leave the input unopened.
+    source.push_str(
+        "\nletting Holder(k) be module { letting unused be k find x : int(1..2) }
+         such that solve(Holder(f40(solve(A0(1),count))),count)=2",
+    );
+    for index in [0, 1] {
+        p.with_settings(|| {
+            settings::begin_heuristic_all_choices(vec![index]);
+            let model = p.compile(&source, None).unwrap();
+            let choices = settings::heuristic_all_choices();
+            assert_eq!(choices.len(), 1, "{choices:?}");
+            assert_eq!(choices[0].selected, index);
+            let answers = p.solve(model, &SolutionOptions::default()).unwrap();
+            assert_eq!(answers[0][&Name::user("n")], Literal::Int(7));
+        });
+    }
 }
 
 #[test]

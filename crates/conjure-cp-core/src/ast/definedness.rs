@@ -91,7 +91,7 @@ fn guard_atoms<'a>(
 impl super::LettingApplication {
     /// Prove totality once per shared definition without substituting its
     /// arguments. Partial operations still need their usual use-site checks.
-    pub(crate) fn is_total_module_value(&self) -> bool {
+    pub(crate) fn is_statically_total(&self) -> bool {
         use super::{
             LettingArgument as Arg,
             module::{Body, Kind, ResultBody},
@@ -107,6 +107,7 @@ impl super::LettingApplication {
                 // These checks can depend on the arguments or on a local
                 // generator. Leave them to the normal definedness pass.
                 Expression::Comprehension(..)
+                | Expression::RecordField(..)
                 | Expression::DomainAnnotation(..)
                 | Expression::Image(..)
                 | Expression::Min(..)
@@ -120,8 +121,8 @@ impl super::LettingApplication {
         }
         fn total(call: &super::LettingApplication, seen: &mut BTreeSet<ObjId>) -> bool {
             let Some(op) = &call.module else {
-                // A module member can itself call a parameterised letting.
-                // Check the live operands at every use, but inspect each
+                // A module can receive a parameterised letting as an input
+                // or call one itself. Check live operands at each use and each
                 // checked body only once, even for f(x) + f(x).
                 let def = call.definition();
                 if def.annotation.is_some()
@@ -152,7 +153,7 @@ impl super::LettingApplication {
             let body = Body::get(call.function.ptr());
             matches!(&body.result, ResultBody::Member(Arg::Value(e)) if value(e,seen))
         }
-        self.module.is_some() && total(self, &mut BTreeSet::new())
+        total(self, &mut BTreeSet::new())
     }
 }
 
@@ -191,7 +192,7 @@ impl Expression {
     pub fn require_value(&self, checks: &mut Vec<Self>) {
         use super::{ReturnType, ac_operators::ACOperatorKind, comprehension::ComprehensionKind};
         if let Self::LettingApplication(_, call) = self {
-            if call.is_total_module_value() {
+            if call.is_statically_total() {
                 return;
             }
             return call.expand_value().require_value(checks);

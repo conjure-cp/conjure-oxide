@@ -81,7 +81,13 @@ conjure-oxide -v --module-query fold --module-query 3:36=separate solve counts.e
 The location is the line and column of the `s` in `solve`, counting
 from 1. We can also specify a file, e.g. `counts.essence:3:36=separate`.
 Each location overrides the default. A call in an imported file has
-the location of the call in that file.
+the location of the call in that file. With the interactive heuristic,
+answer 1 to fold a query or 2 to solve it separately.
+
+Separate searches run while we translate the model. This also applies
+when we print the translation with `solve --no-run-solver`. Use
+`--module-query fold` to inspect the translation with all the queries
+in the enclosing model.
 
 If we use a named query in a `where` condition and later in a
 constraint, we make the choice once. Separate searches can reuse a

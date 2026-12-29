@@ -1739,7 +1739,7 @@ impl Expression {
                 | Expression::UnsafeSlice(_, _, _)
                 | Expression::Pred(_, _)
                 | Expression::Succ(_, _)
-        ) || matches!(expr, Expression::LettingApplication(_, call) if !call.is_total_module_value() && !call.expand_value().is_safe())
+        ) || matches!(expr, Expression::LettingApplication(_, call) if !call.is_statically_total() && !call.expand_value().is_safe())
             || matches!(expr, Expression::DomainAnnotation(..) if eval_constant(expr).is_none())
             // A comprehension has its own scope so the outer traversal
             // does not see partial terms until expansion. Naming their sum

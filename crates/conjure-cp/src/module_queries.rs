@@ -333,6 +333,16 @@ struct Inputs {
 }
 
 impl Inputs {
+    // Canonicalise simple arithmetic so equivalent bindings can share a
+    // search. Leave calls in the input expression until the local model
+    // actually needs them, even when every operand is known.
+    fn literal(value: &E) -> Option<Literal> {
+        if value.depends_on_application() {
+            return None;
+        }
+        eval_constant(value)
+    }
+
     // Enumerate each free declaration once. Using the domains of expressions
     // would lose correlations in M(i,i+1) and omit the inactive case in
     // M(r.SAT.x). Bind r before evaluating the field.
@@ -345,7 +355,7 @@ impl Inputs {
             let Arg::Value(value) = arg else {
                 crate::bug!("expected a value input")
             };
-            if let Some(literal) = eval_constant(value) {
+            if let Some(literal) = Self::literal(value) {
                 arguments.push(E::from(literal));
                 continue;
             }
@@ -413,7 +423,7 @@ impl Inputs {
             .iter()
             .map(|arg| {
                 let value = subst.expression(arg);
-                eval_constant(&value).map(E::from).unwrap_or(value)
+                Self::literal(&value).map(E::from).unwrap_or(value)
             })
             .collect();
         f(

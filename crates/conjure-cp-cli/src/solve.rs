@@ -87,10 +87,11 @@ pub struct Args {
         value_parser = parse_stats_path, help_heading = LOGGING_HELP_HEADING)]
     pub stats: Option<PathBuf>,
 
-    /// Do not run the solver.
+    /// Print the rewritten model without solving the outer problem.
     ///
-    /// The rewritten model is printed to stdout in an Essence-style syntax
-    /// (but is not necessarily valid Essence).
+    /// Refinement can still run separate module queries and solver-backed
+    /// comprehension expansion. The output uses Essence-style syntax and
+    /// may contain internal constraints.
     #[arg(long, default_value_t = false)]
     pub no_run_solver: bool,
 
