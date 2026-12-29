@@ -8,6 +8,12 @@ for rewriter in baseline optimised; do
             map([.a,.n,.r.SAT.x,.r.SAT.y]) | sort ==
             [[5,2,1,4],[5,2,2,3],[6,1,2,4],[7,1,3,4],[8,0,null,null]]
         ' >/dev/null
+        # Several pairs share a score and several h values witness a pair.
+        # For n=3 tightening empties the local domains before flattening.
+        records=$(solve projected.essence --module-query "$strategy")
+        printf '%s\n' "$records" | jq -e '
+            map([.n,.pairs,.totals]) | sort == [[1,3,2],[2,1,1],[3,0,0]]
+        ' >/dev/null
         solve dependent.essence --module-query "$strategy" | jq -e '
             map([.k,.r.SAT.y]) | sort == [[0,null],[1,1],[2,1],[2,2],[3,1],[3,2],[3,3]]
         ' >/dev/null

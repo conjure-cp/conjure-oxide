@@ -83,23 +83,9 @@ impl Body {
             bindings.push((d, Reference::new(local).into()));
         }
         let subst = Substitution::new(symbols, &bindings);
-        let mut constraints: Vec<_> = self
-            .model()
-            .constraints()
-            .iter()
-            .map(|e| subst.expression(e))
-            .collect();
-        for (_, d) in self.model().symbols().iter_local() {
-            if let Some(value) = d.as_value_letting() {
-                subst.expression(&value).require_value(&mut constraints);
-            }
-        }
-        if let Some(mut objective) = self.model().objective.clone() {
-            objective.expression = subst.expression(&objective.expression);
-            objective.expression.require_value(&mut constraints);
-            if kind != Kind::Sat {
-                model.objective = Some(objective);
-            }
+        let (constraints, objective) = self.instantiate(&subst);
+        if kind != Kind::Sat {
+            model.objective = objective;
         }
         model.add_constraints(constraints);
         let record = if kind == Kind::All {

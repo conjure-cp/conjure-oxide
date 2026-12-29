@@ -107,29 +107,10 @@ impl Body {
         fields
     }
 
-    fn feasible(&self, rows: &Rows) -> E {
-        let subst = rows.subst();
-        let mut terms = self
-            .model()
-            .constraints()
-            .iter()
-            .map(|c| subst.expression(c))
-            .collect::<Vec<_>>();
-        for (_, d) in self.model().symbols().iter_local() {
-            if let Some(e) = d.as_value_letting() {
-                subst.expression(&e).require_value(&mut terms);
-            }
-        }
-        if let Some(obj) = &self.model().objective {
-            subst.expression(&obj.expression).require_value(&mut terms);
-        }
-        and(terms)
-    }
-
     fn sat(&self, parent: SymbolTablePtr, inputs: &[(DeclarationPtr, E)]) -> E {
         let rows = Rows::new(parent, self.decisions(), inputs);
-        let feasible = self.feasible(&rows);
-        rows.aggregate(Op::Or, feasible)
+        let (terms, _) = self.instantiate(&rows.subst());
+        rows.aggregate(Op::Or, and(terms))
     }
 
     fn extension(&self, visible: &Rows) -> E {
@@ -138,8 +119,9 @@ impl Body {
             self.decisions().filter(|d| d.is_find_auxiliary()),
             &visible.bindings,
         );
-        let mut terms = vec![self.feasible(&rows)];
-        if let Some(obj) = &self.model().objective {
+        let (constraints, objective) = self.instantiate(&rows.subst());
+        let mut terms = vec![and(constraints)];
+        if let Some(obj) = objective {
             // Compare complete assignments, keeping every tie for these inputs.
             let other = Rows::new(
                 rows.scope.clone(),
@@ -150,12 +132,13 @@ impl Body {
                 OptimiseDirection::Minimising => E::Lt,
                 OptimiseDirection::Maximising => E::Gt,
             };
+            let (constraints, other_obj) = self.instantiate(&other.subst());
             let cmp = better(
                 M::new(),
-                Moo::new(other.subst().expression(&obj.expression)),
-                Moo::new(rows.subst().expression(&obj.expression)),
+                Moo::new(other_obj.expect("same objective").expression),
+                Moo::new(obj.expression),
             );
-            let improves = and(vec![self.feasible(&other), cmp]);
+            let improves = and(vec![and(constraints), cmp]);
             terms.push(E::Not(
                 M::new(),
                 Moo::new(other.aggregate(Op::Or, improves)),

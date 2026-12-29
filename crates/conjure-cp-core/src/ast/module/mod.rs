@@ -11,7 +11,7 @@ pub use problem::{Projection, QueryResolver, with_query_resolver};
 
 use super::{
     DeclarationKind, DeclarationPtr, DomainPtr, Expression as E, LettingApplication,
-    LettingArgument as Arg, Model, Moo, Reference, ReturnType, SymbolTablePtr, Typeable,
+    LettingArgument as Arg, Model, Moo, Objective, Reference, ReturnType, SymbolTablePtr, Typeable,
     letting::Substitution,
     serde::{HasId, ObjId, PtrAsInner},
 };
@@ -196,6 +196,28 @@ impl Body {
             crate::bug!("expected a model-valued body")
         };
         model
+    }
+
+    // Both refinements require every declared value and the cost to be
+    // defined, even when asking only about feasibility or hiding a field.
+    fn instantiate(&self, subst: &Substitution<'_>) -> (Vec<E>, Option<Objective>) {
+        let mut terms = self
+            .model()
+            .constraints()
+            .iter()
+            .map(|c| subst.expression(c))
+            .collect::<Vec<_>>();
+        for (_, d) in self.model().symbols().iter_local() {
+            if let Some(e) = d.as_value_letting() {
+                subst.expression(&e).require_value(&mut terms);
+            }
+        }
+        let mut objective = self.model().objective.clone();
+        if let Some(obj) = &mut objective {
+            obj.expression = subst.expression(&obj.expression);
+            obj.expression.require_value(&mut terms);
+        }
+        (terms, objective)
     }
 
     /// Capture only the operands that survive substitution. Calls in these
