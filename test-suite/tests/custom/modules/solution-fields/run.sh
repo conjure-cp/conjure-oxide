@@ -26,6 +26,15 @@ for strategy in fold separate; do
     ' >/dev/null
 done
 
+# Only the requested assignment needs this count. Tabulating all ten
+# possible inputs would perform nine unnecessary searches.
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+first=$(conjure-oxide -v --module-query separate solve -n 1 --output-format=json \
+    output-only.essence 2>"$log")
+printf '%s\n' "$first" | jq -e 'length == 1 and .[0].z == .[0].a' >/dev/null
+test "$(grep -c 'solved separate module query' "$log")" = 1
+
 # Evaluate derived fields after substituting a solution. Compare values
 # printed directly with those returned by both implementations of solve.
 direct=$(solve operations.essence)
