@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 
+use super::parameterised::{Argument, checked_value};
 use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::diagnostics::source_map::{HoverInfo, span_with_hover};
 use crate::errors::{FatalParseError, RecoverableParseError};
@@ -45,6 +46,13 @@ pub fn parse_atom(
             )))
         }
         "identifier" => {
+            if let Some(Argument::Value(value)) = ctx.lettings.argument(*node) {
+                return Ok(checked_value(ctx, *node, value.clone()));
+            }
+            if let Some(def) = ctx.definition(*node) {
+                ctx.record_error(def.requires_arguments(*node));
+                return Ok(None);
+            }
             let Some(var) = parse_variable(ctx, node)? else {
                 return Ok(None);
             };
@@ -779,6 +787,32 @@ fn parse_apply_expr(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<Expression>, FatalParseError> {
+    let Some(function_node) = field!(recover, ctx, node, "function") else {
+        return Ok(None);
+    };
+    if let Some(def) = ctx.definition(function_node) {
+        let Some(Argument::Value(value)) = def.apply(ctx, *node, false)? else {
+            return Ok(None);
+        };
+        return Ok(checked_value(ctx, *node, value));
+    }
+    if node.child_by_field_name("argument").is_none() {
+        ctx.record_error(RecoverableParseError::new(
+            "Expected an argument".to_owned(),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
+    if let Some(named) = node
+        .children_by_field_name("argument", &mut node.walk())
+        .find(|n| n.kind() == "named_argument")
+    {
+        ctx.record_error(RecoverableParseError::new(
+            "Named arguments require a parameterised letting".to_owned(),
+            Some(named.range()),
+        ));
+        return Ok(None);
+    }
     let saved_context = ctx.typechecking_context;
     ctx.typechecking_context = TypecheckingContext::Unknown;
 
@@ -793,9 +827,6 @@ fn parse_apply_expr(
             ));
             return Ok(None);
         }
-        let Some(function_node) = field!(recover, ctx, node, "function") else {
-            return Ok(None);
-        };
         let Some(function) = parse_expression(ctx, function_node)? else {
             return Ok(None);
         };
@@ -1494,11 +1525,8 @@ fn parse_variable(ctx: &mut ParseContext, node: &Node) -> Result<Option<Atom>, F
     let raw_name = &ctx.source_code[node.start_byte()..node.end_byte()];
 
     let name = Name::user(raw_name.trim());
-    if let Some(symbols) = &ctx.symbols {
-        let lookup_result = {
-            let symbols_read = symbols.read();
-            symbols_read.lookup(&name)
-        };
+    if ctx.symbols.is_some() {
+        let lookup_result = ctx.declaration(*node);
 
         if let Some(decl) = lookup_result {
             let symbol_kind = match &decl.kind().clone() as &DeclarationKind {

@@ -237,10 +237,7 @@ fn parse_into_model(
             }
             "language_label" => {}
             "letting_statement" => {
-                let Some(letting_vars) = parse_letting_statement(&mut ctx, statement)? else {
-                    continue;
-                };
-                model.symbols_mut().extend(letting_vars);
+                parse_letting_statement(&mut ctx, statement)?;
             }
             "dominance_relation" => {
                 let Some(dominance) = parse_dominance_relation(&mut ctx, &statement)? else {

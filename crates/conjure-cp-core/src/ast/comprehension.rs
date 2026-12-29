@@ -294,6 +294,13 @@ impl Display for Comprehension {
                     let value = ptr.as_value_letting().expect("local letting has a value");
                     format!("letting {} be {value}", ptr.name())
                 }
+                // A guard such as `i : D > 1` starts like a generator after
+                // expanding a letting. Keep it a guard when read back.
+                ComprehensionQualifier::Condition(expr)
+                    if expr.any_expression(|e| matches!(e, Expression::DomainAnnotation(..))) =>
+                {
+                    format!("({expr})")
+                }
                 ComprehensionQualifier::Condition(expr) => format!("{expr}"),
             })
             .join(", ");

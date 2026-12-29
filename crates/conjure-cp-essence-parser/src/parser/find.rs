@@ -82,7 +82,7 @@ pub fn parse_given_statement(
             "identifier" => {
                 let spelling = &ctx.source_code[node.byte_range()];
                 let name = Name::user(spelling);
-                if is_keyword_identifier(spelling) || model.symbols().lookup(&name).is_some() {
+                if is_keyword_identifier(spelling) || ctx.is_declared(&name) {
                     ctx.record_error(RecoverableParseError::new(
                         format!("Invalid or duplicate enum name '{name}'"),
                         Some(node.range()),
@@ -171,9 +171,7 @@ pub fn parse_declaration_statement(
         }
 
         // Check for duplicate declaration across statements
-        if let Some(symbols) = &ctx.symbols
-            && symbols.read().lookup(&name).is_some()
-        {
+        if ctx.is_declared(&name) {
             let previous_line = ctx.lookup_decl_line(&name);
             ctx.errors.push(RecoverableParseError::new(
                 match previous_line {

@@ -12,8 +12,7 @@ use crate::{child, field, named_child};
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
 use conjure_cp_core::ast::categories::{Category, CategoryOf};
 use conjure_cp_core::ast::{
-    Atom, DeclarationKind, DomainPtr, Expression, GroundDomain, Literal, Metadata, Moo, Name,
-    ReturnType, Typeable,
+    Atom, DomainPtr, Expression, GroundDomain, Literal, Metadata, Moo, ReturnType, Typeable,
 };
 use conjure_cp_core::{domain_int, matrix_expr, range};
 use tree_sitter::Node;
@@ -38,6 +37,7 @@ fn parse_expression_in_context(
     node: Node,
 ) -> Result<Option<Expression>, FatalParseError> {
     match node.kind() {
+        "membership_domain" => super::abstract_literal::parse_argument_literal(ctx, node),
         "atom"
         | "sub_atom_expr"
         | "primary_atom"
@@ -687,38 +687,6 @@ fn parse_global_cardinality_comparison(
     )))
 }
 
-/// Does the right operand of `in` name a domain? The grammar cannot
-/// distinguish a restricted enum from a lookup such as `f(i)`.
-fn membership_domain_node<'tree>(ctx: &ParseContext, right: Node<'tree>) -> Option<Node<'tree>> {
-    if right.kind() == "membership_domain" {
-        return Some(right);
-    }
-    let node = if right.kind() == "atom" {
-        right.named_child(0)?
-    } else {
-        right
-    };
-    let name = match node.kind() {
-        "identifier" => node,
-        "apply_expr" => node.child_by_field_name("function")?,
-        _ => return None,
-    };
-    if name.kind() != "identifier" {
-        return None;
-    }
-    let name = Name::user(&ctx.source_code[name.byte_range()]);
-    let declaration = ctx.symbols.as_ref()?.read().lookup(&name)?;
-    match &*declaration.kind() {
-        DeclarationKind::EnumeratedType(_) => Some(node),
-        DeclarationKind::DomainLetting(_) | DeclarationKind::UnnamedType(_)
-            if node.kind() == "identifier" =>
-        {
-            Some(node)
-        }
-        _ => None,
-    }
-}
-
 /// A domain tests a whole value. In particular, for a domain of sets
 /// the left operand must itself be a set.
 fn domain_membership(
@@ -934,7 +902,7 @@ pub fn parse_binary_expression(
         return Ok(None);
     };
     if op_str == "in"
-        && let Some(domain_node) = membership_domain_node(ctx, right_node)
+        && let Some(domain_node) = super::parameterised::domain_argument(ctx, right_node, false)
     {
         let Some(domain) = parse_domain(ctx, domain_node)? else {
             return Ok(None);
@@ -1304,8 +1272,6 @@ pub fn parse_annotation_expression(
     let Some(operator_node) = field!(recover, ctx, &annotation_node, "operator") else {
         return Ok(None);
     };
-    let operator_str = &ctx.source_code[operator_node.start_byte()..operator_node.end_byte()];
-
     let target = match annotation_node.kind() {
         "type_annotation" => "type",
         "domain_annotation" => "domain",
@@ -1320,6 +1286,19 @@ pub fn parse_annotation_expression(
     let Some(domain_node) = field!(recover, ctx, &annotation_node, target) else {
         return Ok(None);
     };
+    annotate(ctx, node, left, operator_node, domain_node)
+}
+
+/// Attach a type or domain annotation to the complete value, including a letting result.
+pub(super) fn annotate(
+    ctx: &mut ParseContext,
+    node: &Node,
+    left: Expression,
+    operator_node: Node,
+    domain_node: Node,
+) -> Result<Option<Expression>, FatalParseError> {
+    let saved_context = ctx.typechecking_context;
+    let operator_str = &ctx.source_code[operator_node.byte_range()];
     let Some(domain) = parse_domain(ctx, domain_node)? else {
         return Ok(None);
     };
@@ -1328,7 +1307,7 @@ pub fn parse_annotation_expression(
     if !type_accepts(&expected, &actual) {
         ctx.record_error(RecoverableParseError::new(
             format!("Type error in {operator_str} annotation: expected {expected}, got {actual}"),
-            Some(annotation_node.range()),
+            Some(node.range()),
         ));
         return Ok(None);
     }
@@ -1339,7 +1318,7 @@ pub fn parse_annotation_expression(
         None,
         None,
     );
-    let annotate = if target == "type" {
+    let annotate = if operator_str == "::" {
         Expression::TypeAnnotation
     } else {
         Expression::DomainAnnotation

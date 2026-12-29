@@ -104,6 +104,9 @@ impl GeneratorBindings {
         if node.kind() == "tuple"
             || source == "_"
             || self.generators.read().lookup_local(&name).is_some()
+            // An expansion can refer to both a shadowed name and its new
+            // binding. They must still be distinct when we print the model.
+            || ctx.may_capture(*node, &name)
             || self
                 .shadowing_scope
                 .as_ref()
@@ -111,7 +114,7 @@ impl GeneratorBindings {
         {
             loop {
                 let fresh = self.generators.write().gen_sym();
-                if !ctx.source_code.contains(&fresh.to_string()) {
+                if !ctx.source_code.contains(&fresh.to_string()) && !ctx.is_declared(&fresh) {
                     return fresh;
                 }
             }

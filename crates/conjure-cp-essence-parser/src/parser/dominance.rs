@@ -33,17 +33,10 @@ pub fn parse_dominance_relation(
     };
 
     // Create a nested context so downstream parsing knows it is inside a dominance relation.
-    let mut inner_ctx = ParseContext {
-        source_code: ctx.source_code,
-        root: node,
-        symbols: ctx.symbols.clone(),
-        pattern_bindings: ctx.pattern_bindings,
-        errors: ctx.errors,
-        source_map: &mut *ctx.source_map,
-        decl_spans: ctx.decl_spans,
-        typechecking_context: TypecheckingContext::Unknown,
-        inner_typechecking_context: TypecheckingContext::Unknown,
-    };
+    let mut inner_ctx = ctx.with_new_symbols(ctx.symbols.clone());
+    inner_ctx.root = node;
+    inner_ctx.typechecking_context = TypecheckingContext::Unknown;
+    inner_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
 
     let Some(inner) = parse_expression(&mut inner_ctx, inner_node)? else {
         return Ok(None);

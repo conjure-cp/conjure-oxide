@@ -8,6 +8,50 @@ use conjure_cp_core::ast::{AbstractLiteral, Domain, DomainPtr, Expression, Metad
 use conjure_cp_core::{domain_int, range};
 use tree_sitter::Node;
 
+/// These literals and their domains have identical syntax. A call taking
+/// a value selects the literal, whereas a domain parameter selects the domain.
+pub(super) fn ambiguous_literal(node: Node) -> Option<Node> {
+    if node.kind() != "membership_domain" {
+        return None;
+    }
+    let domain = node.named_child(0)?;
+    match domain.kind() {
+        "tuple_domain" | "record_domain" if domain.named_child_count() == 0 => Some(domain),
+        "variant_domain"
+            if domain.named_child_count() == 1
+                && domain.named_child(0)?.kind() == "unit_variant" =>
+        {
+            Some(domain)
+        }
+        _ => None,
+    }
+}
+
+/// Interpret an ambiguous application argument as a value literal.
+pub(super) fn parse_argument_literal(
+    ctx: &mut ParseContext,
+    node: Node,
+) -> Result<Option<Expression>, FatalParseError> {
+    let literal = match ambiguous_literal(node) {
+        Some(d) if d.kind() == "tuple_domain" => AbstractLiteral::Tuple(Vec::new()),
+        Some(d) if d.kind() == "record_domain" => AbstractLiteral::Record(Vec::new()),
+        Some(d) => {
+            let Some(value) = parse_variant(ctx, &d)? else {
+                return Ok(None);
+            };
+            value
+        }
+        None => {
+            ctx.record_error(RecoverableParseError::new(
+                "Expected a value argument, got a domain".to_owned(),
+                Some(node.range()),
+            ));
+            return Ok(None);
+        }
+    };
+    Ok(Some(Expression::AbstractLiteral(Metadata::new(), literal)))
+}
+
 /// Parse a literal and check any element types already known at this point.
 pub fn parse_abstract(
     ctx: &mut ParseContext,
@@ -150,7 +194,10 @@ fn parse_variant(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<AbstractLiteral<Expression>>, FatalParseError> {
-    let Some(pair) = node.child_by_field_name("name_value_pair") else {
+    let Some(pair) = node
+        .child_by_field_name("name_value_pair")
+        .or_else(|| node.named_child(0))
+    else {
         return Ok(None);
     };
     let Some(name_node) = field!(recover, ctx, pair, "name") else {

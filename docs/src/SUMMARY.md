@@ -12,6 +12,7 @@
 
 - [Installation](users-guide/installation.md)
 - [Quick Start](users-guide/quick-start.md)
+- [Parameterised lettings](users-guide/parameterised_lettings.md)
 - [Collection comprehensions](users-guide/comprehensions.md)
 - [Matrix slices](users-guide/matrix-slices.md)
 - [Modes of Use]()

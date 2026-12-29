@@ -1,3 +1,4 @@
+use super::parameterised::Argument;
 use super::util::named_children;
 use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::diagnostics::source_map::{HoverInfo, span_with_hover};
@@ -22,7 +23,7 @@ pub fn parse_domain(
     domain: Node,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
     match domain.kind() {
-        "domain" | "annotation_domain" | "membership_domain" => {
+        "domain" | "annotation_domain" | "membership_domain" | "atom" => {
             let inner = match domain.child(0) {
                 Some(node) => node,
                 None => {
@@ -35,13 +36,30 @@ pub fn parse_domain(
             };
             parse_domain(ctx, inner)
         }
-        "enum_domain" | "apply_expr" => parse_enum_domain(ctx, domain),
+        "enum_domain" | "apply_expr" => {
+            if let Some(name) = domain.child_by_field_name("function")
+                && let Some(def) = ctx.definition(name)
+            {
+                let Some(Argument::Domain(d)) = def.apply(ctx, domain, true)? else {
+                    return Ok(None);
+                };
+                return Ok(Some(d));
+            }
+            parse_enum_domain(ctx, domain)
+        }
         "bool_domain" => {
             ctx.add_span_and_doc_hover(&domain, "L_bool", SymbolKind::Domain, None, None);
             Ok(Some(Domain::bool()))
         }
         "int_domain" | "annotation_int_domain" => parse_int_domain(ctx, domain),
         "identifier" => {
+            if let Some(Argument::Domain(d)) = ctx.lettings.argument(domain) {
+                return Ok(Some(d.clone()));
+            }
+            if let Some(def) = ctx.definition(domain) {
+                ctx.record_error(def.requires_arguments(domain));
+                return Ok(None);
+            }
             let Some(decl) = get_declaration_ptr_from_identifier(ctx, domain)? else {
                 return Ok(None);
             };
@@ -80,7 +98,7 @@ pub fn parse_domain(
             );
             Ok(Some(dom))
         }
-        "tuple_domain" | "annotation_tuple_domain" => parse_tuple_domain(ctx, domain),
+        "tuple" | "tuple_domain" | "annotation_tuple_domain" => parse_tuple_domain(ctx, domain),
         "matrix_domain" | "annotation_matrix_domain" => parse_matrix_domain(ctx, domain),
         "record_domain" | "annotation_record_domain" => parse_record_domain(ctx, domain),
         "variant_domain" | "annotation_variant_domain" => parse_variant_domain(ctx, domain),
@@ -187,25 +205,14 @@ fn get_declaration_ptr_from_identifier(
     identifier: Node,
 ) -> Result<Option<DeclarationPtr>, FatalParseError> {
     let name = Name::user(&ctx.source_code[identifier.start_byte()..identifier.end_byte()]);
-    let decl = ctx.symbols.as_ref().unwrap().read().lookup(&name);
-
+    let decl = ctx.declaration(identifier);
     if decl.is_none() {
-        ctx.record_error(crate::errors::RecoverableParseError::new(
+        ctx.record_error(RecoverableParseError::new(
             format!("The identifier '{}' is not defined", name),
             Some(identifier.range()),
         ));
-        return Ok(None);
     }
-    match decl {
-        Some(decl) => Ok(Some(decl)),
-        None => {
-            ctx.record_error(crate::errors::RecoverableParseError::new(
-                format!("The identifier '{}' is not defined", name),
-                Some(identifier.range()),
-            ));
-            Ok(None)
-        }
-    }
+    Ok(decl)
 }
 
 /// The representation named by a domain's `representation` attribute node, as in
@@ -380,7 +387,7 @@ fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, F
         }
     }
 
-    if node.kind() == "identifier" && ctx.pattern_bindings.is_empty() {
+    if node.kind() == "identifier" && ctx.pattern_bindings.is_empty() && ctx.lettings.is_empty() {
         let Some(decl) = get_declaration_ptr_from_identifier(ctx, node)? else {
             // If identifier isn't defined, it's a semantic error.
             return Ok(None);
@@ -1115,9 +1122,7 @@ fn parse_enum_domain(
     ctx: &mut ParseContext,
     node: Node,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
-    let member_test = node.kind() == "apply_expr";
-    let name_field = if member_test { "function" } else { "name" };
-    let Some(name) = field!(recover, ctx, node, name_field) else {
+    let Some(name) = field!(recover, ctx, node, "function") else {
         return Ok(None);
     };
     let Some(declaration) = get_declaration_ptr_from_identifier(ctx, name)? else {
@@ -1130,18 +1135,16 @@ fn parse_enum_domain(
         ));
         return Ok(None);
     };
-    let entries: Vec<_> = if member_test {
-        node.children_by_field_name("argument", &mut node.walk())
-            .collect()
-    } else {
-        let Some(ranges_node) = field!(recover, ctx, node, "ranges") else {
-            return Ok(None);
-        };
-        ranges_node
-            .named_children(&mut ranges_node.walk())
-            .filter(|n| !n.is_extra())
-            .collect()
-    };
+    let entries: Vec<_> = node
+        .children_by_field_name("argument", &mut node.walk())
+        .collect();
+    if entries.is_empty() || entries.iter().any(|n| n.kind() == "named_argument") {
+        ctx.record_error(RecoverableParseError::new(
+            "Expected one or more enumerated values or ranges".to_owned(),
+            Some(node.range()),
+        ));
+        return Ok(None);
+    }
     let mut ranges = Vec::new();
     for range in entries {
         let mut parse_bound = |bound| -> Result<Option<EnumVariantVal>, FatalParseError> {
