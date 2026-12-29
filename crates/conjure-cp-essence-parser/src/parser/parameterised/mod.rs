@@ -1,25 +1,25 @@
-//! A parameterised letting is a template for the ordinary expression and
-//! domain parsers. Resolve its free names and infer its signature once. At
-//! a call, parse the arguments in the caller and build the body with fresh
-//! local declarations. No argument binding survives in the model.
+//! Check a parameterised letting once in its definition scope. Both the
+//! definition and its applications survive parsing as ordinary AST nodes.
 
 mod infer;
-mod types;
 
-use std::collections::BTreeMap;
-use std::rc::Rc;
-
+pub(super) use conjure_cp_core::ast::LettingArgument as Argument;
 use conjure_cp_core::ast::{
-    DeclarationKind, DeclarationPtr, DomainPtr, Expression, Metadata, Moo, Name, ReturnType,
-    Typeable,
+    Atom, DeclarationKind, DeclarationPtr, Expression, LettingApplication, LettingParameter, Moo,
+    Name, ParameterisedLetting, Reference, SymbolTablePtr,
+    letting::{
+        ResultAnnotation,
+        types::{Kind, Signature},
+    },
 };
+use std::ops::Deref;
 use tree_sitter::Node;
 
 use super::ParseContext;
 use super::abstract_literal::ambiguous_literal;
-use super::atom::{type_accepts, typecheck_result};
+use super::atom::typecheck_result;
 use super::domain::parse_domain;
-use super::expression::{annotate, parse_expression};
+use super::expression::parse_expression;
 use super::keyword_checks::is_keyword_identifier;
 use super::traversal::WalkDFS;
 use super::util::TypecheckingContext;
@@ -42,51 +42,6 @@ fn field<'t>(node: Node<'t>, key: &str) -> Check<Node<'t>> {
         .ok_or_else(|| error(node, format!("Missing {key}")))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Value,
-    Domain,
-}
-
-impl Kind {
-    fn description(self) -> &'static str {
-        match self {
-            Kind::Value => "a value",
-            Kind::Domain => "a domain",
-        }
-    }
-}
-
-/// An actual argument, resolved in the caller's scope.
-pub(super) enum Argument {
-    Value(Expression),
-    Domain(DomainPtr),
-}
-
-impl Argument {
-    fn kind(&self) -> Kind {
-        match self {
-            Self::Value(_) => Kind::Value,
-            Self::Domain(_) => Kind::Domain,
-        }
-    }
-
-    fn ty(&self) -> ReturnType {
-        match self {
-            Self::Value(e) => e.try_return_type().unwrap_or(ReturnType::Unknown),
-            Self::Domain(d) => d.return_type(),
-        }
-    }
-}
-
-/// An identifier occurrence in the definition, keyed by its source position.
-/// Local generators and comprehension lettings are introduced afresh by the parser.
-enum Binding {
-    Formal(usize),
-    Outer(DeclarationPtr),
-    Letting,
-}
-
 struct Formal<'a> {
     name: Name,
     node: Node<'a>,
@@ -98,60 +53,57 @@ impl<'a> Formal<'a> {
     }
 }
 
-/// Syntax and resolved names retained until parsing the model finishes.
-pub(super) struct Definition<'a> {
+/// Syntax needed while checking a single definition.
+struct Header<'a> {
     name: Name,
     parameters: Vec<Formal<'a>>,
     body: Node<'a>,
     annotation: Option<(Node<'a>, Node<'a>)>,
-    captures: BTreeMap<usize, Binding>,
-    signature: infer::Signature,
+    signature: Signature,
 }
 
-/// Definitions in scope and the substitution for the current expansion.
-#[derive(Clone, Default)]
-pub(super) struct Lettings<'a> {
-    definitions: Rc<BTreeMap<Name, Rc<Definition<'a>>>>,
-    captures: Option<&'a BTreeMap<usize, Binding>>,
-    arguments: &'a [Argument],
+/// Context requirements on an open body, collected at their ordinary
+/// check sites and propagated when one definition calls another.
+#[derive(Default)]
+pub(super) struct Requirements {
+    pub dominance: bool,
+    pub variables: Vec<DeclarationPtr>,
+    pub axes: Vec<DeclarationPtr>,
 }
 
-impl Lettings<'_> {
-    pub(super) fn is_empty(&self) -> bool {
-        self.definitions.is_empty()
-    }
-
-    fn binding(&self, node: Node) -> Option<&Binding> {
-        self.captures?.get(&node.start_byte())
-    }
-
-    pub(super) fn argument(&self, node: Node) -> Option<&Argument> {
-        match self.binding(node)? {
-            Binding::Formal(i) => self.arguments.get(*i),
-            _ => None,
-        }
+impl Requirements {
+    pub(super) fn index(&mut self, arg: &Argument) {
+        self.axes
+            .extend(arg.dependencies().into_iter().map(|r| r.ptr().clone()));
     }
 }
 
-impl<'a> ParseContext<'a> {
+pub(super) struct Definition {
+    name: Name,
+    declaration: DeclarationPtr,
+    template: Moo<ParameterisedLetting>,
+}
+
+impl Deref for Definition {
+    type Target = ParameterisedLetting;
+    fn deref(&self) -> &Self::Target {
+        &self.template
+    }
+}
+
+impl ParseContext<'_> {
     /// Ordinary declarations and parameterised lettings share a namespace.
     pub(super) fn is_declared(&self, name: &Name) -> bool {
-        self.lettings.definitions.contains_key(name)
-            || self
-                .symbols
-                .as_ref()
-                .is_some_and(|s| s.read().lookup(name).is_some())
+        self.symbols
+            .as_ref()
+            .is_some_and(|s| s.read().lookup(name).is_some())
     }
 
-    /// A binder in an expansion can capture an argument. A binder around
-    /// an application can capture a free name of the definition. Leave
-    /// unrelated comprehensions alone, even when a letting is in scope.
+    /// A generator surrounding an application may have the same spelling
+    /// as a free name in the definition.
     pub(super) fn may_capture(&self, binder: Node, name: &Name) -> bool {
-        if self.lettings.is_empty() || !self.is_declared(name) {
+        if !self.is_declared(name) {
             return false;
-        }
-        if self.lettings.captures.is_some() {
-            return true;
         }
         std::iter::successors(binder.parent(), Node::parent)
             .find(|n| {
@@ -169,50 +121,122 @@ impl<'a> ParseContext<'a> {
             })
     }
 
-    /// Look up a reference in its original lexical scope.
-    pub(super) fn declaration(&self, node: Node) -> Option<DeclarationPtr> {
-        match self.lettings.binding(node) {
-            Some(Binding::Outer(decl)) => Some(decl.clone()),
-            Some(_) => None,
-            None => self
-                .symbols
-                .as_ref()?
-                .read()
-                .lookup(&Name::user(&self.source_code[node.byte_range()])),
-        }
+    fn lookup(&self, node: Node) -> Option<DeclarationPtr> {
+        self.symbols
+            .as_ref()?
+            .read()
+            .lookup(&Name::user(&self.source_code[node.byte_range()]))
     }
 
-    /// Identify a template before interpreting an ordinary function call.
-    pub(super) fn definition(&self, node: Node) -> Option<Rc<Definition<'a>>> {
-        if self.lettings.is_empty() || node.kind() != "identifier" {
+    pub(super) fn declaration(&self, node: Node) -> Option<DeclarationPtr> {
+        self.lookup(node)
+            .filter(|ptr| ptr.as_parameterised_letting().is_none())
+    }
+
+    pub(super) fn definition(&self, node: Node) -> Option<Definition> {
+        if node.kind() != "identifier" {
             return None;
         }
-        let name = Name::user(&self.source_code[node.byte_range()]);
-        let def = self.lettings.definitions.get(&name)?;
-        match self.lettings.binding(node) {
-            Some(Binding::Letting) => Some(def.clone()),
-            None if self.declaration(node).is_none() => Some(def.clone()),
-            _ => None,
-        }
+        let declaration = self.lookup(node)?;
+        let template = declaration.as_parameterised_letting()?;
+        let name = declaration.name().clone();
+        Some(Definition {
+            name,
+            declaration,
+            template,
+        })
     }
 }
 
 /// Make a definition visible only after its body has been checked.
-pub(super) fn declare<'a>(ctx: &mut ParseContext<'a>, node: Node<'a>) {
+pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<(), FatalParseError> {
     if node.has_error() {
-        return;
+        return Ok(());
     }
     let Some(name_node) = node.child_by_field_name("name") else {
-        return;
+        return Ok(());
     };
-    let def = match definition(ctx, node, name_node) {
-        Ok(def) => def,
+    let header = match definition(ctx, node, name_node) {
+        Ok(header) => header,
         Err(e) => {
             ctx.record_error(*e);
-            return;
+            return Ok(());
         }
     };
-    let name = &def.name;
+    // Resolve free names through the definition scope once. After parsing,
+    // the references retain their declarations and we can drop the parent
+    // link, avoiding a cycle from the definition back to the whole model.
+    let symbols = ctx
+        .symbols
+        .clone()
+        .map(SymbolTablePtr::with_parent)
+        .unwrap_or_default();
+    let mut parameters = Vec::new();
+    for (formal, requirement) in header.parameters.iter().zip(&header.signature.parameters) {
+        let ty = header.signature.types.get(requirement.ty);
+        let declaration = DeclarationPtr::new(
+            formal.name.clone(),
+            DeclarationKind::LettingParameter(ty, requirement.kind),
+        );
+        symbols.write().insert(declaration.clone());
+        parameters.push(LettingParameter {
+            declaration,
+            annotation: None,
+            variable: false,
+            index_domain: false,
+        });
+    }
+
+    let mut scope = ctx.with_new_symbols(Some(symbols.clone()));
+    let mut requirements = Requirements::default();
+    scope.template = Some(&mut requirements);
+    scope.typechecking_context = TypecheckingContext::Unknown;
+    scope.inner_typechecking_context = TypecheckingContext::Unknown;
+    for (formal, param) in header.parameters.iter().zip(&mut parameters) {
+        if let Some(node) = formal.annotation() {
+            let Some(ty) = parse_domain(&mut scope, node)? else {
+                return Ok(());
+            };
+            param.annotation = Some(ty);
+        }
+    }
+    let annotation = if let Some((op, node)) = header.annotation {
+        let Some(d) = parse_domain(&mut scope, node)? else {
+            return Ok(());
+        };
+        Some(if op.kind() == ":" {
+            ResultAnnotation::Domain(d)
+        } else {
+            ResultAnnotation::Type(d)
+        })
+    } else {
+        None
+    };
+    let body = if header.body.kind() == "domain" {
+        let Some(d) = parse_domain(&mut scope, header.body)? else {
+            return Ok(());
+        };
+        Argument::Domain(d)
+    } else {
+        let Some(e) = parse_expression(&mut scope, header.body)? else {
+            return Ok(());
+        };
+        Argument::Value(e)
+    };
+    for p in &mut parameters {
+        p.variable = requirements.variables.contains(&p.declaration);
+        p.index_domain = requirements.axes.contains(&p.declaration);
+    }
+    symbols.write().parent_mut_unchecked().take();
+    let template = ParameterisedLetting::new(
+        symbols,
+        parameters,
+        header.signature,
+        body,
+        annotation,
+        requirements.dominance,
+    );
+    let name = header.name;
     let span = span_with_hover(
         &name_node,
         ctx.source_code,
@@ -226,10 +250,16 @@ pub(super) fn declare<'a>(ctx: &mut ParseContext<'a>, node: Node<'a>) {
         },
     );
     ctx.save_decl_span(name.clone(), span);
-    Rc::make_mut(&mut ctx.lettings.definitions).insert(name.clone(), Rc::new(def));
+    if let Some(symbols) = &ctx.symbols {
+        symbols.write().insert(DeclarationPtr::new(
+            name,
+            DeclarationKind::ParameterisedLetting(Moo::new(template)),
+        ));
+    }
+    Ok(())
 }
 
-fn definition<'a>(ctx: &ParseContext, node: Node<'a>, name_node: Node) -> Check<Definition<'a>> {
+fn definition<'a>(ctx: &ParseContext, node: Node<'a>, name_node: Node) -> Check<Header<'a>> {
     let spelling = &ctx.source_code[name_node.byte_range()];
     let name = Name::user(spelling);
     // Built-in operators have literal tokens in the grammar, even when
@@ -295,19 +325,17 @@ fn definition<'a>(ctx: &ParseContext, node: Node<'a>, name_node: Node) -> Check<
         ));
     }
 
-    let mut captures = BTreeMap::new();
-    let signature = infer::signature(ctx, &name, &parameters, body, annotation, &mut captures)?;
-    Ok(Definition {
+    let signature = infer::signature(ctx, &name, &parameters, body, annotation)?;
+    Ok(Header {
         name,
         parameters,
         body,
         annotation,
-        captures,
         signature,
     })
 }
 
-impl Definition<'_> {
+impl Definition {
     pub(super) fn requires_arguments(&self, node: Node) -> RecoverableParseError {
         *error(
             node,
@@ -316,10 +344,6 @@ impl Definition<'_> {
                 self.name
             ),
         )
-    }
-
-    pub(super) fn is_domain(&self) -> bool {
-        self.body.kind() == "domain"
     }
 
     /// Share the argument matching rules between definitions and applications.
@@ -336,7 +360,11 @@ impl Definition<'_> {
                     .child_by_field_name("name")
                     .ok_or_else(|| error(arg, "Missing parameter name"))?;
                 let name = Name::user(&src[label.byte_range()]);
-                let Some(index) = self.parameters.iter().position(|p| p.name == name) else {
+                let Some(index) = self
+                    .parameters
+                    .iter()
+                    .position(|p| *p.declaration.name() == name)
+                else {
                     return Err(error(
                         label,
                         format!("Unknown parameter '{name}' of '{}'", self.name),
@@ -377,7 +405,8 @@ impl Definition<'_> {
                     arg,
                     format!(
                         "Parameter '{}' of '{}' was supplied more than once",
-                        self.parameters[index].name, self.name
+                        self.parameters[index].declaration.name(),
+                        self.name
                     ),
                 ));
             }
@@ -389,14 +418,53 @@ impl Definition<'_> {
                 node.ok_or_else(|| {
                     error(
                         call,
-                        format!("Missing argument '{}' of '{}'", formal.name, self.name),
+                        format!(
+                            "Missing argument '{}' of '{}'",
+                            formal.declaration.name(),
+                            self.name
+                        ),
                     )
                 })
             })
             .collect()
     }
 
-    /// Check even unused arguments, then substitute only at occurrences of formals.
+    fn check_context(&self, ctx: &mut ParseContext, args: &[Argument]) -> Result<(), String> {
+        if self.requires_dominance {
+            if let Some(req) = &mut ctx.template {
+                req.dominance = true;
+            } else if ctx.root.kind() != "dominance_relation" {
+                return Err("fromSolution only allowed inside dominance relations".into());
+            }
+        }
+        for (param, arg) in self.parameters.iter().zip(args) {
+            if param.variable {
+                let Argument::Value(Expression::Atomic(_, Atom::Reference(r))) = arg else {
+                    return Err("fromSolution expects a variable".into());
+                };
+                if let Some(req) = &mut ctx.template {
+                    req.variables.push(r.ptr().clone());
+                }
+            }
+            if param.index_domain {
+                let decision = match arg {
+                    Argument::Domain(d) => d.decision_dependency(),
+                    Argument::Value(e) => e.decision_dependency(),
+                };
+                if let Some(name) = decision {
+                    return Err(format!(
+                        "Category error in matrix index domain: `{name}` has category decision. The index domain must be known at instantiation time."
+                    ));
+                }
+                if let Some(req) = &mut ctx.template {
+                    req.index(arg);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Check every argument, even if the result does not use it.
     pub(super) fn apply(
         &self,
         ctx: &mut ParseContext,
@@ -424,7 +492,8 @@ impl Definition<'_> {
         inner.typechecking_context = TypecheckingContext::Unknown;
         inner.inner_typechecking_context = TypecheckingContext::Unknown;
         for (i, &node) in nodes.iter().enumerate() {
-            let expects_domain = self.signature.expects_domain(i);
+            let p = self.signature.parameters[i];
+            let expects_domain = p.kind == Some(Kind::Domain) || p.member.is_some();
             let argument = if (expects_domain || ambiguous_literal(node).is_none())
                 && let Some(domain) = domain_argument(&inner, node, expects_domain)
             {
@@ -440,8 +509,18 @@ impl Definition<'_> {
             };
             arguments.push(argument);
         }
-        if let Err(e) = self.signature.check(self, &nodes, &arguments) {
-            inner.record_error(*e);
+        let (result_type, result_axes) = match infer::check(self, call, &nodes, &arguments) {
+            Ok(ty) => ty,
+            Err(e) => {
+                inner.record_error(*e);
+                return Ok(None);
+            }
+        };
+        if let Err(message) = self.check_context(&mut inner, &arguments) {
+            inner.record_error(*error(
+                call,
+                format!("In application of '{}': {message}", self.name),
+            ));
             return Ok(None);
         }
         let callee = field!(call, "function");
@@ -458,70 +537,23 @@ impl Definition<'_> {
             },
         );
 
-        // The free names in the body belong to the definition. In particular
-        // we must not look them up in the caller's generator scopes.
-        inner.lettings.captures = Some(&self.captures);
-        if !self.annotate_arguments(&mut inner, &nodes, &mut arguments)? {
-            return Ok(None);
-        }
-        inner.lettings.arguments = &arguments;
-        let previous = inner.errors.len();
-        let expanded = if domain {
-            parse_domain(&mut inner, self.body)?.map(Argument::Domain)
-        } else {
-            let value = match (parse_expression(&mut inner, self.body)?, self.annotation) {
-                (Some(expr), Some((op, annotation))) => {
-                    annotate(&mut inner, &self.body, expr, op, annotation)?
-                }
-                (value, _) => value,
-            };
-            value.map(Argument::Value)
-        };
-        for e in &mut inner.errors[previous..] {
-            e.msg = format!("In application of '{}': {}", self.name, e.msg);
-            e.range = Some(call.range());
-        }
-        Ok(expanded)
-    }
-
-    /// A formal's type can depend on another argument. Use the same directional
-    /// check as an explicit `::` (in particular for variant alternatives). Keep
-    /// the annotation if it supplies missing information, e.g. for an empty set.
-    fn annotate_arguments(
-        &self,
-        ctx: &mut ParseContext,
-        nodes: &[Node],
-        arguments: &mut [Argument],
-    ) -> Result<bool, FatalParseError> {
-        for (i, formal) in self.parameters.iter().enumerate() {
-            let Some(annotation) = formal.annotation() else {
-                continue;
-            };
-            let mut scope = ctx.with_new_symbols(ctx.symbols.clone());
-            scope.lettings.arguments = arguments;
-            let Some(domain) = parse_domain(&mut scope, annotation)? else {
-                return Ok(false);
-            };
-            let expected = domain.return_type();
-            let actual = arguments[i].ty();
-            if !type_accepts(&expected, &actual) {
-                ctx.record_error(*error(
-                    nodes[i],
-                    format!(
-                        "Type error in argument '{}' of '{}': expected {expected}, got {actual}",
-                        formal.name, self.name
-                    ),
-                ));
-                return Ok(false);
+        let mut named: Vec<_> = nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.parent().is_some_and(|p| p.kind() == "named_argument"))
+            .map(|(i, _)| i)
+            .collect();
+        named.sort_by_key(|&i| nodes[i].start_byte());
+        Ok(Some(
+            LettingApplication {
+                function: Reference::new(self.declaration.clone()),
+                arguments,
+                named,
+                result_type,
+                result_axes,
             }
-            if expected != actual
-                && let Argument::Value(value) = &mut arguments[i]
-            {
-                *value =
-                    Expression::TypeAnnotation(Metadata::new(), Moo::new(value.clone()), domain);
-            }
-        }
-        Ok(true)
+            .into_argument(),
+        ))
     }
 }
 
@@ -558,13 +590,12 @@ pub(super) fn domain_argument<'t>(
     if let Some(def) = ctx.definition(name) {
         return def.is_domain().then_some(node);
     }
-    if let Some(arg) = ctx.lettings.argument(name) {
-        return matches!(arg, Argument::Domain(_)).then_some(node);
-    }
     let decl = ctx.declaration(name)?;
     match &*decl.kind() {
         DeclarationKind::EnumeratedType(_) => Some(node),
-        DeclarationKind::DomainLetting(_) | DeclarationKind::UnnamedType(_)
+        DeclarationKind::DomainLetting(_)
+        | DeclarationKind::UnnamedType(_)
+        | DeclarationKind::LettingParameter(_, Some(Kind::Domain))
             if node.kind() == "identifier" =>
         {
             Some(node)
@@ -573,7 +604,7 @@ pub(super) fn domain_argument<'t>(
     }
 }
 
-/// Check a substituted expression in the context of the occurrence it replaces.
+/// Check the specialised result against the context at the call site.
 pub(super) fn checked_value(
     ctx: &mut ParseContext,
     node: Node,
@@ -587,3 +618,6 @@ pub(super) fn checked_value(
         ctx.inner_typechecking_context,
     )
 }
+
+#[cfg(test)]
+mod tests;

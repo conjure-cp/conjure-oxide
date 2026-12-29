@@ -85,7 +85,7 @@ pub fn negative_occurrence_bound(entries: &[(Expr, Expr)]) -> Option<i32> {
 /// Check operands that may become constant after parameter binding or comprehension expansion.
 pub(crate) fn check_constant_operands(expr: &Expr) -> Result<(), RewriteError> {
     let mut result = Ok(());
-    expr.any_expression(|node| {
+    expr.any_instantiated_expression(|node| {
         result = match node {
             Expr::Factorial(_, arg)
                 if let Some(Lit::Int(n)) = eval_constant(arg)
@@ -478,6 +478,11 @@ fn fold_constant_expression(expr: &Expr, constant: Lit) -> Option<Expr> {
 /// substituting a constant, including a parameter in a comprehension.
 pub fn materialise_constant(expr: &Expr, constant: Lit) -> Expr {
     let empty = constant.has_empty_matrix_axis();
+    if empty && let Expr::LettingApplication(_, call) = expr {
+        // Only the original annotation or comprehension can tell us
+        // how many axes lie beyond the first empty one.
+        return materialise_constant(&call.expand_value(), constant);
+    }
     let folded = Expr::Atomic(Metadata::new(), Atom::Literal(constant));
     if empty {
         let domain = match expr {
@@ -857,6 +862,7 @@ fn constant_failure(expr: &Expr) -> bool {
 /// Evaluate one node. All children go through the same collection normalisation as the root.
 fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
     match expr {
+        Expr::LettingApplication(_, call) => eval_constant(&call.expand_value()),
         Expr::TypeAnnotation(_, expr, _) => eval_constant(expr),
         Expr::DomainAnnotation(_, inner, domain) => {
             let value = eval_constant(inner)?;
@@ -959,7 +965,7 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             ))
         }
         Expr::FromSolution(_, _) => None,
-        Expr::DominanceRelation(_, _) => None,
+        Expr::DominanceRelation(..) | Expr::Pareto(..) => None,
         Expr::InDomain(_, e, domain) => {
             let value = eval_constant(e)?;
             domain.resolve().ok()?.contains(&value).ok().map(Into::into)

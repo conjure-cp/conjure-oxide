@@ -246,6 +246,15 @@ impl Typeable for Comprehension {
 /// test as a model-level declaration, here as a comprehension condition.
 fn local_guard(value: &Expression) -> Option<Expression> {
     use super::{Literal, Metadata, Moo, eval_constant};
+    // Do not instantiate a call just to construct or display a qualifier.
+    // The equality asks whether this value is defined for the current row.
+    if value.depends_on_application() {
+        if value.try_return_type() == Some(ReturnType::Bool) {
+            return None;
+        }
+        let e = Moo::new(value.clone());
+        return Some(Expression::Eq(Metadata::new(), e.clone(), e));
+    }
     let mut conditions = Vec::new();
     value.require_value(&mut conditions);
     conditions.retain(|e| !matches!(eval_constant(e), Some(Literal::Bool(true))));
@@ -362,13 +371,19 @@ impl ComprehensionBuilder {
     /// Bind a name in qualifier order without introducing another generator.
     pub fn letting(mut self, name: Name, value: Expression) -> Self {
         let guard = local_guard(&value);
+        self = self.bind_letting(name, value);
+        if let Some(guard) = guard {
+            self = self.guard(guard);
+        }
+        self
+    }
+
+    /// Copy a qualifier whose definedness condition is already in the body.
+    pub(crate) fn bind_letting(mut self, name: Name, value: Expression) -> Self {
         let ptr = DeclarationPtr::new_value_letting(name, value);
         self.symbols.write().insert(ptr.clone());
         self.qualifiers
             .push(ComprehensionQualifier::Letting { ptr });
-        if let Some(guard) = guard {
-            self = self.guard(guard);
-        }
         self
     }
 

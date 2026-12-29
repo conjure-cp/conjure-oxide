@@ -38,13 +38,17 @@ fn value_letting_domain(expr: &Expression) -> Option<DomainPtr> {
     match expr.return_type() {
         ReturnType::Bool => Some(Domain::bool()),
         ReturnType::Int => {
-            if let Some(Literal::Int(value)) = eval_constant(expr) {
+            if !expr.depends_on_application()
+                && let Some(Literal::Int(value)) = eval_constant(expr)
+            {
                 return Some(Domain::int(vec![Range::Single(value)]));
             }
             IntVal::new_expr(Moo::new(expr.clone()))
                 .ok()
                 .map(|value| Domain::int(vec![Range::Single(value)]))
         }
+        // DeclarationPtr::domain will infer the domain when requested.
+        _ if expr.depends_on_application() => None,
         // A slice limit can be a given. Keeping the provisional axis on
         // the declaration would hide the labels after parameter binding.
         ReturnType::Matrix(_) => expr.domain_of().filter(|domain| {
@@ -79,7 +83,7 @@ pub fn parse_letting_statement<'a>(
 
     for declaration in named_children(&letting_statement).filter(|n| !n.is_extra()) {
         if declaration.kind() == "parameterised_letting" {
-            super::parameterised::declare(ctx, declaration);
+            super::parameterised::declare(ctx, declaration)?;
         } else if let Some(bindings) = parse_bindings(ctx, declaration)?
             && let Some(scope) = &ctx.symbols
         {
@@ -167,10 +171,15 @@ fn parse_bindings(
         let Some(size_expr) = parse_expression(ctx, size_node)? else {
             return Ok(None);
         };
-        let size = match eval_constant(&size_expr) {
+        let constant = if size_expr.depends_on_application() {
+            None
+        } else {
+            eval_constant(&size_expr)
+        };
+        let size = match constant {
             Some(Literal::Int(n)) if n > 0 => IntVal::new_const(n),
             None if size_expr.try_return_type() == Some(ReturnType::Int)
-                && size_expr.category_of() == Category::Parameter =>
+                && size_expr.category_of() <= Category::Parameter =>
             {
                 IntVal::Expr(Moo::new(size_expr))
             }

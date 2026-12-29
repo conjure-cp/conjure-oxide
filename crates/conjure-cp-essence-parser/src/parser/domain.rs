@@ -53,9 +53,6 @@ pub fn parse_domain(
         }
         "int_domain" | "annotation_int_domain" => parse_int_domain(ctx, domain),
         "identifier" => {
-            if let Some(Argument::Domain(d)) = ctx.lettings.argument(domain) {
-                return Ok(Some(d.clone()));
-            }
             if let Some(def) = ctx.definition(domain) {
                 ctx.record_error(def.requires_arguments(domain));
                 return Ok(None);
@@ -387,7 +384,10 @@ fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, F
         }
     }
 
-    if node.kind() == "identifier" && ctx.pattern_bindings.is_empty() && ctx.lettings.is_empty() {
+    if node.kind() == "identifier"
+        && ctx.pattern_bindings.is_empty()
+        && ctx.definition(node).is_none()
+    {
         let Some(decl) = get_declaration_ptr_from_identifier(ctx, node)? else {
             // If identifier isn't defined, it's a semantic error.
             return Ok(None);
@@ -418,6 +418,15 @@ fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, F
         return Ok(Some(IntVal::new_const(value)));
     }
 
+    // A single int(...) source can specialise to an integer or a
+    // collection. Its signature checks the actual type at each call.
+    if ctx.template.is_some()
+        && expr
+            .try_return_type()
+            .is_none_or(|t| t == conjure_cp_core::ast::ReturnType::Unknown)
+    {
+        return Ok(Some(IntVal::Expr(Moo::new(expr))));
+    }
     Ok(IntVal::new_expr(Moo::new(expr)).ok())
 }
 
@@ -476,6 +485,9 @@ fn parse_matrix_domain(
         let Some(parsed_domain) = parse_domain(ctx, domain)? else {
             return Ok(None);
         };
+        if let Some(req) = &mut ctx.template {
+            req.index(&Argument::Domain(parsed_domain.clone()));
+        }
         if let Some(name) = parsed_domain.decision_dependency() {
             ctx.record_error(RecoverableParseError::new(
                 format!("Category error in matrix index domain `{parsed_domain}`: `{name}` has category decision. The index domain must be known at instantiation time."),
@@ -1156,7 +1168,7 @@ fn parse_enum_domain(
                 return Ok(None);
             };
             if let Expression::Atomic(_, Atom::Reference(reference)) = expression
-                && reference.return_type()
+                && reference.ptr().return_type()
                     == conjure_cp_core::ast::ReturnType::EnumeratedType(ty.clone())
             {
                 return Ok(Some(EnumVariantVal(reference)));

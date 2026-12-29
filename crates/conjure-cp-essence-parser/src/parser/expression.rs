@@ -12,7 +12,7 @@ use crate::{child, field, named_child};
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
 use conjure_cp_core::ast::categories::{Category, CategoryOf};
 use conjure_cp_core::ast::{
-    Atom, DomainPtr, Expression, GroundDomain, Literal, Metadata, Moo, ReturnType, Typeable,
+    Atom, DomainPtr, Expression, Literal, Metadata, Moo, ReturnType, Typeable,
 };
 use conjure_cp_core::{domain_int, matrix_expr, range};
 use tree_sitter::Node;
@@ -643,7 +643,11 @@ fn parse_global_cardinality_comparison(
         }
     };
     let expected = ReturnType::Function(Box::new(element.clone()), Box::new(ReturnType::Int));
-    let entries = conjure_cp_core::ast::eval::function_mappings(&counts);
+    let entries = if counts.depends_on_application() {
+        None
+    } else {
+        conjure_cp_core::ast::eval::function_mappings(&counts)
+    };
     let valid = counts
         .try_return_type()
         .is_none_or(|ty| type_accepts(&expected, &ty))
@@ -713,7 +717,7 @@ fn domain_membership(
 
 /// Check a membership test against the type of a collection entry.
 /// A function contains pairs and a partition contains sets.
-fn accepts_member(source: &ReturnType, member: &ReturnType) -> bool {
+pub(super) fn accepts_member(source: &ReturnType, member: &ReturnType) -> bool {
     use ReturnType::{Function, MSet, Partition, Relation, Set, Tuple, Unknown};
     let item = match source {
         Set(t) | MSet(t) => *t.clone(),
@@ -1344,32 +1348,7 @@ fn inferred_context_from_expression(expr: &Expression) -> TypecheckingContext {
         return TypecheckingContext::Unknown;
     }
 
-    let Some(domain) = expr.domain_of() else {
-        return TypecheckingContext::Unknown;
-    };
-    let Ok(ground) = domain.resolve() else {
-        return TypecheckingContext::Unknown;
-    };
-
-    match ground.as_ref() {
-        GroundDomain::Empty(_) => TypecheckingContext::Unknown,
-        GroundDomain::Bool => TypecheckingContext::Boolean,
-        GroundDomain::Int(_, _) => TypecheckingContext::Arithmetic,
-        GroundDomain::Tuple(_, _) => TypecheckingContext::Tuple,
-        GroundDomain::Record(_, _) => TypecheckingContext::Record,
-        GroundDomain::Variant(_, _) => TypecheckingContext::Unknown,
-        GroundDomain::Matrix(_, _, _) => TypecheckingContext::Matrix,
-        GroundDomain::Sequence(_, _) => TypecheckingContext::Sequence,
-        GroundDomain::Set(_, _) => TypecheckingContext::Set,
-        GroundDomain::MSet(_, _) => TypecheckingContext::MSet,
-        GroundDomain::EnumeratedType(_, _) | GroundDomain::UnnamedType(_) => {
-            TypecheckingContext::Unknown
-        }
-        GroundDomain::Function(_, _, _) => TypecheckingContext::Function,
-        GroundDomain::Relation(_, _) => TypecheckingContext::Relation,
-        GroundDomain::Partition(_, _) => TypecheckingContext::Partition,
-        GroundDomain::Permutation(_, _) => TypecheckingContext::Permutation,
-    }
+    TypecheckingContext::from_type(expr.try_return_type().unwrap_or(ReturnType::Unknown))
 }
 
 fn list_combining_skip_operator(operator_str: &str) -> Option<ACOperatorKind> {

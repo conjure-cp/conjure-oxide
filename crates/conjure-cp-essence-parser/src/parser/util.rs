@@ -4,7 +4,6 @@ use std::sync::{Mutex, OnceLock};
 use tree_sitter::{Node, Parser, Tree};
 use tree_sitter_essence::LANGUAGE;
 
-use super::parameterised::Lettings;
 use super::traversal::WalkDFS;
 use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::diagnostics::source_map::{HoverInfo, SourceMap, SpanId, span_with_hover};
@@ -16,7 +15,8 @@ pub struct ParseContext<'a> {
     pub source_code: &'a str,
     pub root: &'a Node<'a>,
     pub symbols: Option<SymbolTablePtr>,
-    pub(super) lettings: Lettings<'a>,
+    /// Checking the open body of a parameterised letting.
+    pub(super) template: Option<&'a mut super::parameterised::Requirements>,
     /// Projections introduced by generator patterns, including those in domain bounds.
     pub(crate) pattern_bindings: &'a [(DeclarationPtr, Expression)],
     pub errors: &'a mut Vec<RecoverableParseError>,
@@ -42,7 +42,7 @@ impl<'a> ParseContext<'a> {
             source_code,
             root,
             symbols,
-            lettings: Lettings::default(),
+            template: None,
             pattern_bindings: &[],
             errors,
             source_map,
@@ -62,7 +62,7 @@ impl<'a> ParseContext<'a> {
             source_code: self.source_code,
             root: self.root,
             symbols,
-            lettings: self.lettings.clone(),
+            template: self.template.as_deref_mut(),
             pattern_bindings: self.pattern_bindings,
             errors: self.errors,
             source_map: self.source_map,
@@ -127,6 +127,26 @@ pub enum TypecheckingContext {
 }
 
 impl TypecheckingContext {
+    /// Typechecking needs the shape, independent of the current domain bounds.
+    pub(super) fn from_type(ty: conjure_cp_core::ast::ReturnType) -> Self {
+        use conjure_cp_core::ast::ReturnType as T;
+        match ty {
+            T::Int => Self::Arithmetic,
+            T::Bool => Self::Boolean,
+            T::Tuple(_) => Self::Tuple,
+            T::Record(_) => Self::Record,
+            T::Matrix(_) => Self::Matrix,
+            T::Sequence(_) => Self::Sequence,
+            T::Set(_) => Self::Set,
+            T::MSet(_) => Self::MSet,
+            T::Function(..) => Self::Function,
+            T::Relation(_) => Self::Relation,
+            T::Partition(_) => Self::Partition,
+            T::Permutation(_) => Self::Permutation,
+            T::Variant(_) | T::EnumeratedType(_) | T::UnnamedType(_) | T::Unknown => Self::Unknown,
+        }
+    }
+
     /// Expected type in diagnostics for literals and references.
     pub(super) fn expected(self) -> &'static str {
         match self {

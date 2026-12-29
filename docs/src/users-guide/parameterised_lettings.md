@@ -37,8 +37,12 @@ such that forAll w : int(2..4) .
 
 The `edges` in `adjacent` always refers to the declaration in scope
 where we defined it. The arguments refer to names in scope at the
-application. `conjure-oxide pretty` prints the expanded model, renaming
-bound variables where needed.
+application.
+
+`conjure-oxide pretty` keeps both the definitions and the calls in the
+model. Conjure expands a call when it needs its value or domain. For
+example, expanding `twoSteps(1,3)` gives us an `exists` with two calls to
+`adjacent`. Each of those calls can be expanded in turn.
 
 ## Domains as arguments and results
 

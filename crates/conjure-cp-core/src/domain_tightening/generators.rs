@@ -6,14 +6,12 @@ use crate::{
         DeclarationKind, Domain, DomainPtr, Expression as Expr, IntVal, Metadata, Moo, Range,
         Reference, SetAttr, UnresolvedDomain as D,
         categories::{Category, CategoryOf},
-        comprehension::{
-            Comprehension, ComprehensionQualifier as Q, scope::detach_comprehension_scopes,
-        },
+        comprehension::{ComprehensionQualifier as Q, scope::detach_comprehension_scopes},
         declaration::Quantified,
     },
     rule_engine::RewriteError,
 };
-use uniplate::Biplate;
+use uniplate::Uniplate;
 
 /// An undefined bound, e.g. `int(1..(6/0))`, also needs a membership
 /// test. Leave ordinary dependencies on earlier generators to expansion.
@@ -44,11 +42,15 @@ pub(crate) fn prepare(expr: Expr) -> Result<Expr, RewriteError> {
 }
 
 fn expand_domains(expr: &mut Expr) -> Result<(), RewriteError> {
-    let mut bodies = Biplate::<Comprehension>::children_bi(expr);
-    if bodies.is_empty() {
-        return Ok(());
-    }
-    for body in &mut bodies {
+    // Open a call only when its generators need guards. In particular,
+    // unused arguments are not generators of the enclosing expression.
+    if let Expr::LettingApplication(_, call) = expr {
+        let mut value = call.expand_value();
+        if super::finite::check_generators(&value)? {
+            expand_domains(&mut value)?;
+            *expr = value;
+        }
+    } else if let Expr::Comprehension(_, body) = expr {
         for mut q in std::mem::take(&mut body.qualifiers) {
             let mut guard = None;
             match &mut q {
@@ -94,8 +96,13 @@ fn expand_domains(expr: &mut Expr) -> Result<(), RewriteError> {
         }
         expand_domains(&mut body.return_expression)?;
         body.symbols.write().refresh_local_binding_hashes();
+    } else {
+        let mut children = expr.children();
+        for child in &mut children {
+            expand_domains(child)?;
+        }
+        *expr = expr.with_children(children);
     }
-    *expr = expr.with_children_bi(bodies);
     Ok(())
 }
 

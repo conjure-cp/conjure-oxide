@@ -514,6 +514,12 @@ pub(super) fn instantiate_expression(expr: Expression, symbols: &SymbolTable) ->
         });
     }
     expr.transform(&|expr| {
+        if let Expression::LettingApplication(meta, call) = &expr {
+            return Expression::LettingApplication(
+                meta.clone(),
+                call.map_values(|arg| instantiate_expression(arg, symbols)),
+            );
+        }
         let Expression::Atomic(_, Atom::Reference(reference)) = &expr else {
             return expr;
         };

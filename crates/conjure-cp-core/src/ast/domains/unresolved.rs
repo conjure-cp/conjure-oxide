@@ -122,6 +122,9 @@ pub enum UnresolvedDomain {
     /// A reference to a domain letting
     #[polyquine_skip]
     Reference(Reference),
+    /// A domain-valued application, retaining its symbolic arguments.
+    #[polyquine_skip]
+    LettingApplication(Moo<crate::ast::LettingApplication>),
 }
 
 impl UnresolvedDomain {
@@ -187,6 +190,9 @@ impl UnresolvedDomain {
     /// callers ground it once rather than leaving it to be re-resolved on every query.
     pub fn has_int_from_values(&self) -> bool {
         match self {
+            UnresolvedDomain::LettingApplication(call) => {
+                domain_has_int_from_values(&call.expand_domain())
+            }
             UnresolvedDomain::IntFromValues(_) => true,
             UnresolvedDomain::Int(_, _) => false,
             UnresolvedDomain::Tuple(inners, _) | UnresolvedDomain::Relation(_, inners) => {
@@ -298,6 +304,9 @@ impl UnresolvedDomain {
             }
             UnresolvedDomain::Permutation(attr, inner) => {
                 Ok(GroundDomain::Permutation(attr.resolve()?, inner.resolve()?))
+            }
+            UnresolvedDomain::LettingApplication(call) => {
+                call.expand_domain().resolve().map(Moo::unwrap_or_clone)
             }
             UnresolvedDomain::Reference(re) => {
                 if re
@@ -463,15 +472,17 @@ impl UnresolvedDomain {
             }
             // TODO: Could we support unions of reference domains symbolically?
             #[allow(unreachable_patterns)]
-            (UnresolvedDomain::Reference(_), _) | (_, UnresolvedDomain::Reference(_)) => {
-                Err(DomainOpError::NotGround)
-            }
+            (UnresolvedDomain::LettingApplication(_), _)
+            | (_, UnresolvedDomain::LettingApplication(_))
+            | (UnresolvedDomain::Reference(_), _)
+            | (_, UnresolvedDomain::Reference(_)) => Err(DomainOpError::NotGround),
         }
     }
 
     /// Return the domain of a generator element before parameters are resolved.
     pub fn element_domain(&self) -> Option<DomainPtr> {
         match self {
+            UnresolvedDomain::LettingApplication(call) => call.expand_domain().element_domain(),
             UnresolvedDomain::Matrix(inner, indices, _) if indices.len() > 1 => Some(
                 crate::ast::Domain::matrix(inner.clone(), indices[1..].to_vec()),
             ),
@@ -554,6 +565,9 @@ impl UnresolvedDomain {
             }
             UnresolvedDomain::Permutation(attr, inner) => {
                 attr.representation.is_some() || inner.has_representation_preference()
+            }
+            UnresolvedDomain::LettingApplication(call) => {
+                call.expand_domain().has_representation_preference()
             }
             UnresolvedDomain::Reference(re) => re
                 .domain()
@@ -661,6 +675,7 @@ impl UnresolvedDomain {
                 )
             }
             UnresolvedDomain::Reference(re) => re.to_string(),
+            UnresolvedDomain::LettingApplication(call) => call.to_string(),
         }
     }
 }
@@ -717,7 +732,8 @@ impl Typeable for UnresolvedDomain {
             UnresolvedDomain::Permutation(_, inner) => {
                 ReturnType::Permutation(Box::new(inner.return_type()))
             }
-            UnresolvedDomain::Reference(re) => re.return_type(),
+            UnresolvedDomain::Reference(re) => re.ptr().return_type(),
+            UnresolvedDomain::LettingApplication(call) => call.result_type.clone(),
         }
     }
 }
@@ -828,6 +844,7 @@ impl Display for UnresolvedDomain {
                 write!(f, "permutation {attrs} of {inner_dom}")
             }
             UnresolvedDomain::Reference(re) => write!(f, "{re}"),
+            UnresolvedDomain::LettingApplication(call) => write!(f, "{call}"),
         }
     }
 }

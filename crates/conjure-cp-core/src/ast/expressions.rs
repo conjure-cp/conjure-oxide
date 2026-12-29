@@ -58,8 +58,8 @@ use super::records::Field;
 use super::sat_encoding::SATIntEncoding;
 use super::{
     AbstractLiteral, Atom, DeclarationPtr, Domain, DomainPtr, GroundDomain, IntVal, Literal,
-    MSetAttr, Metadata, Model, Moo, Name, PartialityAttr, Range, Reference, RelAttr, ReturnType,
-    SetAttr, SymbolTable, SymbolTablePtr, Typeable, matrix,
+    MSetAttr, Metadata, Model, Moo, Name, Objective, PartialityAttr, Range, Reference, RelAttr,
+    ReturnType, SetAttr, SymbolTable, SymbolTablePtr, Typeable, matrix,
 };
 
 // Ensure that this type doesn't get too big
@@ -880,12 +880,31 @@ pub enum Expression {
     /// Cardinality of a collection type
     #[compatible(JsonInput)]
     Card(Metadata, Moo<Expression>),
+
+    /// A value-valued letting application. Its arguments are checked, but only
+    /// occurrences of formals in its body can demand their values.
+    #[polyquine_skip]
+    LettingApplication(Metadata, Moo<super::LettingApplication>),
+
+    /// Retain a Pareto comparison until we can see the decisions in each objective.
+    #[polyquine_skip]
+    Pareto(Metadata, Vec<Objective>),
 }
 
 impl Expression {
     /// Inspect the head of an expression through any chain of value lettings.
     /// A decision variable stays a reference. Only a cyclic chain has no result.
     pub fn with_resolved<T>(&self, inspect: impl FnOnce(&Self) -> T) -> Option<T> {
+        self.with_value_lettings(|head| match head {
+            Self::LettingApplication(_, call) => call.expand_value().with_resolved(inspect),
+            _ => Some(inspect(head)),
+        })
+        .flatten()
+    }
+
+    /// Follow ordinary aliases while keeping applications intact. Static
+    /// checks can inspect a named literal without instantiating a template.
+    pub fn with_value_lettings<T>(&self, inspect: impl FnOnce(&Self) -> T) -> Option<T> {
         let Expression::Atomic(_, Atom::Reference(reference)) = self else {
             return Some(inspect(self));
         };
@@ -946,8 +965,9 @@ impl Expression {
             Expression::Subset(_, _, _) => Some(Domain::bool()),
             Expression::SubsetEq(_, _, _) => Some(Domain::bool()),
             Expression::AbstractLiteral(_, abslit) => abslit.domain_of(),
-            Expression::DominanceRelation(_, _) => Some(Domain::bool()),
+            Expression::DominanceRelation(..) | Expression::Pareto(..) => Some(Domain::bool()),
             Expression::FromSolution(_, expr) => Some(expr.domain_of()),
+            Expression::LettingApplication(_, call) => call.expand_value().domain_of(),
             Expression::Metavar(_, _) => None,
             Expression::Comprehension(_, comprehension) => comprehension.domain_of(),
             Expression::RecordField(_, rec, field_name) => {
@@ -1557,9 +1577,11 @@ impl Expression {
             Bubble,
             Comprehension,
             DominanceRelation,
+            Pareto,
             TypeAnnotation,
             DomainAnnotation,
             FromSolution,
+            LettingApplication,
             Metavar,
             Atomic,
             RecordField,
@@ -1713,7 +1735,8 @@ impl Expression {
                 | Expression::UnsafeSlice(_, _, _)
                 | Expression::Pred(_, _)
                 | Expression::Succ(_, _)
-        ) || matches!(expr, Expression::DomainAnnotation(..) if eval_constant(expr).is_none())
+        ) || matches!(expr, Expression::LettingApplication(_, call) if !call.expand_value().is_safe())
+            || matches!(expr, Expression::DomainAnnotation(..) if eval_constant(expr).is_none())
             // A comprehension has its own scope so the outer traversal
             // does not see partial terms until expansion. Naming their sum
             // now would assert its guard outside the enclosing comparison.
@@ -2063,7 +2086,7 @@ impl Expression {
 
         let has_untyped_reference = self.any_expression(|expr| {
             matches!(expr, Expression::Atomic(_, Atom::Reference(reference))
-                if reference.domain().is_none() && expr.return_type() == ReturnType::Unknown)
+                if expr.return_type() == ReturnType::Unknown && (expr.depends_on_application() || reference.domain().is_none()))
         });
 
         (!has_untyped_reference).then(|| self.return_type())
@@ -2203,6 +2226,9 @@ impl CategoryOf for Expression {
         // take highest category of all the expressions children
         let category = self.cata(&move |x,children| {
 
+            if let Expression::LettingApplication(_, call) = &x {
+                return call.category_of();
+            }
             if let Some(max_category) = children.iter().max() {
                 // if this expression contains subexpressions, return the maximum category of the
                 // subexpressions
@@ -2339,8 +2365,12 @@ impl Expression {
             Expression::Root(_, exprs) => {
                 write!(f, "{}", pretty_expressions_as_top_level(exprs))
             }
+            Expression::Pareto(_, objectives) => {
+                write!(f, "pareto({})", objectives.iter().join(", "))
+            }
             Expression::DominanceRelation(_, expr) => write!(f, "dominance relation {expr}"),
             Expression::FromSolution(_, expr) => write!(f, "fromSolution({expr})"),
+            Expression::LettingApplication(_, call) => write!(f, "{call}"),
             Expression::Metavar(_, name) => write!(f, "&{name}"),
             Expression::Atomic(_, atom @ Atom::Literal(Literal::Int(i))) if *i < 0 => {
                 parent.write(f, Unary, atom)
@@ -2677,7 +2707,7 @@ fn minus_operand_return_type(expr: &Expression) -> ReturnType {
                 DeclarationKind::Given(domain)
                 | DeclarationKind::DomainLetting(domain) => domain.return_type(),
                 DeclarationKind::Quantified(inner) => inner.domain().return_type(),
-                DeclarationKind::QuantifiedExpr(_) => expr.return_type(),
+                DeclarationKind::QuantifiedExpr(_) | DeclarationKind::LettingParameter(..) | DeclarationKind::ParameterisedLetting(_) => expr.return_type(),
                 DeclarationKind::TemporaryValueLetting(inner)
                 // not sure if i should ever be looking at the domain ptr but seems to work
                 | DeclarationKind::ValueLetting(inner, _) => inner.return_type(),
@@ -2754,14 +2784,35 @@ impl Typeable for Expression {
             Expression::InDomain(_, _, _) => ReturnType::Bool,
             Expression::Comprehension(_, comp) => comp.return_type(),
             Expression::Root(_, _) => ReturnType::Bool,
-            Expression::DominanceRelation(_, _) => ReturnType::Bool,
-            Expression::FromSolution(_, expr) => expr.return_type(),
+            Expression::DominanceRelation(..) | Expression::Pareto(..) => ReturnType::Bool,
+            Expression::FromSolution(_, expr) => match expr.as_ref() {
+                Atom::Reference(r) => r.ptr().return_type(),
+                Atom::Literal(l) => l.return_type(),
+            },
+            Expression::LettingApplication(_, call) => call.result_type.clone(),
             Expression::Metavar(_, _) => ReturnType::Unknown,
             Expression::Atomic(_, Atom::Reference(reference)) => {
+                match &*reference.ptr().kind() {
+                    DeclarationKind::LettingParameter(ty, _) => return ty.clone(),
+                    DeclarationKind::QuantifiedExpr(source) if source.depends_on_application() => {
+                        use ReturnType as T;
+                        return match source.return_type() {
+                            T::Matrix(t) | T::MSet(t) | T::Set(t) => *t,
+                            T::Function(k, v) => T::Tuple(vec![*k, *v]),
+                            T::Sequence(t) => T::Tuple(vec![T::Int, *t]),
+                            T::Partition(t) => T::Set(t),
+                            T::Relation(ts) => T::Tuple(ts),
+                            _ => T::Unknown,
+                        };
+                    }
+                    _ => {}
+                }
                 // The inferred domain of an empty collection has no element
                 // type. Keep the type supplied at its binding through aliases.
                 if let Some(Some(ty)) = reference.with_alias_body(|body| match body {
                     Expression::TypeAnnotation(_, _, d) => Some(d.return_type()),
+                    Expression::LettingApplication(_, call) => Some(call.result_type.clone()),
+                    _ if body.depends_on_application() => Some(body.return_type()),
                     _ => None,
                 }) {
                     return ty;
@@ -2895,6 +2946,7 @@ impl Typeable for Expression {
                 match subject {
                     ReturnType::Function(domain, _) => ReturnType::Set(Box::new(*domain)),
                     ReturnType::Sequence(_) => ReturnType::Set(Box::new(ReturnType::Int)),
+                    ReturnType::Unknown => ReturnType::Unknown,
                     _ => bug!(
                         "Invalid defined operation: expected the operand to be a function, got {self}: {subject}"
                     ),
@@ -2905,6 +2957,7 @@ impl Typeable for Expression {
                 match subject {
                     ReturnType::Function(_, codomain) => ReturnType::Set(Box::new(*codomain)),
                     ReturnType::Sequence(inner) => ReturnType::Set(inner),
+                    ReturnType::Unknown => ReturnType::Unknown,
                     _ => bug!(
                         "Invalid range operation: expected the operand to be a function, got {self}: {subject}"
                     ),
@@ -2917,6 +2970,7 @@ impl Typeable for Expression {
                     ReturnType::Permutation(inner) => *inner,
                     // A sequence is a function from int, so applying it is an image too.
                     ReturnType::Sequence(inner) => *inner,
+                    ReturnType::Unknown => ReturnType::Unknown,
                     _ => bug!(
                         "Invalid image operation: expected the operand to be a function or permutation, got {self}: {subject}"
                     ),
@@ -2928,6 +2982,7 @@ impl Typeable for Expression {
                     ReturnType::Function(_, codomain) => ReturnType::Set(Box::new(*codomain)),
                     ReturnType::Permutation(inner) => ReturnType::Set(inner),
                     ReturnType::Sequence(inner) => ReturnType::Set(inner),
+                    ReturnType::Unknown => ReturnType::Unknown,
                     _ => bug!(
                         "Invalid imageSet operation: expected the operand to be a function or permutation, got {self}: {subject}"
                     ),
@@ -2938,6 +2993,7 @@ impl Typeable for Expression {
                 match subject {
                     ReturnType::Function(domain, _) => ReturnType::Set(Box::new(*domain)),
                     ReturnType::Sequence(_) => ReturnType::Set(Box::new(ReturnType::Int)),
+                    ReturnType::Unknown => ReturnType::Unknown,
                     _ => bug!(
                         "Invalid preImage operation: expected the operand to be a function or sequence, got {self}: {subject}"
                     ),
@@ -2965,6 +3021,7 @@ impl Typeable for Expression {
                     ReturnType::Relation(domains) => {
                         ReturnType::Set(Box::new(ReturnType::Tuple(domains)))
                     }
+                    ReturnType::Unknown => ReturnType::Unknown,
                     _ => bug!(
                         "Invalid toSet operation: expected the operand to be a mset, matrix, relation, or function, got {self}: {subject}"
                     ),
@@ -2980,6 +3037,7 @@ impl Typeable for Expression {
                     ReturnType::Relation(domains) => {
                         ReturnType::MSet(Box::new(ReturnType::Tuple(domains)))
                     }
+                    ReturnType::Unknown => ReturnType::Unknown,
                     _ => bug!(
                         "Invalid toMSet operation: expected the operand to be a set, relation, or function, got {self}: {subject}"
                     ),
@@ -2991,6 +3049,7 @@ impl Typeable for Expression {
                     ReturnType::Function(domain, codomain) => {
                         ReturnType::Relation(vec![*domain, *codomain])
                     }
+                    ReturnType::Unknown => ReturnType::Unknown,
                     _ => bug!(
                         "Invalid toRelation operation: expected the operand to be a function, got {self}: {subject}"
                     ),
@@ -2999,6 +3058,7 @@ impl Typeable for Expression {
             Expression::RelationProj(_, relation, projections) => {
                 let subject = relation.return_type();
                 match subject {
+                    ReturnType::Unknown => ReturnType::Unknown,
                     ReturnType::Relation(domains) => {
                         let new_doms = domains
                             .iter()
@@ -3086,6 +3146,11 @@ impl Expression {
                     }
                 }
             },
+            Expression::Pareto(_, objectives) => {
+                for objective in objectives {
+                    f(&objective.expression);
+                }
+            }
             Expression::Root(_, vs) => {
                 for expr in vs {
                     f(expr);
@@ -3267,6 +3332,7 @@ impl Expression {
             Expression::Comprehension(_, _)
             | Expression::Atomic(_, _)
             | Expression::FromSolution(_, _)
+            | Expression::LettingApplication(..)
             | Expression::Metavar(_, _)
             | Expression::FlatAbsEq(_, _, _)
             | Expression::FlatMinusEq(_, _, _)
@@ -3316,6 +3382,21 @@ impl Expression {
             found
         }
 
+        visit(self, &mut predicate)
+    }
+
+    /// Like [Self::any_expression], but inspect each application at its
+    /// point of use. Do not walk unused arguments or rewrite the source.
+    pub(crate) fn any_instantiated_expression(
+        &self,
+        mut predicate: impl FnMut(&Self) -> bool,
+    ) -> bool {
+        fn visit(expr: &Expression, f: &mut impl FnMut(&Expression) -> bool) -> bool {
+            expr.any_expression(|node| match node {
+                Expression::LettingApplication(_, call) => visit(&call.expand_value(), f),
+                _ => f(node),
+            })
+        }
         visit(self, &mut predicate)
     }
 
@@ -3426,6 +3507,12 @@ impl Expression {
                     }
                 }
             },
+            Expression::Pareto(_, objectives) => {
+                for objective in objectives {
+                    objective.direction.hash(&mut hasher);
+                    child_hash(child_hashes).hash(&mut hasher);
+                }
+            }
             Expression::Root(_, vs) => {
                 for expr in vs {
                     child_hash(child_hashes).hash(&mut hasher);
@@ -3633,6 +3720,7 @@ impl Expression {
             // Leaf types - no Expression children
             Expression::Atomic(_, a) => a.hash(&mut hasher),
             Expression::FromSolution(_, a) => a.hash(&mut hasher),
+            Expression::LettingApplication(_, call) => call.hash(&mut hasher),
             Expression::Metavar(_, u) => u.hash(&mut hasher),
 
             // Two Moo<Atom>
