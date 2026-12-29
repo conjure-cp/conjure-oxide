@@ -1,0 +1,15 @@
+letting Prefix(n :: int) be domain int(1..n)
+letting Vertex be domain Prefix(5)
+letting neighbours be {2,4}
+letting belongs(x, ys) be x in ys
+letting onDiagonal(x, D) be belongs((x,x), tuple(D,D))
+
+find x : Prefix(6)
+such that
+    belongs(x, Vertex), !belongs(x, neighbours),
+    !belongs(3, neighbours), belongs(3, Vertex),
+    onDiagonal(x, Vertex), (x,x) in tuple(Vertex,Vertex),
+    1 in Prefix(6), x in Prefix(n be 5),
+    exists i : Prefix(6) . i = x,
+    forAll i : Prefix(6) . i <= 6,
+    sum([i | i : Prefix(6)]) = 21

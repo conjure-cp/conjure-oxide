@@ -1,0 +1,8 @@
+letting Vertex be domain int(1..4)
+letting edges be {{1,2}, {2,3}, {3,4}}
+letting adjacent(u, v) be {u,v} in edges
+letting twoSteps(u, v) be
+    exists w : Vertex . adjacent(u,w) /\ adjacent(w,v)
+
+find x : int(2..4)
+such that forAll w : int(2..4) . w = x -> twoSteps(1,w)
