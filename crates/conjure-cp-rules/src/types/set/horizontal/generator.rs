@@ -3,11 +3,12 @@ use conjure_cp::ast::{Expression as Expr, ReturnType, SymbolTable, Typeable};
 use conjure_cp::rule_engine::{ApplicationResult, register_rule};
 
 /// `{s.x | s <- {record {x=i} | i : D, P(i)}} ~~> {i | i : D, P(i)}`.
-/// The record must include every generator, so no duplicate rows reappear.
+/// Both query refinements produce distinct records. Folding includes every
+/// visible generator in the record. A separate search indexes distinct answers.
 /// Keep the constraints guarding derived fields when projecting solutions.
 fn project_record_generator(expr: &Expr) -> ApplicationResult {
     use conjure_cp::ast::{
-        AbstractLiteral, Atom, Moo,
+        AbstractLiteral, Moo,
         comprehension::{ComprehensionKind, ComprehensionQualifier as Q},
         letting::Substitution,
     };
@@ -24,25 +25,11 @@ fn project_record_generator(expr: &Expr) -> ApplicationResult {
     }
     let source = ptr.as_quantified_expr().ok_or(RuleNotApplicable)?;
     let projected = source
-        .with_value_lettings(|source| {
+        .with_resolved(|source| {
             let Expr::Comprehension(_, inner) = source else {
                 return None;
             };
-            let Expr::AbstractLiteral(_, AbstractLiteral::Record(fields)) =
-                &inner.return_expression
-            else {
-                return None;
-            };
-            if inner.kind != ComprehensionKind::Set
-                || !inner.module_query
-                || !inner.qualifiers.iter().all(|q| match q {
-                    Q::Generator { ptr } => fields.iter().any(
-                        |f| matches!(&f.value,Expr::Atomic(_,Atom::Reference(r)) if r.ptr()==ptr),
-                    ),
-                    Q::Condition(_) => true,
-                    _ => false,
-                })
-            {
+            if inner.kind != ComprehensionKind::Set || !inner.module_query {
                 return None;
             }
             let bindings = [(ptr.clone(), inner.return_expression.clone())];

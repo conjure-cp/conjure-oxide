@@ -173,8 +173,8 @@ fn run_solve(
     }
 
     let translation_started_at = Instant::now();
-    let unified_model = pipeline.with_settings(|| -> anyhow::Result<Model> {
-        let problem_model = pipeline.parse_file(&essence_file)?;
+    let problem_model = pipeline.parse_file(&essence_file)?;
+    let unified_model = pipeline.with_module_queries(|| -> anyhow::Result<Model> {
         match param_file {
             Some(param_file) => instantiate_parameter_file(problem_model, &param_file),
             None => {
@@ -212,7 +212,7 @@ fn run_solve(
         println!("{}", rewritten_model);
 
         if let Some(ref path) = global_args.save_solver_input_file {
-            pipeline.with_settings(|| -> anyhow::Result<()> {
+            pipeline.with_module_queries(|| -> anyhow::Result<()> {
                 let solver = pipeline.solver()?.load_model(rewritten_model)?;
                 let mut file: Box<dyn std::io::Write> =
                     Box::new(std::io::BufWriter::new(File::create(path)?));
@@ -501,9 +501,12 @@ fn run_solver(
     )?;
 
     let output_started_at = Instant::now();
-    for solution in &mut solutions {
-        output.project(solution)?;
-    }
+    pipeline.with_module_queries(|| {
+        for solution in &mut solutions {
+            output.project(solution)?;
+        }
+        Ok(())
+    })?;
 
     tracing::debug!(
         solutions = %solutions_to_json(&solutions),

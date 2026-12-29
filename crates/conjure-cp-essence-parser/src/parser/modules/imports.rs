@@ -2,9 +2,9 @@
 //! participate in cycle detection. Parse a shared dependency once.
 
 use super::{
-    BTreeMap, DeclarationPtr, E, FatalParseError, Item, Metadata, Model, Moo, Name, Node,
-    ParseContext, PathBuf, Rc, RefCell, Scope, Source, SymbolTablePtr, Template, Typeable, WalkDFS,
-    apply, error, get_tree, name, named_children, parse_domain,
+    BTreeMap, E, FatalParseError, Item, Metadata, Model, Moo, Name, Node, ParseContext, PathBuf,
+    Rc, RefCell, Reference, Scope, Source, SymbolTablePtr, Template, Typeable, WalkDFS, apply,
+    error, get_tree, name, named_children, parse_domain,
 };
 use std::path::Path;
 
@@ -95,10 +95,11 @@ pub(in crate::parser) fn given(
         };
         for var in named_children(&vars) {
             let key = name(ctx, var);
-            let Some(e) = ctx.modules.givens.remove(&key) else {
+            let Some(input) = ctx.modules.givens.remove(&key) else {
                 error::<()>(ctx, var, format!("Missing value for given '{key}'"))?;
                 continue;
             };
+            let e = E::from(Reference::new(input.clone()));
             if e.try_return_type() != Some(d.return_type()) {
                 error::<()>(
                     ctx,
@@ -107,12 +108,10 @@ pub(in crate::parser) fn given(
                 )?;
                 continue;
             }
-            model.add_constraint(E::InDomain(Metadata::new(), Moo::new(e.clone()), d.clone()));
+            model.add_constraint(E::InDomain(Metadata::new(), Moo::new(e), d.clone()));
             // Givens are inputs, never fields of a solution.
             if let Some(parent) = model.symbols().parent() {
-                parent
-                    .write()
-                    .insert(DeclarationPtr::new_value_letting(key, e));
+                parent.write().insert(input);
             }
         }
     }
@@ -159,6 +158,9 @@ pub(in crate::parser) fn import(ctx: &mut ParseContext, node: Node) -> Result<()
     }
     let body = root.byte_range();
     let t = Rc::new(Template {
+        definitions: SymbolTablePtr::new(),
+        bindings: vec![],
+        cache: Default::default(),
         private_decisions: vec![],
         name: key.clone(),
         parameters,
@@ -177,7 +179,7 @@ pub(in crate::parser) fn import(ctx: &mut ParseContext, node: Node) -> Result<()
     };
     if let Some(item) = item {
         ctx.modules.private.insert(key.clone());
-        ctx.modules.insert(key, item);
+        super::define(ctx, key, item, ctx.source_code[node.byte_range()].into());
     }
     Ok(())
 }

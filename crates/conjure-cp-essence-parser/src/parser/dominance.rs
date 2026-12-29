@@ -126,7 +126,7 @@ fn contains_from_solution(component: &Expression) -> bool {
         match expr {
         Expression::FromSolution(..) => true,
         Expression::LettingApplication(_, call) => {
-            call.definition().requires_dominance || call.arguments.iter().any(|arg| {
+            call.function.ptr().as_parameterised_letting().is_some_and(|d| d.requires_dominance) || call.arguments.iter().any(|arg| {
                 matches!(arg, super::parameterised::Argument::Value(e) if contains_from_solution(e))
             })
         }

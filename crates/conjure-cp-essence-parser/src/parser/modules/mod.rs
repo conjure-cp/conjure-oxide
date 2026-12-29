@@ -3,7 +3,8 @@
 
 mod application;
 mod imports;
-mod lower;
+#[cfg(test)]
+mod tests;
 
 use application::apply;
 pub(super) use imports::{given, import};
@@ -21,8 +22,10 @@ use crate::errors::{FatalParseError, RecoverableParseError};
 use conjure_cp_core::{
     Model,
     ast::{
-        DeclarationPtr, DomainPtr, Expression as E, Metadata, Moo, Name, ReturnType,
-        SymbolTablePtr, Typeable, letting::Substitution,
+        DeclarationKind, DeclarationPtr, DomainPtr, Expression as E, LettingArgument as Arg,
+        Metadata, Moo, Name, Reference, ReturnType, SymbolTablePtr, Typeable,
+        letting::Substitution,
+        module::{Body, Definition, Kind, ResultBody},
     },
 };
 use std::{
@@ -44,9 +47,15 @@ enum Item {
     Domain(DomainPtr),
 }
 
+type Bindings = Vec<(DeclarationPtr, E)>;
+
+#[derive(Clone)]
 struct Instance {
-    model: Model,
+    body: DeclarationPtr,
+    definitions: SymbolTablePtr,
+    bindings: Bindings,
     exports: BTreeMap<Name, Item>,
+    members: Rc<RefCell<BTreeMap<Name, DeclarationPtr>>>,
 }
 
 impl Instance {
@@ -54,18 +63,63 @@ impl Instance {
         self.exports
             .values()
             .any(|item| matches!(item, Item::Module(child) if child.captures(decision)))
-            || self.model.root().uses_decision(decision)
-            || self
-                .model
-                .objective
-                .as_ref()
-                .is_some_and(|obj| obj.expression.uses_decision(decision))
-            || self.model.symbols().iter_local().any(|(_, d)| {
-                d.as_value_letting()
-                    .is_some_and(|v| v.uses_decision(decision))
-                    || d.domain()
-                        .is_some_and(|domain| domain.uses_decision(decision))
-            })
+            || Body::call(&self.body, &self.bindings, Kind::Sat, String::new())
+                .arguments
+                .iter()
+                .any(|a| matches!(a, Arg::Value(e) if e.uses_decision(decision)))
+    }
+
+    fn member(&self, name: &Name, arg: Arg, source: String) -> Item {
+        let kind = match arg {
+            Arg::Value(_) => Kind::Value,
+            Arg::Domain(_) => Kind::Domain,
+        };
+        let mut members = self.members.borrow_mut();
+        let decl = members.entry(name.clone()).or_insert_with(|| {
+            Body::register(
+                &self.definitions,
+                SymbolTablePtr::new(),
+                ResultBody::Member(arg),
+            )
+        });
+        Body::call(decl, &self.bindings, kind, source)
+            .into_argument()
+            .into()
+    }
+}
+
+impl From<Arg> for Item {
+    fn from(arg: Arg) -> Self {
+        match arg {
+            Arg::Value(e) => Self::Value(e),
+            Arg::Domain(d) => Self::Domain(d),
+        }
+    }
+}
+
+impl Item {
+    // Compose the outer bindings with those of an exported module or
+    // helper. A module-valued alias does not open the underlying body.
+    fn bound(&self, outer: &Bindings) -> Self {
+        let mut item = self.clone();
+        if outer.is_empty() {
+            return item;
+        }
+        let bindings = match &mut item {
+            Item::Module(m) => &mut Rc::make_mut(m).bindings,
+            Item::Template(t) => &mut Rc::make_mut(t).bindings,
+            _ => return item,
+        };
+        let subst = Substitution::new(SymbolTablePtr::new(), outer);
+        for (_, value) in bindings.iter_mut() {
+            *value = subst.expression(value);
+        }
+        for (d, e) in outer {
+            if !bindings.iter().any(|(b, _)| b == d) {
+                bindings.push((d.clone(), e.clone()));
+            }
+        }
+        item
     }
 }
 
@@ -77,6 +131,9 @@ struct Source {
 
 #[derive(Clone)]
 struct Template {
+    definitions: SymbolTablePtr,
+    bindings: Bindings,
+    cache: Rc<application::Cache>,
     // A member may use arguments of its module, but may not expose a
     // local decision to a caller outside that module.
     private_decisions: Vec<DeclarationPtr>,
@@ -96,9 +153,9 @@ pub(super) struct Scope {
     private: BTreeSet<Name>,
     pub(super) nested: bool,
     files: imports::Files,
-    calls: Vec<(std::rc::Weak<Template>, Name)>,
+    calls: Vec<(std::rc::Weak<application::Cache>, Name)>,
     checks: Rc<RefCell<Vec<E>>>,
-    givens: BTreeMap<Name, E>,
+    givens: BTreeMap<Name, DeclarationPtr>,
 }
 
 impl Scope {
@@ -164,7 +221,10 @@ impl Scope {
                     independent(term, out);
                 }
             } else if e.decision_dependency().is_none()
-                && !e.any_expression(|e| matches!(e, E::Comprehension(_, c) if c.module_query))
+                && !e.any_expression(|e| {
+                    matches!(e, E::Comprehension(_, c) if c.module_query)
+                        || matches!(e, E::LettingApplication(_, call) if call.module.is_some())
+                })
             {
                 // These predicates are evaluated during instantiation,
                 // before the rewriter can expand an existential guard.
@@ -227,11 +287,11 @@ fn name(ctx: &ParseContext, node: Node) -> Name {
 
 fn lookup(ctx: &ParseContext, node: Node) -> Option<Item> {
     let key = name(ctx, node);
-    if ctx
-        .symbols
-        .as_ref()
-        .is_some_and(|s| s.read().lookup_local(&key).is_some())
-    {
+    if ctx.symbols.as_ref().is_some_and(|s| {
+        s.read()
+            .lookup_local(&key)
+            .is_some_and(|d| !matches!(&*d.kind(), DeclarationKind::Module(_)))
+    }) {
         return None;
     }
     ctx.modules.names.get(&key).cloned()
@@ -252,6 +312,25 @@ pub(super) fn handles(ctx: &ParseContext, node: Node) -> bool {
             .is_some_and(|f| &ctx.source_code[f.byte_range()] == "solve" || handles(ctx, f)),
         _ => false,
     }
+}
+
+fn define(ctx: &mut ParseContext, key: Name, item: Item, source: String) {
+    let specialisations = match &item {
+        Item::Module(m) => m.definitions.clone(),
+        Item::Template(t) => t.definitions.clone(),
+        _ => conjure_cp_core::bug!("expected a module or a template"),
+    };
+    if let Some(table) = &ctx.symbols {
+        let definition = Definition {
+            source,
+            specialisations,
+        };
+        table.write().insert(DeclarationPtr::new(
+            key.clone(),
+            DeclarationKind::Module(Moo::new(definition)),
+        ));
+    }
+    ctx.modules.insert(key, item);
 }
 
 pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalParseError> {
@@ -318,6 +397,7 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
         error::<()>(ctx, d, "Dominance relations are not supported in modules")?;
         return Ok(true);
     }
+    let source_text = format!("letting {}", &ctx.source_code[node.byte_range()]);
     let item = if parameterised || literal {
         // A direct recursive call has no binding in the definition
         // scope. Diagnose it even if nobody instantiates this template.
@@ -376,11 +456,17 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
         // resolution when the definition is later called in a child scope.
         let mut scope = ctx.modules.clone();
         if let Some(symbols) = &ctx.symbols {
-            scope
-                .names
-                .retain(|key, _| symbols.read().lookup_local(key).is_none());
+            scope.names.retain(|key, _| {
+                symbols
+                    .read()
+                    .lookup_local(key)
+                    .is_none_or(|d| matches!(&*d.kind(), DeclarationKind::Module(_)))
+            });
         }
         let template = Rc::new(Template {
+            definitions: SymbolTablePtr::new(),
+            cache: Default::default(),
+            bindings: vec![],
             private_decisions: vec![],
             name: key.clone(),
             parameters,
@@ -394,7 +480,7 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
             scope,
         });
         if parameterised {
-            ctx.modules.insert(key, Item::Template(template));
+            define(ctx, key, Item::Template(template), source_text);
             return Ok(true);
         }
         apply(ctx, node, &template, vec![])?
@@ -402,8 +488,9 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
         resolve(ctx, bare(body))?
     };
     let Some(item) = item else { return Ok(true) };
-    for key in names {
+    for (i, key) in names.into_iter().enumerate() {
         match item.clone() {
+            module @ Item::Module(_) if i == 0 => define(ctx, key, module, source_text.clone()),
             module @ Item::Module(_) => ctx.modules.insert(key, module),
             Item::Value(e) => {
                 if let Some(s) = &ctx.symbols {
@@ -460,20 +547,27 @@ fn resolve(ctx: &mut ParseContext, node: Node) -> Parsed<Item> {
             match resolve(ctx, collection)? {
                 Some(Item::Module(instance)) => {
                     if let Some(item) = instance.exports.get(&key) {
-                        return Ok(Some(item.clone()));
+                        return Ok(Some(item.bound(&instance.bindings)));
                     }
-                    if let Some(decl) = instance.model.symbols().lookup_local(&key) {
-                        let subst = Substitution::new(ctx.symbols.clone().unwrap_or_default(), &[]);
+                    let body = Body::get(&instance.body);
+                    if let Some(decl) = body.model().symbols().lookup_local(&key)
+                        && !matches!(&*decl.kind(), DeclarationKind::Module(_))
+                    {
+                        let source = ctx.source_code[node.byte_range()].to_owned();
                         if let Some(d) = decl.as_domain_letting() {
-                            return Ok(Some(Item::Domain(subst.domain(&d))));
+                            return Ok(Some(instance.member(&key, Arg::Domain(d.clone()), source)));
                         }
                         if let Some(ty) = decl.as_enumerated_type() {
-                            return Ok(Some(Item::Domain(ty.to_domain())));
+                            return Ok(Some(instance.member(
+                                &key,
+                                Arg::Domain(ty.to_domain()),
+                                source,
+                            )));
                         }
                         if let Some(e) = decl.as_value_letting()
                             && e.decision_dependency().is_none()
                         {
-                            return Ok(Some(Item::Value(subst.expression(&e))));
+                            return Ok(Some(instance.member(&key, Arg::Value(e.clone()), source)));
                         }
                         return error(
                             ctx,
@@ -527,15 +621,29 @@ fn resolve(ctx: &mut ParseContext, node: Node) -> Parsed<Item> {
                     return Ok(None);
                 };
                 let mode = &ctx.source_code[mode.byte_range()];
-                let Some(query) = module.query(ctx.symbols.clone().unwrap_or_default(), mode)
-                else {
-                    return error(
-                        ctx,
-                        node,
-                        "Expected sat, count or all as the second argument of solve",
-                    );
+                let kind = match mode {
+                    "sat" => Kind::Sat,
+                    "count" => Kind::Count,
+                    "all" => Kind::All,
+                    _ => {
+                        return error(
+                            ctx,
+                            node,
+                            "Expected sat, count or all as the second argument of solve",
+                        );
+                    }
                 };
-                return Ok(Some(Item::Value(query)));
+                let path = ctx.source_code[arg.byte_range()].to_owned();
+                let mut call = Body::call(&module.body, &module.bindings, kind, path);
+                let pos = node.start_position();
+                if let Some(op) = &mut call.module {
+                    op.site = Some(conjure_cp_core::ast::module::Site {
+                        file: ctx.modules.source.as_ref().and_then(|s| s.path.clone()),
+                        line: pos.row + 1,
+                        column: pos.column + 1,
+                    });
+                }
+                return Ok(Some(call.into_argument().into()));
             }
             let Some(item) = resolve(ctx, f)? else {
                 return Ok(None);
@@ -618,14 +726,21 @@ pub(super) fn choice(
         error::<()>(ctx, ident, format!("'{key}' is already declared"))?;
         return Ok(());
     }
-    if let Some(instance) = module(ctx, target)?
-        && let Err(msg) = instance.choose(
-            model,
-            key,
-            &ctx.source_code[keyword.byte_range()] == "findAux",
-        )
-    {
-        error::<()>(ctx, node, msg)?;
+    if let Some(instance) = module(ctx, target)? {
+        let path = ctx.source_code[target.byte_range()].to_owned();
+        let call = |kind| Body::call(&instance.body, &instance.bindings, kind, path.clone());
+        let Arg::Domain(domain) = call(Kind::ChoiceDomain).into_argument() else {
+            conjure_cp_core::bug!("a choice must have a domain")
+        };
+        let decl = if &ctx.source_code[keyword.byte_range()] == "findAux" {
+            DeclarationPtr::new_find_auxiliary(key, domain)
+        } else {
+            DeclarationPtr::new_find(key, domain)
+        };
+        model.add_symbol(decl.clone());
+        let mut test = call(Kind::Choice);
+        test.arguments.push(Arg::Value(Reference::new(decl).into()));
+        model.add_constraint(E::LettingApplication(Metadata::new(), Moo::new(test)));
     }
     Ok(())
 }

@@ -11,6 +11,40 @@ use crate::rule_engine::RewriteError;
 /// Check each declaration, including unused auxiliaries. Do this before
 /// selecting representations or giving a solver any default integer limits.
 pub(crate) fn prepare_domains(model: &mut Model) -> Result<(), RewriteError> {
+    prepare(model, check_generators)?;
+    // Solver adaptors can inspect a declaration again after the refinement
+    // policy and its answers have gone out of scope. Preserve the domain we
+    // computed here, e.g. int(1..solve(M,count)). A decision-dependent
+    // bound still needs widening and its membership constraint.
+    let mut changed = false;
+    for (_, decl) in model.symbols().iter_local() {
+        if let Some(var) = decl.as_find()
+            && var.domain.depends_on_module()
+            && let Ok(ground) = var.domain.resolve()
+        {
+            drop(var);
+            if let Some(mut var) = decl.clone().as_find_mut() {
+                var.domain = ground.into();
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        model.symbols_mut().refresh_local_binding_hashes();
+    }
+    Ok(())
+}
+
+/// Check declarations and directly written generators in an open definition.
+/// Instantiated generators are checked when an application is opened.
+pub(super) fn check_module_domains(model: &mut Model) -> Result<(), RewriteError> {
+    prepare(model, |expr| check_open_generators(expr).map(|_| false))
+}
+
+fn prepare(
+    model: &mut Model,
+    check_generators: fn(&Expression) -> Result<bool, RewriteError>,
+) -> Result<(), RewriteError> {
     let mut changed = false;
     for (name, decl) in model.symbols().iter_local() {
         if let Some(var) = decl.as_find() {
@@ -103,7 +137,15 @@ fn check_domain(context: &str, name: &Name, domain: &Domain) -> Result<(), Rewri
 /// Visit generator domains even in nested comprehensions and unused lettings.
 /// Return whether any generator needs a finite superset and a guard.
 pub(crate) fn check_generators(expr: &Expression) -> Result<bool, RewriteError> {
-    fn check(c: &Comprehension) -> Result<bool, RewriteError> {
+    inspect_generators(expr, true)
+}
+
+pub(crate) fn check_open_generators(expr: &Expression) -> Result<bool, RewriteError> {
+    inspect_generators(expr, false)
+}
+
+fn inspect_generators(expr: &Expression, expand: bool) -> Result<bool, RewriteError> {
+    fn check(c: &Comprehension, expand: bool) -> Result<bool, RewriteError> {
         let mut symbolic = false;
         for q in &c.qualifiers {
             match q {
@@ -115,28 +157,33 @@ pub(crate) fn check_generators(expr: &Expression) -> Result<bool, RewriteError> 
                 }
                 Q::ExpressionGenerator { ptr } => {
                     if let Some(source) = ptr.as_quantified_expr() {
-                        symbolic |= check_generators(&source)?;
+                        symbolic |= inspect_generators(&source, expand)?;
                     }
                 }
                 Q::Letting { ptr } => {
                     if let Some(body) = ptr.as_value_letting() {
-                        symbolic |= check_generators(&body)?;
+                        symbolic |= inspect_generators(&body, expand)?;
                     }
                 }
-                Q::Condition(guard) => symbolic |= check_generators(guard)?,
+                Q::Condition(guard) => symbolic |= inspect_generators(guard, expand)?,
             }
         }
-        symbolic |= check_generators(&c.return_expression)?;
+        symbolic |= inspect_generators(&c.return_expression, expand)?;
         Ok(symbolic)
     }
     let mut symbolic = false;
     let mut result = Ok(());
-    expr.any_instantiated_expression(|e| {
+    let mut visit = |e: &Expression| {
         if let Expression::Comprehension(_, c) = e {
-            result = check(c).map(|needs_filter| symbolic |= needs_filter);
+            result = check(c, expand).map(|needs_filter| symbolic |= needs_filter);
         }
         result.is_err()
-    });
+    };
+    if expand {
+        expr.any_instantiated_expression(&mut visit);
+    } else {
+        expr.any_expression(&mut visit);
+    }
     result.map(|()| symbolic)
 }
 

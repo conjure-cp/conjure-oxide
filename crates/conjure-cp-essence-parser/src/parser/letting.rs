@@ -35,6 +35,11 @@ use conjure_cp_core::ast::{
 /// parameter-dependent arithmetic may remain unresolved until instantiation
 /// (e.g. BIBD `letting b be (l*v*(v-1))/(k*(k-1))`).
 fn value_letting_domain(expr: &Expression) -> Option<DomainPtr> {
+    // A singleton whose endpoint is a query would make every scan of
+    // declaration domains solve it. Use the same bounds as a direct call.
+    if expr.depends_on_module() {
+        return None;
+    }
     match expr.return_type() {
         ReturnType::Bool => Some(Domain::bool()),
         ReturnType::Int => {

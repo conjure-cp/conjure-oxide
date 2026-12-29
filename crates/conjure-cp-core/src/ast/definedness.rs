@@ -1,11 +1,61 @@
 //! Definedness evidence available to rewrite rules.
 
 use super::{
-    AbstractLiteral, Atom, Expression, Literal, Metadata, Moo, expressions::image_can_be_undefined,
-    serde::ObjId,
+    AbstractLiteral, Atom, Expression, Literal, Metadata, Moo, ReturnType,
+    expressions::image_can_be_undefined, serde::ObjId,
 };
 use crate::collections::{HashMap, HashMapExt};
 use crate::matrix_expr;
+
+/// A failed lookup still needs a value of the right type for any enclosing
+/// projection. Its false guard makes the choice of padding unobservable.
+pub fn undefined_value(ty: &ReturnType) -> Option<Expression> {
+    Some(Expression::Bubble(
+        Metadata::new(),
+        Moo::new(padding(ty)?.into()),
+        Moo::new(false.into()),
+    ))
+}
+
+/// A value of the underlying type, used only under a false guard. The
+/// annotated domain is empty, so enumerating that domain cannot supply one.
+fn padding(ty: &ReturnType) -> Option<Literal> {
+    use super::{
+        Field, GroundDomain, ReturnType as T, enumerated::EnumVariant, unnamed::UnnamedValue,
+    };
+    use AbstractLiteral as A;
+    let field = |f: &Field<ReturnType>| {
+        Some(Field {
+            name: f.name.clone(),
+            value: padding(&f.value)?,
+        })
+    };
+    Some(Literal::AbstractLiteral(match ty {
+        T::Bool => return Some(false.into()),
+        T::Int => return Some(0.into()),
+        T::Tuple(fields) => A::Tuple(fields.iter().map(padding).collect::<Option<_>>()?),
+        T::Record(fields) => A::Record(fields.iter().map(field).collect::<Option<_>>()?),
+        T::Variant(fields) => A::Variant(Moo::new(fields.iter().find_map(field)?)),
+        T::Matrix(_) => A::Matrix(vec![], Moo::new(GroundDomain::Int(vec![], None))),
+        T::Set(_) => A::Set(vec![]),
+        T::MSet(_) => A::MSet(vec![]),
+        T::Sequence(_) => A::Sequence(vec![]),
+        T::Function(..) => A::Function(vec![]),
+        T::Relation(_) => A::Relation(vec![]),
+        T::Partition(_) => A::Partition(vec![]),
+        T::Permutation(_) => A::Permutation(vec![]),
+        T::EnumeratedType(t) if !t.is_empty() => {
+            return Some(Literal::EnumVariant(EnumVariant::new(t.clone(), 0)));
+        }
+        T::UnnamedType(t) if t.size > 0 => {
+            return Some(Literal::Unnamed(UnnamedValue {
+                ty: t.clone(),
+                value: 1,
+            }));
+        }
+        _ => return None,
+    }))
+}
 
 /// What rewriting has established about an expression's definedness.
 #[derive(Clone, Debug)]
@@ -35,6 +85,74 @@ fn guard_atoms<'a>(
         Definedness::Total
     } else {
         Definedness::Unknown
+    }
+}
+
+impl super::LettingApplication {
+    /// Prove totality once per shared definition without substituting its
+    /// arguments. Partial operations still need their usual use-site checks.
+    pub(crate) fn is_total_module_value(&self) -> bool {
+        use super::{
+            LettingArgument as Arg,
+            module::{Body, Kind, ResultBody},
+        };
+        use std::collections::BTreeSet;
+        fn value(expr: &Expression, seen: &mut BTreeSet<ObjId>) -> bool {
+            !expr.any_expression(|e| match e {
+                Expression::Atomic(_, Atom::Reference(r)) => {
+                    seen.insert(r.id())
+                        && r.ptr().as_value_letting().is_some_and(|v| !value(&v, seen))
+                }
+                Expression::LettingApplication(_, call) => !total(call, seen),
+                // These checks can depend on the arguments or on a local
+                // generator. Leave them to the normal definedness pass.
+                Expression::Comprehension(..)
+                | Expression::DomainAnnotation(..)
+                | Expression::Image(..)
+                | Expression::Min(..)
+                | Expression::Max(..)
+                | Expression::AbstractLiteral(
+                    _,
+                    AbstractLiteral::Partition(_) | AbstractLiteral::Function(_),
+                ) => true,
+                _ => e.is_partial_operation(),
+            })
+        }
+        fn total(call: &super::LettingApplication, seen: &mut BTreeSet<ObjId>) -> bool {
+            let Some(op) = &call.module else {
+                // A module member can itself call a parameterised letting.
+                // Check the live operands at every use, but inspect each
+                // checked body only once, even for f(x) + f(x).
+                let def = call.definition();
+                if def.annotation.is_some()
+                    || def.dependencies.iter().any(|r| {
+                        call.actual(&def, r)
+                            .is_some_and(|arg| !matches!(arg, Arg::Value(e) if value(e, seen)))
+                    })
+                {
+                    return false;
+                }
+                return !seen.insert(call.function.id())
+                    || matches!(&def.body, Arg::Value(e) if value(e, seen));
+            };
+            if op.kind.is_query() {
+                return true;
+            }
+            if op.kind != Kind::Value
+                || !call
+                    .arguments
+                    .iter()
+                    .all(|a| matches!(a,Arg::Value(e) if value(e,seen)))
+            {
+                return false;
+            }
+            if !seen.insert(call.function.id()) {
+                return true;
+            }
+            let body = Body::get(call.function.ptr());
+            matches!(&body.result, ResultBody::Member(Arg::Value(e)) if value(e,seen))
+        }
+        self.module.is_some() && total(self, &mut BTreeSet::new())
     }
 }
 
@@ -73,6 +191,9 @@ impl Expression {
     pub fn require_value(&self, checks: &mut Vec<Self>) {
         use super::{ReturnType, ac_operators::ACOperatorKind, comprehension::ComprehensionKind};
         if let Self::LettingApplication(_, call) = self {
+            if call.is_total_module_value() {
+                return;
+            }
             return call.expand_value().require_value(checks);
         }
         if self.is_safe()

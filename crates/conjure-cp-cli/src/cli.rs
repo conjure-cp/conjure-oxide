@@ -144,6 +144,12 @@ pub struct GlobalArgs {
     )]
     pub comprehension_expander: QuantifiedExpander,
 
+    /// Refine a solve call by folding it into this model or solving a separate
+    /// problem. Repeat to override a default at [FILE:]LINE:COLUMN (1-based).
+    /// For example, --module-query fold --module-query 8:11=separate.
+    #[arg(long = "module-query", global = true, value_name = "[SITE=]fold|separate", help_heading = MODELLING_HELP_HEADING)]
+    pub module_queries: Vec<conjure_cp::module_queries::Choice>,
+
     /// Heuristic for selecting an answer when multiple modelling choices are applicable.
     ///
     /// Possible values: `f` (first), `r` (random), `c` (compact), `i` (interactive). Compact
@@ -341,6 +347,7 @@ impl GlobalArgs {
         Config {
             rewriter: self.rewriter,
             comprehension_expander: self.comprehension_expander,
+            module_queries: self.module_queries.clone(),
             solver: self.solver,
             extra_rule_sets: self.extra_rule_sets.clone(),
             heuristic: self.heuristic,

@@ -48,12 +48,11 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
             declared_names.insert(name.clone());
 
             if let Some(expr) = decl.as_value_letting() {
-                referenced_names.extend(Biplate::<Reference>::universe_bi(&*expr).into_iter().map(
-                    |reference| {
-                        let name = reference.name();
-                        canonical_resolution_name(&name).clone()
-                    },
-                ));
+                referenced_names.extend(
+                    Biplate::<Reference>::universe_bi(&*expr)
+                        .into_iter()
+                        .filter_map(referenced_name),
+                );
             }
 
             // This is a structural check. Inferring a value's domain
@@ -68,10 +67,7 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
                 referenced_names.extend(
                     Biplate::<Reference>::universe_bi(domain.as_ref())
                         .into_iter()
-                        .map(|reference| {
-                            let name = reference.name();
-                            canonical_resolution_name(&name).clone()
-                        }),
+                        .filter_map(referenced_name),
                 );
             }
         }
@@ -80,20 +76,14 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
     referenced_names.extend(
         Biplate::<Reference>::universe_bi(model.root())
             .into_iter()
-            .map(|reference| {
-                let name = reference.name();
-                canonical_resolution_name(&name).clone()
-            }),
+            .filter_map(referenced_name),
     );
 
     if let Some(dominance) = &model.dominance {
         referenced_names.extend(
             Biplate::<Reference>::universe_bi(dominance)
                 .into_iter()
-                .map(|reference| {
-                    let name = reference.name();
-                    canonical_resolution_name(&name).clone()
-                }),
+                .filter_map(referenced_name),
         );
     }
 
@@ -101,21 +91,17 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
         referenced_names.extend(
             Biplate::<Reference>::universe_bi(&objective.expression)
                 .into_iter()
-                .map(|reference| {
-                    let name = reference.name();
-                    canonical_resolution_name(&name).clone()
-                }),
+                .filter_map(referenced_name),
         );
     }
 
     for clause in model.sat_decisions() {
         for literal in clause.expressions().into_iter() {
-            referenced_names.extend(Biplate::<Reference>::universe_bi(literal).into_iter().map(
-                |reference| {
-                    let name = reference.name();
-                    canonical_resolution_name(&name).clone()
-                },
-            ));
+            referenced_names.extend(
+                Biplate::<Reference>::universe_bi(literal)
+                    .into_iter()
+                    .filter_map(referenced_name),
+            );
         }
     }
 
@@ -144,6 +130,20 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
 /// Debug-assert that all names referenced by expressions/domains resolve to declared symbols.
 #[cfg(not(debug_assertions))]
 pub fn debug_assert_all_names_resolved(_model: &Model, _origin: &str) {}
+
+#[cfg(debug_assertions)]
+fn referenced_name(reference: Reference) -> Option<Name> {
+    // An opened query can refer to another checked body owned by the
+    // original module. That private callee is resolved by identity and
+    // is not a variable of the temporary solver model.
+    if matches!(
+        &*reference.ptr().kind(),
+        super::DeclarationKind::ModuleBody(_) | super::DeclarationKind::ParameterisedLetting(_)
+    ) {
+        return None;
+    }
+    Some(canonical_resolution_name(&reference.name()).clone())
+}
 
 #[cfg(debug_assertions)]
 fn canonical_resolution_name(name: &Name) -> &Name {
@@ -194,6 +194,9 @@ pub fn debug_assert_root_at_top_level_only(_model: &Model, _origin: &str) {}
 #[cfg(debug_assertions)]
 fn model_symbol_tables(model: &Model) -> Vec<SymbolTablePtr> {
     let mut pending_tables: Vec<SymbolTablePtr> = vec![model.symbols_ptr_unchecked().clone()];
+    for (_, decl) in model.symbols().iter_local() {
+        pending_tables.extend(super::module::owned_tables(decl));
+    }
     pending_tables.extend(Biplate::<SymbolTablePtr>::universe_bi(model.root()));
 
     if let Some(dominance) = &model.dominance {

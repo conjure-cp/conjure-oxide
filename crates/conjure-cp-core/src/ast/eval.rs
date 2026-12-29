@@ -1866,12 +1866,40 @@ pub(super) fn visit_comprehension_bindings(
         }
         // References evaluate the local declaration lazily under the current bindings.
         ComprehensionQualifier::Letting { .. } => next()?,
-        ComprehensionQualifier::Condition(condition) => match eval_constant(condition) {
-            Some(Lit::Bool(false)) => {}
-            None if !include_possible_rows => return None,
-            Some(Lit::Bool(true)) | None => next()?,
-            _ => return None,
-        },
+        ComprehensionQualifier::Condition(condition) => {
+            // A later independent filter may discard this row. In particular
+            // solve(Even(i),sat), i%2=0 must not run a solver on odd inputs.
+            // Stop at the next binder, whose value we do not have yet.
+            let rest = &comprehension.qualifiers[qualifier_index + 1..];
+            if (matches!(rest.first(), Some(ComprehensionQualifier::Condition(_)))
+                || matches!(condition, Expr::And(..)))
+                && condition.depends_on_module()
+            {
+                let excludes =
+                    |e: &Expr| !e.depends_on_module() && eval_constant(e) == Some(Lit::Bool(false));
+                if let Expr::And(_, terms) = condition
+                    && terms
+                        .unwrap_list_ref()
+                        .is_some_and(|xs| xs.iter().any(excludes))
+                {
+                    return Some(());
+                }
+                for q in rest {
+                    let ComprehensionQualifier::Condition(other) = q else {
+                        break;
+                    };
+                    if excludes(other) {
+                        return Some(());
+                    }
+                }
+            }
+            match eval_constant(condition) {
+                Some(Lit::Bool(false)) => {}
+                None if !include_possible_rows => return None,
+                Some(Lit::Bool(true)) | None => next()?,
+                _ => return None,
+            }
+        }
     }
 
     Some(())

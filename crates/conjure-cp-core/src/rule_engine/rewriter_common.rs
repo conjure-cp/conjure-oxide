@@ -317,6 +317,13 @@ type ApplicableLettingRule<'a> = (
     LettingCtxFn,
 );
 
+/// Module values have their own definedness checks. Opening one just
+/// to create a rewrite surface would evaluate even a discarded argument.
+pub(super) fn rewritable_letting(decl: &DeclarationPtr) -> Option<Expression> {
+    let expr = decl.as_value_letting()?;
+    (!expr.depends_on_module()).then(|| expr.clone())
+}
+
 pub(crate) fn try_rewrite_value_letting_once<O: RuleAttemptObserver>(
     model: &mut Model,
     rules_grouped: &Vec<(u16, Vec<RuleData<'_>>)>,
@@ -327,7 +334,7 @@ pub(crate) fn try_rewrite_value_letting_once<O: RuleAttemptObserver>(
 
     'top: for (priority, rules) in rules_grouped.iter() {
         for (_, decl) in symbols.iter_local() {
-            let Some(letting_expr) = decl.as_value_letting().map(|expr| expr.clone()) else {
+            let Some(letting_expr) = rewritable_letting(decl) else {
                 continue;
             };
             // Erasing a type annotation can expose an alias of a decision.

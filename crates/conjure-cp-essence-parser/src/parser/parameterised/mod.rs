@@ -567,6 +567,8 @@ impl Definition {
         Ok(Some(
             LettingApplication {
                 function: Reference::new(self.declaration.clone()),
+                module: None,
+                captures: vec![],
                 arguments,
                 named,
                 result_type,

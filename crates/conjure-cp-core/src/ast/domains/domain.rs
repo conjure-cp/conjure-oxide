@@ -167,7 +167,9 @@ impl Domain {
             UnresolvedDomain::Partition(_, inner) | UnresolvedDomain::Permutation(_, inner) => {
                 inner.has_finite_bounds()
             }
-            UnresolvedDomain::LettingApplication(call) => call.expand_domain().has_finite_bounds(),
+            UnresolvedDomain::LettingApplication(call) => call
+                .try_expand_domain()
+                .is_some_and(|d| d.has_finite_bounds()),
             UnresolvedDomain::Reference(reference) => reference
                 .domain()
                 .is_some_and(|domain| domain.has_finite_bounds()),
@@ -854,7 +856,7 @@ impl Domain {
                     }
                     reference.domain()?
                 }
-                Some(UnresolvedDomain::LettingApplication(call)) => call.expand_domain(),
+                Some(UnresolvedDomain::LettingApplication(call)) => call.try_expand_domain()?,
                 _ => break,
             };
             domain = body.as_ref();
@@ -1255,10 +1257,18 @@ impl Domain {
     /// referenced domain has symbolic bounds.
     pub fn union(&self, other: &Domain) -> Result<Domain, DomainOpError> {
         if let Some(UnresolvedDomain::LettingApplication(call)) = self.as_unresolved() {
-            return call.expand_domain().as_ref().union(other);
+            return call
+                .try_expand_domain()
+                .ok_or(DomainOpError::NotGround)?
+                .as_ref()
+                .union(other);
         }
         if let Some(UnresolvedDomain::LettingApplication(call)) = other.as_unresolved() {
-            return self.union(&call.expand_domain());
+            return self.union(
+                call.try_expand_domain()
+                    .ok_or(DomainOpError::NotGround)?
+                    .as_ref(),
+            );
         }
         if let Domain::Unresolved(domain) = self
             && let UnresolvedDomain::Reference(reference) = domain.as_ref()

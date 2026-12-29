@@ -1,10 +1,51 @@
-//! Specialise a definition with arguments resolved in its caller.
+//! Check a definition once per signature in its lexical scope. Bind the
+//! free values at each occurrence without expanding its solution queries.
 
 use super::{
-    BTreeMap, DeclarationPtr, E, Instance, Item, Metadata, Model, Moo, Node, ParseContext, Parsed,
-    Rc, Substitution, SymbolTablePtr, Template, Typeable, argument, error, parse_domain,
-    statements,
+    Arg, BTreeMap, Bindings, Body, DeclarationKind, DeclarationPtr, E, Instance, Item, Kind,
+    Metadata, Model, Moo, Node, ParseContext, Parsed, Rc, RefCell, ResultBody, ReturnType,
+    Substitution, SymbolTablePtr, Template, Typeable, argument, error, parse_domain, statements,
 };
+use conjure_cp_core::ast::{Domain, Range, letting::types::Kind as ParameterKind};
+
+#[derive(Default)]
+pub(super) struct Cache(RefCell<Vec<(Vec<Shape>, Rc<Checked>)>>);
+
+// A solution record can depend on the category of an argument. Structured
+// values and domains may also determine axes, labels and integer bounds.
+#[derive(PartialEq, Eq)]
+enum Shape {
+    Scalar(ReturnType, bool),
+    Exact(Arg),
+    Module(DeclarationPtr, Bindings),
+}
+
+impl Shape {
+    fn of(item: &Item) -> Self {
+        match item {
+            Item::Module(m) => Self::Module(m.body.clone(), m.bindings.clone()),
+            Item::Value(e) => match e.try_return_type() {
+                Some(ty @ (ReturnType::Int | ReturnType::Bool)) => {
+                    Self::Scalar(ty, e.decision_dependency().is_some())
+                }
+                _ => Self::Exact(Arg::Value(e.clone())),
+            },
+            Item::Domain(d) => Self::Exact(Arg::Domain(d.clone())),
+            Item::Template(_) => conjure_cp_core::bug!("expected a fully applied argument"),
+        }
+    }
+}
+
+struct Checked {
+    formals: Vec<(usize, DeclarationPtr)>,
+    checks: Vec<E>,
+    result: ResultItem,
+}
+
+enum ResultItem {
+    Module(Item),
+    Member(DeclarationPtr, Kind),
+}
 
 pub(super) fn apply(
     ctx: &mut ParseContext,
@@ -12,7 +53,7 @@ pub(super) fn apply(
     t: &Rc<Template>,
     args: Vec<Item>,
 ) -> Parsed<Item> {
-    let id = Rc::downgrade(t);
+    let id = Rc::downgrade(&t.cache);
     let call = if site.kind() == "apply_expr" {
         super::name(ctx, site)
     } else {
@@ -36,6 +77,61 @@ pub(super) fn apply(
             ),
         );
     }
+    let mut signature: Vec<_> = args.iter().map(Shape::of).collect();
+    let existing = t
+        .cache
+        .0
+        .borrow()
+        .iter()
+        .find(|(types, _)| types.iter().zip(&signature).zip(&args).all(|((cached, actual), item)| {
+            cached == actual || matches!((cached,item), (Shape::Exact(Arg::Value(a)),Item::Value(b)) if a == b)
+        }))
+        .map(|(_, checked)| checked.clone());
+    let checked = if let Some(checked) = existing {
+        checked
+    } else {
+        let Some(body) = check(ctx, site, t, &args, &mut signature, call)? else {
+            return Ok(None);
+        };
+        let checked = Rc::new(body);
+        t.cache.0.borrow_mut().push((signature, checked.clone()));
+        checked
+    };
+    let mut bindings = t.bindings.clone();
+    for (i, formal) in &checked.formals {
+        let Item::Value(e) = &args[*i] else {
+            conjure_cp_core::bug!("expected a value argument for a scalar formal")
+        };
+        bindings.push((formal.clone(), e.clone()));
+    }
+    let subst = Substitution::new(ctx.symbols.clone().unwrap_or_default(), &bindings);
+    for condition in &checked.checks {
+        let check = subst.expression(condition);
+        let mut checks = ctx.modules.checks.borrow_mut();
+        if !checks.contains(&check) {
+            checks.push(check);
+        }
+    }
+    let result = match &checked.result {
+        ResultItem::Module(item) => item.bound(&bindings),
+        ResultItem::Member(callee, kind) => {
+            let path = ctx.source_code[site.byte_range()].into();
+            Body::call(callee, &bindings, *kind, path)
+                .into_argument()
+                .into()
+        }
+    };
+    Ok(Some(result))
+}
+
+fn check(
+    ctx: &mut ParseContext,
+    site: Node,
+    t: &Template,
+    args: &[Item],
+    signature: &mut [Shape],
+    call: super::Name,
+) -> Parsed<Checked> {
     let root = t.source.tree.root_node();
     let Some(mut body) = root.named_descendant_for_byte_range(t.body.start, t.body.end) else {
         return error(ctx, site, "Missing module body");
@@ -50,30 +146,49 @@ pub(super) fn apply(
     let mut scope = t.scope.clone();
     scope.source = Some(t.source.clone());
     scope.calls.clone_from(&ctx.modules.calls);
-    scope.calls.push((id, call));
+    scope.calls.push((Rc::downgrade(&t.cache), call.clone()));
     scope.checks = Default::default();
     scope.local.clear();
     scope.private.clear();
     let parameters = SymbolTablePtr::with_parent(t.symbols.clone());
-    for (param, arg) in t.parameters.iter().zip(args) {
+    let mut formals = vec![];
+    for (i, (param, arg)) in t.parameters.iter().zip(args).enumerate() {
         scope.names.remove(param);
-        match arg {
-            Item::Value(e) if imported => {
-                scope.givens.insert(param.clone(), e);
+        let input = match &signature[i] {
+            Shape::Scalar(ty, decision) => {
+                let d = if *decision {
+                    // A decision-category formal lives outside the problem.
+                    // It affects visibility, never the local search space.
+                    let domain = if *ty == ReturnType::Bool {
+                        Domain::bool()
+                    } else {
+                        Domain::int_ground(vec![Range::Unbounded])
+                    };
+                    DeclarationPtr::new_find(param.clone(), domain)
+                } else {
+                    DeclarationPtr::new(
+                        param.clone(),
+                        DeclarationKind::LettingParameter(ty.clone(), Some(ParameterKind::Value)),
+                    )
+                };
+                formals.push((i, d.clone()));
+                d
             }
-            Item::Value(e) => {
-                parameters
-                    .write()
-                    .insert(DeclarationPtr::new_value_letting(param.clone(), e));
+            Shape::Exact(Arg::Value(e)) => {
+                DeclarationPtr::new_value_letting(param.clone(), e.clone())
             }
-            Item::Domain(d) => {
-                parameters
-                    .write()
-                    .insert(DeclarationPtr::new_domain_letting(param.clone(), d));
+            Shape::Exact(Arg::Domain(d)) => {
+                DeclarationPtr::new_domain_letting(param.clone(), d.clone())
             }
-            other => {
-                scope.names.insert(param.clone(), other);
+            Shape::Module(..) => {
+                scope.names.insert(param.clone(), arg.clone());
+                continue;
             }
+        };
+        if imported && matches!(arg, Item::Value(..)) {
+            scope.givens.insert(param.clone(), input);
+        } else {
+            parameters.write().insert(input);
         }
     }
     let mut errors = vec![];
@@ -99,7 +214,8 @@ pub(super) fn apply(
                 let binding = parameters.read().lookup_local(key);
                 if binding
                     .as_ref()
-                    .and_then(|b| b.as_value_letting().and_then(|v| v.try_return_type()))
+                    .filter(|b| b.as_domain_letting().is_none())
+                    .map(|b| b.return_type())
                     != Some(d.return_type())
                 {
                     return error(
@@ -115,23 +231,33 @@ pub(super) fn apply(
             }
         }
     }
-    let subst = Substitution::new(ctx.symbols.clone().unwrap_or_default(), &[]);
+    let checks;
     let result = if imported || body.kind() == "module_literal" {
-        let mut model = Model::new_in_parent_scope(parameters);
+        let mut model = Model::new_in_parent_scope(parameters.clone());
         inner.symbols = Some(model.symbols_ptr_unchecked().clone());
         inner.modules.nested = true;
         statements(&mut inner, body, &mut model)?;
         if inner.errors.is_empty()
             && let Err(e) = conjure_cp_core::domain_tightening::bound_module_decisions(&mut model)
         {
+            // Proving a bound such as x <= n for an open range can
+            // require the actual n. Only specialise those problems by
+            // value, without evaluating any nested calls here.
+            let mut retry = false;
+            for (i, _) in formals {
+                if let Item::Value(v) = &args[i]
+                    && !v.depends_on_application()
+                {
+                    signature[i] = Shape::Exact(Arg::Value(v.clone()));
+                    retry = true;
+                }
+            }
+            if retry {
+                return check(ctx, site, t, args, signature, call);
+            }
             return error(ctx, site, format!("In '{}': {e}", t.name));
         }
-        for condition in model.take_instantiation_conditions() {
-            ctx.modules
-                .checks
-                .borrow_mut()
-                .push(subst.expression(&condition));
-        }
+        checks = model.take_instantiation_conditions();
         let mut exports = BTreeMap::new();
         for key in inner.modules.local.difference(&inner.modules.private) {
             if let Some(item) = inner.modules.names.get(key) {
@@ -156,7 +282,18 @@ pub(super) fn apply(
                 exports.insert(key.clone(), exported);
             }
         }
-        Some(Item::Module(Rc::new(Instance { model, exports })))
+        let body = Body::register(
+            &t.definitions,
+            parameters.clone(),
+            ResultBody::Model(Box::new(model)),
+        );
+        Some(Item::Module(Rc::new(Instance {
+            body,
+            definitions: t.definitions.clone(),
+            bindings: vec![],
+            exports,
+            members: Default::default(),
+        })))
     } else {
         let mut result = if body.kind() == "domain" {
             parse_domain(&mut inner, body)?.map(Item::Domain)
@@ -192,19 +329,10 @@ pub(super) fn apply(
                 },
             ));
         }
-        ctx.modules.checks.borrow_mut().extend(
-            inner
-                .modules
-                .take_checks()
-                .iter()
-                .map(|e| subst.expression(e)),
-        );
-        result.map(|item| match item {
-            Item::Value(e) => Item::Value(subst.expression(&e)),
-            Item::Domain(d) => Item::Domain(subst.domain(&d)),
-            other => other,
-        })
+        checks = inner.modules.take_checks();
+        result
     };
+    *parameters.write().parent_mut_unchecked() = None;
     if !errors.is_empty() {
         for err in errors {
             let file = t
@@ -236,5 +364,26 @@ pub(super) fn apply(
             format!("Module member '{}' depends on a private decision", t.name),
         );
     }
-    Ok(result)
+    let Some(result) = result else {
+        return Ok(None);
+    };
+    let member = |arg, kind| {
+        ResultItem::Member(
+            Body::register(&t.definitions, parameters.clone(), ResultBody::Member(arg)),
+            kind,
+        )
+    };
+    let result = match result {
+        item @ Item::Module(_) => ResultItem::Module(item),
+        Item::Value(e) => member(Arg::Value(e), Kind::Value),
+        Item::Domain(d) => member(Arg::Domain(d), Kind::Domain),
+        Item::Template(_) => {
+            return error(ctx, site, "A parameterised letting must be fully applied");
+        }
+    };
+    Ok(Some(Checked {
+        formals,
+        checks,
+        result,
+    }))
 }

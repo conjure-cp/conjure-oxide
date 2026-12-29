@@ -19,6 +19,7 @@ mod literals;
 pub mod matrix;
 mod metadata;
 mod model;
+pub mod module;
 mod name;
 mod objective;
 pub mod pretty;
@@ -39,7 +40,7 @@ mod partial_eval;
 
 pub use atom::Atom;
 pub use declaration::{DeclarationKind, DeclarationPtr};
-pub use definedness::Definedness;
+pub use definedness::{Definedness, undefined_value};
 pub use domains::domain_has_int_from_values;
 pub use domains::{
     BinaryAttr, Domain, DomainOpError, DomainPtr, EnumVariantVal, FuncAttr, GroundDomain,

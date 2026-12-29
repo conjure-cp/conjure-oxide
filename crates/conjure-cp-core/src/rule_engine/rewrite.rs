@@ -18,8 +18,8 @@ use crate::{
         rewriter_common::{
             NoopObserver, RuleAttemptObserver, RuleAttemptStatus, RuleResult,
             VariableDeclarationSnapshot, choose_rule_result_index, log_rule_application,
-            root_variable_snapshot_for_default_trace, snapshot_symbols_after_effect,
-            try_rewrite_value_letting_once,
+            rewritable_letting, root_variable_snapshot_for_default_trace,
+            snapshot_symbols_after_effect, try_rewrite_value_letting_once,
         },
     },
     settings::{
@@ -1790,6 +1790,9 @@ fn contains_abstract_literal(expression: &Expr) -> bool {
     use crate::ast::{AbstractLiteral, Literal, comprehension::ComprehensionQualifier as Q};
 
     expression.any_instantiated_expression(|expr| match expr {
+        // Queries can introduce records and variants. No need to open a
+        // subproblem just to decide which rules might apply.
+        Expr::LettingApplication(_, call) if call.module.is_some() => true,
         Expr::AbstractLiteral(_, abs) => !matches!(abs, AbstractLiteral::Matrix(..)),
         Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(abs))) => {
             !matches!(abs, AbstractLiteral::Matrix(..))
@@ -1817,9 +1820,10 @@ fn contains_abstract_literal(expression: &Expr) -> bool {
 /// structured auxiliary, including a scalar objective such as `[(x,y)][i][1]`.
 fn model_needs_abstract_repr_rules(model: &Model) -> bool {
     for (_, decl) in model.symbols().iter_local() {
-        if decl
-            .domain()
-            .is_some_and(|d| domain_needs_abstract_repr(&d))
+        if matches!(&*decl.kind(), crate::ast::DeclarationKind::Module(_))
+            || decl
+                .domain()
+                .is_some_and(|d| domain_needs_abstract_repr(&d))
             || decl
                 .as_value_letting()
                 .is_some_and(|e| contains_abstract_literal(&e))
@@ -2171,10 +2175,10 @@ fn rewrite_to_fixpoint<'rules, O: RuleAttemptObserver>(
 fn normalise_baseline_lettings(model: &mut Model, dirty_trace: &mut DirtyTrace) {
     let mut changes = Vec::new();
     for (name, decl) in model.symbols().iter_local() {
-        let Some(value) = decl.as_value_letting() else {
+        let Some(value) = rewritable_letting(decl) else {
             continue;
         };
-        let mut arena = ExpressionArena::from_root(value.clone());
+        let mut arena = ExpressionArena::from_root(value);
         let root = arena.root();
         if normalise_evaluators_subtree_bottom_up(&mut arena, root, dirty_trace) {
             changes.push((name.clone(), arena.into_synced_root_expression()));
@@ -3024,7 +3028,7 @@ fn build_worklist_surfaces(
 
     let symbols = submodel.symbols();
     for (name, decl) in symbols.iter_local() {
-        let letting_expr = decl.as_value_letting().map(|expr| expr.clone());
+        let letting_expr = rewritable_letting(decl);
         if let Some(expr) = letting_expr {
             let surface = surfaces.len();
             surfaces.push(RewriteSurface::value_letting(name.clone(), expr));
@@ -3047,7 +3051,7 @@ fn current_value_letting_expression(submodel: &Model, name: &Name) -> Option<Exp
         let symbols = submodel.symbols();
         symbols.lookup_local(name)
     }?;
-    declaration.as_value_letting().map(|expr| expr.clone())
+    rewritable_letting(&declaration)
 }
 
 fn sync_value_letting_surfaces(

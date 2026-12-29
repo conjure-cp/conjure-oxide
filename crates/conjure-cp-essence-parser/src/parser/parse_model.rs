@@ -342,7 +342,7 @@ pub(super) fn statements<'a>(
     }
 
     for condition in ctx.modules.take_checks() {
-        model.add_instantiation_condition(condition);
+        model.add_module_condition(condition);
     }
     Ok(())
 }

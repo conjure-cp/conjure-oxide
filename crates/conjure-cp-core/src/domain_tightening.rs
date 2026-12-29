@@ -48,7 +48,7 @@ pub fn bound_module_decisions(model: &mut Model) -> Result<(), crate::rule_engin
     if !unbounded.is_empty() {
         tighten(model, Some(unbounded));
     }
-    finite::prepare_domains(model)
+    finite::check_module_domains(model)
 }
 
 fn tighten(model: &mut Model, writable: Option<HashSet<ObjId>>) {

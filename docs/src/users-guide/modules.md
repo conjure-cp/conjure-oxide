@@ -43,6 +43,52 @@ For each assignment to the enclosing decisions we get a separate
 question. If the module has an objective, we count and return all
 solutions tied for the optimum for that assignment.
 
+## When do we solve the module?
+
+Like a parameterised letting, a module keeps its definition and the
+arguments supplied at each use. `pretty` prints the calls. Conjure
+checks their types and expands a call when it needs its value. For
+example, with `letting first(x,y) be x`, evaluating
+`first(7, solve(M, count))` gives 7 without counting any solutions.
+
+We can make a different modelling choice for each `solve` call.
+
+* `fold` expresses the question as finite comprehensions and constraints
+  in the enclosing model.
+* `separate` runs the selected solver on a fresh copy of the local
+  problem. If a few inputs vary, we can tabulate the answer for each
+  assignment. The inputs include references to enclosing declarations.
+
+The compact heuristic favours a separate search when the inputs are
+known and folds queries that depend on an enclosing decision. Use
+`-v` to see the choices, or `--heuristic i` to choose interactively.
+
+For example, save the following three lines as `counts.essence`.
+
+```essence
+letting M be module { find x : int(1..4) findAux z : int(1..5) such that x >= 2 }
+find a, b : int(0..9)
+such that a = solve(M, count), b = solve(M, count)
+```
+
+Both counts are 3. We can fold the first query and run a separate
+search for the second.
+
+```sh
+conjure-oxide -v --module-query fold --module-query 3:36=separate solve counts.essence
+```
+
+The location is the line and column of the `s` in `solve`, counting
+from 1. We can also specify a file, e.g. `counts.essence:3:36=separate`.
+Each location overrides the default. A call in an imported file has
+the location of the call in that file.
+
+If we use a named query in a `where` condition and later in a
+constraint, we make the choice once. Separate searches can reuse a
+complete answer for the same problem and input values. The outer
+solution limit never truncates a count or a set of solutions. A timeout
+in a separate search is an error.
+
 ## Choosing a solution
 
 `find r be M` chooses one solution. Use `active(r,SAT)` to check
@@ -88,8 +134,12 @@ imported module by giving it a name with `letting`.
 
 ## Current limits
 
-The native parser expands queries into finite comprehensions and
-constraints. Each local decision needs finite bounds. The expansion can
-be large, particularly for nested queries and objectives. The pretty
-printer shows the expanded model. Recursive applications, circular
-imports and dominance relations inside modules are unsupported.
+Each local decision needs finite bounds. Folding nested queries or
+objectives can make a large model. Tabulation can mean many solver
+calls. For example, a set of ten possible edges gives us 1024 graphs.
+Automatic choices limit tabulation to 256 combinations of inputs.
+Choosing `separate` explicitly allows larger tables and requires
+enumerable input domains.
+
+Recursive applications, circular imports and dominance relations
+inside modules are unsupported.
