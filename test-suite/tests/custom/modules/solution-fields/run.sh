@@ -26,4 +26,25 @@ for strategy in fold separate; do
     ' >/dev/null
 done
 
+# Evaluate derived fields after substituting a solution. Compare values
+# printed directly with those returned by both implementations of solve.
+direct=$(solve operations.essence)
+printf '%s\n' "$direct" | jq -e '
+    sort_by(.x) |
+    map(.x) == [1,2,3] and
+    map(.productPerm) == [[[1,4,2]], [[1,2,4]], [[1,2],[3,4]]] and
+    all(.[];
+        .allowed == (.x < 3) and .negative == (.x == 3) and .wildcard == (.x == 2) and
+        (.members | sort) == [.x,4,5] and .split and
+        .same == (.x == 1) and .separated == (.x == 1) and
+        .selfInverse == (.x == 1) and .backwards)
+' >/dev/null
+for strategy in fold separate; do
+    records=$(solve --module-query "$strategy" project.essence)
+    printf '%s\n' "$records" | jq -e --argjson direct "$direct" '
+        all(.[]; .fields[0].x == .n) and
+        (map(.fields[]) | sort_by(.x)) == ($direct | sort_by(.x))
+    ' >/dev/null
+done
+
 conjure-oxide -q solve -n all derived.essence | grep '^letting z be '
