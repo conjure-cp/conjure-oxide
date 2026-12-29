@@ -96,13 +96,18 @@ impl ParseContext<'_> {
     pub(super) fn is_declared(&self, name: &Name) -> bool {
         self.symbols
             .as_ref()
-            .is_some_and(|s| s.read().lookup(name).is_some())
+            .is_some_and(|s| s.read().lookup_local(name).is_some())
+            || self.modules.contains(name)
     }
 
     /// A generator surrounding an application may have the same spelling
     /// as a free name in the definition.
     pub(super) fn may_capture(&self, binder: Node, name: &Name) -> bool {
-        if !self.is_declared(name) {
+        if !self
+            .symbols
+            .as_ref()
+            .is_some_and(|s| s.read().lookup(name).is_some())
+        {
             return false;
         }
         std::iter::successors(binder.parent(), Node::parent)
@@ -266,7 +271,7 @@ fn definition<'a>(ctx: &ParseContext, node: Node<'a>, name_node: Node) -> Check<
     // the lexer accepts the same spelling as a name in a declaration.
     let grammar = tree_sitter::Language::from(tree_sitter_essence::LANGUAGE);
     if is_keyword_identifier(spelling)
-        || matches!(spelling, "true" | "false")
+        || matches!(spelling, "true" | "false" | "solve")
         || grammar.id_for_node_kind(spelling, false) != 0
     {
         return Err(error(
@@ -335,7 +340,96 @@ fn definition<'a>(ctx: &ParseContext, node: Node<'a>, name_node: Node) -> Check<
     })
 }
 
+/// Share the argument matching rules between definitions and applications.
+pub(super) fn match_arguments<'t>(
+    function: &Name,
+    parameters: &[&Name],
+    src: &str,
+    call: Node<'t>,
+) -> Check<Vec<Node<'t>>> {
+    let mut matched = vec![None; parameters.len()];
+    let mut named = false;
+    for (i, arg) in call
+        .children_by_field_name("argument", &mut call.walk())
+        .enumerate()
+    {
+        let (index, value) = if arg.kind() == "named_argument" {
+            named = true;
+            let label = arg
+                .child_by_field_name("name")
+                .ok_or_else(|| error(arg, "Missing parameter name"))?;
+            let name = Name::user(&src[label.byte_range()]);
+            let Some(index) = parameters.iter().position(|p| **p == name) else {
+                return Err(error(
+                    label,
+                    format!("Unknown parameter '{name}' of '{}'", function),
+                ));
+            };
+            (
+                index,
+                arg.child_by_field_name("value")
+                    .ok_or_else(|| error(arg, "Missing argument"))?,
+            )
+        } else {
+            if named {
+                return Err(error(
+                    arg,
+                    "Positional arguments must precede named arguments",
+                ));
+            }
+            if i >= matched.len() {
+                return Err(error(
+                    arg,
+                    format!(
+                        "Too many arguments for '{}', expected {}",
+                        function,
+                        matched.len()
+                    ),
+                ));
+            }
+            if arg.kind() == "int_range" {
+                return Err(error(
+                    arg,
+                    "A range in an application requires an enumerated domain",
+                ));
+            }
+            (i, arg)
+        };
+        if matched[index].replace(value).is_some() {
+            return Err(error(
+                arg,
+                format!(
+                    "Parameter '{}' of '{}' was supplied more than once",
+                    parameters[index], function
+                ),
+            ));
+        }
+    }
+    matched
+        .into_iter()
+        .zip(parameters)
+        .map(|(node, formal)| {
+            node.ok_or_else(|| {
+                error(
+                    call,
+                    format!("Missing argument '{}' of '{}'", formal, function),
+                )
+            })
+        })
+        .collect()
+}
+
 impl Definition {
+    fn match_arguments<'t>(&self, src: &str, call: Node<'t>) -> Check<Vec<Node<'t>>> {
+        let names = self
+            .parameters
+            .iter()
+            .map(|p| p.declaration.name())
+            .collect::<Vec<_>>();
+        let parameters = names.iter().map(|n| &**n).collect::<Vec<_>>();
+        match_arguments(&self.name, &parameters, src, call)
+    }
+
     pub(super) fn requires_arguments(&self, node: Node) -> RecoverableParseError {
         *error(
             node,
@@ -344,89 +438,6 @@ impl Definition {
                 self.name
             ),
         )
-    }
-
-    /// Share the argument matching rules between definitions and applications.
-    fn match_arguments<'t>(&self, src: &str, call: Node<'t>) -> Check<Vec<Node<'t>>> {
-        let mut matched = vec![None; self.parameters.len()];
-        let mut named = false;
-        for (i, arg) in call
-            .children_by_field_name("argument", &mut call.walk())
-            .enumerate()
-        {
-            let (index, value) = if arg.kind() == "named_argument" {
-                named = true;
-                let label = arg
-                    .child_by_field_name("name")
-                    .ok_or_else(|| error(arg, "Missing parameter name"))?;
-                let name = Name::user(&src[label.byte_range()]);
-                let Some(index) = self
-                    .parameters
-                    .iter()
-                    .position(|p| *p.declaration.name() == name)
-                else {
-                    return Err(error(
-                        label,
-                        format!("Unknown parameter '{name}' of '{}'", self.name),
-                    ));
-                };
-                (
-                    index,
-                    arg.child_by_field_name("value")
-                        .ok_or_else(|| error(arg, "Missing argument"))?,
-                )
-            } else {
-                if named {
-                    return Err(error(
-                        arg,
-                        "Positional arguments must precede named arguments",
-                    ));
-                }
-                if i >= matched.len() {
-                    return Err(error(
-                        arg,
-                        format!(
-                            "Too many arguments for '{}', expected {}",
-                            self.name,
-                            matched.len()
-                        ),
-                    ));
-                }
-                if arg.kind() == "int_range" {
-                    return Err(error(
-                        arg,
-                        "A range in an application requires an enumerated domain",
-                    ));
-                }
-                (i, arg)
-            };
-            if matched[index].replace(value).is_some() {
-                return Err(error(
-                    arg,
-                    format!(
-                        "Parameter '{}' of '{}' was supplied more than once",
-                        self.parameters[index].declaration.name(),
-                        self.name
-                    ),
-                ));
-            }
-        }
-        matched
-            .into_iter()
-            .zip(&self.parameters)
-            .map(|(node, formal)| {
-                node.ok_or_else(|| {
-                    error(
-                        call,
-                        format!(
-                            "Missing argument '{}' of '{}'",
-                            formal.declaration.name(),
-                            self.name
-                        ),
-                    )
-                })
-            })
-            .collect()
     }
 
     fn check_context(&self, ctx: &mut ParseContext, args: &[Argument]) -> Result<(), String> {
@@ -492,9 +503,15 @@ impl Definition {
         inner.typechecking_context = TypecheckingContext::Unknown;
         inner.inner_typechecking_context = TypecheckingContext::Unknown;
         for (i, &node) in nodes.iter().enumerate() {
+            let checks = inner.modules.check_count();
             let p = self.signature.parameters[i];
             let expects_domain = p.kind == Some(Kind::Domain) || p.member.is_some();
-            let argument = if (expects_domain || ambiguous_literal(node).is_none())
+            let argument = if super::modules::handles(&inner, super::modules::bare(node)) {
+                let Some(arg) = super::modules::operand(&mut inner, node)? else {
+                    return Ok(None);
+                };
+                arg
+            } else if (expects_domain || ambiguous_literal(node).is_none())
                 && let Some(domain) = domain_argument(&inner, node, expects_domain)
             {
                 let Some(d) = parse_domain(&mut inner, domain)? else {
@@ -507,6 +524,9 @@ impl Definition {
                 };
                 Argument::Value(value)
             };
+            if inner.modules.check_count() > checks && !self.uses_parameter(i) {
+                inner.modules.discard_checks(checks);
+            }
             arguments.push(argument);
         }
         let (result_type, result_axes) = match infer::check(self, call, &nodes, &arguments) {

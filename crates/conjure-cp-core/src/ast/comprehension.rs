@@ -60,6 +60,11 @@ pub struct Comprehension {
     /// expansion can apply the correct skip semantics for symbolic guards.
     #[serde(default)]
     pub skip_operator: Option<ACOperatorKind>,
+    /// Part of a module query or its instantiation checks. A solution set
+    /// includes definedness guards for its fields. Queries cannot exclude
+    /// their own instantiation checks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub module_query: bool,
     #[doc(hidden)]
     #[serde_as(as = "PtrAsInner")]
     pub symbols: SymbolTablePtr,
@@ -438,6 +443,7 @@ impl ComprehensionBuilder {
             return_expression: expression,
             qualifiers: self.qualifiers,
             skip_operator: None,
+            module_query: false,
             kind: ComprehensionKind::Matrix,
             symbols: self.symbols,
         }

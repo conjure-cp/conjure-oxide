@@ -2,6 +2,80 @@ use crate::passes::comprehensions::membership::lower_membership_generator;
 use conjure_cp::ast::{Expression as Expr, ReturnType, SymbolTable, Typeable};
 use conjure_cp::rule_engine::{ApplicationResult, register_rule};
 
+/// `{s.x | s <- {record {x=i} | i : D, P(i)}} ~~> {i | i : D, P(i)}`.
+/// The record must include every generator, so no duplicate rows reappear.
+/// Keep the constraints guarding derived fields when projecting solutions.
+fn project_record_generator(expr: &Expr) -> ApplicationResult {
+    use conjure_cp::ast::{
+        AbstractLiteral, Atom, Moo,
+        comprehension::{ComprehensionKind, ComprehensionQualifier as Q},
+        letting::Substitution,
+    };
+    use conjure_cp::rule_engine::{ApplicationError::RuleNotApplicable, RuleEffect};
+    use uniplate::Uniplate;
+    let Expr::Comprehension(md, outer) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let [Q::ExpressionGenerator { ptr }, rest @ ..] = outer.qualifiers.as_slice() else {
+        return Err(RuleNotApplicable);
+    };
+    if rest.iter().any(|q| !matches!(q, Q::Condition(_))) {
+        return Err(RuleNotApplicable);
+    }
+    let source = ptr.as_quantified_expr().ok_or(RuleNotApplicable)?;
+    let projected = source
+        .with_value_lettings(|source| {
+            let Expr::Comprehension(_, inner) = source else {
+                return None;
+            };
+            let Expr::AbstractLiteral(_, AbstractLiteral::Record(fields)) =
+                &inner.return_expression
+            else {
+                return None;
+            };
+            if inner.kind != ComprehensionKind::Set
+                || !inner.module_query
+                || !inner.qualifiers.iter().all(|q| match q {
+                    Q::Generator { ptr } => fields.iter().any(
+                        |f| matches!(&f.value,Expr::Atomic(_,Atom::Reference(r)) if r.ptr()==ptr),
+                    ),
+                    Q::Condition(_) => true,
+                    _ => false,
+                })
+            {
+                return None;
+            }
+            let bindings = [(ptr.clone(), inner.return_expression.clone())];
+            let subst = Substitution::new(inner.symbols.clone(), &bindings);
+            let replace = |e: &Expr| {
+                subst.expression(e).transform(&|e| {
+                    if let Expr::RecordField(_, record, key) = &e
+                        && let Expr::AbstractLiteral(_, AbstractLiteral::Record(entries)) =
+                            record.as_ref()
+                        && let Some(f) = entries.iter().find(|f| f.name == *key)
+                    {
+                        return f.value.clone();
+                    }
+                    e
+                })
+            };
+            let mut result = inner.as_ref().clone();
+            result.kind = outer.kind;
+            result.module_query = outer.module_query;
+            result.skip_operator = outer.skip_operator;
+            result.return_expression = replace(&outer.return_expression);
+            for q in rest {
+                if let Q::Condition(guard) = q {
+                    result.qualifiers.push(Q::Condition(replace(guard)));
+                }
+            }
+            Some(Expr::Comprehension(md.clone(), Moo::new(result)))
+        })
+        .flatten()
+        .ok_or(RuleNotApplicable)?;
+    Ok(RuleEffect::pure(projected))
+}
+
 /// Lower iteration over a set to finite-domain iteration guarded by membership.
 ///
 /// Applies equally when the source is a compile-time constant (e.g. `i <- {1,2}`): the
@@ -14,6 +88,9 @@ use conjure_cp::rule_engine::{ApplicationResult, register_rule};
 /// unexpanded -- this is exactly what `A subsetEq B` desugars into, `and([ i in B | i <- A ])`).
 #[register_rule("Base", 8600, [Comprehension])]
 fn lower_set_expression_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    if let Ok(projected) = project_record_generator(expr) {
+        return Ok(projected);
+    }
     lower_membership_generator(expr, |source| {
         matches!(source.return_type(), ReturnType::Set(_))
     })

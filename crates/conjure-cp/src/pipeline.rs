@@ -17,7 +17,6 @@ use crate::ast::{Literal, Name};
 use crate::context::Context;
 use crate::defaults::DEFAULT_RULE_SETS;
 use crate::instantiate::{instantiate_model, validate_instantiation_conditions};
-use crate::parse::tree_sitter::errors::ParseErrorCollection;
 use crate::rule_engine::{get_rules, resolve_rule_sets, rewrite_model};
 use crate::settings::{
     self, Channelling, Heuristic, MinionPreprocessingLevel, QuantifiedExpander, Rewriter,
@@ -243,26 +242,16 @@ impl Pipeline {
         self.with_settings(|| {
             let source = std::fs::read_to_string(path)
                 .with_context(|| format!("could not read {}", path.display()))?;
-            self.parse_native(&source, Some(path.to_string_lossy().into_owned()))
+            self.parse_native(&source, Some(path))
         })
     }
 
-    fn parse_native(&self, source: &str, filename: Option<String>) -> Result<Model> {
-        let mut errors = Vec::new();
-        match crate::parse::tree_sitter::parse_essence_with_context(
+    fn parse_native(&self, source: &str, path: Option<&Path>) -> Result<Model> {
+        Ok(crate::parse::tree_sitter::parse_essence_source_at(
             source,
+            path,
             self.context(),
-            &mut errors,
-        ) {
-            Ok(Some(model)) => {
-                crate::ast::assertions::debug_assert_model_well_formed(&model, "tree-sitter");
-                Ok(model)
-            }
-            Ok(None) => {
-                Err(ParseErrorCollection::multiple(errors, Some(source.into()), filename).into())
-            }
-            Err(error) => Err(ParseErrorCollection::fatal(error).into()),
-        }
+        )?)
     }
 
     /// Parse, instantiate optional Essence parameters, and rewrite an in-memory problem.

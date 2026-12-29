@@ -10,6 +10,9 @@ pub struct EnumeratedType {
     pub name: Name,
     /// Declaration order. An empty list denotes an unbound `given T new type enum`.
     pub variants: Vec<Name>,
+    /// Canonical source and declaration offset for a type exported from a module.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 impl EnumeratedType {
@@ -17,6 +20,7 @@ impl EnumeratedType {
         Self {
             name,
             variants: variants.into(),
+            origin: None,
         }
     }
 

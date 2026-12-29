@@ -1125,11 +1125,14 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         Expr::MinionGcc(..) | Expr::MinionGccWeak(..) => None,
         Expr::Root(_, _) => None,
         Expr::Or(_, es) => {
-            // possibly cheating; definitely should be in partial eval instead
-            for e in es.unwrap_list_cow()?.iter() {
-                if let Expr::Atomic(_, Atom::Literal(Lit::Bool(true))) = e {
-                    return Some(Lit::Bool(true));
-                };
+            // Ordinary existential quantifiers are expanded by the rewriter.
+            // A module query or its checks can be needed before rewriting.
+            if !matches!(es.as_ref(), Expr::Comprehension(_, c) if c.module_query) {
+                for item in es.unwrap_list_cow()?.iter() {
+                    if let Expr::Atomic(_, Atom::Literal(Lit::Bool(true))) = item {
+                        return Some(Lit::Bool(true));
+                    }
+                }
             }
 
             vec_lit_op::<bool, bool>(|e| e.iter().any(|&e| e), es.as_ref()).map(Lit::Bool)

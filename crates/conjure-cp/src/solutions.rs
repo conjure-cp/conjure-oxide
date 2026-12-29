@@ -252,8 +252,8 @@ impl Reconstruction {
 #[derive(Default)]
 struct SearchResults {
     solutions: Vec<Solution>,
-    /// Populated only when enumeration continues after the proof of optimality.
-    optima: HashSet<Vec<Literal>>,
+    /// Distinct projected assignments for satisfaction or proved optima.
+    projected: HashSet<Vec<Literal>>,
     error: Option<anyhow::Error>,
 }
 
@@ -267,7 +267,7 @@ impl SearchResults {
         limit: Option<usize>,
     ) -> anyhow::Result<()> {
         let reached = search_limit.is_some_and(|n| self.solutions.len() >= n)
-            || limit.is_some_and(|n| self.optima.len() >= n);
+            || limit.is_some_and(|n| self.projected.len() >= n);
         if let SearchStatus::Incomplete(reason) = status
             && !(reason == SearchIncomplete::UserTerminated && reached)
         {
@@ -281,7 +281,7 @@ impl SearchResults {
         reconstruction: &Reconstruction,
         mut candidate: Solution,
     ) -> anyhow::Result<()> {
-        if self.optima.is_empty() {
+        if self.projected.is_empty() {
             // The last improvement is the first optimum. Earlier improvements
             // are kept in discovery order and do not count towards the limit.
             for solution in &mut self.solutions {
@@ -291,10 +291,10 @@ impl SearchResults {
                 .solutions
                 .last()
                 .ok_or_else(|| anyhow::anyhow!("tie reported before any optimum"))?;
-            self.optima.insert(reconstruction.key(first)?);
+            self.projected.insert(reconstruction.key(first)?);
         }
         reconstruction.rebuild(&mut candidate)?;
-        if self.optima.insert(reconstruction.key(&candidate)?) {
+        if self.projected.insert(reconstruction.key(&candidate)?) {
             self.solutions.push(candidate);
         }
         Ok(())
@@ -416,12 +416,35 @@ pub fn get_solutions_with_timings(
     // dominate any of the first n. Only satisfaction can stop immediately.
     let search_limit = limit.filter(|_| !is_optimisation && dominance_expression.is_none());
     let ordinary = results.clone();
+    let project = !is_optimisation
+        && symbols_ptr
+            .read()
+            .iter_local()
+            .any(|(name, d)| matches!(name, Name::User(_)) && d.is_find_auxiliary());
+    let satisfaction = (project && dominance_expression.is_none()).then(|| reconstruction.clone());
     let callback: SolverCallback = Box::new(move |assignment| {
         let mut results = ordinary.lock().unwrap();
         if is_optimisation && !keep_intermediate_solutions {
             results.solutions.clear();
         }
-        results.solutions.push(assignment.into_iter().collect());
+        let mut solution = assignment.into_iter().collect();
+        if let Some(reconstruction) = &satisfaction {
+            match reconstruction
+                .rebuild(&mut solution)
+                .and_then(|()| reconstruction.key(&solution))
+            {
+                Ok(key) => {
+                    if !results.projected.insert(key) {
+                        return true;
+                    }
+                }
+                Err(err) => {
+                    results.error = Some(err);
+                    return false;
+                }
+            }
+        }
+        results.solutions.push(solution);
         search_limit.is_none_or(|n| results.solutions.len() < n)
     });
     let on_tie: Option<SolverCallback> = if is_optimisation && limit != Some(1) {
@@ -433,7 +456,7 @@ pub fn get_solutions_with_timings(
                 results.error = Some(error);
                 return false;
             }
-            limit.is_none_or(|n| results.optima.len() < n)
+            limit.is_none_or(|n| results.projected.len() < n)
         }))
     } else {
         None
@@ -456,7 +479,7 @@ pub fn get_solutions_with_timings(
     results.check_status(search_status, search_limit, limit)?;
 
     let mut sols = results.solutions;
-    if results.optima.is_empty() {
+    if results.projected.is_empty() {
         for solution in &mut sols {
             reconstruction.rebuild(solution)?;
         }
@@ -464,7 +487,24 @@ pub fn get_solutions_with_timings(
 
     if let Some(dominance_expression) = dominance_expression.as_ref() {
         let pre_prune_len = sols.len();
-        let pruned = retroactively_prune_dominated(&sols, dominance_expression, limit);
+        let mut pruned = retroactively_prune_dominated(
+            &sols,
+            dominance_expression,
+            if project { None } else { limit },
+        );
+        if project {
+            let mut seen = HashSet::default();
+            let mut projected = Vec::new();
+            for solution in pruned {
+                if seen.insert(reconstruction.key(&solution)?) {
+                    projected.push(solution);
+                }
+                if Some(projected.len()) == limit {
+                    break;
+                }
+            }
+            pruned = projected;
+        }
         let post_prune_len = pruned.len();
 
         tracing::info!(
@@ -510,10 +550,10 @@ mod tests {
         assert!(results.check_status(stopped, None, Some(2)).is_err());
         assert!(results.check_status(timeout, None, Some(1)).is_err());
         // The proof is complete, but the enumeration is not.
-        results.optima.insert(vec![Literal::Int(1)]);
+        results.projected.insert(vec![Literal::Int(1)]);
         assert!(results.check_status(stopped, None, Some(2)).is_err());
         assert!(results.check_status(timeout, None, Some(2)).is_err());
-        results.optima.insert(vec![Literal::Int(2)]);
+        results.projected.insert(vec![Literal::Int(2)]);
         results.check_status(stopped, None, Some(2)).unwrap();
         assert!(results.check_status(stopped, None, None).is_err());
         assert!(results.check_status(timeout, None, Some(2)).is_err());

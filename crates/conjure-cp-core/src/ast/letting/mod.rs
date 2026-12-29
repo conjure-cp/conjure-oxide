@@ -2,6 +2,7 @@
 //! or domain. An application only holds its declaration and its arguments.
 
 mod instantiate;
+pub use instantiate::Substitution;
 pub mod types;
 
 use super::{
@@ -134,6 +135,13 @@ impl ParameterisedLetting {
             dependencies,
             requires_dominance,
         }
+    }
+
+    /// Does substitution retain this argument in the result or its annotation?
+    pub fn uses_parameter(&self, index: usize) -> bool {
+        self.dependencies
+            .iter()
+            .any(|dep| self.slot(dep) == Some(index))
     }
 
     /// Whether applications are domains.

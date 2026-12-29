@@ -15,6 +15,7 @@ pub struct ParseContext<'a> {
     pub source_code: &'a str,
     pub root: &'a Node<'a>,
     pub symbols: Option<SymbolTablePtr>,
+    pub(super) modules: super::modules::Scope,
     /// Checking the open body of a parameterised letting.
     pub(super) template: Option<&'a mut super::parameterised::Requirements>,
     /// Projections introduced by generator patterns, including those in domain bounds.
@@ -42,6 +43,7 @@ impl<'a> ParseContext<'a> {
             source_code,
             root,
             symbols,
+            modules: Default::default(),
             template: None,
             pattern_bindings: &[],
             errors,
@@ -62,6 +64,7 @@ impl<'a> ParseContext<'a> {
             source_code: self.source_code,
             root: self.root,
             symbols,
+            modules: self.modules.clone(),
             template: self.template.as_deref_mut(),
             pattern_bindings: self.pattern_bindings,
             errors: self.errors,

@@ -60,6 +60,7 @@ enum Query {
     #[default]
     Decision,
     Auxiliary,
+    Specific(ObjId),
     // Stop before looking inside a call or a formal.
     Application,
     // Record free declarations without following them to their values.
@@ -83,6 +84,7 @@ impl Dependencies {
             DeclarationKind::Find(var) | DeclarationKind::FindAuxiliary(var) => match self.query {
                 Query::Application => self.domain(&var.domain),
                 Query::Decision => Some(decl.name().clone()),
+                Query::Specific(ref id) if *id == decl.id() => Some(decl.name().clone()),
                 Query::Auxiliary if decl.is_find_auxiliary() => Some(decl.name().clone()),
                 _ => None,
             },
@@ -269,6 +271,16 @@ impl Expression {
         .is_some()
     }
 
+    /// Follow aliases and applications to a particular decision declaration.
+    pub fn uses_decision(&self, decision: &DeclarationPtr) -> bool {
+        Dependencies {
+            query: Query::Specific(decision.id()),
+            ..Default::default()
+        }
+        .expression(self)
+        .is_some()
+    }
+
     /// Identify any auxiliary decision used in this expression.
     pub fn uses_auxiliary(&self) -> bool {
         Dependencies {
@@ -287,6 +299,16 @@ impl Expression {
 }
 
 impl Domain {
+    /// Whether a bound or attribute uses this particular decision.
+    pub fn uses_decision(&self, decision: &DeclarationPtr) -> bool {
+        Dependencies {
+            query: Query::Specific(decision.id()),
+            ..Default::default()
+        }
+        .domain(self)
+        .is_some()
+    }
+
     /// Whether inspecting bounds would require a parameterised letting.
     pub fn depends_on_application(&self) -> bool {
         Dependencies {

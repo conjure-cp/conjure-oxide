@@ -213,6 +213,33 @@ fn parse_generator_domain(
     Ok(Some(domain))
 }
 
+/// A module may need each generator value before rewriting, for example
+/// to determine a matrix axis. Keep the decision-dependent membership
+/// condition in the enclosing model.
+fn domain_generator(
+    mut builder: ComprehensionBuilder,
+    name: Name,
+    domain: &DomainPtr,
+    modules: bool,
+) -> ComprehensionBuilder {
+    use conjure_cp_core::domain_tightening::candidates::{IntegerBounds, integer_membership};
+    if modules
+        && domain.decision_dependency().is_some()
+        && let Some(candidates) = IntegerBounds::default().candidates(domain)
+        && let Some(ranges) = domain.as_int()
+    {
+        builder = builder.generator(DeclarationPtr::new_find(name.clone(), candidates));
+        let ptr = builder
+            .generator_symboltable()
+            .read()
+            .lookup_local(&name)
+            .expect("just inserted");
+        builder.guard(integer_membership(Reference::new(ptr).into(), ranges))
+    } else {
+        builder.generator(DeclarationPtr::new_find(name, domain.clone()))
+    }
+}
+
 fn parse_generator(
     ctx: &mut ParseContext,
     builder: ComprehensionBuilder,
@@ -228,9 +255,10 @@ fn parse_generator(
         let Some(var_domain) = parse_generator_domain(&mut domain_ctx, domain_node)? else {
             return Ok(None);
         };
+        let modules = ctx.modules.in_scope();
         return Ok(
             bindings.add_generators(ctx, builder, &variables, |builder, name| {
-                builder.generator(DeclarationPtr::new_find(name, var_domain.clone()))
+                domain_generator(builder, name, &var_domain, modules)
             }),
         );
     }
@@ -355,6 +383,7 @@ pub fn parse_comprehension(
         }
     };
 
+    let checks = ctx.modules.check_count();
     let mut builder = ComprehensionBuilder::new(symbols_ptr);
 
     // We need to track the return expression node separately since it appears first in syntax
@@ -482,6 +511,7 @@ pub fn parse_comprehension(
     };
     let mut comprehension =
         builder.with_return_value(substitute_patterns(return_expr, &bindings.projections));
+    ctx.modules.quantify_checks(checks, &comprehension);
     comprehension.kind = kind;
     if matches!(
         kind,
@@ -536,6 +566,7 @@ pub fn parse_quantifier_or_aggregate_expr(
     };
 
     // Create the comprehension builder
+    let checks = ctx.modules.check_count();
     let mut builder = ComprehensionBuilder::new(symbols_ptr);
 
     // Names bound by generator patterns, substituted back into everything that follows.
@@ -604,9 +635,10 @@ pub fn parse_quantifier_or_aggregate_expr(
         ctx.typechecking_context = saved_ctx;
         ctx.inner_typechecking_context = saved_inner_ctx;
 
+        let modules = ctx.modules.in_scope();
         let Some(updated_builder) =
             bindings.add_generators(ctx, builder, &variables, |builder, name| {
-                builder.generator(DeclarationPtr::new_find(name, domain.clone()))
+                domain_generator(builder, name, &domain, modules)
             })
         else {
             return Ok(None);
@@ -655,6 +687,7 @@ pub fn parse_quantifier_or_aggregate_expr(
     // Build the comprehension
     let mut comprehension =
         builder.with_return_value(substitute_patterns(expression, &bindings.projections));
+    ctx.modules.quantify_checks(checks, &comprehension);
     comprehension.skip_operator = Some(ac_operator_kind);
     let wrapped_comprehension = Expression::Comprehension(Metadata::new(), Moo::new(comprehension));
 

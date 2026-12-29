@@ -1,0 +1,7 @@
+import "path.essence" as Path
+letting Vertex be domain int(1..5)
+find edges : set of set (size 2) of Vertex
+letting M be Path(edges, u be 1, v be 5, k be 3)
+such that |{s.p[1] | s <- solve(M, all)}| >= 2,
+          !solve(Path(edges,1,5,2), sat)
+minimising |edges|
