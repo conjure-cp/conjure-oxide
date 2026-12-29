@@ -653,6 +653,7 @@ impl Inference<'_, '_> {
                 return self.value(inner(node)?);
             }
             "identifier" => return self.reference(node, Some(Kind::Value)),
+            "from_solution" => return self.reference(field(node, "variable")?, Some(Kind::Value)),
             "constant" => {
                 if inner(node)?.kind() == "integer" {
                     R::Int

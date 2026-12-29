@@ -70,7 +70,15 @@ pub fn parse_atom(
             let Some(var_node) = field!(recover, ctx, node, "variable") else {
                 return Ok(None);
             };
-            let Some(inner) = parse_variable(ctx, &var_node)? else {
+            // The name may be a formal. Check the argument after substitution.
+            let Some(value) = parse_atom(ctx, &var_node)? else {
+                return Ok(None);
+            };
+            let Expression::Atomic(_, inner @ Atom::Reference(_)) = value else {
+                ctx.record_error(RecoverableParseError::new(
+                    "fromSolution expects a variable".to_owned(),
+                    Some(var_node.range()),
+                ));
                 return Ok(None);
             };
 
