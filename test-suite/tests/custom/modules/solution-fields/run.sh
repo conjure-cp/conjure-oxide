@@ -1,0 +1,29 @@
+set -eu
+solve() {
+    conjure-oxide -q solve -n all --output-format=json "$@"
+}
+
+# A top-level solution has the same fields as a module solution.
+expected='[{"x":1,"y":2,"z":3},{"x":2,"y":1,"z":3}]'
+for solver in minion sat z3; do
+    records=$(solve --solver "$solver" derived.essence)
+    printf '%s\n' "$records" | jq -e --argjson expected "$expected" '
+        sort_by(.x) == $expected
+    ' >/dev/null
+    records=$(solve --solver "$solver" --show-auxiliaries derived.essence)
+    printf '%s\n' "$records" | jq -e --argjson expected "$expected" '
+        (map(del(.a,.b)) | sort_by(.x)) == $expected and
+        all(.[]; .b == .a+1)
+    ' >/dev/null
+done
+
+# An output letting is a consumer of a query, even without a constraint.
+for strategy in fold separate; do
+    records=$(solve --module-query "$strategy" main.essence)
+    printf '%s\n' "$records" | jq -e --argjson expected "$expected" '
+        (map(.r.SAT) | sort_by(.x)) == $expected and
+        all(.[]; .cost == .r.SAT.z and .ways == .r.SAT.x)
+    ' >/dev/null
+done
+
+conjure-oxide -q solve -n all derived.essence | grep '^letting z be '

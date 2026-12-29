@@ -433,38 +433,27 @@ fn record_model_choices(model: &Model, row: &mut RecordedRunStats) {
 /// Capture source declarations before rewriting introduces its own auxiliaries.
 struct OutputBindings {
     decisions: BTreeMap<Name, DeclarationPtr>,
-    hidden: BTreeSet<Name>,
     derived: BTreeMap<Name, Expression>,
 }
 
 impl OutputBindings {
     fn new(model: &Model, show: bool) -> Self {
         let mut decisions = BTreeMap::new();
-        let mut hidden = BTreeSet::new();
         let mut derived = BTreeMap::new();
         let subst = Substitution::new(SymbolTablePtr::new(), &[]);
-        for (name, d) in model.symbols().iter_local() {
-            if d.as_find().is_some() {
-                decisions.insert(name.clone(), d.clone());
-                if !show && d.is_find_auxiliary() {
-                    hidden.insert(name.clone());
-                }
-            } else if show
-                && let Some(value) = d.as_value_letting()
-                && value.uses_auxiliary()
-            {
-                derived.insert(name.clone(), subst.expression(&value));
+        for d in model.solution_declarations(show) {
+            let name = d.name().clone();
+            if let Some(value) = d.as_value_letting() {
+                derived.insert(name, subst.expression(&value));
+            } else {
+                decisions.insert(name, d);
             }
         }
-        Self {
-            decisions,
-            hidden,
-            derived,
-        }
+        Self { decisions, derived }
     }
 
     fn project(&self, solution: &mut BTreeMap<Name, Literal>) -> anyhow::Result<()> {
-        solution.retain(|n, _| self.decisions.contains_key(n) && !self.hidden.contains(n));
+        solution.retain(|n, _| self.decisions.contains_key(n));
         if !self.derived.is_empty() {
             let bindings = solution
                 .iter()
@@ -473,7 +462,7 @@ impl OutputBindings {
             let subst = Substitution::new(SymbolTablePtr::new(), &bindings);
             for (name, body) in &self.derived {
                 let value = eval_constant(&subst.expression(body)).ok_or_else(|| {
-                    anyhow::anyhow!("Cannot reconstruct auxiliary letting '{name}'")
+                    anyhow::anyhow!("Cannot reconstruct solution letting '{name}'")
                 })?;
                 solution.insert(name.clone(), value);
             }

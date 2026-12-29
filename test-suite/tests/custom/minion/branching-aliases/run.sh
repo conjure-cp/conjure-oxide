@@ -7,8 +7,9 @@ for rewriter in baseline optimised; do
     echo "$error" | grep -q 'Duplicate branching expression'
     if error=$(solve auxiliary.essence 2>&1); then exit 1; fi
     echo "$error" | grep -q 'findAux'
-    solve input.essence | jq -e 'sort == [
-        {x:false,y:false},{x:false,y:true},{x:true,y:false},{x:true,y:true}
+    solve input.essence | jq -e 'sort_by(.x,.y) == [
+        (false,true) as $x | (false,true) as $y |
+        {x:$x, y:$y, a:($x==$y), b:($x==$y)}
     ]' >/dev/null
 done
 echo "All assignments agree."

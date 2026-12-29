@@ -5,7 +5,7 @@ for rw in baseline optimised; do
         conjure-oxide -q --solver=minion --rewriter="$rw" --comprehension-expander="$expander" \
             solve -n all --output-format=json input.essence |
             jq -se 'length == 1 and (.[0] | sort_by(.n)) == [
-                range(5) as $n | {n:$n, different:($n < 3), exceptZero:($n < 4), exceptOne:($n < 3)}
+                range(5) as $n | {n:$n, xs:([0,1,0,1][:$n]), different:($n < 3), exceptZero:($n < 4), exceptOne:($n < 3)}
             ]' >/dev/null
     done
 done

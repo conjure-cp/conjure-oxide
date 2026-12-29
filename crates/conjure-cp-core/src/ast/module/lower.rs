@@ -81,30 +81,20 @@ impl Body {
     }
 
     pub(super) fn fields(&self) -> Vec<Field<E>> {
-        let mut fields = vec![];
-
-        for (name, decl) in self.model().symbols().iter_local() {
-            let value = if decl.as_find().is_some() && !decl.is_find_auxiliary() {
-                Reference::new(decl.clone()).into()
-            } else if let Some(e) = decl.as_value_letting()
-                && e.decision_dependency().is_some()
-            {
-                if self
-                    .decisions()
-                    .any(|d| d.is_find_auxiliary() && e.uses_decision(&d))
-                {
-                    continue;
+        self.model()
+            .solution_declarations(false)
+            .into_iter()
+            .map(|d| {
+                let value = d
+                    .as_value_letting()
+                    .map(|v| v.clone())
+                    .unwrap_or_else(|| Reference::new(d.clone()).into());
+                Field {
+                    name: d.name().clone(),
+                    value,
                 }
-                e.clone()
-            } else {
-                continue;
-            };
-            fields.push(Field {
-                name: name.clone(),
-                value,
-            });
-        }
-        fields
+            })
+            .collect()
     }
 
     fn sat(&self, parent: SymbolTablePtr, inputs: &[(DeclarationPtr, E)]) -> E {

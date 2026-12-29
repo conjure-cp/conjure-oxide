@@ -1,6 +1,6 @@
 set -eu
 conjure-oxide -q solve -n all --output-format=json valid.essence |
-    jq -e '. == [{"k":3,"r":{"SAT":{"x":3}}}]' >/dev/null
+    jq -e '. == [{"k":3,"counts":[2,2,2],"r":{"SAT":{"x":3}}}]' >/dev/null
 reject() {
     if output=$(conjure-oxide -q solve "$1.essence" 2>&1); then exit 1; fi
     printf '%s\n' "$output" | grep -Fq "$2"

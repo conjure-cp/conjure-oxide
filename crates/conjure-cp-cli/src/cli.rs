@@ -145,8 +145,8 @@ pub struct GlobalArgs {
     pub comprehension_expander: QuantifiedExpander,
 
     /// Refine a solve call by folding it into this model or solving a separate
-    /// problem. Repeat to override a default at [FILE:]LINE:COLUMN (1-based).
-    /// For example, --module-query fold --module-query 8:11=separate.
+    /// problem. Repeat to override a default at `[FILE:]LINE:COLUMN` (1-based).
+    /// For example, `--module-query fold --module-query 8:11=separate`.
     #[arg(long = "module-query", global = true, value_name = "[SITE=]fold|separate", help_heading = MODELLING_HELP_HEADING)]
     pub module_queries: Vec<conjure_cp::module_queries::Choice>,
 

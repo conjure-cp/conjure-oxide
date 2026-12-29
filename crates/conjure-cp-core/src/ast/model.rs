@@ -106,6 +106,35 @@ impl Model {
         self.symbols.write()
     }
 
+    /// Source declarations making up a solution, before rewriting can
+    /// simplify away a dependency or introduce a new decision. Only
+    /// auxiliaries local to this model hide a field. A captured decision
+    /// from an enclosing model is a fixed input to each instance.
+    pub fn solution_declarations(&self, include_auxiliaries: bool) -> Vec<DeclarationPtr> {
+        let symbols = self.symbols();
+        let hidden = symbols
+            .iter_local()
+            .filter(|(_, d)| !include_auxiliaries && d.is_find_auxiliary())
+            .map(|(_, d)| d)
+            .collect::<Vec<_>>();
+        symbols
+            .iter_local()
+            .filter(|(name, d)| {
+                if !matches!(name, Name::User(_)) {
+                    return false;
+                }
+                if d.as_find().is_some() {
+                    return include_auxiliaries || !d.is_find_auxiliary();
+                }
+                d.as_value_letting().is_some_and(|value| {
+                    value.decision_dependency().is_some()
+                        && !hidden.iter().any(|aux| value.uses_decision(aux))
+                })
+            })
+            .map(|(_, d)| d.clone())
+            .collect()
+    }
+
     /// The root node of this model.
     pub fn root(&self) -> &Expression {
         &self.constraints

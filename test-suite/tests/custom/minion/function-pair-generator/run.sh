@@ -8,7 +8,7 @@ for rw in baseline optimised; do
                 [null,false,true][] as $a | [null,false,true][] as $b |
                 {f:({"0":$a,"1":$b} | with_entries(select(.value != null))),
                  n:(if $b == null then 0 elif $b then 2 else 1 end),b:($a==false)}
-            ] | sort_by(.f)))' >/dev/null
+            ] | map(.g = .f) | sort_by(.f)))' >/dev/null
     done
 done
 echo "All assignments agree."

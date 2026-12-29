@@ -1125,16 +1125,16 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         Expr::MinionGcc(..) | Expr::MinionGccWeak(..) => None,
         Expr::Root(_, _) => None,
         Expr::Or(_, es) => {
-            // Ordinary existential quantifiers are expanded by the rewriter.
-            // A module query or its checks can be needed before rewriting.
-            if !matches!(es.as_ref(), Expr::Comprehension(_, c) if c.module_query) {
-                for item in es.unwrap_list_cow()?.iter() {
-                    if let Expr::Atomic(_, Atom::Literal(Lit::Bool(true))) = item {
-                        return Some(Lit::Bool(true));
-                    }
-                }
+            // A literal true can decide a disjunction early. An indexed
+            // matrix or a comprehension may only become a list of values
+            // after substituting a particular solution.
+            if es.unwrap_list_cow().is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|e| matches!(e, Expr::Atomic(_, Atom::Literal(Lit::Bool(true)))))
+            }) {
+                return Some(Lit::Bool(true));
             }
-
             vec_lit_op::<bool, bool>(|e| e.iter().any(|&e| e), es.as_ref()).map(Lit::Bool)
         }
         Expr::CatchUndefined(_, value, default) => {
@@ -1515,7 +1515,16 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             Some(Lit::AbstractLiteral(AbstractLiteral::Permutation(cycles)))
         }
         Expr::Compose(_, _, _) => None,
-        Expr::Restrict(_, _, _) => None,
+        Expr::Restrict(_, function, domain) => {
+            let domain = domain.resolve().ok()?;
+            let mut retained = vec![];
+            for (key, image) in constant_graph(function)? {
+                if domain.contains(&key).ok()? {
+                    retained.push((key, image));
+                }
+            }
+            Some(AbstractLiteral::Function(retained).into())
+        }
         Expr::ToSet(_, source) => {
             let literal = eval_constant(source)?;
             match &literal {
@@ -1621,7 +1630,18 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         Expr::Apart(_, _, _) => None,
         Expr::Together(_, _, _) => None,
         Expr::Participants(_, _) => None,
-        Expr::Party(_, _, _) => None,
+        Expr::Party(_, member, partition) => {
+            let member = eval_constant(member)?;
+            let Lit::AbstractLiteral(AbstractLiteral::Partition(parts)) = eval_constant(partition)?
+            else {
+                return None;
+            };
+            validate_disjoint_parts(&parts).ok()?;
+            let part = parts
+                .into_iter()
+                .find(|part| part.iter().any(|v| v.essence_eq(&member)))?;
+            Some(AbstractLiteral::Set(part).into())
+        }
         Expr::Freq(_, multiset, member) => {
             let Lit::AbstractLiteral(AbstractLiteral::MSet(values)) = eval_constant(multiset)?
             else {

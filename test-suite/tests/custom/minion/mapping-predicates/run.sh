@@ -19,7 +19,7 @@ for row in product([None, 0, 1], repeat=3):
     f = {str(k): v for k, v in enumerate(row) if v is not None}
     functions.append(dict(f=f, t=len(f) == 3, **predicates(f.values())))
 
-sequences = [dict(x=list(x), **predicates(x))
+sequences = [dict(x=list(x), a=list(x), **predicates(x))
              for n in range(3) for x in product([0, 1], repeat=n)]
 
 

@@ -109,9 +109,26 @@ The solution record also omits lettings that depend on those
 auxiliaries. A satisfiable module with no visible fields has one
 solution, `record {}`.
 
-When solving a model on the command line, `--show-auxiliaries` shows
-one assignment to its auxiliaries and the corresponding values of
-their dependent lettings. It leaves the number of solutions unchanged.
+The command line prints the same fields as a solution record. For
+example, consider this model.
+
+```essence
+find x, y : int(1..3)
+such that x != y
+letting z be x+y
+minimising z
+
+findAux a : int(0..10)
+letting b be a+1
+```
+
+With `-n all` we get two optimal solutions. The values of `(x,y,z)`
+are `(1,2,3)` and `(2,1,3)`. We print `z` because it depends on the
+decisions `x` and `y`. A letting that depends only on parameters or
+constants is not a solution field.
+
+With `--show-auxiliaries` we also print one value of `a` and the
+corresponding value of `b` for each solution. We still get two solutions.
 
 ## Importing a model
 
