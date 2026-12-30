@@ -378,8 +378,19 @@ letting second be None
 ```
 
 We can also write `variant { Some = 42 }` and `variant { None }`.
-We use the same names when [matching on a value](matching.md).
-For example, `match first { Some(n) --> n, None --> 0 }` gives us 42.
+Both spellings work in [patterns](matching.md#two-ways-to-write-a-variant) too.
+
+```essence
+letting asInt(v) be match v {
+    Some(n) --> n,
+    None    --> 0
+}
+letting a be asInt(variant { Some = 42 })
+letting b be asInt(None)
+```
+
+We get `a = 42` and `b = 0`. We could equally have written the two
+patterns as `variant { Some = n }` and `variant { None }`.
 
 We declare the names before using either spelling. The choice of
 capital letters is up to us. If we had declared `some` and `none`,

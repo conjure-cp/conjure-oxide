@@ -23,16 +23,27 @@ letting amount be cost(task, urgent)
 Each arm has a pattern on the left of `-->` and an expression on
 the right. We use the same arrow as in the definition of `fee`.
 When `task` is `Assigned(2)`, `w` stands for 2 and the amount is 7.
-When it is `Unassigned`, the amount is 20 for
-an urgent task and 10 otherwise. We get six solutions, one for each
-combination of `task` and `urgent`. Each includes `amount`.
+When it is `Unassigned`, the amount is 20 for an urgent task and 10
+otherwise. We get six solutions, one for each combination of `task` and
+`urgent`. Each includes `amount`.
+
+## Two ways to write a variant
 
 We can use the same syntax to construct a value and to take it apart.
-For example, `cost(Assigned(2), true)` gives us 7. We can also write
-`cost(variant { Assigned = 2 }, true)`. In the first arm we could have
-written `variant { Assigned = w }` in place of `Assigned(w)`. The
-[domain declaration](quick-start.md#constructing-records-and-variants)
-tells us what the names mean and what type to expect for `w`.
+For example, `cost(Assigned(2), true)` and
+`cost(variant { Assigned = 2 }, true)` both give us 7.
+
+| What we want to do | Short form | Explicit form |
+| --- | --- | --- |
+| Assign the task to worker 2 | `Assigned(2)` | `variant { Assigned = 2 }` |
+| Bind the worker in a pattern | `Assigned(w)` | `variant { Assigned = w }` |
+| Match any assigned task | `Assigned(_)` | `variant { Assigned = _ }` |
+| Construct or match an unassigned task | `Unassigned` | `variant { Unassigned }` |
+
+The [domain declaration](quick-start.md#constructing-records-and-variants)
+tells us that `Assigned` takes an integer and `Unassigned` takes no
+argument. We can use either form in a `match` arm, a comprehension
+generator or a quantified expression.
 
 We can also match on the result of [solving a module](modules.md).
 Suppose we call the result `r` and the solution includes a value
