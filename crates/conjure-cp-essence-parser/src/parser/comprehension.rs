@@ -84,7 +84,7 @@ impl GeneratorBindings {
         if !members.is_empty() {
             let mut local = self.context(ctx);
             local.declare_members(members);
-            ctx.members = local.members;
+            (ctx.members, ctx.sites) = (local.members, local.sites);
         }
     }
 
@@ -418,9 +418,7 @@ pub fn parse_comprehension(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<Expression>, FatalParseError> {
-    let mut spans = ctx.decl_spans.clone();
     let mut local = ctx.with_new_symbols(ctx.symbols.clone());
-    local.decl_spans = &mut spans;
     match node.kind() {
         "comprehension" => parse_collection(&mut local, node),
         "quantifier_expr" | "aggregate_expr" => {
@@ -534,8 +532,13 @@ fn parse_collection(
                 builder = builder.letting(name.clone(), value);
                 let ptr = bindings.added(&name);
                 let source = &ctx.source_code[name_node.byte_range()];
-                if source != "_" && name != Name::user(source) {
-                    bindings.bind(Name::user(source), Reference::new(ptr).into());
+                if source != "_" {
+                    let spelling = Name::user(source);
+                    ctx.sites
+                        .declare(spelling.clone(), name_node.start_position(), None);
+                    if name != spelling {
+                        bindings.bind(spelling, Reference::new(ptr).into());
+                    }
                 }
             }
             _ => {

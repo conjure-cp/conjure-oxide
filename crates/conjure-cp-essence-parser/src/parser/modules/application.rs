@@ -193,16 +193,15 @@ fn check(
     }
     let mut errors = vec![];
     let mut map = Default::default();
-    let mut spans = Default::default();
     let mut inner = ParseContext::new(
         &t.source.text,
         &root,
         Some(parameters.clone()),
         &mut errors,
         &mut map,
-        &mut spans,
     );
     inner.members = t.members.clone();
+    inner.sites = t.sites.clone();
     inner.modules = scope;
     if !imported && let Some(declaration) = body.parent() {
         for (p, key) in declaration

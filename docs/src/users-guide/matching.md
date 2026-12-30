@@ -230,8 +230,9 @@ There would be no assignment to take the minimum or maximum of.
 We can group patterns just as we group names. For example,
 `[x+y | Assigned(x), Assigned(y) <- tasks]` is short for
 `[x+y | Assigned(x) <- tasks, Assigned(y) <- tasks]`. This gives us
-`[4,3,3,2]`. Each name in the group must be distinct. A call to an
-existing predicate before the comma is a guard.
+`[4,3,3,2]`. Each name in the group must be distinct. A later
+qualifier can [shadow an earlier name](command-line-guide/logging.md#warnings-about-shadowed-names).
+A call to an existing predicate before the comma is a guard.
 
 As usual `t <- tasks` binds a name to each whole task. `Unassigned`
 above is a known alternative with no payload, so it tests for that

@@ -6,9 +6,9 @@ use tree_sitter_essence::LANGUAGE;
 
 use super::traversal::WalkDFS;
 use crate::diagnostics::diagnostics_api::SymbolKind;
-use crate::diagnostics::source_map::{HoverInfo, SourceMap, SpanId, span_with_hover};
+use crate::diagnostics::source_map::{HoverInfo, SourceMap, span_with_hover};
 use crate::errors::RecoverableParseError;
-use conjure_cp_core::ast::{Name, SymbolTablePtr};
+use conjure_cp_core::ast::SymbolTablePtr;
 
 /// Context for parsing, containing shared state passed through parser functions.
 pub struct ParseContext<'a> {
@@ -26,7 +26,7 @@ pub struct ParseContext<'a> {
     pub(super) generators: Option<&'a super::comprehension::GeneratorBindings>,
     pub errors: &'a mut Vec<RecoverableParseError>,
     pub source_map: &'a mut SourceMap,
-    pub decl_spans: &'a mut BTreeMap<Name, SpanId>,
+    pub(super) sites: super::sites::Sites,
     /// What type the current expression/literal itself should be
     pub typechecking_context: TypecheckingContext,
     /// What type the elements within a collection should be
@@ -41,7 +41,6 @@ impl<'a> ParseContext<'a> {
         symbols: Option<SymbolTablePtr>,
         errors: &'a mut Vec<RecoverableParseError>,
         source_map: &'a mut SourceMap,
-        decl_spans: &'a mut BTreeMap<Name, SpanId>,
     ) -> Self {
         Self {
             source_code,
@@ -54,7 +53,7 @@ impl<'a> ParseContext<'a> {
             generators: None,
             errors,
             source_map,
-            decl_spans,
+            sites: Default::default(),
             typechecking_context: TypecheckingContext::Unknown,
             inner_typechecking_context: TypecheckingContext::Unknown,
         }
@@ -81,24 +80,10 @@ impl<'a> ParseContext<'a> {
             generators: self.generators,
             errors: self.errors,
             source_map: self.source_map,
-            decl_spans: self.decl_spans,
+            sites: self.sites.clone(),
             typechecking_context: self.typechecking_context,
             inner_typechecking_context: self.inner_typechecking_context,
         }
-    }
-
-    pub fn save_decl_span(&mut self, name: Name, span_id: SpanId) {
-        self.decl_spans.insert(name, span_id);
-    }
-
-    pub fn lookup_decl_span(&self, name: &Name) -> Option<SpanId> {
-        self.decl_spans.get(name).copied()
-    }
-
-    pub fn lookup_decl_line(&self, name: &Name) -> Option<u32> {
-        let span_id = self.lookup_decl_span(name)?;
-        let span = self.source_map.spans.get(span_id as usize)?;
-        Some(span.start_point.line + 1)
     }
 
     /// Helper to add to span and documentation hover info into the source map

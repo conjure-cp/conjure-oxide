@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 use std::{fs, vec};
@@ -27,6 +26,7 @@ use tree_sitter::Tree;
 struct InitialScope {
     model: Model,
     members: Members,
+    sites: super::sites::Sites,
 }
 
 impl InitialScope {
@@ -34,6 +34,7 @@ impl InitialScope {
         Self {
             model: Model::new(context),
             members: Members::default(),
+            sites: Default::default(),
         }
     }
 }
@@ -70,7 +71,8 @@ pub fn parse_parameters(source: &str, problem: &Model) -> Result<Model, Box<Pars
 
 fn parameter_scope(problem: &Model) -> InitialScope {
     let mut scope = InitialScope::new(problem.context.clone());
-    scope.members = Members::from_symbols(Some(problem.symbols_ptr_unchecked().clone()));
+    let owner = Some(problem.symbols_ptr_unchecked().clone());
+    scope.members = Members::from_symbols(owner.clone());
     let symbols = problem.symbols();
     for (_, decl) in symbols.iter_local() {
         if let Some(ty) = decl.as_enumerated_type()
@@ -81,6 +83,15 @@ fn parameter_scope(problem: &Model) -> InitialScope {
                 if let Some(binding) = symbols.lookup_local(member) {
                     scope.model.symbols_mut().insert(binding);
                 }
+            }
+        }
+    }
+    if let Some(locations) = &symbols.declaration_locations {
+        let inherited = scope.model.symbols();
+        for (name, location) in locations.iter() {
+            if inherited.lookup_local(name).is_some() || scope.members.contains_local(name, &owner)
+            {
+                scope.sites.inherit(name, location);
             }
         }
     }
@@ -191,7 +202,6 @@ fn parse_into_model(
     };
 
     let mut source_map = SourceMap::default();
-    let mut declaration_spans = BTreeMap::new();
     let root_node = tree.root_node();
 
     let mut model = initial.model;
@@ -201,12 +211,16 @@ fn parse_into_model(
         Some(model.symbols_ptr_unchecked().clone()),
         semantic_errors,
         &mut source_map,
-        &mut declaration_spans,
     );
 
     ctx.members = initial.members;
     ctx.modules = super::modules::Scope::root(src, &tree, path);
+    if model.context.read().unwrap().warn_shadows && !has_syntax_errors {
+        ctx.sites = initial.sites;
+        ctx.sites.enable_warnings(path);
+    }
     statements(&mut ctx, root_node, &mut model)?;
+    ctx.sites.finish(&mut model);
     if !errors.is_empty() {
         return Ok((None, source_map));
     }

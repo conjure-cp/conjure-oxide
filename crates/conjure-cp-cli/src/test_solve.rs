@@ -66,6 +66,9 @@ fn run_test_solve(
         },
     )?;
 
+    // Reading the input again to decode Conjure's solutions should
+    // not repeat the diagnostics from parsing it above.
+    context.write().unwrap().warn_shadows = false;
     let conjure_solutions = pipeline.with_settings(|| {
         get_solutions_from_conjure(
             input_file.to_str().unwrap(),

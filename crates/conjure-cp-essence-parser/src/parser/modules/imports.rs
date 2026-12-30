@@ -108,6 +108,7 @@ pub(in crate::parser) fn given(
                 )?;
                 continue;
             }
+            ctx.sites.declare(key, var.start_position(), None);
             model.add_constraint(E::InDomain(Metadata::new(), Moo::new(e), d.clone()));
             // Givens are inputs, never fields of a solution.
             if let Some(parent) = model.symbols().parent() {
@@ -157,6 +158,7 @@ pub(in crate::parser) fn import(ctx: &mut ParseContext, node: Node) -> Result<()
         }
     }
     let body = root.byte_range();
+    let sites = ctx.sites.import(source.path.as_deref());
     let t = Rc::new(Template {
         definitions: SymbolTablePtr::new(),
         bindings: vec![],
@@ -168,6 +170,7 @@ pub(in crate::parser) fn import(ctx: &mut ParseContext, node: Node) -> Result<()
         body,
         symbols: SymbolTablePtr::new(),
         members: Default::default(),
+        sites,
         scope: Scope {
             files: ctx.modules.files.clone(),
             ..Default::default()
@@ -179,6 +182,7 @@ pub(in crate::parser) fn import(ctx: &mut ParseContext, node: Node) -> Result<()
         Some(Item::Template(t))
     };
     if let Some(item) = item {
+        ctx.sites.declare(key.clone(), alias.start_position(), None);
         ctx.modules.private.insert(key.clone());
         super::define(ctx, key, item, ctx.source_code[node.byte_range()].into());
     }

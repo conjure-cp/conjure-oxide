@@ -225,6 +225,20 @@ impl PartialEq for SymbolTablePtrInner {
 
 impl Eq for SymbolTablePtrInner {}
 
+/// A one-based source position, independent of any parser's source map.
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub struct SourceLocation {
+    pub file: Arc<str>,
+    pub line: usize,
+    pub column: usize,
+}
+
+impl std::fmt::Display for SourceLocation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}:{}", self.file, self.line, self.column)
+    }
+}
+
 /// The global symbol table, mapping names to their definitions.
 ///
 /// Names in the symbol table are unique, including between different types of object stored in the
@@ -268,6 +282,11 @@ pub struct SymbolTable {
     #[serde_as(as = "Option<AsId>")]
     parent: Option<SymbolTablePtr>,
 
+    /// Source locations retained for diagnostics when parsing another
+    /// file with this scope, e.g. a model followed by its parameters.
+    #[serde(skip)]
+    pub declaration_locations: Option<Arc<BTreeMap<Name, SourceLocation>>>,
+
     next_machine_name: i32,
 
     #[serde(default, skip_serializing)]
@@ -290,6 +309,7 @@ impl Clone for SymbolTable {
         Self {
             table: self.table.clone(),
             parent: self.parent.clone(),
+            declaration_locations: self.declaration_locations.clone(),
             next_machine_name: self.next_machine_name,
             local_bindings_xor: self.local_bindings_xor,
             local_bindings_generation: self.local_bindings_generation,
@@ -340,6 +360,7 @@ impl SymbolTable {
         );
         SymbolTable {
             table: IndexMap::new(),
+            declaration_locations: None,
             next_machine_name: 0,
             parent,
             local_bindings_xor: 0,

@@ -123,6 +123,7 @@ impl ParseContext<'_> {
                     continue;
                 }
                 let span = alloc_span(site, self.source_map, Some(member.hover()));
+                self.save_decl_span(name.clone(), span);
                 Rc::make_mut(&mut self.members.0).insert(
                     name.clone(),
                     Member {

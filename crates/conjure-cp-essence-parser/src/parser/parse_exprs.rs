@@ -6,7 +6,6 @@ use crate::expression::parse_expression;
 use crate::util::TypecheckingContext;
 use crate::util::node_is_expression;
 use conjure_cp_core::ast::{Expression, SymbolTablePtr};
-use std::collections::BTreeMap;
 #[allow(unused)]
 use uniplate::Uniplate;
 
@@ -31,7 +30,6 @@ pub fn parse_exprs(
 
     let root = tree.root_node();
     let mut source_map = SourceMap::default();
-    let mut decl_spans = BTreeMap::new();
     let mut errors = Vec::new();
     let mut ctx = ParseContext::new(
         &source_code,
@@ -39,7 +37,6 @@ pub fn parse_exprs(
         Some(symbols_ptr.clone()),
         &mut errors,
         &mut source_map,
-        &mut decl_spans,
     );
     ctx.members = super::members::Members::from_symbols(Some(symbols_ptr));
     let mut ans = Vec::new();

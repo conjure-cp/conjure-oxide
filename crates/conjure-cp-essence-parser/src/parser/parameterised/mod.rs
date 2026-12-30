@@ -197,6 +197,13 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<(), FatalPar
     let mut scope = ctx.with_new_symbols(Some(symbols.clone()));
     let mut requirements = Requirements::default();
     scope.template = Some(&mut requirements);
+    for formal in &header.parameters {
+        if let Some(param) = formal.node.child_by_field_name("name") {
+            scope
+                .sites
+                .declare(formal.name.clone(), param.start_position(), None);
+        }
+    }
     scope.typechecking_context = TypecheckingContext::Unknown;
     scope.inner_typechecking_context = TypecheckingContext::Unknown;
     for (formal, param) in header.parameters.iter().zip(&mut parameters) {

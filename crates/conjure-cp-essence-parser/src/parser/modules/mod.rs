@@ -143,6 +143,7 @@ struct Template {
     body: Range<usize>,
     symbols: SymbolTablePtr,
     members: super::members::Members,
+    sites: super::sites::Sites,
     scope: Scope,
 }
 
@@ -484,6 +485,12 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
         // A local value can shadow an enclosing module. Preserve this
         // resolution when the definition is later called in a child scope.
         let scope = ctx.modules.child(&ctx.symbols, &ctx.symbols);
+        let mut sites = ctx.sites.module();
+        for p in node.children_by_field_name("parameter", &mut node.walk()) {
+            if let Some(param) = p.child_by_field_name("name") {
+                sites.declare(name(ctx, param), param.start_position(), None);
+            }
+        }
         let symbols = ctx
             .symbols
             .as_ref()
@@ -499,10 +506,12 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
             source,
             body: body.byte_range(),
             members: ctx.capture_members(&symbols),
+            sites,
             symbols,
             scope,
         });
         if parameterised {
+            ctx.sites.declare(key.clone(), ident.start_position(), None);
             define(ctx, key, Item::Template(template), source_text);
             return Ok(true);
         }
@@ -511,6 +520,10 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
         resolve(ctx, bare(body))?
     };
     let Some(item) = item else { return Ok(true) };
+    for ident in identifiers {
+        ctx.sites
+            .declare(name(ctx, ident), ident.start_position(), None);
+    }
     for (i, key) in names.into_iter().enumerate() {
         match item.clone() {
             module @ Item::Module(_) if i == 0 => define(ctx, key, module, source_text.clone()),
@@ -750,6 +763,7 @@ pub(super) fn choice(
         return Ok(());
     }
     if let Some(instance) = module(ctx, target)? {
+        ctx.sites.declare(key.clone(), ident.start_position(), None);
         let path = ctx.source_code[target.byte_range()].to_owned();
         let call = |kind| Body::call(&instance.body, &instance.bindings, kind, path.clone());
         let Arg::Domain(domain) = call(Kind::ChoiceDomain).into_argument() else {

@@ -107,6 +107,7 @@ fn parse_bindings(
 ) -> Result<Option<SymbolTable>, FatalParseError> {
     let mut symbol_table = SymbolTable::new();
     let mut temp_symbols = BTreeSet::new();
+    let mut sites = Vec::new();
 
     let Some(variable_list) = field!(recover, ctx, variable_decl, "variable_list") else {
         return Ok(None);
@@ -165,7 +166,7 @@ fn parse_bindings(
             decl_span: None,
         };
         let span_id = span_with_hover(&variable, ctx.source_code, ctx.source_map, hover);
-        ctx.save_decl_span(name, span_id);
+        sites.push((name, span_id));
     }
 
     let Some(expr_or_domain) = field!(recover, ctx, variable_decl, "expr_or_domain") else {
@@ -238,6 +239,8 @@ fn parse_bindings(
                     ));
                     continue;
                 }
+                ctx.sites
+                    .declare(variant.clone(), node.start_position(), None);
                 let value = Expression::Atomic(
                     Metadata::new(),
                     Atom::Literal(Literal::EnumVariant(EnumVariant::new(
@@ -276,6 +279,12 @@ fn parse_bindings(
                 None => DeclarationPtr::new_value_letting(Name::user(name), expr),
             };
             symbol_table.insert(declaration);
+        }
+    }
+    // The right hand side is in the enclosing scope.
+    for (name, span) in sites {
+        if symbol_table.lookup_local(&name).is_some() {
+            ctx.save_decl_span(name, span);
         }
     }
     Ok(Some(symbol_table))

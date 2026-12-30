@@ -407,6 +407,8 @@ We give a value of the right type for each field, in any order.
 The names of fields and alternatives share a scope with all our other
 declarations. For example, we cannot also declare a variable called
 `answer` here. A name in an inner scope can shadow an outer name.
+Use [`--warn-shadows`](command-line-guide/logging.md#warnings-about-shadowed-names)
+to see where this happens.
 
 We can repeat a record or variant declaration if the whole type
 agrees. For example, we can also declare

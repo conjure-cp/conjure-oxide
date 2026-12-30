@@ -74,7 +74,7 @@ pub use records::Field;
 pub use reference::{AliasCycle, Reference, ReprLookup, ResolvedReference};
 pub use sat_decision::SatEncodingDecision;
 pub use sat_encoding::SATIntEncoding;
-pub use symbol_table::{SymbolTable, SymbolTablePtr};
+pub use symbol_table::{SourceLocation, SymbolTable, SymbolTablePtr};
 pub use types::*;
 pub use variables::DecisionVariable;
 

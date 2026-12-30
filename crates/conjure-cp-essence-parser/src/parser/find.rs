@@ -81,6 +81,7 @@ pub fn parse_given_statement(
                     ));
                     continue;
                 }
+                ctx.sites.declare(name.clone(), node.start_position(), None);
                 let ty = EnumeratedType::new(name.clone(), vec![]);
                 model
                     .symbols_mut()

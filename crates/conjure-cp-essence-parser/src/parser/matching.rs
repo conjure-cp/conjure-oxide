@@ -620,11 +620,7 @@ pub(super) fn parse(ctx: &mut ParseContext, node: &Node) -> Result<Option<E>, Fa
                 .unwrap_or_default();
             // Declaration links for an arm shadow outer names just as its
             // symbols do. The next arm starts with the enclosing links.
-            let mut local_spans = (!checked.bindings.is_empty()).then(|| ctx.decl_spans.clone());
             let mut local = ctx.with_new_symbols(Some(scope.clone()));
-            if let Some(spans) = &mut local_spans {
-                local.decl_spans = spans;
-            }
             checked.record_spans(&mut local);
             for ptr in checked.bindings {
                 scope.write().insert(ptr);
