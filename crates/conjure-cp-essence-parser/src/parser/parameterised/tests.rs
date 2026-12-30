@@ -199,6 +199,32 @@ fn expanding_a_comprehension_allocates_fresh_locals_and_preserves_free_names() {
 }
 
 #[test]
+fn declared_members_share_the_type_variables_of_their_owner() {
+    let model = parse(
+        "
+        letting make(D, old :: variant { Has : D, Empty }) be Has(true)
+        letting replace(D, row :: record { item : D }) be record { item = true }
+        letting Maybe be domain variant { Some : int, None }
+        letting local(x :: variant { Some : bool, None }, y :: record { value : Maybe }) be Some(true)
+        ",
+    );
+    for name in ["make", "replace"] {
+        let def = declaration(&model, name)
+            .as_parameterised_letting()
+            .unwrap();
+        let sig = &def.signature;
+        assert_eq!(sig.types.get(sig.parameters[0].ty), ReturnType::Bool);
+    }
+    // The reference to Maybe does not redeclare Some in the inner scope.
+    let local = declaration(&model, "local")
+        .as_parameterised_letting()
+        .unwrap();
+    let sig = &local.signature;
+    let some = sig.types.field(sig.result, &Name::user("Some")).unwrap();
+    assert_eq!(sig.types.get(some), ReturnType::Bool);
+}
+
+#[test]
 fn checks_at_the_call_site_include_indirect_requirements() {
     for source in [
         "letting pair(x) be [x]\nletting at(xs,i) be xs[i]\nletting t be at(pair(1),true)",
@@ -215,6 +241,7 @@ fn checks_at_the_call_site_include_indirect_requirements() {
         "letting Row be domain record {a:bool}\nletting wrap(x) be record {a=x}\nletting get(r) be r.a\nletting t be get(wrap(true))+1",
         "letting Row(D) be domain record {a:D}\nfind r : Row(bool)\nsuch that r.a = 1",
         "letting Row be domain record {bar:int}\nletting pick(x) be x.foo\nletting t be pick(record {bar=1})",
+        "letting f(D, x :: variant {Has:D, Empty}) be Has(true)\nletting V be domain variant {Has:int, Empty}\nletting t be f(int, Has(1))",
         "letting ix(xs,i) be xs[i]\nletting t be ix([1,2],true)",
         "letting first(x,y) be x\nletting belongs(x,s) be x in s\nletting t be first(1,belongs(1,bool))",
         "letting previous(x) be fromSolution(x)\nletting better(y) be y < previous(y)\nfind x : int(1..2)\ndominance relation better(x+1)",

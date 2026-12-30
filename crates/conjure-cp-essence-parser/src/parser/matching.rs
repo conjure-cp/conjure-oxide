@@ -282,8 +282,8 @@ pub(super) fn bindings(
             if self.types.get(ty) != R::Unknown {
                 return Ok(());
             }
-            let Some(member) = Member::in_scope(self.ctx, self.types, self.domains, name)
-                .filter(|m| m.is_variant() == variant)
+            let Some((member, owner)) = Member::in_scope(self.ctx, self.types, self.domains, name)
+                .filter(|(m, _)| m.is_variant() == variant)
             else {
                 let kind = if variant {
                     "alternative"
@@ -292,7 +292,6 @@ pub(super) fn bindings(
                 };
                 return Err(error(self.node, format!("Unknown {kind} '{name}'")));
             };
-            let owner = self.types.known(member.owner().clone());
             if !self.types.unify(ty, owner) {
                 return Err(error(
                     self.node,

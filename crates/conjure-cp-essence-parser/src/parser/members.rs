@@ -232,31 +232,31 @@ impl ParseContext<'_> {
 }
 
 impl Member {
-    /// During inference, the parameter and generator domains do not
-    /// yet have entries in the parser's scope.
+    /// In a parameter or generator declaration the owner can still
+    /// contain type variables. Use those same variables for its literals.
     pub fn in_scope(
         ctx: &ParseContext,
-        types: &Types,
+        types: &mut Types,
         domains: &[Var],
         name: &Name,
-    ) -> Option<Self> {
-        domains
-            .iter()
-            .rev()
-            .find_map(|v| Self::find(&types.get(*v), name))
-            .or_else(|| ctx.member(name).cloned())
-    }
-
-    fn find(ty: &R, name: &Name) -> Option<Self> {
-        ty.named_types().into_iter().find_map(|owner| {
-            let index = fields(owner).iter().position(|f| f.name == *name)?;
-            Some(Self {
-                owner: Moo::new(owner.clone()),
-                index,
-                scope: None,
-                span: None,
-            })
-        })
+    ) -> Option<(Self, Var)> {
+        for &ty in domains.iter().rev() {
+            if types.field(ty, name).is_some() {
+                let owner = Moo::new(types.get(ty));
+                let index = fields(&owner).iter().position(|f| f.name == *name)?;
+                return Some((
+                    Self {
+                        owner,
+                        index,
+                        scope: None,
+                        span: None,
+                    },
+                    ty,
+                ));
+            }
+        }
+        let member = ctx.member(name)?;
+        Some((member.clone(), types.known(member.owner().clone())))
     }
 
     /// The complete type, including the inactive alternatives.

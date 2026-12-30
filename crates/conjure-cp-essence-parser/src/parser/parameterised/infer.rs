@@ -129,14 +129,12 @@ pub(super) fn signature(
     for (i, formal) in parameters.iter().enumerate() {
         if let Some(ty) = formal.annotation() {
             check.require_kind(i, Kind::Value, formal.node)?;
-            let expected = check.domain(ty)?;
+            let expected = check.domain_type(ty, true)?;
             check.same(expected, check.formals[i].ty, ty)?;
-            check.domains.push(expected);
         }
     }
     let annotation = if let Some((_, node)) = annotation {
-        let expected = check.domain(node)?;
-        check.domains.push(expected);
+        let expected = check.domain_type(node, true)?;
         Some((expected, node))
     } else {
         None
@@ -269,9 +267,9 @@ impl Inference<'_, '_> {
             .map(|(_, v)| *v)
     }
 
-    fn lookup_member(&self, tag: Node) -> Option<Member> {
+    fn lookup_member(&mut self, tag: Node) -> Option<(Member, Var)> {
         let name = self.name(tag);
-        Member::in_scope(self.ctx, &self.types, &self.domains, &name)
+        Member::in_scope(self.ctx, &mut self.types, &self.domains, &name)
     }
 
     fn payload(&mut self, member: &Member, ty: Var, value: Var, at: Node) -> Check<()> {
@@ -283,9 +281,8 @@ impl Inference<'_, '_> {
         self.same(expected, value, at)
     }
 
-    fn constructor(&mut self, node: Node, ctor: Member) -> Check<Var> {
+    fn constructor(&mut self, node: Node, (ctor, ty): (Member, Var)) -> Check<Var> {
         let arg = ctor.argument(node)?;
-        let ty = self.types.known(ctor.owner().clone());
         if let Some(arg) = arg {
             let value = self.argument(arg, Some(Kind::Value), false)?;
             self.payload(&ctor, ty, value, arg)?;
@@ -303,7 +300,7 @@ impl Inference<'_, '_> {
             }
             return Ok(self.formals[i].ty);
         } else if expected != Some(Kind::Domain)
-            && let Some(ctor) = self.lookup_member(node).filter(Member::is_variant)
+            && let Some(ctor) = self.lookup_member(node).filter(|(m, _)| m.is_variant())
         {
             return self.constructor(node, ctor);
         } else if let Some(decl) = self.ctx.declaration(node) {
@@ -412,7 +409,7 @@ impl Inference<'_, '_> {
             if node.kind() == "apply_expr"
                 && required != Some(Kind::Domain)
                 && name != *self.name
-                && let Some(ctor) = self.lookup_member(callee).filter(Member::is_variant)
+                && let Some(ctor) = self.lookup_member(callee).filter(|(m, _)| m.is_variant())
             {
                 return self.constructor(node, ctor);
             }
@@ -561,16 +558,28 @@ impl Inference<'_, '_> {
     }
 
     fn domain(&mut self, node: Node) -> Check<Var> {
+        self.domain_type(node, false)
+    }
+
+    // Only an explicit record or variant introduces member names.
+    // Referring to an earlier domain must not reintroduce its labels.
+    fn domain_type(&mut self, node: Node, declare: bool) -> Check<Var> {
         let kind = node
             .kind()
             .strip_prefix("annotation_")
             .unwrap_or(node.kind());
         match kind {
-            "domain" | "membership_domain" | "atom" => return self.domain(inner(node)?),
+            "domain" | "membership_domain" | "atom" => {
+                return self.domain_type(inner(node)?, declare);
+            }
             "identifier" => return self.reference(node, Some(Kind::Domain)),
             "enum_domain" | "apply_expr" => return self.application(node, Some(Kind::Domain)),
             "record_domain" | "variant_domain" => {
-                return self.named_fields(node, kind == "variant_domain");
+                let ty = self.named_fields(node, kind == "variant_domain", declare)?;
+                if declare {
+                    self.domains.push(ty);
+                }
+                return Ok(ty);
             }
             "bool_domain" => return Ok(self.types.known(R::Bool)),
             "int_domain" => {
@@ -603,7 +612,7 @@ impl Inference<'_, '_> {
                 "representation_attribute" => {}
                 "index_domain_list" | "relation_domain_list" => {
                     for d in named_children(&child).filter(|n| !n.is_extra()) {
-                        fields.push(self.domain(d)?);
+                        fields.push(self.domain_type(d, declare)?);
                     }
                 }
                 name if name.ends_with("_attributes") => {
@@ -615,7 +624,7 @@ impl Inference<'_, '_> {
                         }
                     }
                 }
-                _ => fields.push(self.domain(child)?),
+                _ => fields.push(self.domain_type(child, declare)?),
             }
         }
         let head = match kind {
@@ -642,14 +651,14 @@ impl Inference<'_, '_> {
     }
 
     fn named_literal(&mut self, node: Node, variant: bool) -> Check<Var> {
-        let actual = self.named_fields(node, variant)?;
+        let actual = self.named_fields(node, variant, false)?;
         let Some(name) = named_children(&node).find_map(|entry| entry.child_by_field_name("name"))
         else {
             return Ok(actual);
         };
-        let Some(member) = self
+        let Some((member, expected)) = self
             .lookup_member(name)
-            .filter(|m| m.is_variant() == variant)
+            .filter(|(m, _)| m.is_variant() == variant)
         else {
             let kind = if variant {
                 "variant alternative"
@@ -658,7 +667,6 @@ impl Inference<'_, '_> {
             };
             return Err(error(name, format!("Unknown {kind} '{}'", self.name(name))));
         };
-        let expected = self.types.known(member.owner().clone());
         if variant {
             let payload = self
                 .types
@@ -671,7 +679,7 @@ impl Inference<'_, '_> {
         Ok(expected)
     }
 
-    fn named_fields(&mut self, node: Node, variant: bool) -> Check<Var> {
+    fn named_fields(&mut self, node: Node, variant: bool, declare: bool) -> Check<Var> {
         let mut fields = Vec::new();
         for entry in named_children(&node)
             .filter(|n| !n.is_extra() && n.kind() != "representation_attribute")
@@ -680,7 +688,7 @@ impl Inference<'_, '_> {
             let value = if entry.kind() == "unit_variant" {
                 self.types.construct(C::Tuple, Vec::new())
             } else if let Some(domain) = entry.child_by_field_name("domain") {
-                self.domain(domain)?
+                self.domain_type(domain, declare)?
             } else {
                 self.value(field(entry, "value")?)?
             };
@@ -866,13 +874,12 @@ impl Inference<'_, '_> {
                 self.require(value, Requirement::Variant, node)?;
                 if self.types.get(value) == R::Unknown {
                     let tag = field(node, "name")?;
-                    let member = self
+                    let (_, ty) = self
                         .lookup_member(tag)
-                        .filter(Member::is_variant)
+                        .filter(|(m, _)| m.is_variant())
                         .ok_or_else(|| {
                             error(tag, format!("Unknown alternative '{}'", self.name(tag)))
                         })?;
-                    let ty = self.types.known(member.owner().clone());
                     self.same(ty, value, tag)?;
                 }
                 R::Bool
@@ -1110,17 +1117,16 @@ impl Inference<'_, '_> {
         let member = (ty == R::Unknown
             && self.local(&name).is_none()
             && !self.parameters.iter().any(|p| p.name == name))
-        .then(|| Member::in_scope(self.ctx, &self.types, &self.domains, &name))
+        .then(|| Member::in_scope(self.ctx, &mut self.types, &self.domains, &name))
         .flatten();
         let label = selection.is_some()
             || matches!(ty, R::Record(_) | R::Variant(_))
             || (member.is_some() && first.child_by_field_name("variable").is_some());
         if label {
             if ty == R::Unknown {
-                let Some(member) = member else {
+                let Some((_, owner)) = member else {
                     return Err(error(first, format!("Unknown field '{name}'")));
                 };
-                let owner = self.types.known(member.owner().clone());
                 self.same(owner, collection, first)?;
             }
             self.require(collection, Requirement::NamedFields, first)?;
@@ -1232,9 +1238,7 @@ impl Inference<'_, '_> {
             self.expect(guard, R::Bool)?;
         }
         let ty = if let Some(domain) = node.child_by_field_name("domain") {
-            let ty = self.domain(domain)?;
-            self.domains.push(ty);
-            ty
+            self.domain_type(domain, true)?
         } else {
             let collection = self.value(field(node, "collection")?)?;
             self.require(collection, Requirement::Collection, node)?;
@@ -1253,7 +1257,7 @@ impl Inference<'_, '_> {
                 if self.local(name).is_some() || self.parameters.iter().any(|p| p.name == *name) {
                     return None;
                 }
-                self.lookup_member(var)
+                self.lookup_member(var).map(|(m, _)| m)
             });
             let (pattern, _) = matching::pattern(self.ctx, var, &[], head)?;
             self.locals.extend(matching::bindings(
