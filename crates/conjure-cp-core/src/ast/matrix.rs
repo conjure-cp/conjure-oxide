@@ -263,7 +263,24 @@ fn generated_shape(matrix: &Expr, outer: bool) -> Option<Vec<Moo<GroundDomain>>>
             Expr::UnsafeSlice(_, source, selectors) => {
                 return sliced_axes(generated_shape(source, false)?, selectors);
             }
-            Expr::TypeAnnotation(_, source, _) | Expr::DomainAnnotation(_, source, _) => {
+            // A row chosen by a decision can still have fixed labels. Use
+            // the same check as for two rows written next to each other.
+            Expr::IfThenElse(_, condition, yes, no) => {
+                if let Some(Literal::Bool(take_yes)) = super::eval_constant(condition) {
+                    return generated_shape(if take_yes { yes } else { no }, false);
+                }
+                check(yes)?;
+                check(no)?;
+                return common;
+            }
+            Expr::Match(_, value, arms) => {
+                // Substitute the bindings before inspecting a row that
+                // depends on the payload of a particular alternative.
+                return generated_shape(&super::matching::lower(value, arms)?, false);
+            }
+            Expr::Bubble(_, source, _)
+            | Expr::TypeAnnotation(_, source, _)
+            | Expr::DomainAnnotation(_, source, _) => {
                 return generated_shape(source, false);
             }
             Expr::Flatten(_, None, source) => {

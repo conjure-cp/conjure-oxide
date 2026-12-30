@@ -202,18 +202,18 @@ pub fn replace_declaration_ptrs_in_domain(
     replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
     replacements_by_name: &HashMap<Name, DeclarationPtr>,
 ) -> DomainPtr {
-    let mut rewritten = domain
-        .transform_bi(&|expr: Expr| {
-            replace_declaration_ptrs_in_expr(expr, replacements_by_id, replacements_by_name)
-        })
-        .transform_bi(&|reference: Reference| {
-            replace_reference(reference, replacements_by_id, replacements_by_name)
-        });
-
-    // `Range<T>` does not participate in the generic biplate traversal, so recurse through
-    // unresolved domain structure once to rewrite symbolic integer and enum bounds.
-    rewrite_int_ranges_in_domain_ptr(&mut rewritten, replacements_by_id, replacements_by_name);
-
+    let mut rewritten = domain;
+    visit_domain(
+        &mut rewritten,
+        &mut |e| {
+            *e = replace_declaration_ptrs_in_expr(
+                e.clone(),
+                replacements_by_id,
+                replacements_by_name,
+            )
+        },
+        &mut |r| *r = replace_reference(r.clone(), replacements_by_id, replacements_by_name),
+    );
     rewritten
 }
 
@@ -233,163 +233,99 @@ fn replace_reference(
     replacement.map(Reference::new).unwrap_or(reference)
 }
 
-fn rewrite_int_ranges_in_domain_ptr(
+/// Visit the expressions and references stored in a domain. Ranges and
+/// fields containing domains are outside the ordinary expression traversal.
+pub(crate) fn visit_domain(
     domain: &mut DomainPtr,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
+    expression: &mut impl FnMut(&mut Expression),
+    reference: &mut impl FnMut(&mut Reference),
 ) {
-    let mut rewritten = domain.as_ref().clone();
-    rewrite_int_ranges_in_domain(&mut rewritten, replacements_by_id, replacements_by_name);
-    *domain = Moo::new(rewritten);
-}
-
-fn rewrite_int_ranges_in_domain(
-    domain: &mut Domain,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) {
-    let Domain::Unresolved(unresolved) = domain else {
+    use UnresolvedDomain as D;
+    if domain.as_ground().is_some() {
+        return;
+    }
+    let Domain::Unresolved(domain) = Moo::make_mut(domain) else {
         return;
     };
-
-    rewrite_int_ranges_in_unresolved_domain(
-        Moo::make_mut(unresolved),
-        replacements_by_id,
-        replacements_by_name,
-    );
-}
-
-fn rewrite_int_ranges_in_unresolved_domain(
-    unresolved: &mut UnresolvedDomain,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) {
-    match unresolved {
-        UnresolvedDomain::Int(ranges, _) => {
+    let mut int = |v: &mut IntVal| match v {
+        IntVal::Reference(r) => reference(r),
+        IntVal::Expr(e) => expression(Moo::make_mut(e)),
+        IntVal::Const(_) => {}
+    };
+    match Moo::make_mut(domain) {
+        D::Int(ranges, _) => {
             for range in ranges {
-                rewrite_int_range(range, replacements_by_id, replacements_by_name);
+                for_each_bound(range, &mut int);
             }
         }
-        // The collection is an ordinary expression, so quantified references inside it are
-        // rewritten by the same walk that handles the rest of the comprehension body.
-        UnresolvedDomain::IntFromValues(_) => {}
-        UnresolvedDomain::Tuple(inner_domains, _) => {
-            for inner_domain in inner_domains {
-                rewrite_int_ranges_in_domain_ptr(
-                    inner_domain,
-                    replacements_by_id,
-                    replacements_by_name,
-                );
-            }
-        }
-        UnresolvedDomain::Record(entries, _) => {
-            for entry in entries {
-                rewrite_int_ranges_in_domain_ptr(
-                    &mut entry.value,
-                    replacements_by_id,
-                    replacements_by_name,
-                );
-            }
-        }
-        UnresolvedDomain::Variant(entries, _) => {
-            for entry in entries {
-                rewrite_int_ranges_in_domain_ptr(
-                    &mut entry.value,
-                    replacements_by_id,
-                    replacements_by_name,
-                );
-            }
-        }
-        UnresolvedDomain::Matrix(inner, index_domains, _) => {
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-            for index_domain in index_domains {
-                rewrite_int_ranges_in_domain_ptr(
-                    index_domain,
-                    replacements_by_id,
-                    replacements_by_name,
-                );
-            }
-        }
-        UnresolvedDomain::Sequence(attr, inner) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::Set(attr, inner) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::MSet(attr, inner) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            rewrite_int_range(
-                &mut attr.occurrence,
-                replacements_by_id,
-                replacements_by_name,
-            );
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::Function(attr, domain, codomain) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(domain, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(codomain, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::Relation(attr, domains) => {
-            rewrite_int_range(&mut attr.size, replacements_by_id, replacements_by_name);
-            for domain in domains {
-                rewrite_int_ranges_in_domain_ptr(domain, replacements_by_id, replacements_by_name);
-            }
-        }
-        UnresolvedDomain::Partition(attr, inner) => {
-            rewrite_int_range(
-                &mut attr.num_parts,
-                replacements_by_id,
-                replacements_by_name,
-            );
-            rewrite_int_range(&mut attr.part_len, replacements_by_id, replacements_by_name);
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::Permutation(attr, inner) => {
-            rewrite_int_range(
-                &mut attr.num_moved,
-                replacements_by_id,
-                replacements_by_name,
-            );
-            rewrite_int_ranges_in_domain_ptr(inner, replacements_by_id, replacements_by_name);
-        }
-        UnresolvedDomain::EnumeratedType(_, ranges) => {
+        D::EnumeratedType(_, ranges) => {
             for range in ranges {
-                for_each_bound(range, |bound| {
-                    bound.0 = replace_reference(
-                        bound.0.clone(),
-                        replacements_by_id,
-                        replacements_by_name,
-                    );
-                });
+                for_each_bound(range, |bound| reference(&mut bound.0));
             }
         }
-        UnresolvedDomain::UnnamedType(_) => {}
-        UnresolvedDomain::LettingApplication(call) => {
-            for argument in &mut Moo::make_mut(call).arguments {
-                if let crate::ast::LettingArgument::Domain(domain) = argument {
-                    rewrite_int_ranges_in_domain_ptr(
-                        domain,
-                        replacements_by_id,
-                        replacements_by_name,
-                    );
+        D::Tuple(ds, _) => {
+            for d in ds {
+                visit_domain(d, expression, reference);
+            }
+        }
+        D::Record(fields, _) | D::Variant(fields, _) => {
+            for field in fields {
+                visit_domain(&mut field.value, expression, reference);
+            }
+        }
+        D::Matrix(d, axes, _) => {
+            visit_domain(d, expression, reference);
+            for axis in axes {
+                visit_domain(axis, expression, reference);
+            }
+        }
+        D::Sequence(attr, d) => {
+            for_each_bound(&mut attr.size, &mut int);
+            visit_domain(d, expression, reference);
+        }
+        D::Set(attr, d) => {
+            for_each_bound(&mut attr.size, &mut int);
+            visit_domain(d, expression, reference);
+        }
+        D::MSet(attr, d) => {
+            for_each_bound(&mut attr.size, &mut int);
+            for_each_bound(&mut attr.occurrence, &mut int);
+            visit_domain(d, expression, reference);
+        }
+        D::Function(attr, from, to) => {
+            for_each_bound(&mut attr.size, &mut int);
+            visit_domain(from, expression, reference);
+            visit_domain(to, expression, reference);
+        }
+        D::Relation(attr, ds) => {
+            for_each_bound(&mut attr.size, &mut int);
+            for d in ds {
+                visit_domain(d, expression, reference);
+            }
+        }
+        D::Partition(attr, d) => {
+            for_each_bound(&mut attr.num_parts, &mut int);
+            for_each_bound(&mut attr.part_len, &mut int);
+            visit_domain(d, expression, reference);
+        }
+        D::Permutation(attr, d) => {
+            for_each_bound(&mut attr.num_moved, &mut int);
+            visit_domain(d, expression, reference);
+        }
+        D::LettingApplication(call) => {
+            use crate::ast::LettingArgument;
+            let call = Moo::make_mut(call);
+            reference(&mut call.function);
+            for argument in call.arguments.iter_mut().chain(&mut call.captures) {
+                match argument {
+                    LettingArgument::Domain(d) => visit_domain(d, expression, reference),
+                    LettingArgument::Value(e) => expression(e),
                 }
             }
         }
-        UnresolvedDomain::Reference(_) => {}
+        D::Reference(r) | D::UnnamedType(r) => reference(r),
+        D::IntFromValues(e) => expression(Moo::make_mut(e)),
     }
-}
-
-fn rewrite_int_range(
-    range: &mut Range<IntVal>,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) {
-    for_each_bound(range, |v| {
-        rewrite_int_value(v, replacements_by_id, replacements_by_name)
-    });
 }
 
 fn for_each_bound<T>(range: &mut Range<T>, mut apply: impl FnMut(&mut T)) {
@@ -400,27 +336,5 @@ fn for_each_bound<T>(range: &mut Range<T>, mut apply: impl FnMut(&mut T)) {
             apply(upper);
         }
         Range::Unbounded => {}
-    }
-}
-
-fn rewrite_int_value(
-    int_val: &mut IntVal,
-    replacements_by_id: &HashMap<ObjId, DeclarationPtr>,
-    replacements_by_name: &HashMap<Name, DeclarationPtr>,
-) {
-    match int_val {
-        IntVal::Reference(reference) => {
-            *reference =
-                replace_reference(reference.clone(), replacements_by_id, replacements_by_name);
-        }
-        IntVal::Expr(expr) => {
-            let rewritten = replace_declaration_ptrs_in_expr(
-                (**expr).clone(),
-                replacements_by_id,
-                replacements_by_name,
-            );
-            *expr = Moo::new(rewritten);
-        }
-        IntVal::Const(_) => {}
     }
 }

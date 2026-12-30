@@ -53,7 +53,7 @@ pub fn expand_via_solver(comprehension: Comprehension) -> Result<Vec<Expression>
     let configured_rewriter = current_rewriter();
 
     let generator_model =
-        rewrite_model_with_configured_rewriter(generator_model, &rule_sets, configured_rewriter);
+        rewrite_model_with_configured_rewriter(generator_model, &rule_sets, configured_rewriter)?;
 
     // Call the rewriter to rewrite inside the comprehension
     //

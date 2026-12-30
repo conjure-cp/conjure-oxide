@@ -11,8 +11,8 @@ letting Task be domain variant { Assigned : int(1..2), Unassigned }
 letting fee be function(1 --> 4, 2 --> 7)
 
 letting cost(t, urgent) be match t {
-    Assigned(w) -> fee(w),
-    Unassigned  -> if urgent then 20 else 10
+    Assigned(w) --> fee(w),
+    Unassigned  --> if urgent then 20 else 10
 }
 
 find task : Task
@@ -20,6 +20,8 @@ find urgent : bool
 letting amount be cost(task, urgent)
 ```
 
+Each arm has a pattern on the left of `-->` and an expression on
+the right. We use the same arrow as in the definition of `fee`.
 When `task` is `variant { Assigned = 2 }`, `w` stands for 2 and the
 amount is 7. When it is `variant { Unassigned }`, the amount is 20 for
 an urgent task and 10 otherwise. We get six solutions, one for each
@@ -27,7 +29,7 @@ combination of `task` and `urgent`. Each includes `amount`.
 
 We can also match on the result of [solving a module](modules.md).
 Suppose we call the result `r` and the solution includes a value
-called `cost`. In `match r { SAT(s) -> s.cost, UNSAT -> 0 }`, `s` is the
+called `cost`. In `match r { SAT(s) --> s.cost, UNSAT --> 0 }`, `s` is the
 solution record.
 
 ## Which arm do we take?
@@ -36,15 +38,15 @@ Suppose the first worker charges double for urgent tasks.
 
 ```essence
 letting revisedCost(t, urgent) be match t {
-    Assigned(w) where urgent /\ w = 1 -> 2 * fee(w),
-    Assigned(w)                       -> fee(w),
-    _                                 -> if urgent then 20 else 10
+    Assigned(w) where urgent /\ w = 1 --> 2 * fee(w),
+    Assigned(w)                       --> fee(w),
+    _                                 --> if urgent then 20 else 10
 }
 ```
 
 We try the arms in order. The first one whose pattern matches and
 whose `where` condition holds gives the result. A name bound by a
-pattern is local to the condition and the expression after `->`.
+pattern is local to the condition and the expression after `-->`.
 The condition can depend on decisions.
 
 `_` matches any value and binds nothing. `Assigned(_)` matches any
@@ -54,19 +56,33 @@ start of an arm has the empty tuple as its payload. Inside `Some(x)`,
 `x` binds the payload. Write `Some(Unassigned(_))` to test for the
 inner alternative.
 
-A name declared as a member of an enumerated or unnamed type tests
-for that value, including inside a pattern. If we have a colour `Red`
+A name declared as a member of an enumerated type tests for that
+value, including inside a pattern. If we have a colour `Red`
 and also a variant alternative `Red` with no payload, use `Red` for
 the colour and `variant { Red }` for the alternative.
 
 A name can occur as a binding only once in a pattern. To test for
-equal values, write `(x,y) where x = y`. We report an error when an
-earlier arm without a guard already covers a later one. For instance,
-`Assigned(w)` covers `Assigned(1)`.
+equal values, write `(x,y) where x = y`.
 
-The first `->` outside parentheses ends the guard. Write
-`Assigned(w) where (urgent -> w = 1) -> fee(w)` to use an implication
-in the guard.
+We can catch some mistakes just by comparing two patterns. If we put
+`Assigned(w)` before `Assigned(1)`, we report an error. Every task
+assigned to worker 1 would already have matched the first arm. This
+also catches duplicate patterns. In `revisedCost` the first arm has
+a guard, so we can still reach the second one.
+
+We only check for a single earlier arm without a guard that covers
+the later pattern. We do not try to prove that several arms between
+them cover it, or that a guard always holds.
+
+We can use implication (`->`) in the guard, in the result, or in
+both. For example,
+
+```essence
+Assigned(w) where urgent -> w = 1 --> fee(w) <= 7
+```
+
+checks the fee if the task is assigned and either it isn't urgent or
+we have assigned it to worker 1.
 
 ## Matching other values
 
@@ -77,9 +93,9 @@ also says which positions to inspect.
 ```essence
 find s : set (size 2) of int(1..3)
 letting code be match s {
-    {2,x} -> x,
-    {2,1} -> 0,
-    {x,y} -> 10*x + y
+    {2,x} --> x,
+    {2,1} --> 0,
+    {x,y} --> 10*x + y
 }
 ```
 
@@ -138,14 +154,94 @@ above with `x = 2`, `y = 1` and `z = 3`.
 
 For an unnamed type we can test equality but cannot write `x < y`.
 When taking a set of unnamed values apart, we bind them in the order
-of the generated members of the type, e.g. `Person_1` before `Person_2`.
-Use a sequence or a tuple if the positions have a meaning in the model.
+in which the members are numbered in a solution, e.g. `Person_1` before
+`Person_2`. These names are for solution output. In the model we can
+bind the members to names of our own. Use a sequence or a tuple if the
+positions have a meaning in the model.
 
 For a pair of integers in a set or multiset, the two bindings are
 the minimum and maximum. In general, finding the members in order
 may mean considering every possible member of the collection. This
 can be expensive, e.g. for a set of functions. If we only want to
 count the members of a set, `{_,_}` just tests the cardinality.
+
+## Which values do we quantify over?
+
+Suppose we have three tasks. We have assigned two of them and would
+like to know who is doing the work.
+
+```essence
+letting tasks be [
+    variant { Assigned = 2 },
+    variant { Unassigned },
+    variant { Assigned = 1 }
+]
+letting workers be [w | Assigned(w) <- tasks]
+```
+
+We get `[2,1]`. We try the pattern against each task in turn.
+The second one doesn't match, so we leave it out. We can use `w` in
+the rest of the comprehension, e.g. `[w | Assigned(w) <- tasks, w > 1]`
+gives us `[2]`.
+
+Suppose row `w` of a matrix `jobs` lists the jobs worker `w` can do.
+We can use `w` in a later generator.
+
+```essence
+letting jobs be [[10,20],[30,40]]
+letting allJobs be [j | Assigned(w) <- tasks, j <- jobs[w,..]]
+```
+
+We get `[30,40,10,20]`. We take worker 2's row first, skip the
+unassigned task, then take worker 1's row.
+
+We can use the same patterns in quantified expressions. Suppose we
+pay the two workers 4 and 7 respectively.
+
+```essence
+letting fee be function(1 --> 4, 2 --> 7)
+letting wages be sum Assigned(w) in tasks . fee(w)
+letting cheapest be min Assigned(w) in tasks . fee(w)
+letting mostExpensive be max Assigned(w) in tasks . fee(w)
+letting withinBudget be forAll Assigned(w) in tasks . fee(w) <= 7
+letting stillToDo be exists Unassigned in tasks . true
+```
+
+The wages come to 11, the cheapest assignment costs 4 and the most
+expensive costs 7. Both Booleans are true. If all three tasks were
+unassigned, the sum would be 0 and `withinBudget` would still be true.
+There would be no assignment to take the minimum or maximum of.
+
+We can group patterns just as we group names. For example,
+`[x+y | Assigned(x), Assigned(y) <- tasks]` is short for
+`[x+y | Assigned(x) <- tasks, Assigned(y) <- tasks]`. This gives us
+`[4,3,3,2]`. A call to an existing predicate before the comma is a
+guard. If we have a predicate called `Assigned`, we can write
+`variant { Assigned = x }` to make the pattern explicit.
+
+As usual `t <- tasks` binds a name to each whole task. `Unassigned`
+above is a known alternative with no payload, so it tests for that
+alternative. We can also write `variant { Unassigned }`. Use this
+spelling when the element type isn't known yet, e.g. in the body of
+a parameterised letting. `Assigned(_)` tests for an assignment
+without naming the worker.
+
+A pattern also works with a domain. For instance, these are the
+two-element subsets of `int(1..3)` written as pairs.
+
+```essence
+letting pairs be {(x,y) | {x,y} : set of int(1..3)}
+```
+
+We get `{(1,2),(1,3),(2,3)}`. The empty set, the singletons and
+the set of all three integers don't match. There is only one way to
+take each remaining set apart.
+
+When we ask Conjure Oxide to print a model, a generator pattern may
+appear as a fresh name and a filter. For instance, it can print
+`[w | Assigned(w) <- tasks]` as
+`[t.Assigned | t <- tasks, active(t,Assigned)]`. The two expressions
+give the same list.
 
 ## What if the value is undefined?
 
@@ -171,8 +267,8 @@ matching is undefined. In the latter case even a final `_` cannot
 give us a result.
 
 The usual rules for undefinedness apply. If `task` is unassigned,
-`match task { Assigned(w) -> w } = 1` is false and its negation is
-true. A Boolean match such as `match task { Assigned(w) -> w = 1 }`
+`match task { Assigned(w) --> w } = 1` is false and its negation is
+true. A Boolean match such as `match task { Assigned(w) --> w = 1 }`
 is itself false in that case.
 
 An `if` expression always has an `else`. We check the types of both

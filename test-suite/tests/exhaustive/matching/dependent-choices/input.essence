@@ -1,0 +1,6 @@
+find n : int(1..2)
+letting workers be [w | i : int(1..2),
+    Assigned(w) <- (if i = n then [variant { Assigned = i }] else [variant { Unassigned }])]
+letting pairs be [x | i : int(1..2),
+    (1,x) <- (if i = n then [(1,j) | j : int(1..2), j = i] else [(1,i)])]
+such that sum(workers) = n, sum(pairs) = 3

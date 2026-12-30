@@ -1,0 +1,7 @@
+letting Task be domain variant { Assigned : int(1..2), Unassigned }
+find useRow : bool
+find row : matrix indexed by [int(1..2)] of Task
+letting tasks be if useRow then row else [variant { Assigned = 1 }]
+letting wages be sum Assigned(w) in tasks . w
+letting workers be [w | Assigned(w) <- tasks]
+such that wages = 1

@@ -2,7 +2,7 @@ use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::errors::{FatalParseError, RecoverableParseError};
 use crate::parser::ParseContext;
 use crate::parser::atom::{parse_atom, parse_table_operand, type_accepts};
-use crate::parser::comprehension::parse_quantifier_or_aggregate_expr;
+use crate::parser::comprehension::parse_comprehension;
 use crate::parser::domain::parse_domain;
 use crate::parser::global_constraints::{
     ALL_DIFFERENT, ALL_DIFFERENT_EXCEPT, AT_LEAST, AT_MOST, GLOBAL_CARDINALITY,
@@ -255,7 +255,7 @@ fn parse_arithmetic_expression(
         }
         "aggregate_expr" => {
             ctx.inner_typechecking_context = TypecheckingContext::Arithmetic;
-            parse_quantifier_or_aggregate_expr(ctx, &inner)
+            parse_comprehension(ctx, &inner)
         }
         _ => {
             ctx.record_error(RecoverableParseError::new(
@@ -336,7 +336,7 @@ fn parse_boolean_expression(
             ctx.inner_typechecking_context = TypecheckingContext::Boolean;
             parse_list_combining_expression(ctx, &inner)
         }
-        "quantifier_expr" => parse_quantifier_or_aggregate_expr(ctx, &inner),
+        "quantifier_expr" => parse_comprehension(ctx, &inner),
         _ => {
             ctx.record_error(RecoverableParseError::new(
                 format!("Expected boolean expression, found '{}'", inner.kind()),

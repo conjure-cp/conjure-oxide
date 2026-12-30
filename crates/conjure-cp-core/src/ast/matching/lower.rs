@@ -545,6 +545,70 @@ impl Case {
     }
 }
 
+impl P {
+    /// A generator tests the pattern once per element. Straight projections
+    /// like (x,_) and Assigned(w) need no element domain. For collections
+    /// retain a match until the generator is instantiated, when the axis,
+    /// cardinality and order can depend on the particular element.
+    pub fn generator(
+        self,
+        subject: E,
+        bindings: Vec<super::DeclarationPtr>,
+    ) -> (Option<E>, Vec<(Name, E)>) {
+        use uniplate::Uniplate;
+        // In an uninstantiated definition, keep the pattern's type
+        // information. Printing a bare projection such as t.Assigned can
+        // otherwise lose the requirement that t is a variant.
+        let unresolved = matches!(self, P::Compound(_)) && subject.depends_on_application();
+        if !unresolved
+            && self.universe().iter().all(|p| {
+                matches!(
+                    p,
+                    P::Wildcard
+                        | P::Bind(_)
+                        | P::Literal(_)
+                        | P::Compound(A::Tuple(_) | A::Record(_) | A::Variant(_))
+                )
+            })
+        {
+            let mut case = Case::default();
+            if case.visit(&self, &subject) == Some(true) {
+                let guard = (!case.tests.is_empty()).then(|| and(case.tests));
+                return (guard, case.bindings);
+            }
+        }
+
+        let scope = super::SymbolTablePtr::new();
+        for ptr in &bindings {
+            scope.write().insert(ptr.clone());
+        }
+        let subject = Moo::new(subject);
+        let project = |body| {
+            E::Match(
+                M::new(),
+                subject.clone(),
+                vec![Arm {
+                    pattern: self.clone(),
+                    bare_alternative: false,
+                    scope: scope.clone(),
+                    guard: None,
+                    body,
+                }],
+            )
+        };
+        // A Boolean match with no applicable arm is false.
+        let guard = project(true.into());
+        let values = bindings
+            .into_iter()
+            .map(|ptr| {
+                let name = ptr.name().clone();
+                (name, project(super::Reference::new(ptr).into()))
+            })
+            .collect();
+        (Some(guard), values)
+    }
+}
+
 fn occurs(value: &Literal, collection: &E) -> E {
     E::ToInt(M::new(), Moo::new(member(value.clone().into(), collection)))
 }

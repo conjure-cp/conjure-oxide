@@ -630,9 +630,20 @@ pub fn mapping_agreement(
     (key, image): &(Expr, Expr),
     (other_key, other_image): &(Expr, Expr),
 ) -> Option<Expr> {
+    // Channelling can replace equal constants with different bit
+    // vectors. A singleton still has its original value.
+    fn known(expr: &Expr) -> Option<Lit> {
+        match expr {
+            Expr::SATInt(_, _, _, (lo, hi)) if lo == hi => Some((*lo).into()),
+            _ => eval_constant(expr),
+        }
+    }
     if image == other_image
-        || eval_constant(key)
-            .zip(eval_constant(other_key))
+        || known(image)
+            .zip(known(other_image))
+            .is_some_and(|(a, b)| a.essence_eq(&b))
+        || known(key)
+            .zip(known(other_key))
             .is_some_and(|(a, b)| !a.essence_eq(&b))
     {
         return None;
@@ -795,11 +806,19 @@ fn constant_failure(expr: &Expr) -> bool {
                 || eval_constant(inner)
                     .is_some_and(|v| domain.resolve().and_then(|d| d.contains(&v)) == Ok(false))
         }
-        Expr::AbstractLiteral(_, _) => {
-            let mut failed = false;
+        Expr::AbstractLiteral(_, literal) => {
+            let mut failed = match literal {
+                AbstractLiteral::Function(entries) => validate_function_literal(entries).is_err(),
+                AbstractLiteral::Partition(parts) => validate_partition_literal(parts).is_err(),
+                AbstractLiteral::Permutation(cycles) => {
+                    validate_permutation_literal(cycles).is_err()
+                }
+                _ => false,
+            };
             expr.for_each_expr_child(&mut |child| failed |= constant_undefined(child));
             failed
         }
+        Expr::Comprehension(_, comp) => comprehension_failure(comp, false),
         Expr::IfThenElse(_, c, yes, no) => match eval_constant(c) {
             Some(Lit::Bool(true)) => constant_undefined(yes),
             Some(Lit::Bool(false)) => constant_undefined(no),
@@ -825,10 +844,16 @@ fn constant_failure(expr: &Expr) -> bool {
         | Expr::Product(_, terms)
         | Expr::Min(_, terms)
         | Expr::Max(_, terms) => {
-            (matches!(expr, Expr::Min(..) | Expr::Max(..)) && terms.list_len() == Some(0))
-                || terms
-                    .unwrap_matrix_unchecked_ref()
-                    .is_some_and(|(items, _)| items.iter().any(constant_undefined))
+            let needs_row = matches!(expr, Expr::Min(..) | Expr::Max(..));
+            if let Expr::Comprehension(_, comp) = terms.as_ref() {
+                return comprehension_failure(comp, needs_row);
+            }
+            constant_undefined(terms)
+                || needs_row
+                    && terms
+                        .list_len()
+                        .or_else(|| Some(constant_collection_items(eval_constant(terms)?)?.len()))
+                        == Some(0)
         }
         Expr::UnsafeDiv(_, dividend, divisor) | Expr::UnsafeMod(_, dividend, divisor) => {
             matches!(eval_constant(divisor), Some(Lit::Int(0)))
@@ -1895,12 +1920,54 @@ pub(super) fn visit_comprehension_bindings(
     include_possible_rows: bool,
     visit: &mut impl FnMut(&Expr) -> Option<()>,
 ) -> Option<()> {
+    visit_qualifiers(
+        comprehension,
+        qualifier_index,
+        include_possible_rows,
+        &mut |value| match value {
+            ComprehensionValue::Source(_) => Some(()),
+            ComprehensionValue::Row(expr) => visit(expr),
+        },
+    )
+}
+
+enum ComprehensionValue<'a> {
+    Source(&'a Expr),
+    Row(&'a Expr),
+}
+
+/// A generator source must have a value. Only evaluate the body of
+/// rows that survive the pattern and all remaining guards. For min/max,
+/// only a completed traversal can establish that no row matched.
+fn comprehension_failure(comp: &Comprehension, needs_row: bool) -> bool {
+    let mut empty = true;
+    let mut failed = false;
+    let complete = visit_qualifiers(comp, 0, false, &mut |value| {
+        let expr = match value {
+            ComprehensionValue::Source(expr) => expr,
+            ComprehensionValue::Row(expr) => {
+                empty = false;
+                expr
+            }
+        };
+        failed = constant_undefined(expr);
+        (!failed).then_some(())
+    });
+    failed || (needs_row && complete.is_some() && empty)
+}
+
+fn visit_qualifiers(
+    comprehension: &Comprehension,
+    qualifier_index: usize,
+    include_possible_rows: bool,
+    visit: &mut impl FnMut(ComprehensionValue<'_>) -> Option<()>,
+) -> Option<()> {
     if qualifier_index == comprehension.qualifiers.len() {
-        return visit(&comprehension.return_expression);
+        return visit(ComprehensionValue::Row(&comprehension.return_expression));
     }
 
-    let mut next = || {
-        visit_comprehension_bindings(
+    let next = |visit: &mut _| {
+        visit_qualifiers(
             comprehension,
             qualifier_index + 1,
             include_possible_rows,
@@ -1917,20 +1984,21 @@ pub(super) fn visit_comprehension_bindings(
                 .collect_vec();
 
             for value in generator_values {
-                with_temporary_quantified_binding(ptr, &value, &mut next)?;
+                with_temporary_quantified_binding(ptr, &value, || next(visit))?;
             }
         }
         ComprehensionQualifier::ExpressionGenerator { ptr } => {
             // clone immediately so the read lock guard is dropped
             let expr = ptr.as_quantified_expr()?.clone();
+            visit(ComprehensionValue::Source(&expr))?;
             let generator_values = generator_values_from_expr(&expr)?;
 
             for value in generator_values {
-                with_temporary_quantified_binding(ptr, &value, &mut next)?;
+                with_temporary_quantified_binding(ptr, &value, || next(visit))?;
             }
         }
         // References evaluate the local declaration lazily under the current bindings.
-        ComprehensionQualifier::Letting { .. } => next()?,
+        ComprehensionQualifier::Letting { .. } => next(visit)?,
         ComprehensionQualifier::Condition(condition) => {
             // A later independent filter may discard this row. In particular
             // solve(Even(i),sat), i%2=0 must not run a solver on odd inputs.
@@ -1961,7 +2029,7 @@ pub(super) fn visit_comprehension_bindings(
             match eval_constant(condition) {
                 Some(Lit::Bool(false)) => {}
                 None if !include_possible_rows => return None,
-                Some(Lit::Bool(true)) | None => next()?,
+                Some(Lit::Bool(true)) | None => next(visit)?,
                 _ => return None,
             }
         }
@@ -1999,6 +2067,15 @@ fn generator_values_from_literal(literal: Lit) -> Option<Vec<Lit>> {
                 .map(|(key, value)| Lit::AbstractLiteral(AbstractLiteral::Tuple(vec![key, value])))
                 .collect(),
         ),
+        Lit::AbstractLiteral(AbstractLiteral::Partition(parts)) => {
+            validate_disjoint_parts(&parts).ok()?;
+            let mut values: Vec<_> = parts
+                .into_iter()
+                .map(|part| Lit::AbstractLiteral(AbstractLiteral::Set(part)))
+                .collect();
+            values.sort_by(Lit::essence_cmp);
+            Some(values)
+        }
         Lit::AbstractLiteral(AbstractLiteral::Relation(rows)) => {
             let mut values: Vec<_> = rows
                 .into_iter()

@@ -740,19 +740,156 @@ pub(crate) fn filtered_matrix_items(
     matrix_items(comp, views, symbols)
 }
 
-/// Generator sources live in declarations. Expand even an unfiltered
-/// comprehension here, since ordinary rewriting cannot reach it.
+/// Generator sources live in declarations and ordinary rewriting cannot
+/// reach them. Project a literal or a comprehension to entries and guards.
 /// `[x | x <- [i+j | j : int(1..2)]] ~~> [x | x <- [i+1,i+2]]`.
 pub(crate) fn matrix_generator_items(
     source: &Expr,
     symbols: &SymbolTable,
 ) -> Option<FilteredMatrix> {
-    let mut views = Vec::new();
+    // A multiset literal has one entry per occurrence. Also iterate
+    // literals directly when there is no common domain to enumerate,
+    // e.g. variants with different active tags. Preserve positions in
+    // sequences and use only the first copy of each set or graph entry.
+    let literal = match source {
+        Expr::AbstractLiteral(_, AbstractLiteral::MSet(vs)) => {
+            Some(Entries::literal(Kind::MSet, vs.iter().cloned()))
+        }
+        Expr::Atomic(
+            _,
+            conjure_cp::ast::Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::MSet(vs))),
+        ) => Some(Entries::literal(
+            Kind::MSet,
+            vs.iter().cloned().map(Into::into),
+        )),
+        Expr::AbstractLiteral(_, AbstractLiteral::Set(vs)) if source.domain_of().is_none() => {
+            Some(Entries::literal(Kind::Set, vs.iter().cloned()))
+        }
+        Expr::AbstractLiteral(_, AbstractLiteral::Sequence(vs)) if source.domain_of().is_none() => {
+            Some(Entries::literal(
+                Kind::Sequence,
+                (1_i32..)
+                    .zip(vs)
+                    .map(|(i, v)| AbstractLiteral::Tuple(vec![i.into(), v.clone()]).into()),
+            ))
+        }
+        Expr::AbstractLiteral(_, AbstractLiteral::Relation(rows))
+            if source.domain_of().is_none() =>
+        {
+            Some(Entries::literal(
+                Kind::Relation,
+                rows.iter()
+                    .map(|row| AbstractLiteral::Tuple(row.clone()).into()),
+            ))
+        }
+        Expr::AbstractLiteral(_, AbstractLiteral::Function(_)) if source.domain_of().is_none() => {
+            Entries::filtered(source, symbols, &mut None, true)
+        }
+        _ => None,
+    };
+    if let Some(entries) = literal {
+        let guards: Vec<_> = (0..entries.items.len())
+            .map(|i| entries.present(i))
+            .collect();
+        let items = guards
+            .into_iter()
+            .zip(entries.items)
+            .map(|(guard, [_, mut value])| {
+                pad_excluded_cells(&mut value);
+                [guard, value]
+            })
+            .collect();
+        return Some(FilteredMatrix {
+            items,
+            checks: entries.checks,
+            symbols: symbols.clone(),
+        });
+    }
+    if matches!(
+        source,
+        Expr::IfThenElse(..) | Expr::Match(..) | Expr::Bubble(..)
+    ) {
+        let mut result = FilteredMatrix {
+            items: vec![],
+            checks: vec![],
+            symbols: symbols.clone(),
+        };
+        result.append_choice(source, true.into())?;
+        return Some(result);
+    }
     if let Some(cells) = rows::flattened(source, symbols) {
         return Some(cells);
     }
+    let mut views = Vec::new();
     let comp = matrix_comprehension(source, &mut views)?;
     matrix_items(comp, views, symbols)
+}
+
+impl FilteredMatrix {
+    /// A later source may depend on an earlier binding. Keep the choice
+    /// inside the generator and guard every row of the chosen branch.
+    /// `[x | i:D, x <- if p(i) then [a] else [b,c]]` iterates over
+    /// `[a,b,c]` with respective guards `p(i), !p(i), !p(i)`.
+    fn append_choice(&mut self, source: &Expr, active: Expr) -> Option<()> {
+        source.with_resolved(|value| {
+            match value {
+                Expr::Match(_, subject, arms) => {
+                    let body = conjure_cp::ast::matching::lower(subject, arms)?;
+                    return self.append_choice(&body, active);
+                }
+                Expr::IfThenElse(_, condition, yes, no) => {
+                    let test = condition.as_ref();
+                    self.append_choice(yes, essence_expr!(r"&active /\ &test"))?;
+                    return self.append_choice(no, essence_expr!(r"&active /\ !&test"));
+                }
+                Expr::Bubble(_, inner, condition) => {
+                    let check = condition.as_ref();
+                    self.checks.push(essence_expr!(&active -> &check));
+                    return self.append_choice(inner, active);
+                }
+                _ => {}
+            }
+            if let Some(list) = matrix_generator_items(value, &self.symbols) {
+                self.symbols = list.symbols;
+                for check in list.checks {
+                    self.checks.push(essence_expr!(&active -> &check));
+                }
+                for [guard, cell] in list.items {
+                    self.items.push([essence_expr!(r"&active /\ &guard"), cell]);
+                }
+                return Some(());
+            }
+            let entries = if let Some((cells, _)) = value.unwrap_matrix_unchecked_ref() {
+                cells.to_vec()
+            } else {
+                let axes = matrix::bound_index_domains_of_expr(value)?;
+                let matrix = Moo::new(value.clone());
+                axes.first()?
+                    .values()
+                    .ok()?
+                    .map(|i| {
+                        if axes.len() == 1 {
+                            Expr::SafeIndex(Metadata::new(), matrix.clone(), vec![i.into()])
+                        } else {
+                            let mut slice = vec![None; axes.len()];
+                            slice[0] = Some(i.into());
+                            Expr::SafeSlice(Metadata::new(), matrix.clone(), slice)
+                        }
+                    })
+                    .collect()
+            };
+            let mut checks = Vec::new();
+            value.require_value(&mut checks);
+            for check in checks {
+                self.checks.push(essence_expr!(&active -> &check));
+            }
+            for mut cell in entries {
+                pad_excluded_cells(&mut cell);
+                self.items.push([active.clone(), cell]);
+            }
+            Some(())
+        })?
+    }
 }
 
 /// Selection and iteration build a fixed matrix including discarded entries.
@@ -762,12 +899,12 @@ fn pad_excluded_cells(value: &mut Expr) {
     if value.is_safe_resolving_lettings() {
         return;
     }
-    if let Some((cells, axis)) = value.unwrap_matrix_unchecked_ref() {
-        let mut cells = cells.to_vec();
-        for cell in &mut cells {
-            pad_excluded_cells(cell);
-        }
-        *value = into_matrix_expr![cells;axis.clone()];
+    if matches!(value, Expr::AbstractLiteral(..)) {
+        use uniplate::Uniplate;
+        *value = value.descend(&|mut cell| {
+            pad_excluded_cells(&mut cell);
+            cell
+        });
     } else if value.try_return_type() == Some(ReturnType::Int) {
         *value = Expr::CatchUndefined(Metadata::new(), Moo::new(value.clone()), Moo::new(0.into()));
     }

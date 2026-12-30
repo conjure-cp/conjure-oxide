@@ -1,14 +1,14 @@
 letting Task be domain variant { Assigned : int(1..2), Unassigned }
 letting cost(t, urgent) be match t {
-    Assigned(w) where w = 1 -> 4,
-    Assigned(w) -> 3*w,
-    Unassigned -> if urgent then 20 else 10 + 2
+    Assigned(w) where w = 1 --> 4,
+    Assigned(w) --> 3*w,
+    Unassigned --> if urgent then 20 else 10 + 2
 }
 find task : Task
 find urgent : bool
 such that
     cost(task,urgent) = (if urgent then 20 else 10) + 2,
     match task {
-        Assigned(w) where (urgent -> w = 1) -> urgent -> w = 1,
-        _ -> true
+        Assigned(w) where urgent -> w = 1 --> urgent -> w = 1,
+        _ --> true
     }

@@ -1,10 +1,10 @@
 ===================
-The first arrow after a guard separates the body
+Implications on either side of a match arm
 ===================
 
 letting check(t) be match t {
-    Assigned(w) where (urgent -> w = 1) -> urgent -> w = 1,
-    _ -> false
+    Assigned(w) where urgent -> w = 1 --> urgent -> w = 1,
+    _ --> false
 }
 
 ---
@@ -20,23 +20,22 @@ letting check(t) be match t {
           (atom
             (identifier))
           (match_arm
-            (alternative_pattern
+            (apply_expr
               (identifier)
-              (identifier))
+              (atom
+                (identifier)))
             (match_guard
               (bool_expr
-                (sub_bool_expr
-                  (bool_expr
-                    (implication
+                (implication
+                  (atom
+                    (identifier))
+                  (comparison_expr
+                    (equality_comparison
                       (atom
                         (identifier))
-                      (comparison_expr
-                        (equality_comparison
-                          (atom
-                            (identifier))
-                          (atom
-                            (constant
-                              (integer))))))))))
+                      (atom
+                        (constant
+                          (integer))))))))
             (bool_expr
               (implication
                 (atom
@@ -113,7 +112,7 @@ A name outside a match and patterns for collections
 
 find match : bool
 such that match <-> true
-letting answer be match {1,2} { {2,x} -> x, {a,b} -> a+b }
+letting answer be match {1,2} { {2,x} --> x, {a,b} --> a+b }
 
 ---
 
@@ -147,16 +146,20 @@ letting answer be match {1,2} { {2,x} -> x, {a,b} -> a+b }
                 (constant
                   (integer)))))
           (match_arm
-            (set_pattern
-              (constant
-                (integer))
-              (identifier))
+            (set_literal
+              (atom
+                (constant
+                  (integer)))
+              (atom
+                (identifier)))
             (atom
               (identifier)))
           (match_arm
-            (set_pattern
-              (identifier)
-              (identifier))
+            (set_literal
+              (atom
+                (identifier))
+              (atom
+                (identifier)))
             (arithmetic_expr
               (sum_expr
                 (atom
@@ -170,8 +173,8 @@ A conditional guard and a function-valued match
 ===================
 
 letting y be match x {
-    _ where if p then q else r -> f,
-    _ -> g
+    _ where if p then q else r --> f,
+    _ --> g
 }(1)
 
 ---
@@ -212,8 +215,8 @@ A collection called match inside a quantified guard
 ===================
 
 letting small be match b {
-    _ where forAll i in match . i <= 3 -> true,
-    _ -> false
+    _ where forAll i in match . i <= 3 --> true,
+    _ --> false
 }
 
 ---
@@ -249,3 +252,94 @@ letting small be match b {
             (atom
               (constant
                 (FALSE)))))))))
+
+===================
+Patterns in generators and quantified expressions
+===================
+
+letting workers be [w | Assigned(w) <- tasks]
+letting fees be sum Assigned(w) in tasks, w > 1 . fee(w)
+such that forAll {a,b} : set of int(1..3) . a < b
+such that exists (1,Assigned(_)) in entries . true
+
+---
+
+(program
+  (letting_statement
+    (letting_variable_declaration
+      (variable_list
+        (identifier))
+      (atom
+        (comprehension
+          (atom
+            (identifier))
+          (generator
+            (apply_expr
+              (identifier)
+              (atom
+                (identifier)))
+            (atom
+              (identifier)))))))
+  (letting_statement
+    (letting_variable_declaration
+      (variable_list
+        (identifier))
+      (arithmetic_expr
+        (aggregate_expr
+          (apply_expr
+            (identifier)
+            (atom
+              (identifier)))
+          (identifier)
+          (comparison_expr
+            (arithmetic_comparison
+              (atom
+                (identifier))
+              (atom
+                (constant
+                  (integer)))))
+          (atom
+            (apply_expr
+              (identifier)
+              (atom
+                (identifier))))))))
+  (bool_expr
+    (quantifier_expr
+      (set_literal
+        (atom
+          (identifier))
+        (atom
+          (identifier)))
+      (domain
+        (set_domain
+          (domain
+            (int_domain
+              (range_list
+                (int_range
+                  (atom
+                    (constant
+                      (integer)))
+                  (atom
+                    (constant
+                      (integer)))))))))
+      (comparison_expr
+        (arithmetic_comparison
+          (atom
+            (identifier))
+          (atom
+            (identifier))))))
+  (bool_expr
+    (quantifier_expr
+      (tuple
+        (atom
+          (constant
+            (integer)))
+        (atom
+          (apply_expr
+            (identifier)
+            (atom
+              (identifier)))))
+      (identifier)
+      (atom
+        (constant
+          (TRUE))))))

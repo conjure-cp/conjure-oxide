@@ -1,0 +1,8 @@
+find s : set of int(1..2)
+find choiceOfSize : variant { Exact : int(1..2), Any }
+such that
+    match choiceOfSize {
+        Exact(n) --> size(s,n),
+        Any      --> true
+    },
+    exists (n,true) in [(1,false),(2,true)] . size(s,n)

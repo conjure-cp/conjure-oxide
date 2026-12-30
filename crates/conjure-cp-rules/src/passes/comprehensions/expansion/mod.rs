@@ -278,14 +278,19 @@ pub(crate) fn expand_guarded_entries(
         _ => expand_native(paired, symbols),
     }
     .ok()?;
-    entries
-        .iter()
-        .map(|entry| {
-            crate::shared::utils::tuple_expr_entries(entry)?
-                .try_into()
-                .ok()
-        })
-        .collect()
+    let mut result = Vec::with_capacity(entries.len());
+    for entry in &entries {
+        let [guard, value]: [Expr; 2] = crate::shared::utils::tuple_expr_entries(entry)?
+            .try_into()
+            .ok()?;
+        // A pattern guard can become false during instantiation. In
+        // particular the inactive field of a variant no longer has a
+        // payload type. Discard it before constructing an aggregate.
+        if eval_constant(&guard) != Some(false.into()) {
+            result.push([guard, value]);
+        }
+    }
+    Some(result)
 }
 
 /// Simplifies an expanded comprehension under its AC operator before the rewrite is committed.
@@ -716,13 +721,28 @@ fn rewrite_exists_comprehension_to_constraints(
     comprehension: &Comprehension,
     symbols: &mut SymbolTable,
 ) -> Option<Vec<Expr>> {
-    // Expression generators carry source membership, not just a value domain.
-    if comprehension.qualifiers.iter().any(|qualifier| {
-        matches!(
-            qualifier,
-            ComprehensionQualifier::ExpressionGenerator { .. }
-        )
-    }) {
+    use conjure_cp::ast::ReturnType;
+
+    // An auxiliary can replace a quantified name, but cannot stand
+    // for a local letting or the membership test of a source. Also keep
+    // the finite expansion for patterns on compound cells. With a fixed
+    // position we can project e.g. (x,true) before encoding the tuple.
+    let needs_cell = |expr: &Expr| {
+        expr.any_expression(|e| {
+            matches!(e, Expr::SafeIndex(..))
+                && !matches!(
+                    e.try_return_type(),
+                    Some(ReturnType::Bool | ReturnType::Int)
+                )
+        })
+    };
+    if comprehension.qualifiers.iter().any(|q| match q {
+        ComprehensionQualifier::ExpressionGenerator { .. }
+        | ComprehensionQualifier::Letting { .. } => true,
+        ComprehensionQualifier::Condition(test) => needs_cell(test),
+        ComprehensionQualifier::Generator { .. } => false,
+    }) || needs_cell(&comprehension.return_expression)
+    {
         return None;
     }
 

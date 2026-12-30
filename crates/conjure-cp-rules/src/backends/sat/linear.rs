@@ -9,6 +9,9 @@ use uniplate::Uniplate;
 
 /// `letting n be sum(xs)` lets us write `n = y ~~> sum(xs) = y`.
 /// Expose the sum at each use so the SAT encoder can also see exact uses.
+/// The baseline rewriter may have visited the declaration first. A
+/// one-element filtered sum can then be a weighted indicator, e.g.
+/// `sum true in [b] . 3 ~~> 3 * toInt(b)`, or an encoded integer.
 #[register_rule("SAT", 10050, [Atomic / Reference])]
 fn inline_named_sum(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Atomic(_, Atom::Reference(reference)) = expr else {
@@ -16,7 +19,9 @@ fn inline_named_sum(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     };
     reference
         .with_alias_body(|body| match body {
-            Expr::Sum(..) => Ok(RuleEffect::pure(body.clone())),
+            Expr::Sum(..) | Expr::Product(..) | Expr::ToInt(..) | Expr::SATInt(..) => {
+                Ok(RuleEffect::pure(body.clone()))
+            }
             _ => Err(RuleNotApplicable),
         })
         .ok_or(RuleNotApplicable)?

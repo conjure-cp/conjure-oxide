@@ -116,6 +116,20 @@ impl ReturnType {
         }
     }
 
+    /// Type of one generator binding. Iterating over a sequence or a
+    /// function gives both the position or key and the associated value.
+    pub fn generator_item(self) -> Self {
+        use ReturnType as T;
+        match self {
+            T::Matrix(t) | T::MSet(t) | T::Set(t) => *t,
+            T::Function(k, v) => T::Tuple(vec![*k, *v]),
+            T::Sequence(t) => T::Tuple(vec![T::Int, *t]),
+            T::Partition(t) => T::Set(t),
+            T::Relation(ts) => T::Tuple(ts),
+            _ => T::Unknown,
+        }
+    }
+
     /// If this is a collection of elements of the same type (e.g. matrix / set),
     /// get the element type. Otherwise, returns None.
     pub fn elem_type(&self) -> Option<ReturnType> {

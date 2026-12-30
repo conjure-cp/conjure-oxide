@@ -886,7 +886,7 @@ impl Typeable for DeclarationPtr {
             DeclarationKind::ParameterisedLetting(d) => d.signature.types.get(d.signature.result),
             DeclarationKind::Given(domain) => domain.return_type(),
             DeclarationKind::Quantified(inner) => inner.domain.return_type(),
-            DeclarationKind::QuantifiedExpr(expr) => expr.return_type(),
+            DeclarationKind::QuantifiedExpr(expr) => expr.return_type().generator_item(),
             DeclarationKind::EnumeratedType(ty) => ReturnType::EnumeratedType(ty.clone()),
             DeclarationKind::UnnamedType(size) => {
                 // Before instantiation only the nominal identity is known. Zero is reserved

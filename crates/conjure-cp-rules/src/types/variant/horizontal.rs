@@ -77,12 +77,33 @@ fn variant_literal_active(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     Ok(Reduction::pure(active.into()))
 }
 
+/// `variant { A = x } = variant { A = y } ~~> x = y` for literal alternatives.
 /// Different domains can assign different padding or ranks to the same value.
 /// `x = y ~~> or([active(x,f) /\ active(y,f) /\ x[f] = y[f] | f <- commonFields])`.
 #[register_rule("ReprGeneral", 9750, [Eq, Neq])]
 fn compare_variant_domains(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     use conjure_cp::{into_matrix_expr, matrix_expr};
     let (a, b, negate) = crate::shared::utils::as_eq_or_neq(expr)?;
+    if let Some((left, x)) = super::variant_literal(a)
+        && let Some((right, y)) = super::variant_literal(b)
+    {
+        if left == right {
+            return Ok(Reduction::pure(crate::shared::utils::eq_or_neq(
+                negate, x, y,
+            )));
+        }
+        // A different tag proves inequality only for defined values.
+        let mut checks = Vec::new();
+        if negate {
+            x.require_value(&mut checks);
+            y.require_value(&mut checks);
+        }
+        return Ok(Reduction::pure(if checks.is_empty() {
+            negate.into()
+        } else {
+            Expr::And(Metadata::new(), Moo::new(into_matrix_expr!(checks)))
+        }));
+    }
     if !matches!(a, Expr::Atomic(_, Atom::Reference(_)))
         || !matches!(b, Expr::Atomic(_, Atom::Reference(_)))
         || !matches!(a.try_return_type(), Some(ReturnType::Variant(_)))

@@ -1,4 +1,6 @@
-use conjure_cp::ast::{Atom, DomainPtr, GroundDomain, Literal, Metadata, Range, eval_constant};
+use conjure_cp::ast::{
+    AbstractLiteral, Atom, DomainPtr, GroundDomain, Literal, Metadata, Range, eval_constant,
+};
 use conjure_cp::ast::{Expression, Moo, SliceIndex, SymbolTable};
 use conjure_cp::rule_engine::{
     ApplicationError, ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect,
@@ -166,6 +168,17 @@ pub(super) fn generator_guard(source: &Expression) -> Result<Option<Expression>,
                     Expression::Bubble(_, inner, condition) => {
                         checks.push((**condition).clone());
                         inner
+                    }
+                    // Iterating over [row] requires row to be defined even
+                    // when we discard it. Its labels may depend on a choice
+                    // so comparing the whole matrix with itself is too early.
+                    Expression::AbstractLiteral(_, AbstractLiteral::Matrix(rows, _)) => {
+                        for row in rows {
+                            if !row.is_safe_resolving_lettings() {
+                                collect(row, checks)?;
+                            }
+                        }
+                        return Ok(());
                     }
                     Expression::Flatten(_, _, inner)
                     | Expression::TypeAnnotation(_, inner, _)

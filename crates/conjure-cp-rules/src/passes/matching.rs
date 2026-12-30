@@ -3,23 +3,43 @@
 
 use conjure_cp::{
     ast::{
-        Definedness, Domain, Expression as E, Literal, Metadata as M, Moo, Range, ReturnType,
-        SymbolTable, eval_constant, matching, undefined_value,
+        DeclarationKind, Definedness, Domain, Expression as E, Literal, Metadata as M, Moo, Range,
+        ReturnType, SymbolTable,
+        comprehension::{ComprehensionQualifier, scope::detach_comprehension_scopes},
+        eval_constant, matching, matrix, undefined_value,
     },
-    matrix_expr,
+    into_matrix_expr, matrix_expr,
     rule_engine::{
         ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
     },
 };
 use uniplate::Uniplate;
 
-/// `match t { Some(x) -> x, None -> 0 } ~~> if active(t,Some) then t.Some else 0`.
+/// `match t { Some(x) --> x, None --> 0 } ~~> if active(t,Some) then t.Some else 0`.
 /// Each arm gets its own substitutions, also in its guard.
 #[register_rule("Base", 21200, [Match])]
 fn lower_match(expr: &E, _: &SymbolTable) -> ApplicationResult {
-    let E::Match(_, subject, arms) = expr else {
+    let E::Match(md, subject, arms) = expr else {
         return Err(RuleNotApplicable);
     };
+    // Expose an aliased lookup before projecting the value. Otherwise
+    // the bounds guard can be lost inside e.g. min(m[j]).
+    if matches!(subject.as_ref(), E::Atomic(..) | E::LettingApplication(..))
+        && let Some(Some(index)) = subject.with_resolved(|s| {
+            matches!(s, E::UnsafeIndex(..) | E::SafeIndex(..)).then(|| s.clone())
+        })
+    {
+        return Ok(RuleEffect::pure(E::Match(
+            md.clone(),
+            Moo::new(index),
+            arms.clone(),
+        )));
+    }
+    if let Some(selected) = indexed_match(subject, |cell| {
+        E::Match(md.clone(), Moo::new(cell), arms.clone())
+    }) {
+        return Ok(RuleEffect::pure(selected));
+    }
     // Let a partial lookup expose its guard first. In particular,
     // comparing an undefined set to itself can otherwise become two
     // vacuous subset tests. A bubble lifts through the match as usual.
@@ -37,6 +57,66 @@ fn lower_match(expr: &E, _: &SymbolTable) -> ApplicationResult {
         .ok_or(RuleNotApplicable)
 }
 
+/// `match m[j] { ... } ~~> if j=1 then match m[1] { ... } else match m[2] { ... }`
+/// for a safe index into two compound values. The cells can have different
+/// representations. Project each cell separately and keep its definedness
+/// local to the selected branch.
+fn indexed_match(subject: &E, apply: impl Fn(E) -> E) -> Option<E> {
+    let E::SafeIndex(md, matrix, indices) = subject else {
+        return None;
+    };
+    if matches!(
+        subject.try_return_type(),
+        Some(ReturnType::Bool | ReturnType::Int)
+    ) {
+        return None;
+    }
+    let slot = indices.iter().position(|i| eval_constant(i).is_none())?;
+    let index = &indices[slot];
+    if !index.is_safe_resolving_lettings() {
+        return None;
+    }
+    let axes = matrix::bound_index_domains_of_expr(matrix)?;
+    let labels: Vec<_> = axes.get(slot)?.values().ok()?.collect();
+    if labels.is_empty() {
+        return None;
+    }
+    let cell = |label: &Literal| {
+        let mut coords = indices.clone();
+        coords[slot] = label.clone().into();
+        apply(E::SafeIndex(md.clone(), matrix.clone(), coords))
+    };
+    // Bound the depth of the tree even for a long, sparse axis.
+    fn select(labels: &[Literal], index: &Moo<E>, cell: &impl Fn(&Literal) -> E) -> E {
+        if let [label] = labels {
+            return cell(label);
+        }
+        let (left, right) = labels.split_at(labels.len() / 2);
+        let equal =
+            |label: &Literal| E::Eq(M::new(), index.clone(), Moo::new(label.clone().into()));
+        let test = match left {
+            [label] => equal(label),
+            // Integer labels are enumerated in order, including on sparse axes.
+            [.., label @ Literal::Int(_)] => {
+                E::Leq(M::new(), index.clone(), Moo::new(label.clone().into()))
+            }
+            _ => E::Or(
+                M::new(),
+                Moo::new(into_matrix_expr!(
+                    left.iter().map(equal).collect::<Vec<_>>()
+                )),
+            ),
+        };
+        E::IfThenElse(
+            M::new(),
+            Moo::new(test),
+            Moo::new(select(left, index, cell)),
+            Moo::new(select(right, index, cell)),
+        )
+    }
+    Some(select(&labels, &Moo::new(index.clone()), &cell))
+}
+
 /// `if true then a else b ~~> a`. Leave an unselected branch alone,
 /// even if it contains a partial operation or another application.
 #[register_rule("Base", 21300, [IfThenElse])]
@@ -48,6 +128,56 @@ fn select_branch(expr: &E, _: &SymbolTable) -> ApplicationResult {
         Some(Literal::Bool(b)) => Ok(RuleEffect::pure(if b { yes } else { no }.as_ref().clone())),
         _ => Err(RuleNotApplicable),
     }
+}
+
+/// `[f(x) | x <- if c then xs else ys] ~~> if c then [f(x) | x <- xs] else [f(x) | x <- ys]`.
+/// The source lives inside its declaration. Choose it before finding its
+/// shape, since the two branches can have different lengths or axes.
+/// For the first qualifier this is always independent of earlier bindings.
+/// Later choices stay inside their generator and use per-entry guards.
+#[register_rule("Base", 21250, [Comprehension])]
+fn conditional_generator(expr: &E, _: &SymbolTable) -> ApplicationResult {
+    let E::Comprehension(_, c) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let Some(ComprehensionQualifier::ExpressionGenerator { ptr }) = c.qualifiers.first() else {
+        return Err(RuleNotApplicable);
+    };
+    let body = |source: &E| -> Option<E> {
+        // Each branch needs a private copy of the binder and all its uses.
+        let selected = detach_comprehension_scopes(expr.clone());
+        let E::Comprehension(_, comp) = &selected else {
+            return None;
+        };
+        let ComprehensionQualifier::ExpressionGenerator { ptr } = comp.qualifiers.first()? else {
+            return None;
+        };
+        ptr.clone()
+            .replace_kind(DeclarationKind::QuantifiedExpr(source.clone()));
+        Some(selected)
+    };
+    ptr.as_quantified_expr()
+        .and_then(|source| {
+            source.with_resolved(|s| match s {
+                E::IfThenElse(md, cond, yes, no) => Some(E::IfThenElse(
+                    md.clone(),
+                    cond.clone(),
+                    Moo::new(body(yes)?),
+                    Moo::new(body(no)?),
+                )),
+                E::Match(md, subject, arms) => {
+                    let mut arms = arms.clone();
+                    for arm in &mut arms {
+                        arm.body = body(&arm.body)?;
+                    }
+                    Some(E::Match(md.clone(), subject.clone(), arms))
+                }
+                _ => None,
+            })
+        })
+        .flatten()
+        .map(RuleEffect::pure)
+        .ok_or(RuleNotApplicable)
 }
 
 /// `(if c then r else s).x ~~> if c then r.x else s.x`.
@@ -63,6 +193,7 @@ fn consume_conditional(expr: &E, _: &SymbolTable) -> ApplicationResult {
         expr,
         E::Root(..)
             | E::Comprehension(..)
+            | E::Match(..)
             | E::LettingApplication(..)
             | E::AbstractLiteral(..)
             | E::IfThenElse(..)

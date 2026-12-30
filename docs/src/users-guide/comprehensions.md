@@ -61,6 +61,12 @@ letting indexed be [(j,v) | (j,v) <- odds]
 
 Here `indexed` is `[(1,1),(2,3),(3,5)]`.
 
+A [pattern in a generator](matching.md#which-values-do-we-quantify-over)
+selects the elements that match it. For example, if `sets` is a
+collection of sets of integers, `[y-x | {x,y} <- sets]` gives the
+difference between the larger and smaller members of each two-element
+set. We skip all the other sets.
+
 ## A decision in a generator domain
 
 Suppose we want the first `k` squares and we are choosing `k` ourselves.

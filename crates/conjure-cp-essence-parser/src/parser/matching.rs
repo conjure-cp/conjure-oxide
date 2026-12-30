@@ -36,18 +36,25 @@ pub(super) fn guard(arm: Node) -> Option<Node> {
 
 type Sites<'a> = BTreeMap<Name, Node<'a>>;
 
-/// A bare name at the head of an arm is a unit alternative. Inside a
-/// constructor it introduces a binding. Nested alternatives use parentheses.
+/// A generator binds a bare name, as before. If the element type
+/// already declares it as a unit alternative it tests that alternative.
+/// Inside a constructor a bare name binds the payload in either context.
+pub(super) enum Head<'a> {
+    Arm,
+    Generator(&'a R),
+}
+
 pub(super) fn pattern<'a>(
     ctx: &ParseContext,
     node: Node<'a>,
     axes: &[(usize, DomainPtr)],
+    head: Head<'_>,
 ) -> Check<(P, Sites<'a>)> {
     fn read<'a>(
         ctx: &ParseContext,
         node: Node<'a>,
         axes: &[(usize, DomainPtr)],
-        top: bool,
+        alternative: bool,
         sites: &mut Sites<'a>,
     ) -> Check<P> {
         let source = |n: Node| &ctx.source_code[n.byte_range()];
@@ -68,6 +75,14 @@ pub(super) fn pattern<'a>(
             };
             Ok(Field { name, value })
         };
+        // A generator can look like an ordinary expression up to the
+        // separator. Inspect the syntax before resolving any of its names.
+        let mut node = node;
+        while matches!(node.kind(), "atom" | "arithmetic_expr") {
+            node = children(node)
+                .next()
+                .ok_or_else(|| error(node, "Expected a pattern"))?;
+        }
         Ok(P::Compound(match node.kind() {
             "identifier" => {
                 if source(node) == "_" {
@@ -82,7 +97,7 @@ pub(super) fn pattern<'a>(
                 {
                     return Ok(P::Literal(value.clone()));
                 }
-                if !top {
+                if !alternative {
                     let binding = name(node);
                     if sites.insert(binding.clone(), node).is_some() {
                         return Err(error(
@@ -97,39 +112,61 @@ pub(super) fn pattern<'a>(
                     value: unit(),
                 }))
             }
-            "constant" | "negative_pattern" => {
-                let text = source(node);
-                return Ok(P::Literal(match text {
+            "constant" | "negative_expr" | "negative_pattern" => {
+                let value = match source(node) {
                     "true" => Literal::Bool(true),
                     "false" => Literal::Bool(false),
                     _ => {
-                        let n = if node.kind() == "negative_pattern" {
-                            format!(
-                                "-{}",
-                                source(
-                                    children(node)
-                                        .next()
-                                        .ok_or_else(|| error(node, "Expected an integer"))?
-                                )
-                            )
+                        let text = if node.kind() == "constant" {
+                            source(node).to_owned()
                         } else {
-                            text.to_owned()
+                            // Nested patterns are read as ordinary literals,
+                            // so the minus can have an expression wrapper.
+                            let expr = if node.kind() == "negative_expr" {
+                                field(node, "expression")?
+                            } else {
+                                node
+                            };
+                            let integer = children(expr)
+                                .next()
+                                .filter(|c| c.kind() == "constant")
+                                .and_then(|c| c.child_by_field_name("integer"))
+                                .ok_or_else(|| {
+                                    error(node, "Expected a negative integer in the pattern")
+                                })?;
+                            format!("-{}", source(integer))
                         };
                         Literal::Int(
-                            n.parse()
+                            text.parse()
                                 .map_err(|_| error(node, "Expected an integer in the pattern"))?,
                         )
                     }
-                }));
+                };
+                return Ok(P::Literal(value));
             }
-            "alternative_pattern" => A::Variant(Moo::new(entry(node, sites)?)),
-            "variant_pattern" => A::Variant(Moo::new(entry(
+            "apply_expr" => {
+                let mut children = children(node);
+                let Some(tag) = children.next().filter(|n| n.kind() == "identifier") else {
+                    return Err(error(node, "Expected a variant alternative"));
+                };
+                let Some(value) = children.next().filter(|_| children.next().is_none()) else {
+                    return Err(error(
+                        node,
+                        "Expected one pattern for the value of the alternative",
+                    ));
+                };
+                A::Variant(Moo::new(Field {
+                    name: name(tag),
+                    value: item(value, sites)?,
+                }))
+            }
+            "variant" => A::Variant(Moo::new(entry(
                 children(node)
                     .next()
                     .ok_or_else(|| error(node, "Expected an alternative"))?,
                 sites,
             )?)),
-            "record_pattern" => {
+            "record" => {
                 let mut fields: Vec<Field<P>> = Vec::new();
                 for child in children(node) {
                     let field = entry(child, sites)?;
@@ -143,7 +180,7 @@ pub(super) fn pattern<'a>(
                 }
                 A::Record(fields)
             }
-            "matrix_pattern" => {
+            "matrix" => {
                 let domain = node.child_by_field_name("domain");
                 let entries = children(node)
                     .filter(|n| Some(*n) != domain)
@@ -155,11 +192,11 @@ pub(super) fn pattern<'a>(
                     return Ok(P::List(entries));
                 }
             }
-            "tuple_pattern" => A::Tuple(row(node, sites)?),
-            "sequence_pattern" => A::Sequence(row(node, sites)?),
-            "set_pattern" => A::Set(row(node, sites)?),
-            "mset_pattern" => A::MSet(row(node, sites)?),
-            "function_pattern" => A::Function(
+            "tuple" => A::Tuple(row(node, sites)?),
+            "sequence_literal" => A::Sequence(row(node, sites)?),
+            "set_literal" => A::Set(row(node, sites)?),
+            "mset_literal" => A::MSet(row(node, sites)?),
+            "function_literal" => A::Function(
                 children(node)
                     .map(|n| {
                         let [k, v]: [P; 2] = row(n, sites)?
@@ -169,17 +206,17 @@ pub(super) fn pattern<'a>(
                     })
                     .collect::<Check<_>>()?,
             ),
-            "relation_pattern" => A::Relation(
+            "relation_literal" => A::Relation(
                 children(node)
                     .map(|n| row(n, sites))
                     .collect::<Check<_>>()?,
             ),
-            "partition_pattern" => A::Partition(
+            "partition_literal" => A::Partition(
                 children(node)
                     .map(|n| row(n, sites))
                     .collect::<Check<_>>()?,
             ),
-            "permutation_pattern" => A::Permutation(
+            "permutation_literal" => A::Permutation(
                 children(node)
                     .map(|n| row(n, sites))
                     .collect::<Check<_>>()?,
@@ -188,7 +225,17 @@ pub(super) fn pattern<'a>(
         }))
     }
     let mut sites = Sites::new();
-    let pattern = read(ctx, node, axes, true, &mut sites)?;
+    let alternative = match head {
+        Head::Arm => true,
+        Head::Generator(R::Variant(fields)) if node.kind() == "identifier" => {
+            let name = Name::user(&ctx.source_code[node.byte_range()]);
+            fields
+                .iter()
+                .any(|f| f.name == name && matches!(&f.value, R::Tuple(items) if items.is_empty()))
+        }
+        Head::Generator(_) => false,
+    };
+    let pattern = read(ctx, node, axes, alternative, &mut sites)?;
     pattern.validate().map_err(|e| error(node, e.to_string()))?;
     Ok((pattern, sites))
 }
@@ -366,6 +413,79 @@ pub(super) fn bindings(
     Ok(check.names)
 }
 
+pub(super) struct CheckedPattern<'a> {
+    pub pattern: P,
+    sites: Sites<'a>,
+    pub bindings: Vec<DeclarationPtr>,
+}
+
+impl CheckedPattern<'_> {
+    /// Link uses to this pattern, even when its names shadow outer declarations.
+    pub(super) fn record_spans(&self, ctx: &mut ParseContext) {
+        for ptr in &self.bindings {
+            let name = ptr.name().clone();
+            let ty = ptr.return_type();
+            let span = span_with_hover(
+                &self.sites[&name],
+                ctx.source_code,
+                ctx.source_map,
+                HoverInfo {
+                    description: format!("Pattern binding {name}"),
+                    doc_key: None,
+                    kind: Some(SymbolKind::LettingVar),
+                    ty: (ty != R::Unknown).then(|| ty.to_string()),
+                    decl_span: None,
+                },
+            );
+            ctx.save_decl_span(name, span);
+        }
+    }
+}
+
+/// Index domains refer to the enclosing scope. Introduce the pattern's
+/// new names only after reading those domains and checking the subject.
+pub(super) fn checked_pattern<'a>(
+    ctx: &mut ParseContext,
+    at: Node<'a>,
+    ty: &R,
+    head: Head<'_>,
+) -> Result<Option<CheckedPattern<'a>>, FatalParseError> {
+    let mut axes = Vec::new();
+    for matrix in WalkDFS::new(&at).filter(|n| n.kind() == "matrix") {
+        if let Some(d) = matrix.child_by_field_name("domain") {
+            let Some(axis) = parse_domain(ctx, d)? else {
+                return Ok(None);
+            };
+            axes.push((matrix.id(), axis));
+        }
+    }
+    let mut types = Types::default();
+    let subject = types.known(ty.clone());
+    match pattern(ctx, at, &axes, head).and_then(|(pattern, sites)| {
+        let names = bindings(&pattern, subject, &mut types, &mut Vec::new(), at)?;
+        let bindings = names
+            .into_iter()
+            .map(|(name, ty)| {
+                DeclarationPtr::new(
+                    name,
+                    DeclarationKind::LettingParameter(types.get(ty), Some(Kind::Value)),
+                )
+            })
+            .collect();
+        Ok(CheckedPattern {
+            pattern,
+            sites,
+            bindings,
+        })
+    }) {
+        Ok(parsed) => Ok(Some(parsed)),
+        Err(err) => {
+            ctx.record_error(*err);
+            Ok(None)
+        }
+    }
+}
+
 fn operand(
     ctx: &mut ParseContext,
     node: Node,
@@ -435,30 +555,14 @@ pub(super) fn parse(ctx: &mut ParseContext, node: &Node) -> Result<Option<E>, Fa
             ) else {
                 return Ok(None);
             };
-            let mut axes = Vec::new();
-            for matrix in WalkDFS::new(&at).filter(|n| n.kind() == "matrix_pattern") {
-                if let Some(d) = matrix.child_by_field_name("domain") {
-                    let Some(axis) = parse_domain(ctx, d)? else {
-                        return Ok(None);
-                    };
-                    axes.push((matrix.id(), axis));
-                }
-            }
-            let mut types = Types::default();
-            let ty = types.known(subject.try_return_type().unwrap_or(R::Unknown));
-            let (pattern, sites, names) = match pattern(ctx, at, &axes).and_then(|(p, sites)| {
-                let names = bindings(&p, ty, &mut types, &mut Vec::new(), at)?;
-                Ok((p, sites, names))
-            }) {
-                Ok(parsed) => parsed,
-                Err(err) => {
-                    ctx.record_error(*err);
-                    return Ok(None);
-                }
+            let ty = subject.try_return_type().unwrap_or(R::Unknown);
+            let Some(checked) = checked_pattern(ctx, at, &ty, Head::Arm)? else {
+                return Ok(None);
             };
+            let pattern = &checked.pattern;
             if let Some(earlier) = arms
                 .iter()
-                .find(|a| a.guard.is_none() && a.pattern.covers(&pattern))
+                .find(|a| a.guard.is_none() && a.pattern.covers(pattern))
             {
                 ctx.record_error(*error(
                     at,
@@ -476,30 +580,14 @@ pub(super) fn parse(ctx: &mut ParseContext, node: &Node) -> Result<Option<E>, Fa
                 .unwrap_or_default();
             // Declaration links for an arm shadow outer names just as its
             // symbols do. The next arm starts with the enclosing links.
-            let mut local_spans = (!sites.is_empty()).then(|| ctx.decl_spans.clone());
+            let mut local_spans = (!checked.bindings.is_empty()).then(|| ctx.decl_spans.clone());
             let mut local = ctx.with_new_symbols(Some(scope.clone()));
             if let Some(spans) = &mut local_spans {
                 local.decl_spans = spans;
             }
-            for (name, ty) in names {
-                let ty = types.get(ty);
-                let span = span_with_hover(
-                    &sites[&name],
-                    local.source_code,
-                    local.source_map,
-                    HoverInfo {
-                        description: format!("Pattern binding {name}"),
-                        doc_key: None,
-                        kind: Some(SymbolKind::LettingVar),
-                        ty: (ty != R::Unknown).then(|| ty.to_string()),
-                        decl_span: None,
-                    },
-                );
-                local.save_decl_span(name.clone(), span);
-                scope.write().insert(DeclarationPtr::new(
-                    name,
-                    DeclarationKind::LettingParameter(ty, Some(Kind::Value)),
-                ));
+            checked.record_spans(&mut local);
+            for ptr in checked.bindings {
+                scope.write().insert(ptr);
             }
             let condition = if let Some(condition) = guard(arm) {
                 let Some(test) = operand(&mut local, condition, true)? else {
@@ -525,7 +613,7 @@ pub(super) fn parse(ctx: &mut ParseContext, node: &Node) -> Result<Option<E>, Fa
             arms.push(Arm {
                 bare_alternative: at.kind() == "identifier"
                     && matches!(pattern, P::Compound(A::Variant(_))),
-                pattern,
+                pattern: checked.pattern,
                 scope,
                 guard: condition,
                 body,

@@ -388,7 +388,7 @@ fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, F
     }
 
     if node.kind() == "identifier"
-        && ctx.pattern_bindings.is_empty()
+        && ctx.pattern_bindings().is_empty()
         && ctx.definition(node).is_none()
     {
         let Some(decl) = get_declaration_ptr_from_identifier(ctx, node)? else {
@@ -410,7 +410,7 @@ fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, F
         return Ok(None);
     };
 
-    let expr = super::comprehension::substitute_patterns(expr, ctx.pattern_bindings);
+    let expr = super::comprehension::substitute_patterns(expr, ctx.pattern_bindings());
     if let Expression::Atomic(_, Atom::Reference(reference)) = &expr
         && let Ok(reference_val) = IntVal::new_ref(reference)
     {

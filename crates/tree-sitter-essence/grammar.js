@@ -791,46 +791,25 @@ module.exports = grammar ({
       "{", commaSep1($.match_arm), "}"
     ),
 
+    // Up to the separator these can also be ordinary expressions,
+    // e.g. a predicate in a guard or the argument of sum(). Check the
+    // contents as patterns once we know which one we are reading.
+    _pattern: $ => prec(30, choice(
+      valueName($), $.constant, $.negative_pattern, $.apply_expr, $.tuple,
+      $.record, $.variant, $.matrix, $.set_literal, $.mset_literal,
+      $.sequence_literal, $.function_literal, $.relation_literal,
+      $.partition_literal, $.permutation_literal
+    )),
+
+    // Use the ordinary tokenisation of a minus and a constant.
+    negative_pattern: $ => prec(30, seq("-", $.constant)),
+
     match_arm: $ => seq(
       field("pattern", $._pattern), optional($.match_guard),
-      $._arm_arrow, field("body", valueExpression($))
+      "-->", field("body", valueExpression($))
     ),
 
-    // Once the guard can end, the first top-level arrow separates
-    // the arm, even after an if or a quantifier. Inside parentheses
-    // only the ordinary implication token is available.
-    _arm_arrow: $ => token(prec(1, "->")),
     match_guard: $ => seq("where", field("condition", valueExpression($))),
-
-    _pattern: $ => choice(
-      $.identifier, $.constant, $.negative_pattern, $.alternative_pattern,
-      $.tuple_pattern, $.record_pattern, $.variant_pattern, $.matrix_pattern,
-      $.set_pattern, $.mset_pattern, $.sequence_pattern, $.function_pattern,
-      $.relation_pattern, $.partition_pattern, $.permutation_pattern
-    ),
-
-    negative_pattern: $ => seq("-", $.integer),
-    alternative_pattern: $ => seq(field("name", $.identifier), "(", field("value", $._pattern), ")"),
-    tuple_pattern: $ => choice(
-      seq("tuple", "(", optional(commaSep1($._pattern)), ")"),
-      seq("(", $._pattern, ",", commaSep1($._pattern), ")")
-    ),
-    field_pattern: $ => seq(field("name", $.identifier), "=", field("value", $._pattern)),
-    record_pattern: $ => seq("record", "{", optional(commaSep1($.field_pattern)), "}"),
-    variant_pattern: $ => seq("variant", "{", choice($.field_pattern, $.unit_variant), "}"),
-    matrix_pattern: $ => seq(
-      "[", optional(commaSep1($._pattern)),
-      optional(seq(";", field("domain", choice($.int_domain, $.bool_domain, $.identifier, $.enum_domain)))), "]"
-    ),
-    set_pattern: $ => seq("{", optional(commaSep1($._pattern)), "}"),
-    mset_pattern: $ => seq("mset", "(", optional(commaSep1($._pattern)), ")"),
-    sequence_pattern: $ => seq("sequence", "(", optional(commaSep1($._pattern)), ")"),
-    function_pattern: $ => seq("function", "(", optional(commaSep1($.mapping_pattern)), ")"),
-    mapping_pattern: $ => seq($._pattern, "-->", $._pattern),
-    relation_pattern: $ => seq("relation", "(", optional(commaSep1($.row_pattern)), ")"),
-    row_pattern: $ => seq("(", commaSep1($._pattern), ")"),
-    partition_pattern: $ => seq("partition", "(", optional(commaSep1($.set_pattern)), ")"),
-    permutation_pattern: $ => seq("permutation", "(", optional(commaSep1($.row_pattern)), ")"),
 
     // catchUndefined(e, d): e when e is defined, d when it is not.
     catch_undefined_expr: $ => seq(
@@ -849,34 +828,11 @@ module.exports = grammar ({
       ")"
     )),
 
-    quantifier_expr: $ => prec(-5, seq(
-      field("operator", choice("forAll", "exists")),
-      // A tuple here is a destructuring pattern, e.g. `forAll (i, j) in pairs`; `_` discards
-      // that component.
-      field("variables", commaSep1(choice($.identifier, $.tuple))),
-      choice(
-        seq("in", field("collection", quantifierCollection($))),
-        seq(":", field("domain", $.domain))
-      ),
-      // A comma here is unambiguous: the variable list has already ended at `in` or `:`.
-      optional(seq(",", field("guard", choice($.bool_expr, $.comparison_expr, $.atom)))),
-      field("separator", "."),
-      field("expression", choice($.bool_expr, $.comparison_expr, $.atom))
-    )),
+    quantifier_expr: $ => quantified($, choice("forAll", "exists"),
+      choice($.bool_expr, $.comparison_expr, $.atom)),
 
-    // Destructuring pattern for a generator variable, e.g. `(i, j)` over a set of pairs or
-    // `(index, _)` over a sequence. `_` discards that component.
-
-    aggregate_expr: $ => prec(-5, seq(
-      field("operator", choice("sum", "min", "max")),
-      field("variables", commaSep1($.identifier)),
-      choice(
-        seq("in", field("collection", quantifierCollection($))),
-        seq(":", field("domain", $.domain))
-      ),
-      field("separator", "."),
-      field("expression", choice($.arithmetic_expr, $.atom))
-    )),
+    aggregate_expr: $ => quantified($, choice("sum", "min", "max"),
+      choice($.arithmetic_expr, $.atom)),
 
     from_solution: $ => seq(
       "fromSolution",
@@ -1100,11 +1056,11 @@ module.exports = grammar ({
 
     // Consume the full run of bare patterns before deciding whether they are
     // generator variables or Boolean guards, according to the qualifier that follows.
-    _qualifier_prefix: $ => seq(field("prefix", choice($.identifier, $.tuple)), ","),
+    _qualifier_prefix: $ => seq(field("prefix", $._pattern), ","),
 
     generator: $ => prec(30, seq(
       choice(
-        seq(repeat($._qualifier_prefix), field("variable", choice($.identifier, $.tuple))),
+        seq(repeat($._qualifier_prefix), field("variable", $._pattern)),
         repeat1($._qualifier_prefix)
       ),
       choice(
@@ -1464,9 +1420,25 @@ function identifierPattern() {
   return new RegExp(`([a-zA-Z_]|${emoji})([a-zA-Z0-9_]|${emoji})*'*`, "u");
 }
 
+// A comma after the domain or collection starts a guard.
+function quantified($, operator, expression) {
+  return prec(-5, seq(
+    field("operator", operator),
+    field("variables", commaSep1($._pattern)),
+    choice(
+      seq("in", field("collection", quantifierCollection($))),
+      seq(":", field("domain", $.domain))
+    ),
+    optional(seq(",", field("guard", choice($.bool_expr, $.comparison_expr, $.atom)))),
+    field("separator", "."),
+    field("expression", expression)
+  ));
+}
+
 function quantifierCollection($) {
   return choice(
-    $.set_literal, $.matrix, $.tuple, $.record, valueName($), $.index_or_slice, $.apply_expr,
+    $.set_literal, $.mset_literal, $.function_literal, $.sequence_literal, $.relation_literal,
+    $.partition_literal, $.matrix, $.tuple, $.record, valueName($), $.index_or_slice, $.apply_expr,
     $.comprehension, $.flatten, $.match_expr, $.if_expr, $.sub_atom_expr,
     $.parts_expr, $.party_expr, $.participants_expr
   );

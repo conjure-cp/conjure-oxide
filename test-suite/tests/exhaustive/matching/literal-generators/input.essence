@@ -1,0 +1,7 @@
+find x : int(1..2)
+letting tasks be mset(variant { Assigned = x }, variant { Assigned = 1 }, variant { Unassigned })
+letting unique be {(variant { Assigned = x },1), (variant { Assigned = 1 },1), (variant { Unassigned },2)}
+letting workers be [w | Assigned(w) <- tasks]
+letting once be sum (Assigned(w),1) in unique . w
+letting twice be sum Assigned(w) in tasks . w
+such that once = (if x = 1 then 1 else 3), twice = x+1, sum(workers) = twice

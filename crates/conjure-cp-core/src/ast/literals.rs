@@ -1248,11 +1248,34 @@ where
                     (f1_tree, Box::new(move |x| AbstractLiteral::MSet(f1_ctx(x))))
                 }
                 AbstractLiteral::Matrix(elems, index_domain) => {
-                    let index_domain = index_domain.clone();
-                    let (f1_tree, f1_ctx) = <Vec<U> as Biplate<To>>::biplate(elems);
+                    use uniplate::impl_helpers::{
+                        transmute_if_same_type, try_transmute_if_same_type,
+                    };
+                    let (items, rebuild) = <Vec<U> as Biplate<To>>::biplate(elems);
+                    // Matrix axes are domains in their own right. A pattern
+                    // can refer to a parameter here, e.g. [x,y; int(i..)].
+                    // Keep the axis out of ordinary expression traversals.
+                    if let Some(axis) = transmute_if_same_type::<U::Dom, To>(index_domain) {
+                        return (
+                            Tree::Many([items, Tree::One(axis.clone())].into()),
+                            Box::new(move |x| {
+                                let Tree::Many(mut parts) = x else {
+                                    crate::bug!("expected the entries and axis of a matrix");
+                                };
+                                let (Some(xs), Some(Tree::One(axis))) =
+                                    (parts.pop_front(), parts.pop_front())
+                                else {
+                                    crate::bug!("expected the entries and axis of a matrix");
+                                };
+                                let axis = try_transmute_if_same_type::<To, U::Dom>(&axis);
+                                AbstractLiteral::Matrix(rebuild(xs), axis.clone())
+                            }),
+                        );
+                    }
+                    let axis = index_domain.clone();
                     (
-                        f1_tree,
-                        Box::new(move |x| AbstractLiteral::Matrix(f1_ctx(x), index_domain.clone())),
+                        items,
+                        Box::new(move |x| AbstractLiteral::Matrix(rebuild(x), axis.clone())),
                     )
                 }
                 AbstractLiteral::Sequence(vec) => {

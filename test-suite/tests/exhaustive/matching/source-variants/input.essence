@@ -1,0 +1,8 @@
+find assigned : bool
+find worker : int(1..2)
+letting task be if assigned then variant { Assigned = worker } else variant { Unassigned }
+letting workers be [w | (1,Assigned(w)) <- sequence(task)]
+letting wages be sum (1,Assigned(w)) in function(1 --> task) . w
+letting pending be exists (_,Unassigned(_)) in relation((1,task)) . true
+find amount : int(0..2)
+such that amount = sum(workers), amount = wages, pending = !assigned

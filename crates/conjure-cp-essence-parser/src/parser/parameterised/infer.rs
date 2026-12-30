@@ -871,7 +871,7 @@ impl Inference<'_, '_> {
                 for arm in named_children(&node).filter(|n| n.kind() == "match_arm") {
                     let original = self.locals.len();
                     let at = field(arm, "pattern")?;
-                    let (pattern, _) = matching::pattern(self.ctx, at, &[])?;
+                    let (pattern, _) = matching::pattern(self.ctx, at, &[], matching::Head::Arm)?;
                     let names = matching::bindings(
                         &pattern,
                         subject,
@@ -1121,31 +1121,18 @@ impl Inference<'_, '_> {
         self.resolve_operations(node)
     }
 
-    fn pattern(&mut self, node: Node, ty: Var) -> Check<()> {
-        match node.kind() {
-            "identifier" => {
-                let name = self.name(node);
-                if name != Name::user("_") {
-                    self.locals.push((name, ty));
-                }
-            }
-            "tuple" => {
-                let mut fields = Vec::new();
-                for item in named_children(&node).filter(|n| !n.is_extra()) {
-                    let field = self.types.fresh();
-                    self.pattern(item, field)?;
-                    fields.push(field);
-                }
-                let tuple = self.types.construct(C::Tuple, fields);
-                self.same(tuple, ty, node)?;
-            }
-            "atom" => self.pattern(inner(node)?, ty)?,
-            _ => return Err(error(node, "Expected a name or tuple pattern")),
+    fn generator(&mut self, node: Node) -> Check<()> {
+        use crate::parser::{comprehension::generator_heads, matching};
+        let (guards, variables) = generator_heads(self.ctx, node, |callee| {
+            let name = self.name(callee);
+            self.local(&name).is_some()
+                || self.parameters.iter().any(|p| p.name == name)
+                || self.ctx.declaration(callee).is_some()
+                || self.ctx.definition(callee).is_some()
+        });
+        for guard in guards {
+            self.expect(guard, R::Bool)?;
         }
-        Ok(())
-    }
-
-    fn generator(&mut self, node: Node, variable: &str) -> Check<()> {
         let ty = if let Some(domain) = node.child_by_field_name("domain") {
             self.domain(domain)?
         } else {
@@ -1160,11 +1147,17 @@ impl Inference<'_, '_> {
             self.resolve_operations(node)?;
             element
         };
-        for var in node
-            .children_by_field_name("prefix", &mut node.walk())
-            .chain(node.children_by_field_name(variable, &mut node.walk()))
-        {
-            self.pattern(var, ty)?;
+        for var in variables {
+            let element = self.types.get(ty);
+            let (pattern, _) =
+                matching::pattern(self.ctx, var, &[], matching::Head::Generator(&element))?;
+            self.locals.extend(matching::bindings(
+                &pattern,
+                ty,
+                &mut self.types,
+                &mut self.operations,
+                var,
+            )?);
         }
         Ok(())
     }
@@ -1172,7 +1165,7 @@ impl Inference<'_, '_> {
     fn comprehension(&mut self, node: Node) -> Check<Var> {
         let expression = field(node, "expression")?;
         if node.kind() != "comprehension" {
-            self.generator(node, "variables")?;
+            self.generator(node)?;
             if let Some(guard) = node.child_by_field_name("guard") {
                 self.expect(guard, R::Bool)?;
             }
@@ -1185,7 +1178,7 @@ impl Inference<'_, '_> {
         }
         for q in named_children(&node).filter(|n| !n.is_extra() && *n != expression) {
             if q.kind() == "generator" {
-                self.generator(q, "variable")?;
+                self.generator(q)?;
                 continue;
             }
             for guard in q
@@ -1196,7 +1189,10 @@ impl Inference<'_, '_> {
             }
             if q.kind() == "comprehension_letting" {
                 let value = self.value(field(q, "value")?)?;
-                self.pattern(field(q, "name")?, value)?;
+                let name = self.name(field(q, "name")?);
+                if name != Name::user("_") {
+                    self.locals.push((name, value));
+                }
             }
         }
         let value = self.value(expression)?;

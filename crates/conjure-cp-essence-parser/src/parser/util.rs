@@ -8,7 +8,7 @@ use super::traversal::WalkDFS;
 use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::diagnostics::source_map::{HoverInfo, SourceMap, SpanId, span_with_hover};
 use crate::errors::RecoverableParseError;
-use conjure_cp_core::ast::{DeclarationPtr, Expression, Name, SymbolTablePtr};
+use conjure_cp_core::ast::{Name, SymbolTablePtr};
 
 /// Context for parsing, containing shared state passed through parser functions.
 pub struct ParseContext<'a> {
@@ -18,8 +18,8 @@ pub struct ParseContext<'a> {
     pub(super) modules: super::modules::Scope,
     /// Checking the open body of a parameterised letting.
     pub(super) template: Option<&'a mut super::parameterised::Requirements>,
-    /// Projections introduced by generator patterns, including those in domain bounds.
-    pub(crate) pattern_bindings: &'a [(DeclarationPtr, Expression)],
+    /// Names bound by enclosing generators, including in domain bounds.
+    pub(super) generators: Option<&'a super::comprehension::GeneratorBindings>,
     pub errors: &'a mut Vec<RecoverableParseError>,
     pub source_map: &'a mut SourceMap,
     pub decl_spans: &'a mut BTreeMap<Name, SpanId>,
@@ -45,7 +45,7 @@ impl<'a> ParseContext<'a> {
             symbols,
             modules: Default::default(),
             template: None,
-            pattern_bindings: &[],
+            generators: None,
             errors,
             source_map,
             decl_spans,
@@ -66,7 +66,7 @@ impl<'a> ParseContext<'a> {
             symbols,
             modules: self.modules.clone(),
             template: self.template.as_deref_mut(),
-            pattern_bindings: self.pattern_bindings,
+            generators: self.generators,
             errors: self.errors,
             source_map: self.source_map,
             decl_spans: self.decl_spans,

@@ -21,6 +21,30 @@ pub(super) fn operand(expr: &Expr) -> Option<(ACOperatorKind, &Expr)> {
     })
 }
 
+/// For a safe index into a Z3 array of native sets, iterate over the members.
+/// `|m[i]| ~~> sum([1 | x <- m[i]])` and `min(m[i]) ~~> min([x | x <- m[i]])`.
+/// There is no further representation to supply the cardinality or extrema.
+#[register_rule("Smt", 8900, [Card, Sum, Product, Min, Max, And, Or])]
+fn aggregate_indexed_set(expr: &Expr, scope: &SymbolTable) -> ApplicationResult {
+    let (op, source) = match expr {
+        Expr::Card(_, set) => (ACOperatorKind::Sum, set.as_ref()),
+        _ => operand(expr).ok_or(RuleNotApplicable)?,
+    };
+    if !matches!(source, Expr::SafeIndex(..))
+        || !matches!(source.return_type(), ReturnType::Set(_))
+        || !source.is_safe_resolving_lettings()
+    {
+        return Err(RuleNotApplicable);
+    }
+    over_members(scope, source, op, |member| {
+        if matches!(expr, Expr::Card(..)) {
+            1.into()
+        } else {
+            member
+        }
+    })
+}
+
 /// For sets and multisets, use the same generator as an explicit comprehension.
 /// `sum(s) ~~> sum([i | i <- s])` and `and(b) ~~> and([v | v <- b])`.
 /// Each multiset occurrence contributes separately.

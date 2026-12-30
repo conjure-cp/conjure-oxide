@@ -42,8 +42,8 @@ pub(crate) fn prepare(expr: Expr) -> Result<Expr, RewriteError> {
     Ok(expr)
 }
 
-/// A bound name may occur in a generator domain, e.g. V(x) -> sum
-/// i : int(1..x) . i. Check those bounds after substitution.
+/// In `V(x) --> sum i : int(1..x) . i` the generator domain depends
+/// on a bound name. Check those bounds after substitution.
 pub(super) fn has_arm_generators(arms: &[Arm]) -> bool {
     arms.iter()
         .flat_map(|a| a.guard.iter().chain([&a.body]))

@@ -88,11 +88,13 @@ pub(super) fn rewrite_model_with_configured_rewriter<'a>(
     model: Model,
     rule_sets: &Vec<&'a RuleSet<'a>>,
     configured_rewriter: Rewriter,
-) -> Model {
+) -> Result<Model, SolverError> {
     with_solver_family(SolverFamily::Minion, || {
         with_compact_heuristic(|| {
+            // An unsupported temporary model can still be expanded
+            // natively by the caller.
             rewrite_model_with_configured_rewriter_core(model, rule_sets, configured_rewriter)
-                .unwrap()
+                .map_err(|e| SolverError::ModelFeatureNotSupported(e.to_string()))
         })
     })
 }
@@ -560,6 +562,7 @@ pub(super) fn lift_machine_references_into_parent_scope(
         if matches!(
             &decl.kind() as &DeclarationKind,
             DeclarationKind::Quantified(_)
+                | DeclarationKind::QuantifiedExpr(_)
                 | DeclarationKind::TemporaryValueLetting(_)
                 | DeclarationKind::ValueLetting(..)
         ) {

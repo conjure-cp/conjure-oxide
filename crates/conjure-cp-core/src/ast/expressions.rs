@@ -2834,16 +2834,10 @@ impl Typeable for Expression {
             Expression::Atomic(_, Atom::Reference(reference)) => {
                 match &*reference.ptr().kind() {
                     DeclarationKind::LettingParameter(ty, _) => return ty.clone(),
-                    DeclarationKind::QuantifiedExpr(source) if source.depends_on_application() => {
-                        use ReturnType as T;
-                        return match source.return_type() {
-                            T::Matrix(t) | T::MSet(t) | T::Set(t) => *t,
-                            T::Function(k, v) => T::Tuple(vec![*k, *v]),
-                            T::Sequence(t) => T::Tuple(vec![T::Int, *t]),
-                            T::Partition(t) => T::Set(t),
-                            T::Relation(ts) => T::Tuple(ts),
-                            _ => T::Unknown,
-                        };
+                    // A literal can tell us the element type even when it
+                    // has no common domain, e.g. two different alternatives.
+                    DeclarationKind::QuantifiedExpr(source) => {
+                        return source.return_type().generator_item();
                     }
                     _ => {}
                 }
@@ -2956,7 +2950,11 @@ impl Typeable for Expression {
                 let a_type = minus_operand_return_type(a);
                 let b_type = minus_operand_return_type(b);
 
-                if a_type == ReturnType::Int && b_type == ReturnType::Int {
+                if a_type == ReturnType::Unknown || b_type == ReturnType::Unknown {
+                    // A pattern projection in a parameterised letting may
+                    // only acquire its type when its generator is expanded.
+                    ReturnType::Unknown
+                } else if a_type == ReturnType::Int && b_type == ReturnType::Int {
                     ReturnType::Int
                 } else if let ReturnType::Set(a_inner) = a_type
                     && let ReturnType::Set(b_inner) = b_type

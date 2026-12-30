@@ -21,24 +21,70 @@ enum Axis {
     // The same endpoints give the same width, even if tightening is
     // still needed to establish a finite set of candidates.
     Interval(Box<(Expr, Expr)>),
+    // Branches may use different labels. Two rows still agree if
+    // they make the same choice and agree in each branch.
+    Choice(Box<(Expr, Axis, Axis)>),
+}
+
+impl PartialEq for Axis {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Fixed(x), Self::Fixed(y)) => {
+                same_index_domains(std::slice::from_ref(x), std::slice::from_ref(y))
+            }
+            (Self::Filtered(x), Self::Filtered(y)) => x == y,
+            (Self::Interval(x), Self::Interval(y)) => x == y,
+            (Self::Choice(x), Self::Choice(y)) => x == y,
+            _ => false,
+        }
+    }
 }
 
 fn equal(lhs: &[Axis], rhs: &[Axis]) -> bool {
     for (a, b) in lhs.iter().zip(rhs) {
-        match (a, b) {
-            (Axis::Fixed(x), Axis::Fixed(y))
-                if same_index_domains(std::slice::from_ref(x), std::slice::from_ref(y)) =>
-            {
-                if x.length() == Ok(0) {
-                    return true;
-                }
-            }
-            (Axis::Filtered(x), Axis::Filtered(y)) if x == y => (),
-            (Axis::Interval(x), Axis::Interval(y)) if x == y => (),
-            _ => return false,
+        if a != b {
+            return false;
+        }
+        if matches!(a, Axis::Fixed(x) if x.length() == Ok(0)) {
+            return true;
         }
     }
     lhs.len() == rhs.len()
+}
+
+/// `match b { true --> x, _ --> y }` and `if b then x else y`
+/// make the same choice, even though the first test lowers to b = true.
+fn choice(condition: &Expr, yes: &Expr, no: &Expr) -> Option<Vec<Axis>> {
+    let test = capture(condition)?;
+    let (condition, yes, no) = match &test {
+        Expr::Not(_, inner) => (inner.as_ref(), no, yes),
+        Expr::Eq(_, lhs, rhs) => match eval_constant(rhs) {
+            Some(Literal::Bool(true)) => (lhs.as_ref(), yes, no),
+            Some(Literal::Bool(false)) => (lhs.as_ref(), no, yes),
+            _ => (&test, yes, no),
+        },
+        _ => (&test, yes, no),
+    };
+    if let Some(Literal::Bool(b)) = eval_constant(condition) {
+        return shape(if b { yes } else { no }, false);
+    }
+    let yes = shape(yes, false)?;
+    let no = shape(no, false)?;
+    if yes.len() != no.len() {
+        return None;
+    }
+    Some(
+        yes.into_iter()
+            .zip(no)
+            .map(|(a, b)| {
+                if a == b {
+                    a
+                } else {
+                    Axis::Choice(Box::new((condition.clone(), a, b)))
+                }
+            })
+            .collect(),
+    )
 }
 
 /// Try the same finite candidates and conditions as expansion, on a
@@ -117,7 +163,13 @@ fn shape(matrix: &Expr, outer: bool) -> Option<Vec<Axis>> {
                     rows.len(),
                 ))
             }
-            Expr::TypeAnnotation(_, source, _) | Expr::DomainAnnotation(_, source, _) => {
+            Expr::IfThenElse(_, condition, yes, no) => return choice(condition, yes, no),
+            Expr::Match(_, value, arms) => {
+                return shape(&crate::ast::matching::lower(value, arms)?, outer);
+            }
+            Expr::Bubble(_, source, _)
+            | Expr::TypeAnnotation(_, source, _)
+            | Expr::DomainAnnotation(_, source, _) => {
                 return shape(source, outer);
             }
             _ => return None,

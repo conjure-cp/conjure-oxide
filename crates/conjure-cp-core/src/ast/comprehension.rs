@@ -24,8 +24,10 @@ use super::{
 #[serde_as]
 #[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Debug, Uniplate)]
 #[biplate(to=Expression)]
+#[biplate(to=DomainPtr)]
 #[biplate(to=Name)]
 #[biplate(to=DeclarationPtr)]
+#[biplate(to=SymbolTablePtr)]
 pub enum ComprehensionQualifier {
     ExpressionGenerator {
         #[serde_as(as = "AsId")]
@@ -47,6 +49,7 @@ pub enum ComprehensionQualifier {
 #[serde_as]
 #[derive(Clone, PartialEq, Eq, Hash, Uniplate, Serialize, Deserialize, Debug)]
 #[biplate(to=Expression)]
+#[biplate(to=DomainPtr)]
 #[biplate(to=SymbolTable)]
 #[biplate(to=SymbolTablePtr)]
 #[non_exhaustive]
@@ -470,8 +473,14 @@ fn is_quantified_guard(
     }
     guard.universe_bi().iter().all(|name| {
         quantified_variables.contains(name)
-            || symbols
-                .lookup(name)
-                .is_some_and(|decl| decl.category_of() != Category::Decision)
+            || symbols.lookup(name).is_some_and(|decl| {
+                // A nested generator may be expanded before this
+                // outer binding has a value. Keep its test as a guard.
+                !matches!(
+                    &*decl.kind(),
+                    super::DeclarationKind::Quantified(_)
+                        | super::DeclarationKind::QuantifiedExpr(_)
+                ) && decl.category_of() != Category::Decision
+            })
     })
 }

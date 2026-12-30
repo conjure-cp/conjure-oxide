@@ -3,18 +3,18 @@ find bag, mapping, groups, cycle : int(0..33)
 
 such that
     bag = match mset(x,y) {
-        mset(1,1) -> 1,
-        mset(a,b) -> 10*a+b
+        mset(1,1) --> 1,
+        mset(a,b) --> 10*a+b
     },
     mapping = catchUndefined(match function(x --> 1, y --> 2) {
-        function(_ --> a, _ --> b) -> 10*a+b,
-        _ -> 9
+        function(_ --> a, _ --> b) --> 10*a+b,
+        _ --> 9
     }, 0),
     groups = match partition({x},{y}) {
-        partition({a},{b}) -> 10*a+b,
-        partition({a}) -> a
+        partition({a},{b}) --> 10*a+b,
+        partition({a}) --> a
     },
     cycle = catchUndefined(match permutation((x,y)) {
-        permutation((a,b)) -> 10*a+b,
-        _ -> 9
+        permutation((a,b)) --> 10*a+b,
+        _ --> 9
     }, 0)

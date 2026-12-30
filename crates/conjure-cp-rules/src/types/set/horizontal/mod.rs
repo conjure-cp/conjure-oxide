@@ -19,7 +19,10 @@ use conjure_cp::ast::{Expression, ReturnType, Typeable};
 pub(crate) fn defer_set_lowering(expr: &Expression) -> bool {
     expr.with_resolved(|source| match source {
         Expression::SafeIndex(..) | Expression::UnsafeIndex(..) => {
-            matches!(source.return_type(), ReturnType::Set(_))
+            matches!(
+                source.return_type(),
+                ReturnType::Set(_) | ReturnType::MSet(_)
+            )
         }
         Expression::Parts(_, p) | Expression::Participants(_, p) => p
             .with_resolved(|body| {

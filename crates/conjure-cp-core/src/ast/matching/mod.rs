@@ -4,11 +4,8 @@
 
 use super::{
     AbstractLiteral as A, Atom, DeclarationPtr, DomainPtr, Expression as E, Field, Literal, Name,
-    Reference, ReturnType, SymbolTablePtr,
-    comprehension::Comprehension,
-    literals::AbstractLiteralValue,
-    pretty::{Operand, Precedence},
-    serde::PtrAsInner,
+    Reference, ReturnType, SymbolTablePtr, comprehension::Comprehension,
+    literals::AbstractLiteralValue, serde::PtrAsInner,
 };
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
@@ -262,13 +259,9 @@ impl Display for Arm {
             pattern => pattern.fmt(f)?,
         }
         if let Some(guard) = &self.guard {
-            write!(
-                f,
-                " where {}",
-                Operand::Above(Precedence::Implication).display(guard)
-            )?;
+            write!(f, " where {guard}")?;
         }
-        write!(f, " -> {}", self.body)
+        write!(f, " --> {}", self.body)
     }
 }
 
