@@ -75,12 +75,14 @@ impl Head {
 
 pub(super) fn pattern<'a>(
     ctx: &ParseContext,
+    locals: &[(Name, Local)],
     node: Node<'a>,
     axes: &[(usize, DomainPtr)],
     head: Head,
 ) -> Check<(P, Sites<'a>)> {
     fn read<'a>(
         ctx: &ParseContext,
+        locals: &[(Name, Local)],
         node: Node<'a>,
         axes: &[(usize, DomainPtr)],
         alternative: bool,
@@ -88,7 +90,7 @@ pub(super) fn pattern<'a>(
     ) -> Check<P> {
         let source = |n: Node| &ctx.source_code[n.byte_range()];
         let name = |n: Node| Name::user(source(n));
-        let item = |n, sites: &mut Sites<'a>| read(ctx, n, axes, false, sites);
+        let item = |n, sites: &mut Sites<'a>| read(ctx, locals, n, axes, false, sites);
         let row = |n, sites: &mut Sites<'a>| {
             children(n)
                 .map(|node| item(node, sites))
@@ -117,7 +119,11 @@ pub(super) fn pattern<'a>(
                 if source(node) == "_" {
                     return Ok(P::Wildcard);
                 }
-                if let Some(decl) = ctx.declaration(node)
+                // Inference has not yet entered formals and earlier pattern
+                // bindings in the symbol table. They can hide an enum literal.
+                let binding = name(node);
+                if Local::lookup(locals, &binding).is_none()
+                    && let Some(decl) = ctx.declaration(node)
                     && let Some(expr) = decl.as_value_letting()
                     && let E::Atomic(
                         _,
@@ -127,7 +133,6 @@ pub(super) fn pattern<'a>(
                     return Ok(P::Literal(value.clone()));
                 }
                 if !alternative {
-                    let binding = name(node);
                     if sites.insert(binding.clone(), node).is_some() {
                         return Err(error(
                             node,
@@ -137,7 +142,7 @@ pub(super) fn pattern<'a>(
                     return Ok(P::Bind(binding));
                 }
                 A::Variant(Moo::new(Field {
-                    name: name(node),
+                    name: binding,
                     value: unit(),
                 }))
             }
@@ -255,7 +260,7 @@ pub(super) fn pattern<'a>(
     }
     let mut sites = Sites::new();
     let alternative = matches!(head, Head::Alternative);
-    let pattern = read(ctx, node, axes, alternative, &mut sites)?;
+    let pattern = read(ctx, locals, node, axes, alternative, &mut sites)?;
     pattern.validate().map_err(|e| error(node, e.to_string()))?;
     Ok((pattern, sites))
 }
@@ -501,7 +506,7 @@ pub(super) fn checked_pattern<'a>(
     }
     let mut types = Types::default();
     let subject = types.known(ty.clone());
-    match pattern(ctx, at, &axes, head).and_then(|(pattern, sites)| {
+    match pattern(ctx, &[], at, &axes, head).and_then(|(pattern, sites)| {
         let names = bindings(ctx, &[], &pattern, subject, &mut types, &mut Vec::new(), at)?;
         let bindings = names
             .into_iter()

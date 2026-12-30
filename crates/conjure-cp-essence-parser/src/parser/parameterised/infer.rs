@@ -962,8 +962,13 @@ impl Inference<'_, '_> {
                 for arm in named_children(&node).filter(|n| n.kind() == "match_arm") {
                     let original = self.locals.len();
                     let at = field(arm, "pattern")?;
-                    let (pattern, _) =
-                        matching::pattern(self.ctx, at, &[], matching::Head::Alternative)?;
+                    let (pattern, _) = matching::pattern(
+                        self.ctx,
+                        &self.locals,
+                        at,
+                        &[],
+                        matching::Head::Alternative,
+                    )?;
                     let names = matching::bindings(
                         self.ctx,
                         &self.locals,
@@ -1255,7 +1260,7 @@ impl Inference<'_, '_> {
             let head = matching::Head::generator(self.ctx, var, &element, |_| {
                 self.lookup_member(var).map(|(m, _)| m)
             });
-            let (pattern, _) = matching::pattern(self.ctx, var, &[], head)?;
+            let (pattern, _) = matching::pattern(self.ctx, &self.locals, var, &[], head)?;
             let names = matching::bindings(
                 self.ctx,
                 &self.locals,

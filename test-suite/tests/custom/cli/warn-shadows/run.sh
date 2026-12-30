@@ -36,6 +36,11 @@ answer=$(conjure-oxide -q --warn-shadows --log-file "$log" --log-format json sol
 printf '%s\n' "$answer" | jq -e '. == [{"answer":10}]' >/dev/null
 warnings
 
+# Red tests the enum member only where the enum member is still visible.
+answer=$(conjure-oxide -q --warn-shadows --log-file "$log" --log-format json solve --output-format=json enum.essence)
+printf '%s\n' "$answer" | jq -e '. == [{"answer":18}]' >/dev/null
+warnings
+
 # The second parse used to read Conjure's solutions is silent.
 conjure-oxide -q --warn-shadows --log-file "$log" --log-format json test-solve compare.essence
 warnings
