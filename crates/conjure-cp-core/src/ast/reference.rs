@@ -13,7 +13,7 @@ use uniplate::Uniplate;
 
 use super::{
     Atom, DeclarationKind, DomainPtr, Expression, GroundDomain, Literal, Metadata, Moo, Name,
-    ReturnType,
+    ReturnType, Typeable,
     categories::{Category, CategoryOf},
     domains::HasDomain,
 };
@@ -429,6 +429,42 @@ impl From<DeclarationPtr> for Reference {
 impl CategoryOf for Reference {
     fn category_of(&self) -> Category {
         self.ptr.category_of()
+    }
+}
+
+impl Typeable for Reference {
+    fn return_type(&self) -> ReturnType {
+        match &*self.ptr().kind() {
+            DeclarationKind::LettingParameter(ty, _) => return ty.clone(),
+            // A literal can tell us the element type even when it
+            // has no common domain, e.g. two different alternatives.
+            DeclarationKind::QuantifiedExpr(source) => {
+                return source.return_type().generator_item();
+            }
+            _ => {}
+        }
+        // An inferred domain can lose the element type of an empty
+        // collection or the inactive alternatives of a variant.
+        // Keep the type supplied at the binding through aliases.
+        if let Some(Some(ty)) = self.with_alias_body(|body| match body {
+            Expression::TypeAnnotation(_, _, d) => Some(d.return_type()),
+            Expression::LettingApplication(_, call) => Some(call.result_type.clone()),
+            _ if body.depends_on_application() => Some(body.return_type()),
+            _ => None,
+        }) {
+            return ty;
+        }
+        let inferred = self.try_domain_of().map(|d| d.return_type());
+        if inferred
+            .as_ref()
+            .is_some_and(|t| !t.named_types().is_empty())
+            && let Some(ty) = self.with_alias_body(Typeable::return_type)
+        {
+            return ty;
+        }
+        inferred
+            .or_else(|| self.with_one_binding(Typeable::return_type))
+            .unwrap_or(ReturnType::Unknown)
     }
 }
 

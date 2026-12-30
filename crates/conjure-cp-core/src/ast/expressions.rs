@@ -2851,39 +2851,7 @@ impl Typeable for Expression {
             Expression::Match(_, _, arms) => super::matching::result_type(arms),
             Expression::LettingApplication(_, call) => call.result_type.clone(),
             Expression::Metavar(_, _) => ReturnType::Unknown,
-            Expression::Atomic(_, Atom::Reference(reference)) => {
-                match &*reference.ptr().kind() {
-                    DeclarationKind::LettingParameter(ty, _) => return ty.clone(),
-                    // A literal can tell us the element type even when it
-                    // has no common domain, e.g. two different alternatives.
-                    DeclarationKind::QuantifiedExpr(source) => {
-                        return source.return_type().generator_item();
-                    }
-                    _ => {}
-                }
-                // An inferred domain can lose the element type of an empty
-                // collection or the inactive alternatives of a variant.
-                // Keep the type supplied at the binding through aliases.
-                if let Some(Some(ty)) = reference.with_alias_body(|body| match body {
-                    Expression::TypeAnnotation(_, _, d) => Some(d.return_type()),
-                    Expression::LettingApplication(_, call) => Some(call.result_type.clone()),
-                    _ if body.depends_on_application() => Some(body.return_type()),
-                    _ => None,
-                }) {
-                    return ty;
-                }
-                let inferred = reference.try_domain_of().map(|d| d.return_type());
-                if inferred
-                    .as_ref()
-                    .is_some_and(|t| !t.named_types().is_empty())
-                    && let Some(ty) = reference.with_alias_body(Typeable::return_type)
-                {
-                    return ty;
-                }
-                inferred
-                    .or_else(|| reference.with_one_binding(Typeable::return_type))
-                    .unwrap_or(ReturnType::Unknown)
-            }
+            Expression::Atomic(_, Atom::Reference(reference)) => reference.return_type(),
             Expression::Atomic(meta, Atom::Literal(literal)) => meta
                 .etype
                 .as_deref()

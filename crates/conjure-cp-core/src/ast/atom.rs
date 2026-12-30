@@ -4,7 +4,8 @@ use uniplate::Uniplate;
 use crate::ast::enumerated::EnumVariant;
 
 use super::{
-    AbstractLiteral, DeclarationPtr, DomainPtr, Expression, Literal, Moo, Name,
+    AbstractLiteral, DeclarationPtr, DomainPtr, Expression, Literal, Moo, Name, ReturnType,
+    Typeable,
     categories::{Category, CategoryOf},
     domains::HasDomain,
     records::Field,
@@ -48,6 +49,15 @@ impl CategoryOf for Atom {
         match self {
             Atom::Literal(_) => Category::Constant,
             Atom::Reference(reference) => reference.category_of(),
+        }
+    }
+}
+
+impl Typeable for Atom {
+    fn return_type(&self) -> ReturnType {
+        match self {
+            Atom::Literal(value) => value.return_type(),
+            Atom::Reference(reference) => reference.return_type(),
         }
     }
 }

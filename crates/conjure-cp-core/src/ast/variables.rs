@@ -2,8 +2,8 @@ use std::fmt::Display;
 
 use super::categories::{Category, CategoryOf};
 use crate::representation::Representation;
-use conjure_cp_core::ast::DomainPtr;
 use conjure_cp_core::ast::domains::HasDomain;
+use conjure_cp_core::ast::{DomainPtr, ReturnType, Typeable};
 use educe::Educe;
 use serde::{Deserialize, Serialize};
 
@@ -65,6 +65,12 @@ impl DecisionVariable {
 impl CategoryOf for DecisionVariable {
     fn category_of(&self) -> Category {
         Category::Decision
+    }
+}
+
+impl Typeable for DecisionVariable {
+    fn return_type(&self) -> ReturnType {
+        self.domain.return_type()
     }
 }
 
