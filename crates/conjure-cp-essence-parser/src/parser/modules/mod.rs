@@ -485,11 +485,9 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
         // A local value can shadow an enclosing module. Preserve this
         // resolution when the definition is later called in a child scope.
         let scope = ctx.modules.child(&ctx.symbols, &ctx.symbols);
-        let mut sites = ctx.sites.module();
-        for p in node.children_by_field_name("parameter", &mut node.walk()) {
-            if let Some(param) = p.child_by_field_name("name") {
-                sites.declare(name(ctx, param), param.start_position(), None);
-            }
+        let sites = ctx.sites.module(ctx.source_code, node);
+        if parameterised && literal {
+            sites.check_module(ctx.source_code, body);
         }
         let symbols = ctx
             .symbols

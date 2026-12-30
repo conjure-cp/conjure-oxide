@@ -2,7 +2,7 @@
 //! Child scopes inherit the visible sites. Their declarations never leak
 //! into sibling arms, enclosing comprehensions or a module's callers.
 
-use super::ParseContext;
+use super::{ParseContext, util::named_children};
 use crate::diagnostics::source_map::SpanId;
 use conjure_cp_core::Model;
 use conjure_cp_core::ast::{Name, SourceLocation};
@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
-use tree_sitter::Point;
+use tree_sitter::{Node, Point};
 
 #[derive(Clone)]
 struct Site {
@@ -19,9 +19,9 @@ struct Site {
     span: Option<SpanId>,
 }
 
-#[derive(Eq, PartialEq, Ord, PartialOrd)]
+type Warnings = Rc<RefCell<BTreeMap<SourceLocation, Shadow>>>;
+
 struct Shadow {
-    at: SourceLocation,
     name: Name,
     previous: SourceLocation,
 }
@@ -33,7 +33,7 @@ pub(super) struct Sites {
     file: Arc<str>,
     // A module can be checked for more than one argument type. Report
     // each source declaration once, in file order, across all checks.
-    warnings: Option<Rc<RefCell<BTreeSet<Shadow>>>>,
+    warnings: Option<Warnings>,
 }
 
 fn file_name(path: Option<&Path>) -> Arc<str> {
@@ -70,15 +70,37 @@ impl Sites {
 
     /// Span IDs only apply to the source map that allocated them.
     /// Keep the file positions when checking a module in a fresh map.
-    pub fn module(&self) -> Self {
+    pub fn module(&self, source: &str, declaration: Node) -> Self {
         if self.warnings.is_none() {
             return Self::default();
         }
-        let mut inner = self.clone();
-        for site in Rc::make_mut(&mut inner.visible).values_mut() {
+        let mut header = ModuleDeclarations::new(self, source);
+        for site in Rc::make_mut(&mut header.sites.visible).values_mut() {
             site.span = None;
         }
-        inner
+        header.parameters(declaration);
+        header.sites
+    }
+
+    /// A parameterised module might never be applied. Its explicit
+    /// declarations are known without checking any expressions or expanding
+    /// the module. Pattern bindings are resolved when checking the body.
+    pub fn check_module(&self, source: &str, body: Node) {
+        if self.warnings.is_none() {
+            return;
+        }
+        let mut scope = ModuleDeclarations::new(self, source);
+        for statement in named_children(&body) {
+            match statement.kind() {
+                "choice_statement" | "import_statement" => scope.name(statement),
+                "find_statement" | "given_statement" | "letting_statement" => {
+                    for decl in named_children(&statement) {
+                        scope.declaration(decl);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Record the binding after the duplicate checks for its scope.
@@ -93,11 +115,13 @@ impl Sites {
             && let Some(previous) = visible.get(&name)
             && previous.location != location
         {
-            warnings.borrow_mut().insert(Shadow {
-                at: location.clone(),
-                name: name.clone(),
-                previous: previous.location.clone(),
-            });
+            warnings.borrow_mut().insert(
+                location.clone(),
+                Shadow {
+                    name: name.clone(),
+                    previous: previous.location.clone(),
+                },
+            );
         }
         visible.insert(name, Site { location, span });
     }
@@ -107,7 +131,7 @@ impl Sites {
         let Some(warnings) = &self.warnings else {
             return;
         };
-        for Shadow { at, name, previous } in warnings.borrow().iter() {
+        for (at, Shadow { name, previous }) in warnings.borrow().iter() {
             tracing::warn!(target: "conjure::parser",
                 "{at}: '{name}' shadows the declaration at {previous}"
             );
@@ -118,6 +142,98 @@ impl Sites {
                 .map(|(name, site)| (name.clone(), site.location.clone()))
                 .collect(),
         ));
+    }
+}
+
+/// Only declaration headers are unambiguous before a module has arguments.
+struct ModuleDeclarations<'a> {
+    source: &'a str,
+    sites: Sites,
+    local: BTreeSet<Name>,
+}
+
+impl<'a> ModuleDeclarations<'a> {
+    fn new(outer: &Sites, source: &'a str) -> Self {
+        Self {
+            source,
+            sites: outer.clone(),
+            local: BTreeSet::new(),
+        }
+    }
+
+    fn bind(&mut self, ident: Node) {
+        let name = Name::user(&self.source[ident.byte_range()]);
+        // Multiple declarations of the same type in this scope do not shadow.
+        if self.local.insert(name.clone()) {
+            self.sites.declare(name, ident.start_position(), None);
+        }
+    }
+
+    fn name(&mut self, decl: Node) {
+        if let Some(ident) = decl.child_by_field_name("name") {
+            self.bind(ident);
+        }
+    }
+
+    fn domain(&mut self, node: Node) {
+        match node.kind() {
+            "name_domain_pair" | "annotation_name_domain_pair" | "unit_variant" => self.name(node),
+            "domain" | "annotation_domain" | "index_domain_list" | "relation_domain_list" => {}
+            kind if kind.ends_with("_domain") => {}
+            _ => return,
+        }
+        for child in named_children(&node) {
+            self.domain(child);
+        }
+    }
+
+    fn parameters(&mut self, decl: Node) {
+        for p in decl.children_by_field_name("parameter", &mut decl.walk()) {
+            self.name(p);
+            if let Some(d) = p.child_by_field_name("annotation") {
+                self.domain(d);
+            }
+        }
+        if let Some(d) = decl.child_by_field_name("annotation") {
+            self.domain(d);
+        }
+    }
+
+    fn declaration(&mut self, decl: Node) {
+        if decl.kind() == "parameterised_letting" {
+            let mut formals = Self::new(&self.sites, self.source);
+            formals.parameters(decl);
+            if let Some(body) = decl.child_by_field_name("body") {
+                if body.kind() == "module_literal" {
+                    formals.sites.check_module(self.source, body);
+                } else if body.kind() == "domain" {
+                    self.domain(body);
+                }
+            }
+            self.name(decl);
+            return;
+        }
+        if let Some(domain) = decl.child_by_field_name("domain") {
+            self.domain(domain);
+        }
+        if let Some(body) = decl.child_by_field_name("expr_or_domain") {
+            match body.kind() {
+                "module_literal" => self.sites.check_module(self.source, body),
+                "domain" => self.domain(body),
+                "enum_type_declaration" => self.list(body, "members"),
+                _ => {}
+            }
+        }
+        self.list(decl, "variables");
+        self.list(decl, "variable_list");
+    }
+
+    fn list(&mut self, node: Node, field: &str) {
+        if let Some(list) = node.child_by_field_name(field) {
+            for ident in named_children(&list).filter(|n| n.kind() == "identifier") {
+                self.bind(ident);
+            }
+        }
     }
 }
 

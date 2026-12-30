@@ -49,6 +49,12 @@ record fields, variant alternatives and names in modules. If a name
 in a parameter file shadows a constructor declared in the problem,
 the warning gives the location in each file.
 
+We can see a shadowing declaration in a module even if we never
+call it. For example, a `find` in the module may hide a parameter.
+Whether a name in a pattern is a binding can depend on the type of
+an argument. We check these patterns when we check the module body
+for that argument type.
+
 We can use `--warn-shadows` with `solve` and `test-solve` too. The
 warnings go to `stderr` and any log file we request. They are off by
 default and have no effect on the solutions.

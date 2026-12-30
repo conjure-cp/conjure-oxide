@@ -159,6 +159,9 @@ pub(in crate::parser) fn import(ctx: &mut ParseContext, node: Node) -> Result<()
     }
     let body = root.byte_range();
     let sites = ctx.sites.import(source.path.as_deref());
+    if !parameters.is_empty() {
+        sites.check_module(text, root);
+    }
     let t = Rc::new(Template {
         definitions: SymbolTablePtr::new(),
         bindings: vec![],
