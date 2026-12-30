@@ -19,6 +19,7 @@ enum Shape {
     Sequence,
     Set,
     Tuple,
+    Variant,
 }
 
 /// A type variable in a single inference context.
@@ -36,6 +37,8 @@ pub enum Requirement {
     Invertible,
     Indexable,
     NamedFields,
+    Variant,
+    Relation,
     Difference,
     SetOperation,
     IntegerSource,
@@ -59,8 +62,10 @@ impl Requirement {
             Self::ToSet => &[Function, Matrix, MSet, Relation],
             Self::ToMSet => &[Function, Set, Relation],
             Self::Invertible => &[Function, Permutation],
-            Self::Indexable => &[Tuple, Record, Matrix],
-            Self::NamedFields => &[Record],
+            Self::Indexable => &[Tuple, Record, Matrix, Shape::Variant],
+            Self::NamedFields => &[Record, Shape::Variant],
+            Self::Variant => &[Shape::Variant],
+            Self::Relation => &[Relation],
             Self::Difference => &[Arithmetic, Set, MSet, Relation],
             Self::SetOperation => &[Set, MSet, Function, Relation],
             Self::IntegerSource => &[Arithmetic, Matrix, Sequence, Set, MSet],
@@ -109,6 +114,8 @@ impl Requirement {
             Self::Invertible => "a function or permutation",
             Self::Indexable => "a matrix, tuple, record or variant",
             Self::NamedFields => "a record or variant",
+            Self::Variant => "a variant",
+            Self::Relation => "a relation",
             Self::Difference => "integers, sets, multisets or relations",
             Self::SetOperation => "a set, multiset, function or relation",
             Self::IntegerSource => "an integer or a collection of integers",
@@ -314,8 +321,8 @@ impl Types {
             }
             Type::Known(ReturnType::Int) => T::Arithmetic,
             Type::Known(ReturnType::EnumeratedType(_)) => T::Enum,
-            // Selection has the same syntax on records and variants.
-            Type::Fields { .. } => T::Record,
+            Type::Fields { variant: true, .. } => T::Variant,
+            Type::Fields { variant: false, .. } => T::Record,
             Type::Applied(c, _) => match c {
                 C::Tuple => T::Tuple,
                 C::Matrix => T::Matrix,

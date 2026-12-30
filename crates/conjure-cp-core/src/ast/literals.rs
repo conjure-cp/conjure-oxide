@@ -1533,18 +1533,18 @@ impl AbstractLiteral<Expression> {
             _ => None,
         })
     }
+}
 
+impl<T: AbstractLiteralValue<Dom = DomainPtr>> AbstractLiteral<T> {
     /// Convert the elements of a compound literal using the caller's evaluator.
     pub(super) fn into_literals_with(
         self,
-        value: impl Fn(Expression) -> Option<Literal>,
+        value: impl Fn(T) -> Option<Literal>,
     ) -> Option<AbstractLiteral<Literal>> {
         use AbstractLiteral as A;
-        let row =
-            |items: Vec<Expression>| items.into_iter().map(&value).collect::<Option<Vec<_>>>();
-        let rows =
-            |items: Vec<Vec<Expression>>| items.into_iter().map(row).collect::<Option<Vec<_>>>();
-        let field = |f: Field<Expression>| {
+        let row = |items: Vec<T>| items.into_iter().map(&value).collect::<Option<Vec<_>>>();
+        let rows = |items: Vec<Vec<T>>| items.into_iter().map(row).collect::<Option<Vec<_>>>();
+        let field = |f: Field<T>| {
             Some(Field {
                 name: f.name,
                 value: value(f.value)?,

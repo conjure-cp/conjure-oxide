@@ -80,7 +80,15 @@
             "named": true
           },
           {
+            "type": "if_expr",
+            "named": true
+          },
+          {
             "type": "index_or_slice",
+            "named": true
+          },
+          {
+            "type": "match_expr",
             "named": true
           },
           {
@@ -105,6 +113,10 @@
           },
           {
             "type": "set_literal",
+            "named": true
+          },
+          {
+            "type": "sub_atom_expr",
             "named": true
           },
           {
@@ -294,6 +306,88 @@
           {
             "type": "allDifferentExcept",
             "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "alternative_pattern",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "alternative_pattern",
+            "named": true
+          },
+          {
+            "type": "constant",
+            "named": true
+          },
+          {
+            "type": "function_pattern",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "matrix_pattern",
+            "named": true
+          },
+          {
+            "type": "mset_pattern",
+            "named": true
+          },
+          {
+            "type": "negative_pattern",
+            "named": true
+          },
+          {
+            "type": "partition_pattern",
+            "named": true
+          },
+          {
+            "type": "permutation_pattern",
+            "named": true
+          },
+          {
+            "type": "record_pattern",
+            "named": true
+          },
+          {
+            "type": "relation_pattern",
+            "named": true
+          },
+          {
+            "type": "sequence_pattern",
+            "named": true
+          },
+          {
+            "type": "set_pattern",
+            "named": true
+          },
+          {
+            "type": "tuple_pattern",
+            "named": true
+          },
+          {
+            "type": "variant_pattern",
+            "named": true
           }
         ]
       }
@@ -1032,6 +1126,10 @@
             "named": true
           },
           {
+            "type": "match_expr",
+            "named": true
+          },
+          {
             "type": "perm_inverse_expr",
             "named": true
           },
@@ -1696,6 +1794,14 @@
       "types": [
         {
           "type": "enum_operator",
+          "named": true
+        },
+        {
+          "type": "if_expr",
+          "named": true
+        },
+        {
+          "type": "match_expr",
           "named": true
         }
       ]
@@ -2939,6 +3045,88 @@
     }
   },
   {
+    "type": "field_pattern",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "alternative_pattern",
+            "named": true
+          },
+          {
+            "type": "constant",
+            "named": true
+          },
+          {
+            "type": "function_pattern",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "matrix_pattern",
+            "named": true
+          },
+          {
+            "type": "mset_pattern",
+            "named": true
+          },
+          {
+            "type": "negative_pattern",
+            "named": true
+          },
+          {
+            "type": "partition_pattern",
+            "named": true
+          },
+          {
+            "type": "permutation_pattern",
+            "named": true
+          },
+          {
+            "type": "record_pattern",
+            "named": true
+          },
+          {
+            "type": "relation_pattern",
+            "named": true
+          },
+          {
+            "type": "sequence_pattern",
+            "named": true
+          },
+          {
+            "type": "set_pattern",
+            "named": true
+          },
+          {
+            "type": "tuple_pattern",
+            "named": true
+          },
+          {
+            "type": "variant_pattern",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "find_statement",
     "named": true,
     "fields": {
@@ -3280,6 +3468,21 @@
     }
   },
   {
+    "type": "function_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "mapping_pattern",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "generator",
     "named": true,
     "fields": {
@@ -3445,6 +3648,95 @@
           },
           {
             "type": "atom",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "identifier",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "if_expr",
+    "named": true,
+    "fields": {
+      "alternative": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "annotation_expr",
+            "named": true
+          },
+          {
+            "type": "arithmetic_expr",
+            "named": true
+          },
+          {
+            "type": "atom",
+            "named": true
+          },
+          {
+            "type": "bool_expr",
+            "named": true
+          },
+          {
+            "type": "comparison_expr",
+            "named": true
+          }
+        ]
+      },
+      "condition": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "annotation_expr",
+            "named": true
+          },
+          {
+            "type": "arithmetic_expr",
+            "named": true
+          },
+          {
+            "type": "atom",
+            "named": true
+          },
+          {
+            "type": "bool_expr",
+            "named": true
+          },
+          {
+            "type": "comparison_expr",
+            "named": true
+          }
+        ]
+      },
+      "consequence": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "annotation_expr",
+            "named": true
+          },
+          {
+            "type": "arithmetic_expr",
+            "named": true
+          },
+          {
+            "type": "atom",
+            "named": true
+          },
+          {
+            "type": "bool_expr",
+            "named": true
+          },
+          {
+            "type": "comparison_expr",
             "named": true
           }
         ]
@@ -3710,6 +4002,10 @@
           },
           {
             "type": "index_or_slice",
+            "named": true
+          },
+          {
+            "type": "match_expr",
             "named": true
           },
           {
@@ -4075,6 +4371,259 @@
     }
   },
   {
+    "type": "mapping_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "alternative_pattern",
+          "named": true
+        },
+        {
+          "type": "constant",
+          "named": true
+        },
+        {
+          "type": "function_pattern",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "matrix_pattern",
+          "named": true
+        },
+        {
+          "type": "mset_pattern",
+          "named": true
+        },
+        {
+          "type": "negative_pattern",
+          "named": true
+        },
+        {
+          "type": "partition_pattern",
+          "named": true
+        },
+        {
+          "type": "permutation_pattern",
+          "named": true
+        },
+        {
+          "type": "record_pattern",
+          "named": true
+        },
+        {
+          "type": "relation_pattern",
+          "named": true
+        },
+        {
+          "type": "sequence_pattern",
+          "named": true
+        },
+        {
+          "type": "set_pattern",
+          "named": true
+        },
+        {
+          "type": "tuple_pattern",
+          "named": true
+        },
+        {
+          "type": "variant_pattern",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "match_arm",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "annotation_expr",
+            "named": true
+          },
+          {
+            "type": "arithmetic_expr",
+            "named": true
+          },
+          {
+            "type": "atom",
+            "named": true
+          },
+          {
+            "type": "bool_expr",
+            "named": true
+          },
+          {
+            "type": "comparison_expr",
+            "named": true
+          }
+        ]
+      },
+      "pattern": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "alternative_pattern",
+            "named": true
+          },
+          {
+            "type": "constant",
+            "named": true
+          },
+          {
+            "type": "function_pattern",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "matrix_pattern",
+            "named": true
+          },
+          {
+            "type": "mset_pattern",
+            "named": true
+          },
+          {
+            "type": "negative_pattern",
+            "named": true
+          },
+          {
+            "type": "partition_pattern",
+            "named": true
+          },
+          {
+            "type": "permutation_pattern",
+            "named": true
+          },
+          {
+            "type": "record_pattern",
+            "named": true
+          },
+          {
+            "type": "relation_pattern",
+            "named": true
+          },
+          {
+            "type": "sequence_pattern",
+            "named": true
+          },
+          {
+            "type": "set_pattern",
+            "named": true
+          },
+          {
+            "type": "tuple_pattern",
+            "named": true
+          },
+          {
+            "type": "variant_pattern",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "match_guard",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "match_expr",
+    "named": true,
+    "fields": {
+      "subject": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "annotation_expr",
+            "named": true
+          },
+          {
+            "type": "arithmetic_expr",
+            "named": true
+          },
+          {
+            "type": "atom",
+            "named": true
+          },
+          {
+            "type": "bool_expr",
+            "named": true
+          },
+          {
+            "type": "comparison_expr",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "match_arm",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "match_guard",
+    "named": true,
+    "fields": {
+      "condition": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "annotation_expr",
+            "named": true
+          },
+          {
+            "type": "arithmetic_expr",
+            "named": true
+          },
+          {
+            "type": "atom",
+            "named": true
+          },
+          {
+            "type": "bool_expr",
+            "named": true
+          },
+          {
+            "type": "comparison_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "matrix",
     "named": true,
     "fields": {
@@ -4162,6 +4711,100 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "matrix_pattern",
+    "named": true,
+    "fields": {
+      "domain": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "bool_domain",
+            "named": true
+          },
+          {
+            "type": "enum_domain",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "int_domain",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "alternative_pattern",
+          "named": true
+        },
+        {
+          "type": "constant",
+          "named": true
+        },
+        {
+          "type": "function_pattern",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "matrix_pattern",
+          "named": true
+        },
+        {
+          "type": "mset_pattern",
+          "named": true
+        },
+        {
+          "type": "negative_pattern",
+          "named": true
+        },
+        {
+          "type": "partition_pattern",
+          "named": true
+        },
+        {
+          "type": "permutation_pattern",
+          "named": true
+        },
+        {
+          "type": "record_pattern",
+          "named": true
+        },
+        {
+          "type": "relation_pattern",
+          "named": true
+        },
+        {
+          "type": "sequence_pattern",
+          "named": true
+        },
+        {
+          "type": "set_pattern",
+          "named": true
+        },
+        {
+          "type": "tuple_pattern",
+          "named": true
+        },
+        {
+          "type": "variant_pattern",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -4584,6 +5227,77 @@
     }
   },
   {
+    "type": "mset_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "alternative_pattern",
+          "named": true
+        },
+        {
+          "type": "constant",
+          "named": true
+        },
+        {
+          "type": "function_pattern",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "matrix_pattern",
+          "named": true
+        },
+        {
+          "type": "mset_pattern",
+          "named": true
+        },
+        {
+          "type": "negative_pattern",
+          "named": true
+        },
+        {
+          "type": "partition_pattern",
+          "named": true
+        },
+        {
+          "type": "permutation_pattern",
+          "named": true
+        },
+        {
+          "type": "record_pattern",
+          "named": true
+        },
+        {
+          "type": "relation_pattern",
+          "named": true
+        },
+        {
+          "type": "sequence_pattern",
+          "named": true
+        },
+        {
+          "type": "set_pattern",
+          "named": true
+        },
+        {
+          "type": "tuple_pattern",
+          "named": true
+        },
+        {
+          "type": "variant_pattern",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "mulitcative_op",
     "named": true,
     "fields": {}
@@ -4716,6 +5430,21 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "negative_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "integer",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -5207,6 +5936,21 @@
     }
   },
   {
+    "type": "partition_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "set_pattern",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "parts_expr",
     "named": true,
     "fields": {
@@ -5429,6 +6173,21 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "permutation_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "row_pattern",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -5697,7 +6456,15 @@
             "named": true
           },
           {
+            "type": "if_expr",
+            "named": true
+          },
+          {
             "type": "index_or_slice",
+            "named": true
+          },
+          {
+            "type": "match_expr",
             "named": true
           },
           {
@@ -5722,6 +6489,10 @@
           },
           {
             "type": "set_literal",
+            "named": true
+          },
+          {
+            "type": "sub_atom_expr",
             "named": true
           },
           {
@@ -5907,6 +6678,21 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "record_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "field_pattern",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -6140,6 +6926,21 @@
     }
   },
   {
+    "type": "relation_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "row_pattern",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "representation_attribute",
     "named": true,
     "fields": {
@@ -6197,6 +6998,77 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "row_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "alternative_pattern",
+          "named": true
+        },
+        {
+          "type": "constant",
+          "named": true
+        },
+        {
+          "type": "function_pattern",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "matrix_pattern",
+          "named": true
+        },
+        {
+          "type": "mset_pattern",
+          "named": true
+        },
+        {
+          "type": "negative_pattern",
+          "named": true
+        },
+        {
+          "type": "partition_pattern",
+          "named": true
+        },
+        {
+          "type": "permutation_pattern",
+          "named": true
+        },
+        {
+          "type": "record_pattern",
+          "named": true
+        },
+        {
+          "type": "relation_pattern",
+          "named": true
+        },
+        {
+          "type": "sequence_pattern",
+          "named": true
+        },
+        {
+          "type": "set_pattern",
+          "named": true
+        },
+        {
+          "type": "tuple_pattern",
+          "named": true
+        },
+        {
+          "type": "variant_pattern",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -6380,6 +7252,77 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "sequence_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "alternative_pattern",
+          "named": true
+        },
+        {
+          "type": "constant",
+          "named": true
+        },
+        {
+          "type": "function_pattern",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "matrix_pattern",
+          "named": true
+        },
+        {
+          "type": "mset_pattern",
+          "named": true
+        },
+        {
+          "type": "negative_pattern",
+          "named": true
+        },
+        {
+          "type": "partition_pattern",
+          "named": true
+        },
+        {
+          "type": "permutation_pattern",
+          "named": true
+        },
+        {
+          "type": "record_pattern",
+          "named": true
+        },
+        {
+          "type": "relation_pattern",
+          "named": true
+        },
+        {
+          "type": "sequence_pattern",
+          "named": true
+        },
+        {
+          "type": "set_pattern",
+          "named": true
+        },
+        {
+          "type": "tuple_pattern",
+          "named": true
+        },
+        {
+          "type": "variant_pattern",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -6611,6 +7554,77 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "set_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "alternative_pattern",
+          "named": true
+        },
+        {
+          "type": "constant",
+          "named": true
+        },
+        {
+          "type": "function_pattern",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "matrix_pattern",
+          "named": true
+        },
+        {
+          "type": "mset_pattern",
+          "named": true
+        },
+        {
+          "type": "negative_pattern",
+          "named": true
+        },
+        {
+          "type": "partition_pattern",
+          "named": true
+        },
+        {
+          "type": "permutation_pattern",
+          "named": true
+        },
+        {
+          "type": "record_pattern",
+          "named": true
+        },
+        {
+          "type": "relation_pattern",
+          "named": true
+        },
+        {
+          "type": "sequence_pattern",
+          "named": true
+        },
+        {
+          "type": "set_pattern",
+          "named": true
+        },
+        {
+          "type": "tuple_pattern",
+          "named": true
+        },
+        {
+          "type": "variant_pattern",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -7052,6 +8066,77 @@
     }
   },
   {
+    "type": "tuple_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "alternative_pattern",
+          "named": true
+        },
+        {
+          "type": "constant",
+          "named": true
+        },
+        {
+          "type": "function_pattern",
+          "named": true
+        },
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "matrix_pattern",
+          "named": true
+        },
+        {
+          "type": "mset_pattern",
+          "named": true
+        },
+        {
+          "type": "negative_pattern",
+          "named": true
+        },
+        {
+          "type": "partition_pattern",
+          "named": true
+        },
+        {
+          "type": "permutation_pattern",
+          "named": true
+        },
+        {
+          "type": "record_pattern",
+          "named": true
+        },
+        {
+          "type": "relation_pattern",
+          "named": true
+        },
+        {
+          "type": "sequence_pattern",
+          "named": true
+        },
+        {
+          "type": "set_pattern",
+          "named": true
+        },
+        {
+          "type": "tuple_pattern",
+          "named": true
+        },
+        {
+          "type": "variant_pattern",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "type_annotation",
     "named": true,
     "fields": {
@@ -7223,6 +8308,25 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "unit_variant",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "variant_pattern",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "field_pattern",
+          "named": true
+        },
         {
           "type": "unit_variant",
           "named": true
@@ -7515,6 +8619,10 @@
     "named": false
   },
   {
+    "type": "else",
+    "named": false
+  },
+  {
     "type": "enum",
     "named": false
   },
@@ -7575,8 +8683,8 @@
     "named": false
   },
   {
-    "type": "identifier",
-    "named": true
+    "type": "if",
+    "named": false
   },
   {
     "type": "image",
@@ -7641,6 +8749,10 @@
   },
   {
     "type": "linearOrder",
+    "named": false
+  },
+  {
+    "type": "match",
     "named": false
   },
   {
@@ -7894,6 +9006,10 @@
   },
   {
     "type": "table",
+    "named": false
+  },
+  {
+    "type": "then",
     "named": false
   },
   {

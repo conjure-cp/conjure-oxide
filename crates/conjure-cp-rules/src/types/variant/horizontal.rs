@@ -57,21 +57,24 @@ fn variant_literal_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     Ok(Reduction::pure(value))
 }
 
-/// Evaluate `active` when its variant operand is already a literal.
+/// `active(variant { f = x }, g) ~~> (f = g)`, also through a value letting.
 #[register_rule("ReprGeneral", 9800, [Active])]
 fn variant_literal_active(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Active(_, subject, name) = expr else {
         return Err(RuleNotApplicable);
     };
-    let active_name = match subject.as_ref() {
-        Expr::AbstractLiteral(_, AbstractLiteral::Variant(field)) => &field.name,
-        Expr::Atomic(
-            _,
-            Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Variant(field))),
-        ) => &field.name,
-        _ => return Err(RuleNotApplicable),
-    };
-    Ok(Reduction::pure(Expr::from(active_name == name)))
+    let active = subject
+        .with_resolved(|value| match value {
+            Expr::AbstractLiteral(_, AbstractLiteral::Variant(field)) => Some(field.name == *name),
+            Expr::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Variant(field))),
+            ) => Some(field.name == *name),
+            _ => None,
+        })
+        .flatten()
+        .ok_or(RuleNotApplicable)?;
+    Ok(Reduction::pure(active.into()))
 }
 
 /// Different domains can assign different padding or ranks to the same value.

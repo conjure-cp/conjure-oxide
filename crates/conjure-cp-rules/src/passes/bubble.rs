@@ -84,6 +84,7 @@ fn bubble_up(expr: &Expression, syms: &SymbolTable) -> ApplicationResult {
             | Expression::Comprehension(..)
             | Expression::Bubble(_, _, _)
             | Expression::CatchUndefined(_, _, _)
+            | Expression::IfThenElse(..)
     ) {
         return Err(RuleNotApplicable);
     }

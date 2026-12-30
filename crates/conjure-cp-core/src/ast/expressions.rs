@@ -41,9 +41,9 @@ use super::eval::eval_constant;
 use super::expression_domains::{
     absolute_integer_domain, binary_integer_domain,
     bounded_i32_domain_for_matrix_literal_monotonic, division_domain,
-    empty_matrix_integer_element_domain, expression_size, factorial_domain, get_function_codomain,
-    matrix_aggregate_domain, matrix_element_domain, modulo_domain, mset_union_result_domain,
-    power_integer_domain, sum_domain_of_child,
+    empty_matrix_integer_element_domain, expression_size, extremum_element_domain,
+    factorial_domain, get_function_codomain, matrix_aggregate_domain, modulo_domain,
+    mset_union_result_domain, power_integer_domain, sum_domain_of_child,
 };
 use super::function_domains::{
     defined_domain, function_size, image_set_domain, pre_image_domain, range_domain,
@@ -886,6 +886,13 @@ pub enum Expression {
     #[polyquine_skip]
     LettingApplication(Metadata, Moo<super::LettingApplication>),
 
+    /// Only the branch selected by the condition needs a value.
+    IfThenElse(Metadata, Moo<Expression>, Moo<Expression>, Moo<Expression>),
+
+    /// The subject is in the enclosing scope. Each arm owns its bindings.
+    #[polyquine_skip]
+    Match(Metadata, Moo<Expression>, Vec<super::matching::Arm>),
+
     /// Retain a Pareto comparison until we can see the decisions in each objective.
     #[polyquine_skip]
     Pareto(Metadata, Vec<Objective>),
@@ -1132,7 +1139,7 @@ impl Expression {
                 bounded_i32_domain_for_matrix_literal_monotonic(e, |x, y| {
                     Some(if x < y { x } else { y })
                 })
-                .or_else(|| matrix_element_domain(e))
+                .or_else(|| extremum_element_domain(e))
             }
             Expression::Max(_, e) => {
                 if empty_matrix_integer_element_domain(e).is_some() {
@@ -1141,7 +1148,7 @@ impl Expression {
                 bounded_i32_domain_for_matrix_literal_monotonic(e, |x, y| {
                     Some(if x > y { x } else { y })
                 })
-                .or_else(|| matrix_element_domain(e))
+                .or_else(|| extremum_element_domain(e))
             }
             Expression::Pred(_, operand) | Expression::Succ(_, operand) => {
                 let domain = operand.domain_of()?.resolve().ok()?;
@@ -1173,6 +1180,14 @@ impl Expression {
             }
             Expression::UnsafeDiv(_, a, b) => division_domain(a, b, false),
             // Either operand's value can survive, so the domain must cover both.
+            Expression::Match(_, subject, arms) => {
+                super::matching::lower(subject, arms)?.domain_of()
+            }
+            Expression::IfThenElse(_, cond, yes, no) => match eval_constant(cond) {
+                Some(Literal::Bool(true)) => yes.domain_of(),
+                Some(Literal::Bool(false)) => no.domain_of(),
+                _ => yes.domain_of()?.union(&no.domain_of()?).ok(),
+            },
             Expression::CatchUndefined(_, a, b) => {
                 let inner = a.domain_of()?;
                 let default = b.domain_of()?;
@@ -1586,6 +1601,8 @@ impl Expression {
             DomainAnnotation,
             FromSolution,
             LettingApplication,
+            Match,
+            IfThenElse,
             Metavar,
             Atomic,
             RecordField,
@@ -1731,7 +1748,8 @@ impl Expression {
         let expr = self;
         matches!(
             expr,
-            Expression::UnsafeDiv(_, _, _)
+            Expression::Match(..)
+                | Expression::UnsafeDiv(_, _, _)
                 | Expression::UnsafeMod(_, _, _)
                 | Expression::UnsafePow(_, _, _)
                 | Expression::UnsafeIndex(_, _, _)
@@ -2233,6 +2251,11 @@ impl CategoryOf for Expression {
             if let Expression::LettingApplication(_, call) = &x {
                 return call.category_of();
             }
+            if let Expression::Match(_, _, arms) = &x {
+                return children.iter().copied().chain(
+                    arms.iter().flat_map(|arm| arm.guard.iter().chain([&arm.body])).map(CategoryOf::category_of)
+                ).max().unwrap_or(Category::Bottom);
+            }
             if let Some(max_category) = children.iter().max() {
                 // if this expression contains subexpressions, return the maximum category of the
                 // subexpressions
@@ -2374,6 +2397,14 @@ impl Expression {
             }
             Expression::DominanceRelation(_, expr) => write!(f, "dominance relation {expr}"),
             Expression::FromSolution(_, expr) => write!(f, "fromSolution({expr})"),
+            Expression::IfThenElse(_, cond, yes, no) => parent.write(
+                f,
+                Precedence::Top,
+                format_args!("if {cond} then {yes} else {no}"),
+            ),
+            Expression::Match(_, subject, arms) => {
+                write!(f, "match {subject} {{ {} }}", arms.iter().join(", "))
+            }
             Expression::LettingApplication(_, call) => write!(f, "{call}"),
             Expression::Metavar(_, name) => write!(f, "&{name}"),
             Expression::Atomic(_, atom @ Atom::Literal(Literal::Int(i))) if *i < 0 => {
@@ -2793,6 +2824,11 @@ impl Typeable for Expression {
                 Atom::Reference(r) => r.ptr().return_type(),
                 Atom::Literal(l) => l.return_type(),
             },
+            Expression::IfThenElse(_, _, yes, no) | Expression::CatchUndefined(_, yes, no) => yes
+                .return_type()
+                .merge_literal_type(no.return_type())
+                .unwrap_or(ReturnType::Unknown),
+            Expression::Match(_, _, arms) => super::matching::result_type(arms),
             Expression::LettingApplication(_, call) => call.result_type.clone(),
             Expression::Metavar(_, _) => ReturnType::Unknown,
             Expression::Atomic(_, Atom::Reference(reference)) => {
@@ -2861,7 +2897,6 @@ impl Typeable for Expression {
                     part
                 }
             }
-            Expression::CatchUndefined(_, value, _) => value.return_type(),
             Expression::SafeDiv(_, _, _) => ReturnType::Int,
             Expression::UnsafeDiv(_, _, _) => ReturnType::Int,
             Expression::FlatAllDifferent(_, _) => ReturnType::Bool,
@@ -3191,6 +3226,7 @@ impl Expression {
             | Expression::Succ(_, m1)
             | Expression::Card(_, m1)
             | Expression::RecordField(_, m1, _)
+            | Expression::Match(_, m1, _)
             | Expression::Active(_, m1, _) => {
                 f(m1);
             }
@@ -3277,7 +3313,8 @@ impl Expression {
             }
 
             // Moo<Expression> + Moo<Expression> + Moo<Expression>
-            Expression::SatElement(_, m1, m2, m3)
+            Expression::IfThenElse(_, m1, m2, m3)
+            | Expression::SatElement(_, m1, m2, m3)
             | Expression::MinionGcc(_, m1, m2, m3)
             | Expression::MinionGccWeak(_, m1, m2, m3) => {
                 f(m1);
@@ -3651,7 +3688,8 @@ impl Expression {
             }
 
             // Moo<Expression> + Moo<Expression> + Moo<Expression>
-            Expression::SatElement(_, m1, m2, m3)
+            Expression::IfThenElse(_, m1, m2, m3)
+            | Expression::SatElement(_, m1, m2, m3)
             | Expression::MinionGcc(_, m1, m2, m3)
             | Expression::MinionGccWeak(_, m1, m2, m3) => {
                 child_hash(child_hashes).hash(&mut hasher);
@@ -3728,6 +3766,10 @@ impl Expression {
             // Leaf types - no Expression children
             Expression::Atomic(_, a) => a.hash(&mut hasher),
             Expression::FromSolution(_, a) => a.hash(&mut hasher),
+            Expression::Match(_, _, arms) => {
+                child_hash(child_hashes).hash(&mut hasher);
+                arms.hash(&mut hasher);
+            }
             Expression::LettingApplication(_, call) => call.hash(&mut hasher),
             Expression::Metavar(_, u) => u.hash(&mut hasher),
 

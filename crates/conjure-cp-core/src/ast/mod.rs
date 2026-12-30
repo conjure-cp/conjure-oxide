@@ -16,6 +16,7 @@ mod function_domains;
 mod integer_arithmetic;
 pub mod letting;
 mod literals;
+pub mod matching;
 pub mod matrix;
 mod metadata;
 mod model;

@@ -661,7 +661,7 @@ pub fn validate_permutation_literal(cycles: &[Vec<Expr>]) -> anyhow::Result<()> 
 }
 
 /// Compare known points across all cycles in Essence order.
-fn validate_points(mut points: Vec<Lit>) -> anyhow::Result<()> {
+pub(super) fn validate_points(mut points: Vec<Lit>) -> anyhow::Result<()> {
     points.sort_unstable_by(Lit::essence_cmp);
     for pair in points.windows(2) {
         if pair[0].essence_eq(&pair[1]) {
@@ -682,7 +682,7 @@ pub fn validate_partition_literal(parts: &[Vec<Expr>]) -> anyhow::Result<()> {
 }
 
 /// Normalise before looking for a participant shared by two different parts.
-fn validate_parts(parts: Vec<Vec<Lit>>) -> anyhow::Result<()> {
+pub(super) fn validate_parts(parts: Vec<Vec<Lit>>) -> anyhow::Result<()> {
     let Lit::AbstractLiteral(AbstractLiteral::Partition(parts)) =
         Lit::AbstractLiteral(AbstractLiteral::Partition(parts)).normalise_collection()
     else {
@@ -715,7 +715,7 @@ pub fn validate_function_literal(entries: &[(Expr, Expr)]) -> anyhow::Result<()>
 }
 
 /// The same mapping may occur more than once.
-fn validate_mappings(mut known: Vec<(Lit, Lit)>) -> anyhow::Result<()> {
+pub(super) fn validate_mappings(mut known: Vec<(Lit, Lit)>) -> anyhow::Result<()> {
     known.sort_unstable_by(|a, b| a.0.essence_cmp(&b.0));
     for pair in known.windows(2) {
         let (key, image) = &pair[0];
@@ -746,6 +746,8 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             }
             Expr::UnsafeIndex(..)
             | Expr::Image(..)
+            | Expr::Match(..)
+            | Expr::IfThenElse(..)
             | Expr::Bubble(..)
             | Expr::DomainAnnotation(..)
                 if constant_failure(expr) && expr.try_return_type() == Some(ReturnType::Bool) =>
@@ -798,7 +800,22 @@ fn constant_failure(expr: &Expr) -> bool {
             expr.for_each_expr_child(&mut |child| failed |= constant_undefined(child));
             failed
         }
-        Expr::Bubble(_, _, guard) => matches!(eval_constant(guard), Some(Lit::Bool(false))),
+        Expr::IfThenElse(_, c, yes, no) => match eval_constant(c) {
+            Some(Lit::Bool(true)) => constant_undefined(yes),
+            Some(Lit::Bool(false)) => constant_undefined(no),
+            _ => false,
+        },
+        Expr::Match(_, subject, arms) => {
+            constant_undefined(subject)
+                || super::matching::select(subject, arms)
+                    .is_some_and(|selected| selected.is_none_or(|body| constant_undefined(&body)))
+        }
+        Expr::LettingApplication(_, call) => constant_undefined(&call.expand_value()),
+        Expr::Bubble(_, value, guard) => match eval_constant(guard) {
+            Some(Lit::Bool(true)) => constant_undefined(value),
+            Some(Lit::Bool(false)) => true,
+            _ => false,
+        },
         Expr::CatchUndefined(_, value, default) => {
             constant_undefined(value) && constant_undefined(default)
         }
@@ -888,6 +905,12 @@ fn constant_failure(expr: &Expr) -> bool {
 /// Evaluate one node. All children go through the same collection normalisation as the root.
 fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
     match expr {
+        Expr::IfThenElse(_, c, yes, no) => match eval_constant(c)? {
+            Lit::Bool(true) => eval_constant(yes),
+            Lit::Bool(false) => eval_constant(no),
+            _ => None,
+        },
+        Expr::Match(_, subject, arms) => eval_constant(&super::matching::select(subject, arms)??),
         Expr::LettingApplication(_, call) => eval_constant(&call.expand_value()),
         Expr::TypeAnnotation(_, expr, _) => eval_constant(expr),
         Expr::DomainAnnotation(_, inner, domain) => {
@@ -1285,7 +1308,10 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             let div = super::floor_div(a, b)?;
             Some(Lit::Bool(div == c))
         }
-        Expr::Bubble(_, a, b) => bin_op::<bool, bool>(|a, b| a && b, a, b).map(Lit::Bool),
+        Expr::Bubble(_, value, guard) => match eval_constant(guard)? {
+            Lit::Bool(true) => eval_constant(value),
+            _ => None,
+        },
         Expr::MinionReify(_, a, b) => {
             let result = eval_constant(a)?;
 

@@ -2,7 +2,7 @@
 //! or domain. An application only holds its declaration and its arguments.
 
 mod instantiate;
-pub use instantiate::Substitution;
+pub use instantiate::{Substitution, replace_reference};
 pub mod types;
 
 use super::{

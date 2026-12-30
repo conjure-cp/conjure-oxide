@@ -1,22 +1,14 @@
 use super::super::RelationAsSet;
 use conjure_cp::ast::ReprLookup;
+use conjure_cp::ast::letting::replace_reference;
 use conjure_cp::ast::{
-    Atom, DeclarationPtr, Expression as Expr, Moo, Reference, SymbolTable,
+    DeclarationPtr, Expression as Expr, Moo, Reference, SymbolTable,
     comprehension::ComprehensionQualifier,
 };
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
-use uniplate::{Biplate, Uniplate};
-
-fn replace_reference(expr: Expr, old_ptr: &DeclarationPtr, replacement: &Expr) -> Expr {
-    expr.transform(&|candidate| match candidate {
-        Expr::Atomic(_, Atom::Reference(reference)) if reference.ptr() == old_ptr => {
-            replacement.clone()
-        }
-        other => other,
-    })
-}
+use uniplate::Biplate;
 
 /// A relation channelled through [`RelationAsSet`] is, value-for-value, the same set of tuples.
 /// Retarget `i <- rel` onto `i <- set_decl` so that whichever set representation `set_decl` ends

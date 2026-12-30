@@ -196,6 +196,9 @@ fn model_symbol_tables(model: &Model) -> Vec<SymbolTablePtr> {
     let mut pending_tables: Vec<SymbolTablePtr> = vec![model.symbols_ptr_unchecked().clone()];
     for (_, decl) in model.symbols().iter_local() {
         pending_tables.extend(super::module::owned_tables(decl));
+        if let Some(value) = decl.as_value_letting() {
+            pending_tables.extend(Biplate::<SymbolTablePtr>::universe_bi(&*value));
+        }
     }
     pending_tables.extend(Biplate::<SymbolTablePtr>::universe_bi(model.root()));
 

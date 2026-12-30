@@ -1793,6 +1793,9 @@ fn contains_abstract_literal(expression: &Expr) -> bool {
         // Queries can introduce records and variants. No need to open a
         // subproblem just to decide which rules might apply.
         Expr::LettingApplication(_, call) if call.module.is_some() => true,
+        // The result and bindings may be structured even when the subject
+        // is scalar. Keep the rule which opens their aliases at a use.
+        Expr::Match(..) | Expr::IfThenElse(..) => true,
         Expr::AbstractLiteral(_, abs) => !matches!(abs, AbstractLiteral::Matrix(..)),
         Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(abs))) => {
             !matches!(abs, AbstractLiteral::Matrix(..))

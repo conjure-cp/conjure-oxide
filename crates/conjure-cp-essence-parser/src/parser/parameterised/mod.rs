@@ -20,7 +20,7 @@ use super::abstract_literal::ambiguous_literal;
 use super::atom::typecheck_result;
 use super::domain::parse_domain;
 use super::expression::parse_expression;
-use super::keyword_checks::is_keyword_identifier;
+use super::keyword_checks::{is_builtin_operator, is_keyword_identifier};
 use super::traversal::WalkDFS;
 use super::util::TypecheckingContext;
 use crate::diagnostics::diagnostics_api::SymbolKind;
@@ -28,16 +28,16 @@ use crate::diagnostics::source_map::{HoverInfo, span_with_hover};
 use crate::errors::{FatalParseError, RecoverableParseError};
 use crate::field;
 
-type Check<T> = Result<T, Box<RecoverableParseError>>;
+pub(super) type Check<T> = Result<T, Box<RecoverableParseError>>;
 
-fn error(node: Node, message: impl Into<String>) -> Box<RecoverableParseError> {
+pub(super) fn error(node: Node, message: impl Into<String>) -> Box<RecoverableParseError> {
     Box::new(RecoverableParseError::new(
         message.into(),
         Some(node.range()),
     ))
 }
 
-fn field<'t>(node: Node<'t>, key: &str) -> Check<Node<'t>> {
+pub(super) fn field<'t>(node: Node<'t>, key: &str) -> Check<Node<'t>> {
     node.child_by_field_name(key)
         .ok_or_else(|| error(node, format!("Missing {key}")))
 }
@@ -267,12 +267,9 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<(), FatalPar
 fn definition<'a>(ctx: &ParseContext, node: Node<'a>, name_node: Node) -> Check<Header<'a>> {
     let spelling = &ctx.source_code[name_node.byte_range()];
     let name = Name::user(spelling);
-    // Built-in operators have literal tokens in the grammar, even when
-    // the lexer accepts the same spelling as a name in a declaration.
-    let grammar = tree_sitter::Language::from(tree_sitter_essence::LANGUAGE);
     if is_keyword_identifier(spelling)
-        || matches!(spelling, "true" | "false" | "solve")
-        || grammar.id_for_node_kind(spelling, false) != 0
+        || matches!(spelling, "true" | "false")
+        || is_builtin_operator(spelling)
     {
         return Err(error(
             name_node,

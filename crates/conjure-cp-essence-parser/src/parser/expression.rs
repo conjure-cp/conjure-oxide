@@ -58,6 +58,8 @@ fn parse_expression_in_context(
         | "comprehension"
         | "index_or_slice"
         | "flatten"
+        | "if_expr"
+        | "match_expr"
         | "catch_undefined_expr"
         | "element_id"
         | "table"

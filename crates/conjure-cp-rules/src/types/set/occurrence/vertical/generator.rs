@@ -1,5 +1,6 @@
 use super::super::SetOccurrence;
 use conjure_cp::ast::ReprLookup;
+use conjure_cp::ast::letting::replace_reference;
 use conjure_cp::ast::{
     Atom, DeclarationPtr, Expression as Expr, Metadata, Moo, Reference, SymbolTable,
     comprehension::ComprehensionQualifier,
@@ -8,16 +9,7 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 use conjure_cp::{domain_int, into_matrix_expr, range};
-use uniplate::{Biplate, Uniplate};
-
-fn replace_reference(expr: Expr, old_ptr: &DeclarationPtr, replacement: &Expr) -> Expr {
-    expr.transform(&|candidate| match candidate {
-        Expr::Atomic(_, Atom::Reference(reference)) if reference.ptr() == old_ptr => {
-            replacement.clone()
-        }
-        other => other,
-    })
-}
+use uniplate::Biplate;
 
 /// Iterate a union of occurrence sets once over its element domain, guarded by membership in
 /// either operand. This avoids the horizontal union rule's duplicate-free branch split and its

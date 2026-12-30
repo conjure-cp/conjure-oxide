@@ -182,19 +182,13 @@ impl TypecheckingContext {
 
 /// Parse the given source code into a syntax tree using tree-sitter.
 ///
-/// If successful, returns a tuple containing the syntax tree and the raw source code.
-/// If the source code is not valid Essence, returns None.
+/// Preserve error nodes, including an error at the root. They carry
+/// tokens and spans needed by the syntax diagnostics.
 pub fn get_tree(src: &str) -> Option<(Tree, String)> {
     let mut parser = Parser::new();
     parser.set_language(&LANGUAGE.into()).unwrap();
 
-    parser.parse(src, None).and_then(|tree| {
-        let root = tree.root_node();
-        if root.is_error() {
-            return None;
-        }
-        Some((tree, src.to_string()))
-    })
+    parser.parse(src, None).map(|tree| (tree, src.to_string()))
 }
 
 /// Check an external name against the native identifier grammar and reserved words.

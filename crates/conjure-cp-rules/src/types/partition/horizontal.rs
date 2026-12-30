@@ -1,5 +1,6 @@
 //! Representation-independent rules for partitions, their parts and participants.
 
+use conjure_cp::ast::letting::replace_reference;
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationPtr, Expression as Expr, Literal, Metadata, Moo, Name,
     Reference, ReturnType, SymbolTable, SymbolTablePtr, Typeable,
@@ -11,7 +12,7 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 use conjure_cp::{essence_expr, into_matrix_expr};
-use uniplate::{Biplate, Uniplate};
+use uniplate::Biplate;
 
 /// Recognise a partition operand after resolving its type.
 fn is_partition(e: &Expr) -> bool {
@@ -457,15 +458,6 @@ fn expand_party_comprehension_generator(expr: &Expr, _: &SymbolTable) -> Applica
         metadata.clone(),
         Moo::new(comprehension),
     )))
-}
-
-fn replace_reference(expr: Expr, old_ptr: &DeclarationPtr, replacement: &Expr) -> Expr {
-    expr.transform(&|candidate| match candidate {
-        Expr::Atomic(_, Atom::Reference(reference)) if reference.ptr() == old_ptr => {
-            replacement.clone()
-        }
-        other => other,
-    })
 }
 
 #[cfg(test)]

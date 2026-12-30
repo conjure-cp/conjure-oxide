@@ -111,7 +111,7 @@ fn erase_type_annotation(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     Ok(Reduction::pure(inner.as_ref().clone()))
 }
 
-/// Use the decision or module application behind an alias before selecting a representation.
+/// Follow a decision, module application or conditional behind an alias before selecting a representation.
 /// `letting a be x; 0 in a ~~> 0 in x` when x is a find.
 /// `letting n be solve(M,count); n=k ~~> solve(M,count)=k` only at a use of n.
 #[register_rule("ReprGeneral", 10100, [Atomic / Reference])]
@@ -126,7 +126,7 @@ fn follow_decision_alias(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         Ok(ResolvedReference::Value(target)) => target
             .with_one_binding(|value| {
                 value
-                    .depends_on_module()
+                    .expand_at_use()
                     .then(|| Reduction::pure(value.clone()))
             })
             .flatten()

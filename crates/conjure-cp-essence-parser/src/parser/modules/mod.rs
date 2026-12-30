@@ -419,10 +419,7 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
             return Ok(true);
         }
         if parameterised
-            && (key == Name::user("solve")
-                || tree_sitter::Language::from(tree_sitter_essence::LANGUAGE)
-                    .id_for_node_kind(&ctx.source_code[ident.byte_range()], false)
-                    != 0)
+            && super::keyword_checks::is_builtin_operator(&ctx.source_code[ident.byte_range()])
         {
             error::<()>(
                 ctx,

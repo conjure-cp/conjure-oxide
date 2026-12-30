@@ -53,6 +53,7 @@ pub trait CategoryOf {
 struct Dependencies {
     seen: crate::collections::HashSet<ObjId>,
     query: Query,
+    conditional: bool,
 }
 
 #[derive(Default)]
@@ -204,6 +205,22 @@ impl Dependencies {
                     _ => None,
                 },
                 Expression::LettingApplication(_, call) => self.application(call),
+                Expression::IfThenElse(..) => {
+                    self.conditional = true;
+                    None
+                }
+                Expression::Match(_, _, arms) => {
+                    self.conditional = true;
+                    arms.iter().find_map(|arm| {
+                        for (_, ptr) in arm.scope.read().iter_local() {
+                            self.seen.insert(ptr.id());
+                        }
+                        arm.guard
+                            .iter()
+                            .chain([&arm.body])
+                            .find_map(|e| self.expression(e))
+                    })
+                }
                 Expression::InDomain(_, _, domain)
                 | Expression::Restrict(_, _, domain)
                 | Expression::TypeAnnotation(_, _, domain)
@@ -299,6 +316,20 @@ impl Expression {
         }
         .expression(self)
         .is_some()
+    }
+
+    /// Lower a conditional with its consumer. For example a field
+    /// projection can select the same field from each branch, even
+    /// when there is no common representation for the two records.
+    pub fn expand_at_use(&self) -> bool {
+        if matches!(self, Self::Match(..) | Self::IfThenElse(..)) {
+            return true;
+        }
+        let mut visitor = Dependencies {
+            query: Query::Module,
+            ..Default::default()
+        };
+        visitor.expression(self).is_some() || visitor.conditional
     }
 
     /// Does the value use a module, possibly through another letting?

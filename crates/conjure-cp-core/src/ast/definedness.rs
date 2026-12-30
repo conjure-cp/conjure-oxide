@@ -238,7 +238,9 @@ impl Expression {
             }
             // Ordinary strict constructors only need their operands.
             // catchUndefined instead chooses which operand is required.
-            _ if !self.is_partial_operation() && !matches!(self, Self::CatchUndefined(..)) => {
+            _ if !self.is_partial_operation()
+                && !matches!(self, Self::CatchUndefined(..) | Self::IfThenElse(..)) =>
+            {
                 self.for_each_expr_child(&mut |child| child.require_value(checks));
             }
             _ => {

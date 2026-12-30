@@ -62,7 +62,8 @@ hljs.registerLanguage('essence', function() {
       keyword:
         'find given letting such that be ' + 
         'domain set of new type size ' +
-        'branching on where minimising maximising ',
+        'branching on where minimising maximising ' +
+        'match if then else ',
       literal: 'true false',
       type:
         'enum bool int tuple record variant set mset function sequence relation partition ' +

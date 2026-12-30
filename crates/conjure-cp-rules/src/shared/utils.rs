@@ -23,11 +23,16 @@ pub fn is_atom(expr: &Expr) -> bool {
     matches!(expr, Expr::Atomic(_, _))
 }
 
-/// True iff `expr` is an `Atom` or `Not(Atom)`.
+/// An atom or negated atom ready for encoding. A letting whose value
+/// must be expanded at its use still needs to go through the rewriter.
 pub fn is_literal(expr: &Expr) -> bool {
-    match expr {
-        Expr::Atomic(_, _) => true,
-        Expr::Not(_, inner) => matches!(**inner, Expr::Atomic(_, _)),
+    let atom = match expr {
+        Expr::Not(_, inner) => inner.as_ref(),
+        _ => expr,
+    };
+    match atom {
+        Expr::Atomic(_, Atom::Reference(r)) => r.with_alias_body(Expr::expand_at_use) != Some(true),
+        Expr::Atomic(_, Atom::Literal(_)) => true,
         _ => false,
     }
 }

@@ -1,0 +1,8 @@
+find b : bool
+find i : int(1..3)
+letting fee be match i {
+    _ where forAll j in (if b then {1,2} else {3}) . j <= i -> 3,
+    _ where b /\ if i = 1 then true else false -> 2,
+    _ -> 1
+}
+such that forAll j in match b { true -> {1,2}, _ -> {1} } . j <= fee

@@ -1,0 +1,10 @@
+letting price(w) be match w { 1 -> 4, _ -> 7 }
+find workers : matrix indexed by [int(1..2)] of int(1..2)
+find urgent : bool
+
+such that
+    sum([ match urgent {
+        true where w = 1 -> (sum j : int(1..2) . j * w),
+        _ -> price(w)
+    } | w <- workers ]) = 10,
+    sum([ match (w,urgent) { (w,_) -> w } | w <- workers ]) = 3

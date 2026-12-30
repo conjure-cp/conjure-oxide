@@ -157,6 +157,10 @@ fn parse_into_model(
     let has_syntax_errors = tree.root_node().has_error();
     if has_syntax_errors {
         detect_syntactic_errors(src, &tree, errors);
+        if tree.root_node().is_error() {
+            // There is no program node whose children are statements.
+            return Ok((None, SourceMap::default()));
+        }
     }
 
     // don't detect semantic errors if there are syntactic errors, but still parse for source map.

@@ -1,0 +1,179 @@
+# Choosing a value with `if` and `match`
+
+Suppose we pay a fee to the worker assigned to a task. If the task is
+unassigned we pay a penalty, which is higher for urgent tasks.
+We can use a `match` expression to distinguish the two cases and
+give a name to the assigned worker. In the second case we can use
+an `if` expression to choose the penalty.
+
+```essence
+letting Task be domain variant { Assigned : int(1..2), Unassigned }
+letting fee be function(1 --> 4, 2 --> 7)
+
+letting cost(t, urgent) be match t {
+    Assigned(w) -> fee(w),
+    Unassigned  -> if urgent then 20 else 10
+}
+
+find task : Task
+find urgent : bool
+letting amount be cost(task, urgent)
+```
+
+When `task` is `variant { Assigned = 2 }`, `w` stands for 2 and the
+amount is 7. When it is `variant { Unassigned }`, the amount is 20 for
+an urgent task and 10 otherwise. We get six solutions, one for each
+combination of `task` and `urgent`. Each includes `amount`.
+
+We can also match on the result of [solving a module](modules.md).
+Suppose we call the result `r` and the solution includes a value called
+`cost`. In
+`match r { SAT(s) -> s.cost, UNSAT -> 0 }`, `s` is the solution record.
+
+## Which arm do we take?
+
+Suppose the first worker charges double for urgent tasks.
+
+```essence
+letting revisedCost(t, urgent) be match t {
+    Assigned(w) where urgent /\ w = 1 -> 2 * fee(w),
+    Assigned(w)                       -> fee(w),
+    _                                 -> if urgent then 20 else 10
+}
+```
+
+We try the arms in order. The first one whose pattern matches and
+whose `where` condition holds gives the result. A name bound by a
+pattern is local to the condition and the expression after `->`.
+The condition can depend on decisions.
+
+`_` matches any value and binds nothing. `Assigned(_)` matches any
+assigned task. We can also take a value apart more than once, as in
+`Some(Assigned(w))`. A bare alternative such as `Unassigned` at the
+start of an arm has the empty tuple as its payload. Inside `Some(x)`,
+`x` binds the payload. Write `Some(Unassigned(_))` to test for the
+inner alternative.
+
+A name declared as a member of an enumerated or unnamed type tests
+for that value, including inside a pattern. If we have a colour `Red`
+and also a variant alternative `Red` with no payload, use `Red` for
+the colour and `variant { Red }` for the alternative.
+
+A name can occur as a binding only once in a pattern. To test for
+equal values, write `(x,y) where x = y`. We report an error when an
+earlier arm without a guard already covers a later one. For instance,
+`Assigned(w)` covers `Assigned(1)`.
+
+The first `->` outside parentheses ends the guard. Write
+`Assigned(w) where (urgent -> w = 1) -> fee(w)` to use an implication
+in the guard.
+
+## Matching other values
+
+A literal with no bindings or wildcards tests equality. For example,
+`{2,1}` matches `{1,2}`. A pattern containing bindings or wildcards
+also says which positions to inspect.
+
+```essence
+find s : set (size 2) of int(1..3)
+letting code be match s {
+    {2,x} -> x,
+    {2,1} -> 0,
+    {x,y} -> 10*x + y
+}
+```
+
+Suppose `s` is `{1,2}`. The first arm asks for the *smaller* member
+to be 2, so we skip it. The second arm tests equality with `{2,1}`
+and gives us 0. For `{2,3}` we get 3 from the first arm and for
+`{1,3}` we get 13 from the last. To test for 2 in either position
+use `2 in s`.
+
+The same rule applies inside a larger pattern. For example,
+`({2,1},x)` matches `({1,2},7)` and binds `x` to 7. In
+`({2,y},x)` we would be asking for 2 to be the smaller member, so
+this pattern fails on the same pair.
+
+| Pattern | What it matches |
+| --- | --- |
+| `-2`, `true`, `Red` | An integer, Boolean or member of an enumerated type |
+| `(x,_)` | A pair, binding its first component |
+| `record { b = x, a = y }` | A record with fields `a` and `b`, in either order |
+| `[x,y]` | A two-entry matrix in index order. Write `[x,y; int(0..1)]` to require specific indices |
+| `sequence(x,y)` | A sequence of length two, in sequence order |
+| `{x,y}` | A two-element set in increasing order |
+| `mset(x,y)` | Two occurrences in non-decreasing order, so `x` and `y` can be equal |
+| `function(k --> x, l --> y)` | Two mappings in key order |
+| `relation((a,b),(c,d))` | Two rows in tuple order |
+| `partition({x},{y,z})` | Two parts in Essence set order, with the elements of each part in increasing order |
+| `permutation((x,y,z))` | One non-trivial cycle, starting at its least member and following its images |
+
+A collection pattern with bindings or discards gives the exact
+number of entries. In a matrix, `[x,y]` binds the two entries in
+index order, even if the indices are 3 and 4. The closed pattern
+`[1,2]` includes the usual indices 1 and 2 in the equality test.
+Write `[1,2; int(3..4)]` to test for those entries at 3 and 4.
+We can also leave the upper bound open, as in `[x,y; int(3..)]`.
+
+In a permutation we omit fixed points and order the cycles by their
+least members. For example, `permutation((2,3,1))` and
+`permutation((1,2,3))` are equal. Matching either of them against
+`permutation((x,y,z))` gives `x = 1`, `y = 2` and `z = 3`.
+Reversing the direction of the cycle would swap `y` and `z`.
+
+In a partition we compare parts by their occurrence vectors, with `false`
+before `true`. For instance, `partition({1,3},{2})` matches the pattern
+above with `x = 2`, `y = 1` and `z = 3`.
+
+For an unnamed type we can test equality but cannot write `x < y`.
+When taking a set of unnamed values apart, we bind them in the order
+of the generated members of the type, e.g. `Person_1` before `Person_2`.
+Use a sequence or a tuple if the positions have a meaning in the model.
+
+For a pair of integers in a set or multiset, the two bindings are
+the minimum and maximum. In general, finding the members in order
+may mean considering every possible member of the collection. This
+can be expensive, e.g. for a set of functions. If we only want to
+count the members of a set, `{_,_}` just tests the cardinality.
+
+## What if the value is undefined?
+
+Suppose we change the second line of the first model to
+`letting fee be function(1 --> 4)`. We can still tell when the task is
+assigned to worker 2. We have chosen the first arm, and it is `fee(2)`
+that is undefined. We do not try the next arm.
+
+We now get four solutions. The [value letting](quick-start.md#value-lettings)
+for `amount` has to have a value in each solution. If we want to budget
+30 for worker 2 regardless of urgency, we can change the last line of
+the model.
+
+```essence
+letting amount be catchUndefined(cost(task,urgent), 30)
+```
+
+This gives us all six solutions again. Applying `catchUndefined`
+to `amount` in a constraint would be too late.
+
+A match is also undefined if no arm applies, or if the value we are
+matching is undefined. In the latter case even a final `_` cannot
+give us a result.
+
+The usual rules for undefinedness apply. If `task` is unassigned,
+`match task { Assigned(w) -> w } = 1` is false and its negation is
+true. A Boolean match such as `match task { Assigned(w) -> w = 1 }`
+is itself false in that case.
+
+An `if` expression always has an `else`. We check the types of both
+branches, just as we check all the arms of a match. Only the selected
+expression needs to be defined. For example, `if x = 0 then 0 else 10/x`
+gives 0 at `x = 0`.
+
+The `else` branch extends as far as it can. Compare
+
+```essence
+if urgent then 20 else 10 + 2
+(if urgent then 20 else 10) + 2
+```
+
+The first gives 20 or 12. The second gives 22 or 12.

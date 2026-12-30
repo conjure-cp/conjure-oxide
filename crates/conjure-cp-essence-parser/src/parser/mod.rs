@@ -9,6 +9,7 @@ mod global_constraints;
 pub mod keyword_checks;
 pub mod letting;
 mod macros;
+mod matching;
 mod modules;
 mod objective;
 mod parameterised;

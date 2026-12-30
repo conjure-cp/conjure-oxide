@@ -1,0 +1,15 @@
+find n : int(1..3)
+
+letting M be module {
+    find x : int(1..2)
+    letting z be if x = 1 then x+1 else x+2
+    such that x = n
+}
+
+find r be M
+find score : int(0..6)
+
+such that score = match r {
+    SAT(record { x = a, z = b }) -> a+b,
+    UNSAT                        -> 0
+}

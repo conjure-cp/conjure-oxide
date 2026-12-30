@@ -857,6 +857,38 @@ impl Inference<'_, '_> {
                 }
                 R::Bool
             }
+            "if_expr" => {
+                self.expect(field(node, "condition")?, R::Bool)?;
+                let yes = self.value(field(node, "consequence")?)?;
+                let no = self.value(field(node, "alternative")?)?;
+                self.same(yes, no, node)?;
+                return Ok(yes);
+            }
+            "match_expr" => {
+                use crate::parser::matching;
+                let subject = self.value(field(node, "subject")?)?;
+                let result = self.types.fresh();
+                for arm in named_children(&node).filter(|n| n.kind() == "match_arm") {
+                    let original = self.locals.len();
+                    let at = field(arm, "pattern")?;
+                    let (pattern, _) = matching::pattern(self.ctx, at, &[])?;
+                    let names = matching::bindings(
+                        &pattern,
+                        subject,
+                        &mut self.types,
+                        &mut self.operations,
+                        at,
+                    )?;
+                    self.locals.extend(names);
+                    if let Some(test) = matching::guard(arm) {
+                        self.expect(test, R::Bool)?;
+                    }
+                    let body = self.value(field(arm, "body")?)?;
+                    self.same(result, body, arm)?;
+                    self.locals.truncate(original);
+                }
+                return Ok(result);
+            }
             "catch_undefined_expr" => {
                 let value = self.value(field(node, "expression")?)?;
                 let default = self.value(field(node, "default")?)?;

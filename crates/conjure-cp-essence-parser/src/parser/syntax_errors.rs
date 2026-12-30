@@ -111,6 +111,17 @@ fn missing_separator(error: &Node<'_>) -> Option<tree_sitter::Range> {
     selection
 }
 
+// An unfinished conditional can leave the entire enclosing match or
+// declaration in one ERROR node. Completed inner conditionals are already
+// grouped into their own nodes.
+fn missing_else(error: &Node<'_>) -> Option<tree_sitter::Range> {
+    let mut cursor = error.walk();
+    let mut tokens = error.children(&mut cursor);
+    let start = tokens.find(|n| n.kind() == "if")?;
+    tokens.find(|n| n.kind() == "then")?;
+    (!tokens.any(|n| n.kind() == "else")).then(|| start.range())
+}
+
 pub fn detect_syntactic_errors(
     source: &str,
     tree: &tree_sitter::Tree,
@@ -150,6 +161,26 @@ pub fn detect_syntactic_errors(
                 continue;
             }
 
+            // With an unrecognised quantifier the parser can consume
+            // "for" as a variable before recovering at the separator.
+            if let Some(word) = node.prev_named_sibling()
+                && source.get(word.byte_range()) == Some("for")
+                && node.children(&mut node.walk()).any(|n| n.kind() == "in")
+                && node.children(&mut node.walk()).any(|n| n.kind() == ".")
+            {
+                errors.push(RecoverableParseError::new(
+                    "Use `forAll` or `exists` to quantify over a collection.".to_owned(),
+                    Some(word.range()),
+                ));
+                continue;
+            }
+            if let Some(range) = missing_else(&node) {
+                errors.push(RecoverableParseError::new(
+                    "An `if` expression also needs an `else` branch.".to_owned(),
+                    Some(range),
+                ));
+                continue;
+            }
             if let Some(range) = missing_separator(&node) {
                 errors.push(separator_error(range));
                 continue;

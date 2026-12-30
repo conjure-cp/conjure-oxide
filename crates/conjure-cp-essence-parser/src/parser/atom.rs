@@ -119,6 +119,7 @@ pub fn parse_atom(
             };
             Ok(Some(Expression::AbstractLiteral(Metadata::new(), abs)))
         }
+        "if_expr" | "match_expr" => super::matching::parse(ctx, node),
         "catch_undefined_expr" => parse_catch_undefined_expression(ctx, node),
         "flatten" => parse_flatten(ctx, node),
         "element_id" => parse_element_id(ctx, node),

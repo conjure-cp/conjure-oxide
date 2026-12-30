@@ -1,9 +1,11 @@
 module.exports = grammar ({
   name: 'essence',
 
-  // While reading a parenthesised tuple after "in", a name can still be
-  // either a field domain (including a restricted enum) or an expression.
   conflicts: $ => [
+    // In "match [i]", look for arms before deciding whether this is an index.
+    [$._match_name, $.match_expr],
+    // While reading a parenthesised tuple after "in", a name can still be
+    // either a field domain (including a restricted enum) or an expression.
     [$.enum_domain, $.apply_expr],
     [$.domain, $.atom],
     // "mset (size (n) ...)" can start a literal or a domain.
@@ -101,6 +103,7 @@ module.exports = grammar ({
     FALSE: $ => "false",
 
     identifier: $ => identifierPattern(),
+    _match_name: $ => "match",
 
     // A selection dot touches both operands. A single immediate token
     // distinguishes `xs.p` from either `xs .p` or `xs. p` in a quantifier.
@@ -537,7 +540,7 @@ module.exports = grammar ({
     // Resolve the callee before deciding whether this is a letting or a lookup.
     apply_expr: $ => prec.left(seq(
       field("function", choice(
-        $.identifier, $.from_solution, $.index_or_slice, $.apply_expr, $.sub_atom_expr, $.comprehension,
+        valueName($), $.from_solution, $.index_or_slice, $.apply_expr, $.sub_atom_expr, $.match_expr, $.comprehension,
         $.function_literal, $.sequence_literal, $.relation_literal, $.permutation_literal,
         $.perm_inverse_expr, $.compose_expr,
       )),
@@ -776,6 +779,59 @@ module.exports = grammar ({
       ")"
     ),
 
+    // The last branch extends as far as the surrounding expression allows.
+    if_expr: $ => prec.right(-20, seq(
+      "if", field("condition", valueExpression($)),
+      "then", field("consequence", valueExpression($)),
+      "else", field("alternative", valueExpression($))
+    )),
+
+    match_expr: $ => seq(
+      "match", field("subject", valueExpression($)),
+      "{", commaSep1($.match_arm), "}"
+    ),
+
+    match_arm: $ => seq(
+      field("pattern", $._pattern), optional($.match_guard),
+      $._arm_arrow, field("body", valueExpression($))
+    ),
+
+    // Once the guard can end, the first top-level arrow separates
+    // the arm, even after an if or a quantifier. Inside parentheses
+    // only the ordinary implication token is available.
+    _arm_arrow: $ => token(prec(1, "->")),
+    match_guard: $ => seq("where", field("condition", valueExpression($))),
+
+    _pattern: $ => choice(
+      $.identifier, $.constant, $.negative_pattern, $.alternative_pattern,
+      $.tuple_pattern, $.record_pattern, $.variant_pattern, $.matrix_pattern,
+      $.set_pattern, $.mset_pattern, $.sequence_pattern, $.function_pattern,
+      $.relation_pattern, $.partition_pattern, $.permutation_pattern
+    ),
+
+    negative_pattern: $ => seq("-", $.integer),
+    alternative_pattern: $ => seq(field("name", $.identifier), "(", field("value", $._pattern), ")"),
+    tuple_pattern: $ => choice(
+      seq("tuple", "(", optional(commaSep1($._pattern)), ")"),
+      seq("(", $._pattern, ",", commaSep1($._pattern), ")")
+    ),
+    field_pattern: $ => seq(field("name", $.identifier), "=", field("value", $._pattern)),
+    record_pattern: $ => seq("record", "{", optional(commaSep1($.field_pattern)), "}"),
+    variant_pattern: $ => seq("variant", "{", choice($.field_pattern, $.unit_variant), "}"),
+    matrix_pattern: $ => seq(
+      "[", optional(commaSep1($._pattern)),
+      optional(seq(";", field("domain", choice($.int_domain, $.bool_domain, $.identifier, $.enum_domain)))), "]"
+    ),
+    set_pattern: $ => seq("{", optional(commaSep1($._pattern)), "}"),
+    mset_pattern: $ => seq("mset", "(", optional(commaSep1($._pattern)), ")"),
+    sequence_pattern: $ => seq("sequence", "(", optional(commaSep1($._pattern)), ")"),
+    function_pattern: $ => seq("function", "(", optional(commaSep1($.mapping_pattern)), ")"),
+    mapping_pattern: $ => seq($._pattern, "-->", $._pattern),
+    relation_pattern: $ => seq("relation", "(", optional(commaSep1($.row_pattern)), ")"),
+    row_pattern: $ => seq("(", commaSep1($._pattern), ")"),
+    partition_pattern: $ => seq("partition", "(", optional(commaSep1($.set_pattern)), ")"),
+    permutation_pattern: $ => seq("permutation", "(", optional(commaSep1($.row_pattern)), ")"),
+
     // catchUndefined(e, d): e when e is defined, d when it is not.
     catch_undefined_expr: $ => seq(
       "catchUndefined",
@@ -928,9 +984,10 @@ module.exports = grammar ({
 
     atom: $ => prec(-1, choice(
       $.enum_operator,
+      $.if_expr, $.match_expr,
       field("sub_atom_expression", $.sub_atom_expr),
       field("constant", $.constant),
-      field("variable", $.identifier),
+      field("variable", valueName($)),
       field("metavar", $.metavar),
       field("tuple", prec.dynamic(1, $.tuple)),
       field("matrix", $.matrix),
@@ -1082,7 +1139,7 @@ module.exports = grammar ({
     ),
 
     index_or_slice: $ => prec.left(seq(
-      field("collection", choice($.identifier, $.from_solution, $.sub_atom_expr, $.catch_undefined_expr, $.tuple, $.matrix, $.comprehension, $.record, $.variant, $.flatten, $.index_or_slice, $.apply_expr, $.image_expr)),
+      field("collection", choice(valueName($), $.from_solution, $.sub_atom_expr, $.match_expr, $.catch_undefined_expr, $.tuple, $.matrix, $.comprehension, $.record, $.variant, $.flatten, $.index_or_slice, $.apply_expr, $.image_expr)),
       choice(
         seq("[", field("indices", $.indices), "]"),
         field("selection", $.field_selector)
@@ -1090,7 +1147,7 @@ module.exports = grammar ({
     )),
 
     // TODO: add unary set operation support (powerSet)
-    set_operation: $ => prec.left(seq(
+    set_operation: $ => prec.left(1, seq(
       field("left", $.atom),
       field("operator", choice("union", "intersect")),
       field("right", $.atom)
@@ -1409,10 +1466,20 @@ function identifierPattern() {
 
 function quantifierCollection($) {
   return choice(
-    $.set_literal, $.matrix, $.tuple, $.record, $.identifier, $.index_or_slice, $.apply_expr,
-    $.comprehension, $.flatten,
+    $.set_literal, $.matrix, $.tuple, $.record, valueName($), $.index_or_slice, $.apply_expr,
+    $.comprehension, $.flatten, $.match_expr, $.if_expr, $.sub_atom_expr,
     $.parts_expr, $.party_expr, $.participants_expr
   );
+}
+
+// Existing models use "match" as a name. Allow it where the keyword
+// and a variable can both start an expression.
+function valueName($) {
+  return choice($.identifier, alias($._match_name, $.identifier));
+}
+
+function valueExpression($) {
+  return choice($.arithmetic_expr, $.bool_expr, $.comparison_expr, $.annotation_expr, $.atom);
 }
 
 // As after 'in', a name or an application can denote a value or a domain.

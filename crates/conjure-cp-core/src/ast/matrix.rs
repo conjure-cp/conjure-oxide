@@ -18,10 +18,8 @@ use uniplate::Biplate;
 // = "Shape" operations for matrices and matrix domains =
 // ======================================================
 
-/// Check the number of entries and the common index domains of any rows.
-/// Repeat after parameter binding for axes that are not yet known.
-pub fn validate_literal(axis: &DomainPtr, entries: &[Expr]) -> anyhow::Result<()> {
-    let count = entries.len();
+/// The same length check applies to literal entries and pattern positions.
+pub(super) fn validate_length(axis: &DomainPtr, count: usize) -> anyhow::Result<()> {
     if let Ok(domain) = axis.resolve()
         && let Ok(length) = domain.length()
         && length != count as u64
@@ -30,6 +28,14 @@ pub fn validate_literal(axis: &DomainPtr, entries: &[Expr]) -> anyhow::Result<()
             "matrix literal has {count} entries but index domain {axis} has {length} values"
         );
     }
+    Ok(())
+}
+
+/// Check the number of entries and the common index domains of any rows.
+/// Repeat after parameter binding for axes that are not yet known.
+pub fn validate_literal(axis: &DomainPtr, entries: &[Expr]) -> anyhow::Result<()> {
+    let count = entries.len();
+    validate_length(axis, count)?;
     if count > 1 {
         let mut rows = entries.iter().filter_map(known_row_axes);
         if let Some(first) = rows.next()

@@ -132,8 +132,12 @@ pub(super) fn matrix_aggregate_domain(
     Some(Domain::int(vec![Range::Bounded(bounds.0, bounds.1)]))
 }
 
-pub(super) fn matrix_element_domain(e: &Expression) -> Option<DomainPtr> {
-    let (elem_domain, _) = e.domain_of()?.as_matrix()?;
+pub(super) fn extremum_element_domain(e: &Expression) -> Option<DomainPtr> {
+    let domain = e.domain_of()?;
+    let elem_domain = domain
+        .as_matrix()
+        .map(|(elem, _)| elem)
+        .or_else(|| domain.element_domain())?;
     elem_domain.as_ref().as_int()?;
     Some(elem_domain)
 }
@@ -174,7 +178,7 @@ pub(super) fn empty_matrix_integer_element_domain(e: &Expression) -> Option<Doma
             {
                 return None;
             }
-            matrix_element_domain(e)
+            extremum_element_domain(e)
         }
     }
 }

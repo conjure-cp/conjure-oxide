@@ -495,6 +495,7 @@ pub(super) fn instantiate_expression(expr: Expression, symbols: &SymbolTable) ->
     if !symbols
         .iter_local()
         .any(|(_, decl)| matches!(&*decl.kind(), DeclarationKind::ValueLetting(..)))
+        && !expr.any_expression(|e| matches!(e, Expression::Match(..)))
     {
         return expr.transform_bi(&|atom: Atom| match atom {
             Atom::Reference(reference) if stored_matrix(&reference) => Atom::Reference(reference),
@@ -514,6 +515,16 @@ pub(super) fn instantiate_expression(expr: Expression, symbols: &SymbolTable) ->
         });
     }
     expr.transform(&|expr| {
+        if let Expression::Match(md, subject, arms) = expr {
+            // A nested comprehension inside an arm may be visited only
+            // after the outer generator has lost its temporary value.
+            let bindings = symbols
+                .iter_local()
+                .filter_map(|(_, ptr)| Some((ptr.clone(), ptr.as_value_letting()?.clone())))
+                .collect::<Vec<_>>();
+            let arms = arms.iter().map(|arm| arm.substitute(&bindings)).collect();
+            return Expression::Match(md, subject, arms);
+        }
         if let Expression::LettingApplication(meta, call) = &expr {
             return Expression::LettingApplication(
                 meta.clone(),
