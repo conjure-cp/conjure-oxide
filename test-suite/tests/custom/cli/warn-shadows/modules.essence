@@ -13,3 +13,11 @@ letting N be module {
 }
 import "library.essence" as Lib
 letting c be Lib.z
+
+letting Info be domain record { item : int }
+letting Flag be domain variant { Selected, Other }
+letting Read(item) be module {
+    letting a, Selected be module { letting value be 2 }
+    letting result be item.z + Selected.value
+}
+letting answer be Read(Lib).result

@@ -82,6 +82,14 @@ impl Members {
         Self(Rc::new(members))
     }
 
+    /// Module parameters and additional names in a grouped module
+    /// declaration live only in the parser, outside the AST symbol table.
+    pub fn hide(&mut self, name: &Name) {
+        if self.0.contains_key(name) {
+            Rc::make_mut(&mut self.0).remove(name);
+        }
+    }
+
     /// Only names in this scope can conflict with a new declaration.
     pub fn contains_local(&self, name: &Name, scope: &Option<SymbolTablePtr>) -> bool {
         self.0.get(name).is_some_and(|m| m.scope == *scope)

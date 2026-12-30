@@ -527,7 +527,10 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
     for (i, key) in names.into_iter().enumerate() {
         match item.clone() {
             module @ Item::Module(_) if i == 0 => define(ctx, key, module, source_text.clone()),
-            module @ Item::Module(_) => ctx.modules.insert(key, module),
+            module @ Item::Module(_) => {
+                ctx.members.hide(&key);
+                ctx.modules.insert(key, module);
+            }
             Item::Value(e) => {
                 if let Some(s) = &ctx.symbols {
                     s.write().insert(DeclarationPtr::new_value_letting(key, e));

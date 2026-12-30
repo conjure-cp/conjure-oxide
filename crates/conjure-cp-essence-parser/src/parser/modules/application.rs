@@ -144,6 +144,7 @@ fn check(
     }
     let imported = body.kind() == "program";
     let mut scope = t.scope.clone();
+    let mut members = t.members.clone();
     scope.source = Some(t.source.clone());
     scope.calls.clone_from(&ctx.modules.calls);
     scope.calls.push((Rc::downgrade(&t.cache), call.clone()));
@@ -181,7 +182,8 @@ fn check(
                 DeclarationPtr::new_domain_letting(param.clone(), d.clone())
             }
             Shape::Module(..) => {
-                scope.names.insert(param.clone(), arg.clone());
+                members.hide(param);
+                scope.insert(param.clone(), arg.clone());
                 continue;
             }
         };
@@ -200,7 +202,7 @@ fn check(
         &mut errors,
         &mut map,
     );
-    inner.members = t.members.clone();
+    inner.members = members;
     inner.sites = t.sites.clone();
     inner.modules = scope;
     if !imported && let Some(declaration) = body.parent() {
@@ -235,6 +237,7 @@ fn check(
     let result = if imported || body.kind() == "module_literal" {
         let mut model = Model::new_in_parent_scope(parameters.clone());
         inner.symbols = Some(model.symbols_ptr_unchecked().clone());
+        inner.modules.local.clear();
         inner.modules.nested = true;
         statements(&mut inner, body, &mut model)?;
         if inner.errors.is_empty()
