@@ -12,7 +12,12 @@ for rw in baseline optimised; do
                 solve -n all --output-format=json "$1"
         }
         solve "$printed/input.essence" | jq -se 'length == 1 and (.[0] | sort_by(.x)) == [
-            range(3) as $x | {x:$x, amount:(3+2*$x), count:([$x+1,2]|min),
+            range(3) as $x | {x:$x,
+                xs:[$x+1,$x+2], s:([0,1][:$x+1]), ms:([0,1,0][:$x+1]),
+                seq:([2,3][:$x]), f:([{},{"1":2},{"1":2,"2":3}][$x]),
+                r:([[1,2],[2,3]][:$x]), p:([[1],[2]][:$x]),
+                cycles:(if $x == 2 then [[0,1],[2,3]] else [[0,1]] end),
+                amount:(3+2*$x), count:([$x+1,2]|min),
                 copies:(if $x == 2 then 2 else 1 end), first:($x == 1),
                 mapped:($x == 2), member:($x == 2), onePart:($x == 1), swap:($x < 2)}
         ]' >/dev/null

@@ -31,12 +31,34 @@ use std::collections::VecDeque;
 /// Stop when no declaration changes or the work budget is exhausted. Missing
 /// bounds, unsupported expressions and early termination only limit pruning.
 pub fn tighten_domains_from_constraints(model: &mut Model) {
+    tighten(model, None);
+}
+
+/// Establish finite bounds for a nested search. Its constraints cannot
+/// restrict captured decisions, or change already finite solution fields.
+pub fn bound_module_decisions(model: &mut Model) -> Result<(), crate::rule_engine::RewriteError> {
+    let unbounded: HashSet<_> = model
+        .symbols()
+        .iter_local()
+        .filter_map(|(_, d)| {
+            let var = d.as_find()?;
+            (!var.domain.has_finite_bounds()).then(|| d.id())
+        })
+        .collect();
+    if !unbounded.is_empty() {
+        tighten(model, Some(unbounded));
+    }
+    finite::check_module_domains(model)
+}
+
+fn tighten(model: &mut Model, writable: Option<HashSet<ObjId>>) {
     let mut constraints = Vec::new();
     for expr in model.constraints() {
         conjuncts(expr, &mut constraints);
     }
     let n = constraints.len();
     let mut pass = Pass {
+        writable,
         fixed_universes: fixed_universes(model),
         pending: (0..n).collect(),
         queued: vec![true; n],
@@ -51,9 +73,11 @@ pub fn tighten_domains_from_constraints(model: &mut Model) {
         pass.current = i;
         pass.propagate(constraints[i]);
     }
-    matrix::tighten(&constraints);
+    if pass.writable.is_none() {
+        matrix::tighten(&constraints);
+    }
     for (_, decl) in model.symbols().iter_local() {
-        if !pass.fixed_universes.contains(&decl.id()) {
+        if pass.may_narrow(&decl.id()) {
             narrow::compact_empty_collection(decl);
         }
     }
@@ -126,6 +150,7 @@ struct Pass {
     readers: HashMap<ObjId, IndexSet<usize>>,
     /// Declarations whose attributes depend on the original universe.
     fixed_universes: HashSet<ObjId>,
+    writable: Option<HashSet<ObjId>>,
     /// Shared domains of literal parameters, which can contain many ranges.
     constants: HashMap<ObjId, Moo<D>>,
     /// Inside a collection quantifier only the bound element may be narrowed.
@@ -148,6 +173,11 @@ fn bounds(d: &D) -> Option<Range> {
 }
 
 impl Pass {
+    fn may_narrow(&self, id: &ObjId) -> bool {
+        !self.fixed_universes.contains(id)
+            && self.writable.as_ref().is_none_or(|set| set.contains(id))
+    }
+
     /// Send necessary conditions from one asserted predicate to its operands.
     fn propagate(&mut self, expr: &Expr) {
         match expr {
@@ -517,6 +547,9 @@ impl Pass {
                     target.with_alias_body(|body| self.narrow(body, hint));
                     return;
                 };
+                if !self.may_narrow(&target.id()) {
+                    return;
+                }
                 let Ok(current) = var.domain.resolve() else {
                     return;
                 };

@@ -22,6 +22,9 @@ pub fn parse_domain(
     ctx: &mut ParseContext,
     domain: Node,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
+    if super::modules::handles(ctx, domain) {
+        return super::modules::domain(ctx, domain);
+    }
     match domain.kind() {
         "domain" | "annotation_domain" | "membership_domain" | "atom" => {
             let inner = match domain.child(0) {

@@ -2,6 +2,7 @@
 //! or domain. An application only holds its declaration and its arguments.
 
 mod instantiate;
+pub use instantiate::Substitution;
 pub mod types;
 
 use super::{
@@ -136,9 +137,32 @@ impl ParameterisedLetting {
         }
     }
 
+    /// Does substitution retain this argument in the result or its annotation?
+    pub fn uses_parameter(&self, index: usize) -> bool {
+        self.dependencies
+            .iter()
+            .any(|dep| self.slot(dep) == Some(index))
+    }
+
+    fn capture<'a>(
+        &self,
+        captures: &'a [LettingArgument],
+        r: &Reference,
+    ) -> Option<&'a LettingArgument> {
+        if captures.is_empty() {
+            return None;
+        }
+        captures.get(self.free().position(|dep| dep.ptr() == r.ptr())?)
+    }
+
     /// Whether applications are domains.
     pub fn is_domain(&self) -> bool {
         matches!(self.body, LettingArgument::Domain(_))
+    }
+
+    /// Free references in the stable order used for captured arguments.
+    fn free(&self) -> impl Iterator<Item = &Reference> {
+        self.dependencies.iter().filter(|r| self.slot(r).is_none())
     }
 
     /// The slot for this occurrence, using declaration identity even under shadowing.
@@ -190,8 +214,16 @@ impl Display for ParameterisedLetting {
 pub struct LettingApplication {
     /// The declaration resolved at the application site.
     pub function: Reference,
+    /// For a module operation the callee is a checked open model or
+    /// member body. The arguments supply its free variables.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module: Option<super::module::Operation>,
     /// In formal parameter order.
     pub arguments: Vec<LettingArgument>,
+    /// Captures rebound while moving a call into a different scope. The
+    /// original definition stays shared, including any calls in its body.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub captures: Vec<LettingArgument>,
     /// The formal indices of named arguments, in source order.
     pub named: Vec<usize>,
     /// Specialised independently at this occurrence.
@@ -203,16 +235,31 @@ pub struct LettingApplication {
 
 impl LettingApplication {
     /// Inspect the declaration without walking any operands.
-    pub fn definition(&self) -> Moo<ParameterisedLetting> {
+    pub(super) fn definition(&self) -> Moo<ParameterisedLetting> {
         self.function
             .ptr()
             .as_parameterised_letting()
             .expect("a letting application refers to a parameterised letting")
     }
 
+    pub(super) fn actual(
+        &self,
+        def: &ParameterisedLetting,
+        r: &Reference,
+    ) -> Option<&LettingArgument> {
+        if let Some(i) = def.slot(r) {
+            return self.arguments.get(i);
+        }
+        def.capture(&self.captures, r)
+    }
+
     /// Build the appropriate AST node, leaving the definition intact.
     pub fn into_argument(self) -> LettingArgument {
-        if self.definition().is_domain() {
+        if self
+            .module
+            .as_ref()
+            .map_or_else(|| self.definition().is_domain(), |op| op.kind.is_domain())
+        {
             LettingArgument::Domain(Moo::new(Domain::Unresolved(Moo::new(
                 UnresolvedDomain::LettingApplication(Moo::new(self)),
             ))))
@@ -228,7 +275,7 @@ impl LettingApplication {
     /// Used when a comprehension replaces a local name by its projection.
     pub fn map_values(&self, mut f: impl FnMut(Expression) -> Expression) -> Moo<Self> {
         let mut instance = self.clone();
-        for arg in &mut instance.arguments {
+        for arg in instance.arguments.iter_mut().chain(&mut instance.captures) {
             if let LettingArgument::Value(value) = arg {
                 *value = f(value.clone());
             }
@@ -238,6 +285,10 @@ impl LettingApplication {
 
     /// An inner call may have been checked with an as yet unknown outer parameter.
     fn specialise(&mut self) {
+        // The module body was already checked at these input types.
+        if self.module.is_some() {
+            return;
+        }
         let d = self.definition();
         let mut types = Types::default();
         let (params, result, mut operations) = d
@@ -256,6 +307,9 @@ impl LettingApplication {
 
 impl Display for LettingApplication {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        if let Some(op) = &self.module {
+            return op.fmt(f);
+        }
         let d = self.definition();
         write!(f, "{}(", self.function)?;
         let positional = self.arguments.len() - self.named.len();

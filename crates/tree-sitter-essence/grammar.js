@@ -32,6 +32,12 @@ module.exports = grammar ({
           field("annotation_expr", $.annotation_expr)
         ))
       ),
+      $._statement,
+    )),
+
+    _statement: $ => choice(
+      $.import_statement,
+      $.choice_statement,
       field("find_statement", $.find_statement),
       field("given_statement", $.given_statement),
       seq(
@@ -43,7 +49,20 @@ module.exports = grammar ({
       field("branching_statement", $.branching_statement),
       field("objective_statement", $.objective_statement),
       field("dominance_relation", $.dominance_relation),
-    )),
+    ),
+
+    module_literal: $ => seq("module", "{", repeat($._statement), "}"),
+
+    import_path: $ => /"[^"\n]+"/,
+
+    import_statement: $ => seq(
+      "import", field("path", $.import_path), "as", field("name", $.identifier)
+    ),
+
+    choice_statement: $ => seq(
+      field("find_keyword", choice("findAux", "find")),
+      field("name", $.identifier), "be", field("module", $.atom)
+    ),
 
     single_line_comment: $ => token(seq('$', /.*/)),
 
@@ -117,6 +136,7 @@ module.exports = grammar ({
 
     domain: $ => choice(
       field("variable_domain", prec(-1, $.identifier)),
+      field("member_domain", prec(-1, $.index_or_slice)),
       field("enum_domain", $.enum_domain),
       ...inlineDomains($)
     ),
@@ -656,7 +676,7 @@ module.exports = grammar ({
       optional(seq(field("operator", choice("::", ":")), field("annotation", $.annotation_domain))),
       "be",
       choice(
-        field("body", choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.annotation_expr, $.atom)),
+        field("body", choice($.module_literal, $.bool_expr, $.arithmetic_expr, $.comparison_expr, $.annotation_expr, $.atom)),
         seq("domain", field("body", $.domain))
       )
     ),
@@ -671,6 +691,7 @@ module.exports = grammar ({
       field("variable_list", $.variable_list), 
       field("be", "be"), 
       choice(
+        field("expr_or_domain", $.module_literal),
         field("expr_or_domain", $.enum_type_declaration),
         field("expr_or_domain", $.unnamed_type_declaration),
         field("expr_or_domain", choice($.bool_expr, $.arithmetic_expr, $.comparison_expr, $.atom)),

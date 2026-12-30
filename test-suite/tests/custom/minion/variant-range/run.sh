@@ -6,6 +6,6 @@ for rewriter in baseline optimised; do
     solve input.essence | jq -e '
         sort_by(.x,.y) == ([({a:1},{b:false},{b:true}) as $x |
             ({a:2},{b:false},{b:true}) as $y |
-            {x:$x,y:$y,n:(if $x==$y then 1 else 2 end)}] | sort_by(.x,.y))' >/dev/null
+            {x:$x,y:$y,f:{"1":$x,"2":$y},n:(if $x==$y then 1 else 2 end)}] | sort_by(.x,.y))' >/dev/null
 done
 echo "All assignments agree."

@@ -116,6 +116,7 @@ fn decl_needs_matrix_components_init(decl: &conjure_cp::ast::DeclarationPtr) -> 
             | DeclarationKind::FindAuxiliary(..)
             | DeclarationKind::ValueLetting(..)
     ) && decl.reprs().is_empty()
+        && !decl.as_value_letting().is_some_and(|v| v.depends_on_module())
         && decl
             .resolved_domain()
             .is_some_and(|gd| matches!(gd.as_ref(), GroundDomain::Matrix(..)))

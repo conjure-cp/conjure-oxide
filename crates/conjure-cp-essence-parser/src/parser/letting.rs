@@ -35,6 +35,11 @@ use conjure_cp_core::ast::{
 /// parameter-dependent arithmetic may remain unresolved until instantiation
 /// (e.g. BIBD `letting b be (l*v*(v-1))/(k*(k-1))`).
 fn value_letting_domain(expr: &Expression) -> Option<DomainPtr> {
+    // A singleton whose endpoint is a query would make every scan of
+    // declaration domains solve it. Use the same bounds as a direct call.
+    if expr.depends_on_module() {
+        return None;
+    }
     match expr.return_type() {
         ReturnType::Bool => Some(Domain::bool()),
         ReturnType::Int => {
@@ -82,6 +87,9 @@ pub fn parse_letting_statement<'a>(
     );
 
     for declaration in named_children(&letting_statement).filter(|n| !n.is_extra()) {
+        if super::modules::declare(ctx, declaration)? {
+            continue;
+        }
         if declaration.kind() == "parameterised_letting" {
             super::parameterised::declare(ctx, declaration)?;
         } else if let Some(bindings) = parse_bindings(ctx, declaration)?
@@ -207,7 +215,9 @@ fn parse_bindings(
             .map(|node| Name::user(&ctx.source_code[node.start_byte()..node.end_byte()]))
             .collect::<Vec<_>>();
         for name in temp_symbols {
-            let ty = Moo::new(EnumeratedType::new(Name::user(name), variants.clone()));
+            let mut ty = EnumeratedType::new(Name::user(name), variants.clone());
+            ty.origin = ctx.modules.origin(expr_or_domain);
+            let ty = Moo::new(ty);
             for (index, (variant, node)) in
                 variants.iter().zip(named_children(&members)).enumerate()
             {

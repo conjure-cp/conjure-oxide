@@ -81,7 +81,8 @@ fn handle_variables_in_domains(expr: &Expr, symbols: &SymbolTable) -> Applicatio
 /// trigger the expensive symbol-table scan in [`handle_variables_in_domains`].
 fn symbols_need_domain_widening(symbols: &SymbolTable) -> bool {
     symbols.iter_local().any(|(_, declaration)| {
-        declaration.domain().is_some_and(|domain| {
+        declaration.as_find().is_some_and(|variable| {
+            let domain = &variable.domain;
             // `Domain::Unresolved` only means "not yet resolved", not "unresolvable": a domain
             // written against a `letting` is unresolved but resolves fine. Widening is needed only
             // when resolution actually fails, which is the condition the body acts on below.

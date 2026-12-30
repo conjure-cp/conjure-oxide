@@ -5,7 +5,7 @@ for rw in baseline optimised; do
         jq -se 'length == 1 and (.[0] | sort) == ([
             ("Red","Blue") as $x | ("Red","Blue") as $y |
             ("U_1","U_2") as $u | ("U_1","U_2") as $v |
-            {x:$x, y:$y, u:$u, v:$v, colours:($x != $y), points:($u != $v)}
+            {x:$x, y:$y, other:$y, u:$u, v:$v, colours:($x != $y), points:($u != $v)}
         ] | sort)' >/dev/null
 done
 echo "All assignments agree."

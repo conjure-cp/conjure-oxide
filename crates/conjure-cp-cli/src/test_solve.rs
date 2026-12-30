@@ -44,8 +44,8 @@ fn run_test_solve(
             .as_ref()
             .map(|path| path.to_string_lossy().into_owned());
     }
-    let unified_model = pipeline.with_settings(|| -> anyhow::Result<_> {
-        let problem_model = pipeline.parse_file(&input_file)?;
+    let problem_model = pipeline.parse_file(&input_file)?;
+    let unified_model = pipeline.with_module_queries(|| -> anyhow::Result<_> {
         match param_file.as_ref() {
             Some(param_file) => instantiate_parameter_file(problem_model, param_file),
             None => {

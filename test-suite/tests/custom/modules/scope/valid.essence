@@ -1,0 +1,29 @@
+letting n be 10
+letting addN(x) be x+n
+letting M be module {
+    letting n be n+1
+    find x : int(1..n)
+    letting Inner be module {
+        find y : int(1..5)
+        such that y > x
+    }
+    such that solve(Inner, count) >= 2
+}
+letting A be module { letting run(M) be M.run(M) }
+letting B, C be module { letting n be 3 letting run(M) be M.n }
+letting F(n) be module { letting q be 6/n letting t be q letting k be 7 }
+letting q be 42
+letting first(x,y) be x
+letting Even(n) be module { where n%2=0 find b : bool }
+letting xs be [i | i : int(1..10), solve(Even(i),sat) /\ i%2=0]
+letting ys be [i | i : int(1..10), i%2=0, solve(Even(i),sat)]
+letting zs be [i | i : int(1..10), solve(Even(i),sat), exists j : int(1..5) . 2*j=i]
+letting FShadow(M) be module { letting y be M+1 }
+letting Small(n) be module { where n <= 5 find b : bool }
+find k : int(1..5)
+letting counts be [solve(Small(i), count) | i : int(1..k)]
+such that sum(counts) = 6
+find r be M
+such that M.n = 11, addN(M.n) = 21, r.SAT.x = A.run(B), A.run(C) = 3,
+          F(0).k = 7, catchUndefined(F(0).t,-1) = -1, F(2).t = 3,
+          first(5,solve(Even(3),count)) = 5, xs = ys, xs = zs, sum(xs) = 30, FShadow(4).y = 5

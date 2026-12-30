@@ -121,6 +121,8 @@ impl IntVal {
                 Ok(IntVal::Reference(re.clone()))
             }
             DeclarationKind::LettingParameter(..)
+            | DeclarationKind::Module(_)
+            | DeclarationKind::ModuleBody(_)
             | DeclarationKind::ParameterisedLetting(_)
             | DeclarationKind::DomainLetting(_)
             | DeclarationKind::EnumeratedType(_)

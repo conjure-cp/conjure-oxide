@@ -411,9 +411,10 @@ impl DeclarationPtr {
             }
             DeclarationKind::TemporaryValueLetting(e) => e.domain_of_uncached(),
             DeclarationKind::DomainLetting(domain) => Some(domain.clone()),
-            DeclarationKind::LettingParameter(..) | DeclarationKind::ParameterisedLetting(_) => {
-                None
-            }
+            DeclarationKind::Module(_)
+            | DeclarationKind::ModuleBody(_)
+            | DeclarationKind::LettingParameter(..)
+            | DeclarationKind::ParameterisedLetting(_) => None,
             DeclarationKind::Given(domain) => Some(domain.clone()),
             DeclarationKind::Quantified(inner) => Some(inner.domain.clone()),
             DeclarationKind::QuantifiedExpr(expr) => expr.domain_of_uncached()?.element_domain(),
@@ -838,9 +839,10 @@ impl CategoryOf for DeclarationPtr {
             DeclarationKind::ValueLetting(expression, _)
             | DeclarationKind::TemporaryValueLetting(expression) => expression.category_of(),
             DeclarationKind::DomainLetting(_) => Category::Constant,
-            DeclarationKind::LettingParameter(..) | DeclarationKind::ParameterisedLetting(_) => {
-                Category::Bottom
-            }
+            DeclarationKind::Module(_)
+            | DeclarationKind::ModuleBody(_)
+            | DeclarationKind::LettingParameter(..)
+            | DeclarationKind::ParameterisedLetting(_) => Category::Bottom,
             DeclarationKind::Given(_) => Category::Parameter,
             DeclarationKind::Quantified(..) => Category::Quantified,
             DeclarationKind::QuantifiedExpr(..) => Category::Quantified,
@@ -879,6 +881,7 @@ impl Typeable for DeclarationPtr {
             DeclarationKind::ValueLetting(expression, _)
             | DeclarationKind::TemporaryValueLetting(expression) => expression.return_type(),
             DeclarationKind::DomainLetting(domain) => domain.return_type(),
+            DeclarationKind::Module(_) | DeclarationKind::ModuleBody(_) => ReturnType::Unknown,
             DeclarationKind::LettingParameter(ty, _) => ty.clone(),
             DeclarationKind::ParameterisedLetting(d) => d.signature.types.get(d.signature.result),
             DeclarationKind::Given(domain) => domain.return_type(),
@@ -1087,6 +1090,8 @@ fn biplate_declaration_kind_references(
         kind @ (DeclarationKind::EnumeratedType(_)
         | DeclarationKind::UnnamedType(_)
         | DeclarationKind::ParameterisedLetting(_)
+        | DeclarationKind::Module(_)
+        | DeclarationKind::ModuleBody(_)
         | DeclarationKind::LettingParameter(..)) => (Tree::Zero, Box::new(move |_| kind.clone())),
     }
 }
@@ -1182,6 +1187,12 @@ pub enum DeclarationKind {
     ValueLetting(Expression, Option<DomainPtr>),
     DomainLetting(DomainPtr),
 
+    /// A module, import or letting which takes a module argument.
+    Module(Moo<super::module::Definition>),
+    /// A checked specialisation owned by a module definition. It stays
+    /// outside the rewrite traversal, like a parameterised letting body.
+    ModuleBody(Moo<super::module::Body>),
+
     /// A checked expression or domain with formal parameters.
     ParameterisedLetting(Moo<super::ParameterisedLetting>),
     /// A bound name in a parameterised letting. It has no value of its own.
@@ -1235,6 +1246,8 @@ impl DeclarationKind {
             DeclarationKind::EnumeratedType(ty) => ty.hash(state),
             DeclarationKind::LettingParameter(ty, _) => ty.hash(state),
             DeclarationKind::ParameterisedLetting(definition) => definition.hash(state),
+            DeclarationKind::Module(def) => def.hash(state),
+            DeclarationKind::ModuleBody(body) => body.hash(state),
             DeclarationKind::UnnamedType(size) => size.hash(state),
             DeclarationKind::ValueLetting(expr, domain) => {
                 expr.cached_content_hash().hash(state);

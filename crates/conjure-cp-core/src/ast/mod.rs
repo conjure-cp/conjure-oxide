@@ -19,6 +19,7 @@ mod literals;
 pub mod matrix;
 mod metadata;
 mod model;
+pub mod module;
 mod name;
 mod objective;
 pub mod pretty;
@@ -39,7 +40,7 @@ mod partial_eval;
 
 pub use atom::Atom;
 pub use declaration::{DeclarationKind, DeclarationPtr};
-pub use definedness::Definedness;
+pub use definedness::{Definedness, undefined_value};
 pub use domains::domain_has_int_from_values;
 pub use domains::{
     BinaryAttr, Domain, DomainOpError, DomainPtr, EnumVariantVal, FuncAttr, GroundDomain,
@@ -48,7 +49,7 @@ pub use domains::{
 };
 pub use eval::generator_values_from_expr;
 pub use eval::{
-    eval_constant, eval_constant_local, finish_root_evaluator_normalisation,
+    eval_constant, eval_constant_local, eval_solution, finish_root_evaluator_normalisation,
     normalise_evaluator_local, normalise_root_constraint_deep, normalise_root_constraints_deep,
     normalise_root_constraints_local, normalise_root_selective_deep_expr,
 };

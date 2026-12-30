@@ -28,6 +28,9 @@ pub fn parse_atom(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<Expression>, FatalParseError> {
+    if super::modules::handles(ctx, *node) {
+        return super::modules::value(ctx, *node);
+    }
     match node.kind() {
         "atom" | "primary_atom" | "sub_atom_expr" => {
             let Some(inner) = named_child!(recover, ctx, node) else {

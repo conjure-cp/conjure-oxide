@@ -1,0 +1,93 @@
+===================
+A choice from a parameterised module
+===================
+
+letting M(n) be module {
+    find x : int(1..n)
+}
+find r be M(3)
+such that r.SAT.x = 1
+
+---
+
+(program
+  (letting_statement
+    (parameterised_letting
+      (identifier)
+      (formal_parameter
+        (identifier))
+      (module_literal
+        (find_statement
+          (variable_declaration
+            (variable_list
+              (identifier))
+            (COLON)
+            (domain
+              (int_domain
+                (range_list
+                  (int_range
+                    (atom
+                      (constant
+                        (integer)))
+                    (atom
+                      (identifier)))))))))))
+  (choice_statement
+    (identifier)
+    (atom
+      (apply_expr
+        (identifier)
+        (atom
+          (constant
+            (integer))))))
+  (comparison_expr
+    (equality_comparison
+      (atom
+        (index_or_slice
+          (index_or_slice
+            (identifier)
+            (field_selector))
+          (field_selector)))
+      (atom
+        (constant
+          (integer))))))
+
+===================
+Imported domains and auxiliary choices
+===================
+
+import "lib/colours.essence" as Palette
+letting M be module { find x : Palette.Colour }
+findAux r be M
+such that solve(M, sat)
+
+---
+
+(program
+  (import_statement
+    (import_path)
+    (identifier))
+  (letting_statement
+    (letting_variable_declaration
+      (variable_list
+        (identifier))
+      (module_literal
+        (find_statement
+          (variable_declaration
+            (variable_list
+              (identifier))
+            (COLON)
+            (domain
+              (index_or_slice
+                (identifier)
+                (field_selector))))))))
+  (choice_statement
+    (identifier)
+    (atom
+      (identifier)))
+  (atom
+    (apply_expr
+      (identifier)
+      (atom
+        (identifier))
+      (atom
+        (identifier)))))

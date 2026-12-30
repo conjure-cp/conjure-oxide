@@ -914,8 +914,20 @@ pub fn parse_binary_expression(
         ctx.add_span_and_doc_hover(&op_node, "L_in", SymbolKind::Function, None, None);
         return domain_membership(ctx, node, left, domain);
     }
-    let Some(right) = parse_expression(ctx, right_node)? else {
-        return Ok(None);
+    let right = if op_str == "in" && super::modules::handles(ctx, super::modules::bare(right_node))
+    {
+        match super::modules::operand(ctx, right_node)? {
+            Some(super::parameterised::Argument::Domain(d)) => {
+                return domain_membership(ctx, node, left, d);
+            }
+            Some(super::parameterised::Argument::Value(e)) => e,
+            None => return Ok(None),
+        }
+    } else {
+        let Some(right) = parse_expression(ctx, right_node)? else {
+            return Ok(None);
+        };
+        right
     };
 
     // restore original contexts for parent expression parsing

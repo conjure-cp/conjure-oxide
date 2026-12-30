@@ -7,7 +7,8 @@ for rw in baseline optimised; do
             jq -se 'length == 1 and (.[0] | sort_by(.x,.keep)) == [
                 range(2) as $x | (false,true) as $keep |
                 select($x == 1 or ($keep | not)) |
-                {x:$x, keep:$keep, upper:true, lower:true, exact:true, distinct:true}
+                {x:$x, keep:$keep, xs:(if $keep then [1] else [] end),
+                 upper:true, lower:true, exact:true, distinct:true}
             ]' >/dev/null
     done
 done

@@ -30,6 +30,15 @@ pub fn parse_essence_file_native(
     parse_file_into_model(Path::new(path), Model::new(context))
 }
 
+/// Parse source with an optional file location for imports and diagnostics.
+pub fn parse_essence_source_at(
+    source: &str,
+    path: Option<&Path>,
+    context: Arc<RwLock<Context<'static>>>,
+) -> Result<Model, Box<ParseErrorCollection>> {
+    parse_source_into_model(source, path, Model::new(context))
+}
+
 /// Parse a parameter file with the enumeration members declared by its problem.
 pub fn parse_parameter_file(
     path: impl AsRef<Path>,
@@ -71,17 +80,17 @@ fn parse_file_into_model(path: &Path, model: Model) -> Result<Model, Box<ParseEr
         }))
     })?;
 
-    parse_source_into_model(&source_code, Some(path.display().to_string()), model)
+    parse_source_into_model(&source_code, Some(path), model)
 }
 
 /// Preserve the source and filename when reporting a parser diagnostic.
 fn parse_source_into_model(
     source: &str,
-    path: Option<String>,
+    path: Option<&Path>,
     initial: Model,
 ) -> Result<Model, Box<ParseErrorCollection>> {
     let mut errors = vec![];
-    let model = parse_into_model(source, initial, &mut errors, None).map(|(model, _)| model);
+    let model = parse_into_model(source, initial, &mut errors, None, path).map(|(model, _)| model);
 
     match model {
         Ok(Some(m)) => {
@@ -93,7 +102,7 @@ fn parse_source_into_model(
             Err(Box::new(ParseErrorCollection::multiple(
                 errors,
                 Some(source.to_owned()),
-                path,
+                path.map(|p| p.display().to_string()),
             )))
         }
         Err(fatal) => {
@@ -121,7 +130,7 @@ pub fn parse_essence_with_context_and_map(
     errors: &mut Vec<RecoverableParseError>,
     tree: Option<&Tree>,
 ) -> Result<(Option<Model>, SourceMap), FatalParseError> {
-    parse_into_model(src, Model::new(context), errors, tree)
+    parse_into_model(src, Model::new(context), errors, tree, None)
 }
 
 /// Parse into the supplied scope, optionally reusing an existing syntax tree.
@@ -130,6 +139,7 @@ fn parse_into_model(
     mut model: Model,
     errors: &mut Vec<RecoverableParseError>,
     tree: Option<&Tree>,
+    path: Option<&Path>,
 ) -> Result<(Option<Model>, SourceMap), FatalParseError> {
     let (tree, source_code) = if let Some(tree) = tree {
         (tree.clone(), src.to_string())
@@ -171,6 +181,19 @@ fn parse_into_model(
         &mut declaration_spans,
     );
 
+    ctx.modules = super::modules::Scope::root(src, &tree, path);
+    statements(&mut ctx, root_node, &mut model)?;
+    if !errors.is_empty() {
+        return Ok((None, source_map));
+    }
+    Ok((Some(model), source_map))
+}
+
+pub(super) fn statements<'a>(
+    ctx: &mut ParseContext<'a>,
+    root_node: tree_sitter::Node<'a>,
+    model: &mut Model,
+) -> Result<(), FatalParseError> {
     let mut cursor = root_node.walk();
     for statement in root_node.children(&mut cursor) {
         if !statement.is_named() || statement.is_error() || statement.kind() == "ERROR" {
@@ -184,7 +207,7 @@ fn parse_into_model(
             "single_line_comment" => {}
             "language_declaration" => {}
             "find_statement" => {
-                let parsed = parse_find_statement(&mut ctx, statement)?;
+                let parsed = parse_find_statement(ctx, statement)?;
                 for (name, domain) in parsed.declarations {
                     let decl = if parsed.auxiliary {
                         DeclarationPtr::new_find_auxiliary(name, domain)
@@ -194,13 +217,24 @@ fn parse_into_model(
                     model.symbols_mut().insert(decl);
                 }
             }
-            "given_statement" => parse_given_statement(&mut ctx, statement, &mut model)?,
+            "given_statement" if ctx.modules.nested => {
+                super::modules::given(ctx, statement, model)?
+            }
+            "given_statement" => parse_given_statement(ctx, statement, model)?,
+            "import_statement" => super::modules::import(ctx, statement)?,
+            "choice_statement" => super::modules::choice(ctx, statement, model)?,
+            "dominance_relation" if ctx.modules.nested => {
+                ctx.record_error(RecoverableParseError::new(
+                    "Dominance relations are not supported in modules".into(),
+                    Some(statement.range()),
+                ));
+            }
             // `arithmetic_expr` is not a valid constraint, but the grammar accepts it here so
             // that the type checker can report "expected bool, got int" against the expression
             // itself rather than the parser rejecting the whole line as malformed.
             "bool_expr" | "atom" | "comparison_expr" | "arithmetic_expr" => {
                 ctx.typechecking_context = TypecheckingContext::Boolean;
-                let Some(expr) = parse_expression(&mut ctx, statement)? else {
+                let Some(expr) = parse_expression(ctx, statement)? else {
                     continue;
                 };
                 model.add_constraint(expr);
@@ -209,7 +243,7 @@ fn parse_into_model(
                 ctx.typechecking_context = TypecheckingContext::Boolean;
                 let mut cursor = statement.walk();
                 for condition in statement.named_children(&mut cursor) {
-                    let Some(expr) = parse_expression(&mut ctx, condition)? else {
+                    let Some(expr) = parse_expression(ctx, condition)? else {
                         continue;
                     };
                     if let Err(error) = conjure_cp_core::instantiate::check_where_category(&expr) {
@@ -223,10 +257,10 @@ fn parse_into_model(
             }
             "language_label" => {}
             "letting_statement" => {
-                parse_letting_statement(&mut ctx, statement)?;
+                parse_letting_statement(ctx, statement)?;
             }
             "dominance_relation" => {
-                let Some(dominance) = parse_dominance_relation(&mut ctx, &statement)? else {
+                let Some(dominance) = parse_dominance_relation(ctx, &statement)? else {
                     continue;
                 };
                 if model.dominance.is_some() {
@@ -254,7 +288,7 @@ fn parse_into_model(
                         continue;
                     }
                     ctx.typechecking_context = TypecheckingContext::Unknown;
-                    let Some(item) = parse_expression(&mut ctx, node)? else {
+                    let Some(item) = parse_expression(ctx, node)? else {
                         continue;
                     };
                     if item.category_of() != Category::Decision || item.uses_auxiliary() {
@@ -285,7 +319,7 @@ fn parse_into_model(
                 model.branching = Some(order);
             }
             "objective_statement" => {
-                let Some(objective) = parse_objective_statement(&mut ctx, &statement)? else {
+                let Some(objective) = parse_objective_statement(ctx, &statement)? else {
                     continue;
                 };
                 if model.objective.is_some() {
@@ -307,12 +341,10 @@ fn parse_into_model(
         }
     }
 
-    // Check if there were any recoverable errors
-    if !errors.is_empty() {
-        return Ok((None, source_map));
+    for condition in ctx.modules.take_checks() {
+        model.add_module_condition(condition);
     }
-    // otherwise return the model
-    Ok((Some(model), source_map))
+    Ok(())
 }
 
 pub fn parse_essence(src: &str) -> Result<(Model, SourceMap), Box<ParseErrorCollection>> {

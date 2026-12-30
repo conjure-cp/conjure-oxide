@@ -190,9 +190,9 @@ impl UnresolvedDomain {
     /// callers ground it once rather than leaving it to be re-resolved on every query.
     pub fn has_int_from_values(&self) -> bool {
         match self {
-            UnresolvedDomain::LettingApplication(call) => {
-                domain_has_int_from_values(&call.expand_domain())
-            }
+            UnresolvedDomain::LettingApplication(call) => call
+                .try_expand_domain()
+                .is_some_and(|d| domain_has_int_from_values(&d)),
             UnresolvedDomain::IntFromValues(_) => true,
             UnresolvedDomain::Int(_, _) => false,
             UnresolvedDomain::Tuple(inners, _) | UnresolvedDomain::Relation(_, inners) => {
@@ -305,9 +305,11 @@ impl UnresolvedDomain {
             UnresolvedDomain::Permutation(attr, inner) => {
                 Ok(GroundDomain::Permutation(attr.resolve()?, inner.resolve()?))
             }
-            UnresolvedDomain::LettingApplication(call) => {
-                call.expand_domain().resolve().map(Moo::unwrap_or_clone)
-            }
+            UnresolvedDomain::LettingApplication(call) => call
+                .try_expand_domain()
+                .ok_or(DomainOpError::NotGround)?
+                .resolve()
+                .map(Moo::unwrap_or_clone),
             UnresolvedDomain::Reference(re) => {
                 if re
                     .ptr()
@@ -482,7 +484,9 @@ impl UnresolvedDomain {
     /// Return the domain of a generator element before parameters are resolved.
     pub fn element_domain(&self) -> Option<DomainPtr> {
         match self {
-            UnresolvedDomain::LettingApplication(call) => call.expand_domain().element_domain(),
+            UnresolvedDomain::LettingApplication(call) => {
+                call.try_expand_domain()?.element_domain()
+            }
             UnresolvedDomain::Matrix(inner, indices, _) if indices.len() > 1 => Some(
                 crate::ast::Domain::matrix(inner.clone(), indices[1..].to_vec()),
             ),
@@ -566,9 +570,9 @@ impl UnresolvedDomain {
             UnresolvedDomain::Permutation(attr, inner) => {
                 attr.representation.is_some() || inner.has_representation_preference()
             }
-            UnresolvedDomain::LettingApplication(call) => {
-                call.expand_domain().has_representation_preference()
-            }
+            UnresolvedDomain::LettingApplication(call) => call
+                .try_expand_domain()
+                .is_some_and(|d| d.has_representation_preference()),
             UnresolvedDomain::Reference(re) => re
                 .domain()
                 .is_some_and(|d| d.has_representation_preference()),

@@ -1,6 +1,8 @@
-use crate::passes::comprehensions::membership::lower_membership_generator;
-use conjure_cp::ast::{Expression as Expr, ReturnType, SymbolTable, Typeable};
-use conjure_cp::rule_engine::{ApplicationResult, register_rule};
+use crate::passes::comprehensions::{
+    membership::lower_membership_generator, modules::project_solutions,
+};
+use conjure_cp::ast::{Expression as Expr, Moo, ReturnType, SymbolTable, Typeable};
+use conjure_cp::rule_engine::{ApplicationResult, RuleEffect, register_rule};
 
 /// Lower iteration over a set to finite-domain iteration guarded by membership.
 ///
@@ -14,6 +16,14 @@ use conjure_cp::rule_engine::{ApplicationResult, register_rule};
 /// unexpanded -- this is exactly what `A subsetEq B` desugars into, `and([ i in B | i <- A ])`).
 #[register_rule("Base", 8600, [Comprehension])]
 fn lower_set_expression_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    if let Expr::Comprehension(md, outer) = expr
+        && let Some(projected) = project_solutions(outer)
+    {
+        return Ok(RuleEffect::pure(Expr::Comprehension(
+            md.clone(),
+            Moo::new(projected),
+        )));
+    }
     lower_membership_generator(expr, |source| {
         matches!(source.return_type(), ReturnType::Set(_))
     })

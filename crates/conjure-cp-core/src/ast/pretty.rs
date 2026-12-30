@@ -347,12 +347,20 @@ pub fn pretty_variable_declaration(symbol_table: &SymbolTable, var_name: &Name) 
     let decl = symbol_table.lookup(var_name)?;
     let var = decl.as_find()?;
     let domain = var.domain_of();
-    let domain_str = format_domain_with_selected_representation(&decl, &domain);
     let keyword = if decl.is_find_auxiliary() {
         "findAux"
     } else {
         "find"
     };
+    if let Some(super::UnresolvedDomain::LettingApplication(call)) = domain.as_unresolved()
+        && call
+            .module
+            .as_ref()
+            .is_some_and(|op| op.kind == super::module::Kind::ChoiceDomain)
+    {
+        return Some(format!("{keyword} {var_name} be {call}"));
+    }
+    let domain_str = format_domain_with_selected_representation(&decl, &domain);
     Some(format!("{keyword} {var_name}: {domain_str}"))
 }
 
@@ -369,7 +377,8 @@ fn format_domain_with_selected_representation(
 
     // Only sets and multisets show their selected representation in a declaration; rule traces
     // and snapshots have always printed every other domain as written.
-    let shows_selection = domain.as_set().is_some() || domain.as_mset().is_some();
+    let shows_selection =
+        selected.is_some() && (domain.as_set().is_some() || domain.as_mset().is_some());
 
     match selected {
         Some(short_name)

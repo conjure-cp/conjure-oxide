@@ -60,6 +60,11 @@ pub struct Comprehension {
     /// expansion can apply the correct skip semantics for symbolic guards.
     #[serde(default)]
     pub skip_operator: Option<ACOperatorKind>,
+    /// Part of a module query or its instantiation checks. A solution set
+    /// includes definedness guards for its fields. Queries cannot exclude
+    /// their own instantiation checks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub module_query: bool,
     #[doc(hidden)]
     #[serde_as(as = "PtrAsInner")]
     pub symbols: SymbolTablePtr,
@@ -438,6 +443,7 @@ impl ComprehensionBuilder {
             return_expression: expression,
             qualifiers: self.qualifiers,
             skip_operator: None,
+            module_query: false,
             kind: ComprehensionKind::Matrix,
             symbols: self.symbols,
         }
@@ -450,13 +456,15 @@ fn is_quantified_guard(
     quantified_variables: &BTreeSet<Name>,
     guard: &Expression,
 ) -> bool {
-    // A decision in a domain bound is outside the name traversal. A
-    // temporary solver for the generators must leave this test to the caller.
-    if guard.any_expression(|expr| {
-        matches!(expr,
-            Expression::InDomain(_, _, domain) | Expression::DomainAnnotation(_, _, domain)
-                if domain.decision_dependency().is_some()
-        )
+    // The name traversal skips domain bounds and nested comprehensions.
+    // In particular an existential witness inside a module solution filter
+    // may still depend on decisions in the calling model.
+    if guard.any_expression(|expr| match expr {
+        Expression::InDomain(_, _, domain) | Expression::DomainAnnotation(_, _, domain) => {
+            domain.decision_dependency().is_some()
+        }
+        Expression::Comprehension(..) => expr.decision_dependency().is_some(),
+        _ => false,
     }) {
         return false;
     }

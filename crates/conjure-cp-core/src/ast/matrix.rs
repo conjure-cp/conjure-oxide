@@ -43,7 +43,17 @@ pub fn validate_literal(axis: &DomainPtr, entries: &[Expr]) -> anyhow::Result<()
 
 /// Read labels without assuming the enclosing matrix is already rectangular.
 fn known_row_axes(entry: &Expr) -> Option<Vec<Moo<GroundDomain>>> {
-    entry.with_resolved(|row| match row {
+    // Arithmetic argument lists are matrices too. Asking about their
+    // shape must not open a scalar call such as solve(M,count) in n+1.
+    entry.with_value_lettings(|row| match row {
+        Expr::LettingApplication(_, call)
+            if matches!(
+                call.result_type,
+                super::ReturnType::Matrix(_) | super::ReturnType::Unknown
+            ) =>
+        {
+            known_row_axes(&call.expand_value())
+        }
         Expr::AbstractLiteral(_, AbstractLiteral::Matrix(entries, axis)) => {
             let mut axes = vec![bound_index_domain_from_length(
                 axis.resolve().ok()?,

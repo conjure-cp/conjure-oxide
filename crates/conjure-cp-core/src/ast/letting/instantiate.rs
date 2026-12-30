@@ -14,11 +14,14 @@ use uniplate::Uniplate;
 impl LettingApplication {
     /// Instantiate this value, leaving any applications in its body intact.
     pub fn expand_value(&self) -> E {
+        if let Some(operation) = &self.module {
+            return operation.expand_value(self);
+        }
         let def = self.definition();
         let Arg::Value(body) = &def.body else {
             crate::bug!("expected a value letting")
         };
-        let frame = Frame::new(&def, &self.arguments);
+        let frame = Frame::new(&def, &self.arguments, &self.captures);
         let value = frame.expression(body);
         match &def.annotation {
             Some(ResultAnnotation::Type(d)) => {
@@ -33,27 +36,69 @@ impl LettingApplication {
 
     /// Instantiate the outer domain without grounding any of its bounds.
     pub fn expand_domain(&self) -> DomainPtr {
+        self.try_expand_domain()
+            .expect("a checked domain application has a domain")
+    }
+
+    /// A choice can have a known record type before its fields have representable bounds.
+    pub fn try_expand_domain(&self) -> Option<DomainPtr> {
+        if let Some(operation) = &self.module {
+            return operation.expand_domain(self);
+        }
         let def = self.definition();
         let Arg::Domain(body) = &def.body else {
             crate::bug!("expected a domain letting")
         };
-        Frame::new(&def, &self.arguments).domain(body)
+        Some(Frame::new(&def, &self.arguments, &self.captures).domain(body))
+    }
+}
+
+/// Rebind declarations in a module instance using the same capture-avoiding
+/// traversal as a parameterised letting. Local aliases leave their scope here.
+pub struct Substitution<'a>(Frame<'a>);
+
+impl<'a> Substitution<'a> {
+    /// Map local decisions to the corresponding quantified values.
+    pub fn new(scope: SymbolTablePtr, bindings: &'a [(DeclarationPtr, E)]) -> Self {
+        Self(Frame {
+            def: None,
+            bindings,
+            arguments: &[],
+            captures: &[],
+            locals: vec![],
+            scope: Some(scope),
+            in_annotation: false,
+        })
+    }
+
+    /// Expand a value in the destination scope.
+    pub fn expression(&self, e: &E) -> E {
+        self.0.expression(e)
+    }
+
+    /// Rebind references in bounds, attributes and index domains.
+    pub fn domain(&self, d: &DomainPtr) -> DomainPtr {
+        self.0.domain(d)
     }
 }
 
 struct Frame<'a> {
-    def: &'a ParameterisedLetting,
+    def: Option<&'a ParameterisedLetting>,
+    bindings: &'a [(DeclarationPtr, E)],
     arguments: &'a [Arg],
+    captures: &'a [Arg],
     locals: Vec<(DeclarationPtr, DeclarationPtr)>,
     scope: Option<SymbolTablePtr>,
     in_annotation: bool,
 }
 
 impl<'a> Frame<'a> {
-    fn new(def: &'a ParameterisedLetting, arguments: &'a [Arg]) -> Self {
+    fn new(def: &'a ParameterisedLetting, arguments: &'a [Arg], captures: &'a [Arg]) -> Self {
         Self {
-            def,
+            def: Some(def),
+            bindings: &[],
             arguments,
+            captures,
             locals: vec![],
             scope: None,
             in_annotation: false,
@@ -61,20 +106,36 @@ impl<'a> Frame<'a> {
     }
 
     fn actual(&self, r: &Reference) -> Option<&Arg> {
-        self.def.slot(r).map(|i| &self.arguments[i])
+        let def = self.def?;
+        def.slot(r)
+            .map(|i| &self.arguments[i])
+            .or_else(|| def.capture(self.captures, r))
     }
 
     fn reference(&self, r: &Reference) -> E {
-        if let Some(i) = self.def.slot(r) {
+        if self.def.is_none() {
+            if let Some((_, value)) = self.bindings.iter().find(|(ptr, _)| ptr == r.ptr()) {
+                return value.clone();
+            }
+            if let Some(value) = r.ptr().as_value_letting() {
+                return self.expression(&value);
+            }
+        }
+        if let Some(Arg::Value(e)) = self.def.and_then(|d| d.capture(self.captures, r)) {
+            return e.clone();
+        }
+        if let Some(def) = self.def
+            && let Some(i) = def.slot(r)
+        {
             let Arg::Value(value) = &self.arguments[i] else {
                 crate::bug!("expected a value argument")
             };
             if !self.in_annotation
-                && let Some(annotation) = &self.def.parameters[i].annotation
+                && let Some(annotation) = &def.parameters[i].annotation
             {
                 // The type can mention another formal, even this one. Use
                 // the supplied arguments directly inside the annotation.
-                let mut raw = Self::new(self.def, self.arguments);
+                let mut raw = Self::new(def, self.arguments, self.captures);
                 raw.in_annotation = true;
                 let domain = raw.domain(annotation);
                 if value.try_return_type().as_ref() != Some(&domain.return_type()) {
@@ -92,7 +153,23 @@ impl<'a> Frame<'a> {
 
     fn call(&self, call: &LettingApplication) -> Moo<LettingApplication> {
         let mut instance = call.clone();
-        for arg in &mut instance.arguments {
+        if instance.module.is_none()
+            && instance.captures.is_empty()
+            && (self.def.is_none() || !self.captures.is_empty())
+        {
+            instance.captures = call
+                .definition()
+                .free()
+                .map(|r| {
+                    if let Some(d) = r.ptr().as_domain_letting() {
+                        Arg::Domain(d.clone())
+                    } else {
+                        Arg::Value(r.clone().into())
+                    }
+                })
+                .collect();
+        }
+        for arg in instance.arguments.iter_mut().chain(&mut instance.captures) {
             *arg = match arg {
                 Arg::Value(E::Atomic(_, Atom::Reference(r)))
                     if matches!(self.actual(r), Some(Arg::Domain(_))) =>
@@ -135,6 +212,21 @@ impl<'a> Frame<'a> {
         }
         let mut value = e.descend(&|child| self.expression(&child));
         match &mut value {
+            E::RecordField(_, subject, key) => {
+                // A variant literal only stores its active alternative.
+                // Before substitution the original access still carries
+                // the result type of an inactive alternative.
+                if let E::Atomic(
+                    _,
+                    Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Variant(field))),
+                ) = subject.as_ref()
+                    && field.name != *key
+                    && let Some(ty) = e.try_return_type()
+                    && let Some(failed) = crate::ast::undefined_value(&ty)
+                {
+                    return failed;
+                }
+            }
             E::InDomain(_, _, domain)
             | E::Restrict(_, _, domain)
             | E::TypeAnnotation(_, _, domain)
@@ -199,6 +291,11 @@ impl<'a> Frame<'a> {
         let int = |x| self.int(x);
         let d = match unresolved {
             D::Reference(r) => {
+                if self.def.is_none()
+                    && let Some(d) = r.ptr().as_domain_letting()
+                {
+                    return self.domain(&d);
+                }
                 return match self.actual(r) {
                     Some(Arg::Domain(argument)) => argument.clone(),
                     _ => d.clone(),
@@ -279,7 +376,11 @@ impl<'a> Frame<'a> {
     fn comprehension(&self, c: &Comprehension) -> Comprehension {
         let parent = self.scope.clone().unwrap_or_else(|| {
             let scope = SymbolTablePtr::new();
-            for dep in &self.def.dependencies {
+            for dep in &self
+                .def
+                .expect("definition without a parent scope")
+                .dependencies
+            {
                 if let Some(arg) = self.actual(dep) {
                     for r in super::super::categories::letting_dependencies(arg, None) {
                         scope.write().insert(r.ptr);
@@ -339,6 +440,7 @@ impl<'a> Frame<'a> {
         }
         let mut instance = builder.with_return_value(inner.expression(&c.return_expression));
         instance.kind = c.kind;
+        instance.module_query = c.module_query;
         instance.skip_operator = c.skip_operator;
         instance
     }

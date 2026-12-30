@@ -14,6 +14,8 @@ pub mod defaults;
 /// Validation of the optional external Conjure executable.
 pub mod find_conjure;
 
+/// Refinement choices for Essence module queries.
+pub mod module_queries;
 /// Configured parsing, rewriting and solving for library callers.
 pub mod pipeline;
 /// Solution collection and reconstruction.

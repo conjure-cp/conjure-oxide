@@ -25,8 +25,9 @@ use uniplate::{Biplate, Uniplate};
 
 /// Converts a conjure-oxide model to a `minion_sys` model.
 pub fn model_to_minion(model: ConjureModel) -> Result<MinionModel, SolverError> {
-    // An impossible size can leave a collection without any applicable layout.
-    // A find with no values makes the entire model unsatisfiable.
+    // An impossible size can leave a collection without a layout. Tightening
+    // can also empty an integer domain and leave expressions over it without
+    // bounds for flattening. Either case already proves infeasibility.
     if model.symbols().iter_local().any(|(_, decl)| {
         if !decl.reprs().is_empty() {
             return false;
@@ -34,11 +35,14 @@ pub fn model_to_minion(model: ConjureModel) -> Result<MinionModel, SolverError> 
         let Some(find) = decl.as_find() else {
             return false;
         };
-        let domain = find.domain_of();
-        matches!(domain.as_ground(),Some(d @ (conjure_ast::GroundDomain::Set(..)
-            | conjure_ast::GroundDomain::MSet(..)
-            | conjure_ast::GroundDomain::Function(..)
-            | conjure_ast::GroundDomain::Relation(..))) if d.length() == Ok(0))
+        use conjure_ast::GroundDomain as D;
+        match find.domain_of().as_ground() {
+            Some(d @ (D::Set(..) | D::MSet(..) | D::Function(..) | D::Relation(..))) => {
+                d.length() == Ok(0)
+            }
+            Some(d) => d.is_known_empty(),
+            None => false,
+        }
     }) {
         let mut unsatisfiable = MinionModel::new();
         unsatisfiable.constraints.push(Constraint::False);

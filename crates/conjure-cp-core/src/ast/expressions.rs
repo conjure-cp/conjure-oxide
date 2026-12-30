@@ -967,12 +967,16 @@ impl Expression {
             Expression::AbstractLiteral(_, abslit) => abslit.domain_of(),
             Expression::DominanceRelation(..) | Expression::Pareto(..) => Some(Domain::bool()),
             Expression::FromSolution(_, expr) => Some(expr.domain_of()),
-            Expression::LettingApplication(_, call) => call.expand_value().domain_of(),
+            Expression::LettingApplication(_, call) => match &call.module {
+                Some(op) if op.kind.is_query() => super::module::Body::query_domain(call, op.kind),
+                _ => call.expand_value().domain_of(),
+            },
             Expression::Metavar(_, _) => None,
             Expression::Comprehension(_, comprehension) => comprehension.domain_of(),
             Expression::RecordField(_, rec, field_name) => {
                 let domain = rec.domain_of()?;
-                let rec_ents = domain.as_record().or_else(|| domain.as_variant())?;
+                let rec_ents =
+                    domain.with_domain_lettings(|d| d.as_record().or_else(|| d.as_variant()))?;
                 for ent in rec_ents {
                     if ent.name.eq(field_name) {
                         return Some(ent.value);
@@ -1735,7 +1739,7 @@ impl Expression {
                 | Expression::UnsafeSlice(_, _, _)
                 | Expression::Pred(_, _)
                 | Expression::Succ(_, _)
-        ) || matches!(expr, Expression::LettingApplication(_, call) if !call.expand_value().is_safe())
+        ) || matches!(expr, Expression::LettingApplication(_, call) if !call.is_statically_total() && !call.expand_value().is_safe())
             || matches!(expr, Expression::DomainAnnotation(..) if eval_constant(expr).is_none())
             // A comprehension has its own scope so the outer traversal
             // does not see partial terms until expansion. Naming their sum
@@ -2707,7 +2711,7 @@ fn minus_operand_return_type(expr: &Expression) -> ReturnType {
                 DeclarationKind::Given(domain)
                 | DeclarationKind::DomainLetting(domain) => domain.return_type(),
                 DeclarationKind::Quantified(inner) => inner.domain().return_type(),
-                DeclarationKind::QuantifiedExpr(_) | DeclarationKind::LettingParameter(..) | DeclarationKind::ParameterisedLetting(_) => expr.return_type(),
+                DeclarationKind::QuantifiedExpr(_) | DeclarationKind::LettingParameter(..) | DeclarationKind::ParameterisedLetting(_) | DeclarationKind::Module(_) | DeclarationKind::ModuleBody(_) => expr.return_type(),
                 DeclarationKind::TemporaryValueLetting(inner)
                 // not sure if i should ever be looking at the domain ptr but seems to work
                 | DeclarationKind::ValueLetting(inner, _) => inner.return_type(),
@@ -3393,7 +3397,11 @@ impl Expression {
     ) -> bool {
         fn visit(expr: &Expression, f: &mut impl FnMut(&Expression) -> bool) -> bool {
             expr.any_expression(|node| match node {
-                Expression::LettingApplication(_, call) => visit(&call.expand_value(), f),
+                // A module is its own checked problem. Its search space is
+                // not a set of generators in the enclosing model.
+                Expression::LettingApplication(_, call) if call.module.is_none() => {
+                    visit(&call.expand_value(), f)
+                }
                 _ => f(node),
             })
         }

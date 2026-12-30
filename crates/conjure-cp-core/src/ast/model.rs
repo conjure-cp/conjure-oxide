@@ -35,6 +35,9 @@ pub struct Model {
     constraints: Moo<Expression>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     instantiation_conditions: Vec<Expression>,
+    // Conditions collected at calls are already printed in their definitions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first_module_condition: Option<usize>,
     #[serde_as(as = "PtrAsInner")]
     symbols: SymbolTablePtr,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -62,6 +65,7 @@ impl Model {
         Model {
             constraints: Moo::new(Expression::Root(Metadata::new(), vec![])),
             instantiation_conditions: Vec::new(),
+            first_module_condition: None,
             symbols,
             sat_decisions: Vec::new(),
             branching: None,
@@ -100,6 +104,35 @@ impl Model {
     /// The symbol table for this model as a mutable reference.
     pub fn symbols_mut(&mut self) -> RwLockWriteGuard<'_, SymbolTable> {
         self.symbols.write()
+    }
+
+    /// Source declarations making up a solution, before rewriting can
+    /// simplify away a dependency or introduce a new decision. Only
+    /// auxiliaries local to this model hide a field. A captured decision
+    /// from an enclosing model is a fixed input to each instance.
+    pub fn solution_declarations(&self, include_auxiliaries: bool) -> Vec<DeclarationPtr> {
+        let symbols = self.symbols();
+        let hidden = symbols
+            .iter_local()
+            .filter(|(_, d)| !include_auxiliaries && d.is_find_auxiliary())
+            .map(|(_, d)| d)
+            .collect::<Vec<_>>();
+        symbols
+            .iter_local()
+            .filter(|(name, d)| {
+                if !matches!(name, Name::User(_)) {
+                    return false;
+                }
+                if d.as_find().is_some() {
+                    return include_auxiliaries || !d.is_find_auxiliary();
+                }
+                d.as_value_letting().is_some_and(|value| {
+                    value.decision_dependency().is_some()
+                        && !hidden.iter().any(|aux| value.uses_decision(aux))
+                })
+            })
+            .map(|(_, d)| d.clone())
+            .collect()
     }
 
     /// The root node of this model.
@@ -186,11 +219,24 @@ impl Model {
 
     /// Adds a condition that must hold after parameter instantiation.
     pub fn add_instantiation_condition(&mut self, condition: Expression) {
+        if let Some(first) = &mut self.first_module_condition {
+            self.instantiation_conditions.insert(*first, condition);
+            *first += 1;
+        } else {
+            self.instantiation_conditions.push(condition);
+        }
+    }
+
+    /// Keep a module's instance checks without printing them in the caller.
+    pub fn add_module_condition(&mut self, condition: Expression) {
+        self.first_module_condition
+            .get_or_insert(self.instantiation_conditions.len());
         self.instantiation_conditions.push(condition);
     }
 
     /// Removes and returns all pending instantiation conditions.
     pub fn take_instantiation_conditions(&mut self) -> Vec<Expression> {
+        self.first_module_condition = None;
         std::mem::take(&mut self.instantiation_conditions)
     }
 
@@ -225,6 +271,9 @@ impl Model {
             let table_ref = symbol_table.read();
             table_ref.iter_local().for_each(|(_, decl)| {
                 id_list.insert(decl.id());
+                for table in super::module::owned_tables(decl) {
+                    visit_symbol_table(table, id_list);
+                }
                 if let Some(def) = decl.as_parameterised_letting() {
                     visit_symbol_table(def.scope.clone(), id_list);
                     for table in Biplate::<SymbolTablePtr>::universe_bi(&def.body) {
@@ -529,6 +578,8 @@ impl Display for Model {
                         pretty_domain_letting_declaration(&symbols, name).unwrap()
                     )?;
                 }
+                DeclarationKind::Module(def) => writeln!(f, "{}", def.source)?,
+                DeclarationKind::ModuleBody(_) => {}
                 DeclarationKind::ParameterisedLetting(def) => writeln!(f, "letting {name}{def}")?,
                 DeclarationKind::LettingParameter(..) => {}
                 DeclarationKind::Given(d) => {
@@ -552,18 +603,21 @@ impl Display for Model {
             writeln!(f, "\nbranching on [{}]", order.iter().join(", "))?;
         }
 
-        if !self.constraints().is_empty() {
+        let constraints: Vec<_> = self.constraints().iter().filter(|e| {
+            !matches!(e, Expression::LettingApplication(_, call) if call.module.as_ref().is_some_and(|op| op.kind == super::module::Kind::Choice))
+        }).cloned().collect();
+        if !constraints.is_empty() {
             writeln!(f, "\nsuch that\n")?;
-            writeln!(f, "{}", pretty_expressions_as_top_level(self.constraints()))?;
+            writeln!(f, "{}", pretty_expressions_as_top_level(&constraints))?;
         }
 
-        if !self.instantiation_conditions.is_empty() {
+        let explicit = self
+            .first_module_condition
+            .and_then(|end| self.instantiation_conditions.get(..end))
+            .unwrap_or(&self.instantiation_conditions);
+        if !explicit.is_empty() {
             writeln!(f, "\nwhere\n")?;
-            writeln!(
-                f,
-                "{}",
-                pretty_expressions_as_top_level(&self.instantiation_conditions)
-            )?;
+            writeln!(f, "{}", pretty_expressions_as_top_level(explicit))?;
         }
 
         if let Some(objective) = &self.objective {
@@ -591,6 +645,9 @@ pub struct SerdeModel {
     constraints: Moo<Expression>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     instantiation_conditions: Vec<Expression>,
+    // Conditions collected at calls are already printed in their definitions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first_module_condition: Option<usize>,
     #[serde_as(as = "PtrAsInner")]
     symbols: SymbolTablePtr,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -625,6 +682,9 @@ impl SerdeModel {
         // ordinary constraint traversal. Collect it before reconnecting
         // the parents of any comprehensions in their bodies.
         for (_, declaration) in self.symbols.read().iter_local() {
+            for table in super::module::owned_tables(declaration) {
+                tables.entry(table.id()).or_insert(table);
+            }
             if let Some(def) = declaration.as_parameterised_letting() {
                 tables.insert(def.scope.id(), def.scope.clone());
                 for table in Biplate::<SymbolTablePtr>::universe_bi(&def.body) {
@@ -700,6 +760,26 @@ impl SerdeModel {
         for decl in all_declarations.values() {
             let mut kind = decl.kind().clone();
             match &mut kind {
+                DeclarationKind::ModuleBody(body) => {
+                    use super::module::ResultBody;
+                    let body = Moo::make_mut(body);
+                    for r in &mut body.inputs {
+                        r.ptr = rebind(r.ptr.clone());
+                    }
+                    match &mut body.result {
+                        ResultBody::Member(LettingArgument::Value(e)) => *e = expression(e.clone()),
+                        ResultBody::Member(LettingArgument::Domain(d)) => *d = domain(d.clone()),
+                        ResultBody::Model(m) => {
+                            m.replace_root(expression(m.root().clone()));
+                            if let Some(obj) = &mut m.objective {
+                                obj.expression = expression(obj.expression.clone());
+                            }
+                            for e in m.branching.iter_mut().flatten() {
+                                *e = expression(e.clone());
+                            }
+                        }
+                    }
+                }
                 DeclarationKind::ParameterisedLetting(def) => {
                     let def = Moo::make_mut(def);
                     for param in &mut def.parameters {
@@ -768,6 +848,7 @@ impl SerdeModel {
         Some(Model {
             constraints: self.constraints,
             instantiation_conditions: self.instantiation_conditions,
+            first_module_condition: self.first_module_condition,
             symbols: self.symbols,
             sat_decisions: self.sat_decisions,
             branching: self.branching,
@@ -784,6 +865,7 @@ impl From<Model> for SerdeModel {
         SerdeModel {
             constraints: val.constraints,
             instantiation_conditions: val.instantiation_conditions,
+            first_module_condition: val.first_module_condition,
             symbols: val.symbols,
             sat_decisions: val.sat_decisions,
             branching: val.branching,
@@ -799,6 +881,7 @@ impl Display for SerdeModel {
         let model = Model {
             constraints: self.constraints.clone(),
             instantiation_conditions: self.instantiation_conditions.clone(),
+            first_module_condition: self.first_module_condition,
             symbols: self.symbols.clone(),
             sat_decisions: self.sat_decisions.clone(),
             branching: self.branching.clone(),
@@ -817,6 +900,7 @@ impl SerdeModel {
         let model = Model {
             constraints: self.constraints.clone(),
             instantiation_conditions: self.instantiation_conditions.clone(),
+            first_module_condition: self.first_module_condition,
             symbols: self.symbols.clone(),
             sat_decisions: self.sat_decisions.clone(),
             branching: self.branching.clone(),

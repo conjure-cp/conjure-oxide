@@ -33,7 +33,11 @@ such that
 MODEL
         for rewriter in baseline optimised; do
             result=$(conjure-oxide -q --solver=minion --rewriter="$rewriter" solve -n all --output-format=json "$tmp/model.essence")
-            printf '%s\n' "$result" | jq -e 'sort_by(.x) == [{x:0,y:2,z:false},{x:1,y:1,z:false}]' > /dev/null || {
+            printf '%s\n' "$result" | jq -e --argjson depth "$depth" '
+                sort_by(.x) == ([{x:0,y:2,z:false},{x:1,y:1,z:false}]
+                    | map(reduce range(1; $depth+1) as $i (.;
+                        .["a\($i)"] = .x | .["q\($i)"] = .y)))
+            ' > /dev/null || {
                 cat "$tmp/model.essence"
                 echo "$rewriter returned $result"
                 exit 1

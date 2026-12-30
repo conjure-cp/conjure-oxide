@@ -45,6 +45,9 @@ fn expand_domains(expr: &mut Expr) -> Result<(), RewriteError> {
     // Open a call only when its generators need guards. In particular,
     // unused arguments are not generators of the enclosing expression.
     if let Expr::LettingApplication(_, call) = expr {
+        if call.module.is_some() {
+            return Ok(());
+        }
         let mut value = call.expand_value();
         if super::finite::check_generators(&value)? {
             expand_domains(&mut value)?;

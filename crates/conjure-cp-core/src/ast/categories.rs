@@ -60,8 +60,11 @@ enum Query {
     #[default]
     Decision,
     Auxiliary,
+    Specific(ObjId),
     // Stop before looking inside a call or a formal.
     Application,
+    // Defer any enclosing letting until its module value is needed.
+    Module,
     // Record free declarations without following them to their values.
     Capture(Vec<Reference>),
 }
@@ -83,6 +86,7 @@ impl Dependencies {
             DeclarationKind::Find(var) | DeclarationKind::FindAuxiliary(var) => match self.query {
                 Query::Application => self.domain(&var.domain),
                 Query::Decision => Some(decl.name().clone()),
+                Query::Specific(ref id) if *id == decl.id() => Some(decl.name().clone()),
                 Query::Auxiliary if decl.is_find_auxiliary() => Some(decl.name().clone()),
                 _ => None,
             },
@@ -113,11 +117,25 @@ impl Dependencies {
         if matches!(self.query, Query::Application) {
             return Some(call.function.name().clone());
         }
+        if call.module.is_some() {
+            if matches!(self.query, Query::Module) {
+                return Some(call.function.name().clone());
+            }
+            return call.arguments.iter().find_map(|arg| self.argument(arg));
+        }
         let def = call.definition();
-        def.dependencies.iter().find_map(|dep| match def.slot(dep) {
-            Some(i) => self.argument(&call.arguments[i]),
-            None => self.declaration(dep.ptr()),
-        })
+        if matches!(self.query, Query::Module)
+            && self.seen.insert(call.function.id())
+            && let Some(found) = self.argument(&def.body)
+        {
+            return Some(found);
+        }
+        def.dependencies
+            .iter()
+            .find_map(|dep| match call.actual(&def, dep) {
+                Some(arg) => self.argument(arg),
+                None => self.declaration(dep.ptr()),
+            })
     }
 
     fn range(&mut self, range: &Range<IntVal>) -> Option<Name> {
@@ -236,11 +254,25 @@ pub(super) fn letting_dependencies(
 
 impl CategoryOf for LettingApplication {
     fn category_of(&self) -> Category {
+        if self.module.is_some() {
+            return self
+                .arguments
+                .iter()
+                .map(|arg| match arg {
+                    LettingArgument::Value(e) => e.category_of(),
+                    LettingArgument::Domain(d) if d.decision_dependency().is_some() => {
+                        Category::Decision
+                    }
+                    _ => Category::Constant,
+                })
+                .max()
+                .unwrap_or(Category::Constant);
+        }
         let def = self.definition();
         def.dependencies
             .iter()
-            .map(|reference| match def.slot(reference) {
-                Some(i) => match &self.arguments[i] {
+            .map(|reference| match self.actual(&def, reference) {
+                Some(arg) => match arg {
                     LettingArgument::Value(e) => e.category_of(),
                     LettingArgument::Domain(d) => {
                         if d.decision_dependency().is_some() {
@@ -269,6 +301,28 @@ impl Expression {
         .is_some()
     }
 
+    /// Does the value use a module, possibly through another letting?
+    /// Inspect the definitions without opening applications. In particular
+    /// an ignored argument does not make its enclosing letting deferred.
+    pub fn depends_on_module(&self) -> bool {
+        Dependencies {
+            query: Query::Module,
+            ..Default::default()
+        }
+        .expression(self)
+        .is_some()
+    }
+
+    /// Follow aliases and applications to a particular decision declaration.
+    pub fn uses_decision(&self, decision: &DeclarationPtr) -> bool {
+        Dependencies {
+            query: Query::Specific(decision.id()),
+            ..Default::default()
+        }
+        .expression(self)
+        .is_some()
+    }
+
     /// Identify any auxiliary decision used in this expression.
     pub fn uses_auxiliary(&self) -> bool {
         Dependencies {
@@ -287,10 +341,30 @@ impl Expression {
 }
 
 impl Domain {
+    /// Whether a bound or attribute uses this particular decision.
+    pub fn uses_decision(&self, decision: &DeclarationPtr) -> bool {
+        Dependencies {
+            query: Query::Specific(decision.id()),
+            ..Default::default()
+        }
+        .domain(self)
+        .is_some()
+    }
+
     /// Whether inspecting bounds would require a parameterised letting.
     pub fn depends_on_application(&self) -> bool {
         Dependencies {
             query: Query::Application,
+            ..Default::default()
+        }
+        .domain(self)
+        .is_some()
+    }
+
+    /// Does resolving a bound or attribute require a module operation?
+    pub(crate) fn depends_on_module(&self) -> bool {
+        Dependencies {
+            query: Query::Module,
             ..Default::default()
         }
         .domain(self)

@@ -9,7 +9,10 @@ use std::{
 
 use clap::ValueHint;
 use conjure_cp::Model;
-use conjure_cp::ast::SatEncodingDecision;
+use conjure_cp::ast::{
+    DeclarationPtr, Expression, Literal, Name, SatEncodingDecision, SymbolTablePtr, eval_solution,
+    letting::Substitution,
+};
 use conjure_cp::instantiate::validate_instantiation_conditions;
 use conjure_cp::pipeline::Pipeline;
 use conjure_cp::settings::SolverFamily;
@@ -84,10 +87,11 @@ pub struct Args {
         value_parser = parse_stats_path, help_heading = LOGGING_HELP_HEADING)]
     pub stats: Option<PathBuf>,
 
-    /// Do not run the solver.
+    /// Print the rewritten model without solving the outer problem.
     ///
-    /// The rewritten model is printed to stdout in an Essence-style syntax
-    /// (but is not necessarily valid Essence).
+    /// Refinement can still run separate module queries and solver-backed
+    /// comprehension expansion. The output uses Essence-style syntax and
+    /// may contain internal constraints.
     #[arg(long, default_value_t = false)]
     pub no_run_solver: bool,
 
@@ -128,6 +132,10 @@ pub struct Args {
     /// Only optimal solutions count towards the limit.
     #[arg(long, default_value_t = false)]
     pub keep_intermediate_solutions: bool,
+
+    /// Include one consistent witness for user-declared auxiliaries and their lettings.
+    #[arg(long)]
+    pub show_auxiliaries: bool,
 }
 
 fn parse_stats_path(input: &str) -> Result<PathBuf, String> {
@@ -166,8 +174,8 @@ fn run_solve(
     }
 
     let translation_started_at = Instant::now();
-    let unified_model = pipeline.with_settings(|| -> anyhow::Result<Model> {
-        let problem_model = pipeline.parse_file(&essence_file)?;
+    let problem_model = pipeline.parse_file(&essence_file)?;
+    let unified_model = pipeline.with_module_queries(|| -> anyhow::Result<Model> {
         match param_file {
             Some(param_file) => instantiate_parameter_file(problem_model, &param_file),
             None => {
@@ -189,6 +197,7 @@ fn run_solve(
                 .map(|size| (name.clone(), size))
         })
         .collect::<BTreeMap<_, _>>();
+    let output = OutputBindings::new(&unified_model, solve_args.show_auxiliaries);
     let rewritten_model = pipeline.rewrite(unified_model)?;
 
     // Capture representations and SAT encoding choices
@@ -204,7 +213,7 @@ fn run_solve(
         println!("{}", rewritten_model);
 
         if let Some(ref path) = global_args.save_solver_input_file {
-            pipeline.with_settings(|| -> anyhow::Result<()> {
+            pipeline.with_module_queries(|| -> anyhow::Result<()> {
                 let solver = pipeline.solver()?.load_model(rewritten_model)?;
                 let mut file: Box<dyn std::io::Write> =
                     Box::new(std::io::BufWriter::new(File::create(path)?));
@@ -222,6 +231,7 @@ fn run_solve(
             &solve_args,
             rewritten_model,
             &unnamed_types,
+            &output,
         )?)
     };
 
@@ -419,6 +429,48 @@ fn record_model_choices(model: &Model, row: &mut RecordedRunStats) {
         .into_iter()
         .collect();
 }
+
+/// Capture source declarations before rewriting introduces its own auxiliaries.
+struct OutputBindings {
+    decisions: BTreeMap<Name, DeclarationPtr>,
+    derived: BTreeMap<Name, Expression>,
+}
+
+impl OutputBindings {
+    fn new(model: &Model, show: bool) -> Self {
+        let mut decisions = BTreeMap::new();
+        let mut derived = BTreeMap::new();
+        let subst = Substitution::new(SymbolTablePtr::new(), &[]);
+        for d in model.solution_declarations(show) {
+            let name = d.name().clone();
+            if let Some(value) = d.as_value_letting() {
+                derived.insert(name, subst.expression(&value));
+            } else {
+                decisions.insert(name, d);
+            }
+        }
+        Self { decisions, derived }
+    }
+
+    fn project(&self, solution: &mut BTreeMap<Name, Literal>) -> anyhow::Result<()> {
+        solution.retain(|n, _| self.decisions.contains_key(n));
+        if !self.derived.is_empty() {
+            let bindings = solution
+                .iter()
+                .map(|(n, v)| (self.decisions[n].clone(), Expression::from(v.clone())))
+                .collect::<Vec<_>>();
+            let subst = Substitution::new(SymbolTablePtr::new(), &bindings);
+            for (name, body) in &self.derived {
+                let value = eval_solution(&subst.expression(body)).ok_or_else(|| {
+                    anyhow::anyhow!("Cannot reconstruct solution letting '{name}'")
+                })?;
+                solution.insert(name.clone(), value);
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Solve the rewritten model and record the time spent producing solutions.
 fn run_solver(
     pipeline: &Pipeline,
@@ -426,8 +478,9 @@ fn run_solver(
     cmd_args: &Args,
     model: Model,
     unnamed_types: &BTreeMap<conjure_cp::ast::Name, u32>,
+    output: &OutputBindings,
 ) -> anyhow::Result<(f64, f64, f64)> {
-    let (solutions, measured) = pipeline.solve_with_timings(
+    let (mut solutions, measured) = pipeline.solve_with_timings(
         model,
         &SolutionOptions {
             number_of_solutions: cmd_args.number_of_solutions.as_solver_limit(),
@@ -438,6 +491,12 @@ fn run_solver(
     )?;
 
     let output_started_at = Instant::now();
+    pipeline.with_module_queries(|| {
+        for solution in &mut solutions {
+            output.project(solution)?;
+        }
+        Ok(())
+    })?;
 
     tracing::debug!(
         solutions = %solutions_to_json(&solutions),

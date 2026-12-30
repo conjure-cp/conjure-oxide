@@ -1,0 +1,22 @@
+letting Scale(n) be module { letting twice be 2*n }
+letting Quotients be module {
+    find x,y : int(0..3)
+    letting z be x/y
+}
+letting UndefinedCost be module {
+    find x : int(1..2)
+    such that x = 2
+    minimising 2/(2-x)
+}
+letting Empty be module { find x : int(1..0) }
+letting Unit be module { findAux x : int(1..5) such that x > 2 }
+find k : int(1..5)
+find r be Empty
+find s be Unit
+such that solve(Scale(3), all) = {record {}},
+          solve(Scale(k), all) = {record {twice=6}},
+          solve(Quotients, count) = 12,
+          |{s.z | s <- solve(Quotients, all)}| = 4,
+          !solve(UndefinedCost, sat),
+          solve(Unit, count) = 1,
+          catchUndefined(r.SAT.x, 0) = 0

@@ -43,6 +43,7 @@ fn membership_in_union(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 }
 
 /// `x in {a, b, c}` ~~> `or([x = a, x = b, x = c])`.
+/// A constant matrix, e.g. `x in [1,2,3]`, has the same membership test.
 ///
 /// `x in {} ~~> false` for every member type, including records without a scalar representation.
 /// Membership in a set written out in full does not depend on a representation, so this holds for
@@ -55,6 +56,16 @@ fn membership_in_set_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
         return Err(RuleNotApplicable);
     };
 
+    if let Expr::Atomic(
+        _,
+        Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Matrix(values, _))),
+    ) = collection.as_ref()
+    {
+        return Ok(expand_membership(
+            member,
+            values.iter().cloned().map(Expr::from).collect(),
+        ));
+    }
     let elements = set_literal_elements(collection).ok_or(RuleNotApplicable)?;
 
     if minion_w_inset_applies(&elements) {

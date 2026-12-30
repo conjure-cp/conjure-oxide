@@ -1,4 +1,8 @@
 #![allow(dead_code)]
+mod solution;
+pub use solution::eval_solution;
+pub(super) use solution::with_solution_evaluation;
+
 use crate::ast::EssenceValueMap;
 use crate::ast::categories::{Category, CategoryOf};
 use crate::ast::enumerated::EnumVariant;
@@ -19,7 +23,11 @@ use super::partial_eval::{run_partial_evaluator, run_partial_evaluator_local};
 
 /// List a constant graph, numbering sequence positions from one.
 fn constant_graph(expr: &Expr) -> Option<Vec<(Lit, Lit)>> {
-    match eval_constant(expr)? {
+    literal_graph(eval_constant(expr)?)
+}
+
+fn literal_graph(value: Lit) -> Option<Vec<(Lit, Lit)>> {
+    match value {
         Lit::AbstractLiteral(AbstractLiteral::Function(entries)) => Some(entries),
         Lit::AbstractLiteral(AbstractLiteral::Sequence(values)) => values
             .into_iter()
@@ -166,6 +174,24 @@ pub(super) fn all_different_literals(values: &[Expr]) -> Option<bool> {
         Expr::Atomic(_, Atom::Literal(value)) => Some(value),
         _ => None,
     }))
+}
+
+fn inverse_permutation(value: Lit) -> Option<Lit> {
+    let Lit::AbstractLiteral(AbstractLiteral::Permutation(mut cycles)) = value else {
+        return None;
+    };
+    for cycle in &mut cycles {
+        cycle.reverse();
+    }
+    Some(AbstractLiteral::Permutation(cycles).into())
+}
+
+fn constant_partition(p: &Expr) -> Option<Vec<Vec<Lit>>> {
+    let Lit::AbstractLiteral(AbstractLiteral::Partition(parts)) = eval_constant(p)? else {
+        return None;
+    };
+    validate_disjoint_parts(&parts).ok()?;
+    Some(parts)
 }
 
 /// Evaluate a constant set and return its members.
@@ -978,7 +1004,11 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
                 .into_literals_with(|expr| eval_constant(&expr))?,
         )),
         Expr::Comprehension(_, comprehension) => {
-            eval_constant_comprehension(comprehension.as_ref())
+            if comprehension.module_query {
+                with_solution_evaluation(true, || eval_constant_comprehension(comprehension))
+            } else {
+                eval_constant_comprehension(comprehension)
+            }
         }
         Expr::RecordField(_, rec, fld_name) => match eval_constant(rec.as_ref())? {
             Lit::AbstractLiteral(AbstractLiteral::Record(ents)) => {
@@ -1115,8 +1145,10 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         Expr::And(_, e) => {
             vec_lit_op::<bool, bool>(|e| e.iter().all(|&e| e), e.as_ref()).map(Lit::Bool)
         }
-        Expr::Table(_, _, _) | Expr::FlatTable(..) | Expr::FlatShortTable(..) => None,
-        Expr::NegativeTable(_, _, _) | Expr::ShortTable(_, _, _) => None,
+        Expr::Table(..) | Expr::NegativeTable(..) | Expr::ShortTable(..) => {
+            solution::evaluate(expr)
+        }
+        Expr::FlatTable(..) | Expr::FlatShortTable(..) => None,
         Expr::AtLeast(_, xs, function) => compare_occurrences(xs, function, |a, b| a >= b),
         Expr::AtMost(_, xs, function) => compare_occurrences(xs, function, |a, b| a <= b),
         Expr::GlobalCardinality(_, xs, function) => {
@@ -1125,13 +1157,23 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         Expr::MinionGcc(..) | Expr::MinionGccWeak(..) => None,
         Expr::Root(_, _) => None,
         Expr::Or(_, es) => {
-            // possibly cheating; definitely should be in partial eval instead
-            for e in es.unwrap_list_cow()?.iter() {
-                if let Expr::Atomic(_, Atom::Literal(Lit::Bool(true))) = e {
-                    return Some(Lit::Bool(true));
-                };
+            // Leave ordinary existential generators to the rewriter. An
+            // output letting can itself be an existential or an indexed
+            // matrix of booleans, with no further rewriting to come.
+            let list = es.unwrap_list_cow();
+            if list.is_none()
+                && !solution::active()
+                && !matches!(es.as_ref(), Expr::Comprehension(_, c) if c.module_query)
+            {
+                return None;
             }
-
+            if list.is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|e| matches!(e, Expr::Atomic(_, Atom::Literal(Lit::Bool(true)))))
+            }) {
+                return Some(Lit::Bool(true));
+            }
             vec_lit_op::<bool, bool>(|e| e.iter().any(|&e| e), es.as_ref()).map(Lit::Bool)
         }
         Expr::CatchUndefined(_, value, default) => {
@@ -1499,20 +1541,18 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             let image = pairs.into_iter().find(|(key, _)| key.essence_eq(&argument));
             Some(AbstractLiteral::Set(image.into_iter().map(|(_, value)| value).collect()).into())
         }
-        Expr::Inverse(_, _, _) => None,
-        Expr::PermInverse(_, operand) => {
-            let Lit::AbstractLiteral(AbstractLiteral::Permutation(mut cycles)) =
-                eval_constant(operand)?
-            else {
-                return None;
-            };
-            for cycle in &mut cycles {
-                cycle.reverse();
+        Expr::Inverse(..) | Expr::Compose(..) => solution::evaluate(expr),
+        Expr::PermInverse(_, operand) => inverse_permutation(eval_constant(operand)?),
+        Expr::Restrict(_, function, domain) => {
+            let domain = domain.resolve().ok()?;
+            let mut retained = vec![];
+            for (key, image) in constant_graph(function)? {
+                if domain.contains(&key).ok()? {
+                    retained.push((key, image));
+                }
             }
-            Some(Lit::AbstractLiteral(AbstractLiteral::Permutation(cycles)))
+            Some(AbstractLiteral::Function(retained).into())
         }
-        Expr::Compose(_, _, _) => None,
-        Expr::Restrict(_, _, _) => None,
         Expr::ToSet(_, source) => {
             let literal = eval_constant(source)?;
             match &literal {
@@ -1605,20 +1645,22 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
         // After substituting two solutions, a Pareto comparison can
         // still contain |parts(p)| on either side.
         Expr::Parts(_, p) => {
-            let Lit::AbstractLiteral(AbstractLiteral::Partition(parts)) = eval_constant(p)? else {
-                return None;
-            };
-            validate_disjoint_parts(&parts).ok()?;
+            let parts = constant_partition(p)?;
             let sets = parts
                 .into_iter()
                 .map(|part| AbstractLiteral::Set(part).into())
                 .collect();
             Some(AbstractLiteral::Set(sets).into())
         }
-        Expr::Apart(_, _, _) => None,
-        Expr::Together(_, _, _) => None,
-        Expr::Participants(_, _) => None,
-        Expr::Party(_, _, _) => None,
+        Expr::Apart(..) | Expr::Together(..) | Expr::Participants(..) => solution::evaluate(expr),
+        Expr::Party(_, member, partition) => {
+            let member = eval_constant(member)?;
+            let parts = constant_partition(partition)?;
+            let part = parts
+                .into_iter()
+                .find(|part| part.iter().any(|v| v.essence_eq(&member)))?;
+            Some(AbstractLiteral::Set(part).into())
+        }
         Expr::Freq(_, multiset, member) => {
             let Lit::AbstractLiteral(AbstractLiteral::MSet(values)) = eval_constant(multiset)?
             else {
@@ -1863,12 +1905,40 @@ pub(super) fn visit_comprehension_bindings(
         }
         // References evaluate the local declaration lazily under the current bindings.
         ComprehensionQualifier::Letting { .. } => next()?,
-        ComprehensionQualifier::Condition(condition) => match eval_constant(condition) {
-            Some(Lit::Bool(false)) => {}
-            None if !include_possible_rows => return None,
-            Some(Lit::Bool(true)) | None => next()?,
-            _ => return None,
-        },
+        ComprehensionQualifier::Condition(condition) => {
+            // A later independent filter may discard this row. In particular
+            // solve(Even(i),sat), i%2=0 must not run a solver on odd inputs.
+            // Stop at the next binder, whose value we do not have yet.
+            let rest = &comprehension.qualifiers[qualifier_index + 1..];
+            if (matches!(rest.first(), Some(ComprehensionQualifier::Condition(_)))
+                || matches!(condition, Expr::And(..)))
+                && condition.depends_on_module()
+            {
+                let excludes =
+                    |e: &Expr| !e.depends_on_module() && eval_constant(e) == Some(Lit::Bool(false));
+                if let Expr::And(_, terms) = condition
+                    && terms
+                        .unwrap_list_ref()
+                        .is_some_and(|xs| xs.iter().any(excludes))
+                {
+                    return Some(());
+                }
+                for q in rest {
+                    let ComprehensionQualifier::Condition(other) = q else {
+                        break;
+                    };
+                    if excludes(other) {
+                        return Some(());
+                    }
+                }
+            }
+            match eval_constant(condition) {
+                Some(Lit::Bool(false)) => {}
+                None if !include_possible_rows => return None,
+                Some(Lit::Bool(true)) | None => next()?,
+                _ => return None,
+            }
+        }
     }
 
     Some(())
