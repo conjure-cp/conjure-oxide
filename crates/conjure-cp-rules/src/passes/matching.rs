@@ -25,6 +25,9 @@ fn lower_match(expr: &E, _: &SymbolTable) -> ApplicationResult {
     // vacuous subset tests. A bubble lifts through the match as usual.
     if !matches!(subject.try_return_type(), Some(ReturnType::Bool))
         && subject.is_partial_operation()
+        // Literals and filtered comprehensions lower at the point
+        // of use. The match checks their definedness.
+        && !matches!(subject.as_ref(), E::AbstractLiteral(..) | E::Comprehension(..))
         && eval_constant(subject).is_none()
     {
         return Err(RuleNotApplicable);

@@ -26,9 +26,9 @@ an urgent task and 10 otherwise. We get six solutions, one for each
 combination of `task` and `urgent`. Each includes `amount`.
 
 We can also match on the result of [solving a module](modules.md).
-Suppose we call the result `r` and the solution includes a value called
-`cost`. In
-`match r { SAT(s) -> s.cost, UNSAT -> 0 }`, `s` is the solution record.
+Suppose we call the result `r` and the solution includes a value
+called `cost`. In `match r { SAT(s) -> s.cost, UNSAT -> 0 }`, `s` is the
+solution record.
 
 ## Which arm do we take?
 
@@ -93,6 +93,17 @@ The same rule applies inside a larger pattern. For example,
 `({2,1},x)` matches `({1,2},7)` and binds `x` to 7. In
 `({2,y},x)` we would be asking for 2 to be the smaller member, so
 this pattern fails on the same pair.
+
+The value we match can itself be a literal containing decisions. Suppose
+`a` and `b` are integers. If they are equal, `{a,b}` has just one member
+and matches `{x}`. The multiset `mset(a,b)` still matches `mset(x,y)`,
+with both names bound to the same integer.
+
+Now consider `function(a --> 1, b --> 2)`. If `a = 3` and `b = 1`,
+the pattern `function(k --> x, l --> y)` gives us `k = 1`, `x = 2`,
+`l = 3` and `y = 1`. The keys determine the order. If `a = b`, the
+two mappings disagree and the function is undefined. Even a final
+`_` cannot match it.
 
 | Pattern | What it matches |
 | --- | --- |

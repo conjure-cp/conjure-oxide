@@ -113,26 +113,31 @@ fn parts_of_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
             AbstractLiteral::Set(sets).into(),
         )));
     }
-    let result: Expr = match partition.as_ref() {
-        Expr::Comprehension(_, c)
-            if c.kind == conjure_cp::ast::comprehension::ComprehensionKind::Partition =>
-        {
-            let mut sets = c.as_ref().clone();
-            sets.kind = conjure_cp::ast::comprehension::ComprehensionKind::Set;
-            Expr::Comprehension(Metadata::new(), Moo::new(sets))
-        }
-        Expr::Atomic(
-            _,
-            Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Partition(parts))),
-        ) => Literal::AbstractLiteral(AbstractLiteral::Set(
-            parts
-                .iter()
-                .map(|part| Literal::AbstractLiteral(AbstractLiteral::Set(part.clone())))
-                .collect(),
-        ))
-        .into(),
-        _ => return Err(RuleNotApplicable),
-    };
+    let result: Expr = partition
+        .with_resolved(|body| match body {
+            Expr::Comprehension(_, c)
+                if c.kind == conjure_cp::ast::comprehension::ComprehensionKind::Partition =>
+            {
+                let mut sets = c.as_ref().clone();
+                sets.kind = conjure_cp::ast::comprehension::ComprehensionKind::Set;
+                Some(Expr::Comprehension(Metadata::new(), Moo::new(sets)))
+            }
+            Expr::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Partition(parts))),
+            ) => Some(
+                Literal::AbstractLiteral(AbstractLiteral::Set(
+                    parts
+                        .iter()
+                        .map(|part| Literal::AbstractLiteral(AbstractLiteral::Set(part.clone())))
+                        .collect(),
+                ))
+                .into(),
+            ),
+            _ => None,
+        })
+        .flatten()
+        .ok_or(RuleNotApplicable)?;
     Ok(RuleEffect::pure(result))
 }
 

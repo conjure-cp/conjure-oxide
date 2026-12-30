@@ -24,8 +24,17 @@ fn image(value: &E, key: E) -> E {
 }
 /// A subpattern can bind an entire row. A partial index would
 /// select a scalar. A slice preserves all remaining index domains.
-fn matrix_entry(subject: &E, position: E, dimensions: usize) -> E {
-    let subject = Moo::new(subject.clone());
+fn matrix_entry(subject: &Moo<E>, position: E, dimensions: usize, filtered: bool) -> E {
+    use crate::ast::SliceIndex;
+    let subject = subject.clone();
+    if filtered {
+        if dimensions == 1 {
+            return E::UnsafeIndex(M::new(), subject, vec![position]);
+        }
+        let mut indices = vec![SliceIndex::At(position)];
+        indices.resize(dimensions, SliceIndex::Range(None, None));
+        return E::UnsafeSlice(M::new(), subject, indices);
+    }
     if dimensions == 1 {
         E::SafeIndex(M::new(), subject, vec![position])
     } else {
@@ -316,18 +325,32 @@ impl Case {
     }
 
     fn matrix(&mut self, ps: &[P], domain: Option<&DomainPtr>, subject: &E) -> Option<bool> {
-        let axes = bound_index_domains_of_expr(subject)?;
-        let axis = axes.first()?;
+        let (axis, rank, filtered) = if let Some(axes) = bound_index_domains_of_expr(subject) {
+            (axes.first()?.clone(), axes.len(), false)
+        } else {
+            // The length of a filtered list depends on its guard. Test it
+            // and let ordinary indexing select the retained entries.
+            let (_, axes) = subject.domain_of()?.as_matrix()?;
+            if !E::has_implied_list_domain(axes.first()?, ps.len()) {
+                return None;
+            }
+            self.tests.push(eq(card(subject), number(ps.len())));
+            (Literal::implied_list_domain(ps.len()), axes.len(), true)
+        };
         if axis.length().ok()? != ps.len() as u64 {
             return Some(false);
         }
         if let Some(domain) = domain
-            && !P::matches_axis(domain, ps.len(), axis)?
+            && !P::matches_axis(domain, ps.len(), &axis)?
         {
             return Some(false);
         }
+        let source = Moo::new(subject.clone());
         for (p, key) in ps.iter().zip(axis.values().ok()?) {
-            if !self.visit(p, &matrix_entry(subject, key.into(), axes.len()))? {
+            if matches!(p, P::Wildcard) {
+                continue;
+            }
+            if !self.visit(p, &matrix_entry(&source, key.into(), rank, filtered))? {
                 return Some(false);
             }
         }
@@ -358,8 +381,12 @@ impl Case {
                         and(right.tests),
                     ));
                 }
-                for ((name, a), (other, b)) in left.bindings.into_iter().zip(right.bindings) {
-                    debug_assert_eq!(name, other);
+                // The same names can be projected in a different
+                // order, e.g. from a literal and a decision partition.
+                let mut alternatives: crate::collections::HashMap<_, _> =
+                    right.bindings.into_iter().collect();
+                for (name, a) in left.bindings {
+                    let b = alternatives.remove(&name)?;
                     self.bindings
                         .push((name, conditional(condition.as_ref().clone(), a, b)));
                 }
@@ -374,11 +401,43 @@ impl Case {
     /// Disjoint nonempty sets compare in reverse order of their least
     /// members. Use the least member as the key for each part.
     fn partition(&mut self, ps: &[Vec<P>], subject: &E) -> Option<bool> {
+        // A decision partition covers its universe. A literal such as
+        // partition({x},{y}) only covers the actual values of x and y.
+        let (literal, covers_domain) = subject.with_resolved(|e| match e {
+            E::AbstractLiteral(_, A::Partition(rows)) => (Some(rows.clone()), false),
+            E::Comprehension(..) => (None, false),
+            _ => (None, true),
+        })?;
+        // Singleton parts are just the distinct points in reverse
+        // order. No need to enumerate the possible participants.
+        if let Some(rows) = &literal
+            && rows.iter().all(|row| row.len() == 1)
+            && ps.iter().all(|row| row.len() == 1)
+        {
+            let points = A::Set(rows.iter().flatten().cloned().collect());
+            let pattern = A::Set(ps.iter().rev().flatten().cloned().collect());
+            return self.visit(&P::Compound(pattern), &points.into());
+        }
         let values = ordered(&subject.domain_of()?.as_partition()?.1)?;
         if values.len() < ps.len() {
             return Some(false);
         }
-        let party = |x: E| E::Party(M::new(), Moo::new(x), Moo::new(subject.clone()));
+        let explicit = literal.map(|rows| {
+            rows.into_iter()
+                .map(|row| E::from(A::Set(row)))
+                .collect::<Vec<_>>()
+        });
+        let party = |x: E| {
+            // Select directly from the written parts. The last is
+            // arbitrary if x is absent, so test membership below.
+            if let Some((last, rest)) = explicit.as_ref().and_then(|ps| ps.split_last()) {
+                rest.iter().rev().fold(last.clone(), |other, part| {
+                    conditional(member(x.clone(), part), part.clone(), other)
+                })
+            } else {
+                E::Party(M::new(), Moo::new(x), Moo::new(subject.clone()))
+            }
+        };
         let counts: Vec<_> = values
             .iter()
             .enumerate()
@@ -387,16 +446,15 @@ impl Case {
                 let first = and(values[..i]
                     .iter()
                     .map(|x| E::Not(M::new(), Moo::new(member(x.clone().into(), &group))))
+                    .chain((!covers_domain).then(|| member(v.clone().into(), &group)))
                     .collect());
                 E::ToInt(M::new(), Moo::new(first))
             })
             .collect();
         let parts = E::Parts(M::new(), Moo::new(subject.clone()));
         self.tests.push(eq(card(&parts), number(ps.len())));
-        // Bind in pattern order, as when matching a constant part.
         for (i, p) in (0..ps.len()).rev().zip(ps) {
-            let key = if i == 0 {
-                // Every participant belongs to a part.
+            let key = if i == 0 && covers_domain {
                 E::from(values.first()?.clone())
             } else {
                 ranked(&values, &counts, i, ps.len(), true)?
@@ -412,6 +470,21 @@ impl Case {
     /// Following the images preserves direction and the final image
     /// must return to the start for the first time.
     fn permutation(&mut self, ps: &[Vec<P>], subject: &E) -> Option<bool> {
+        // The order of a transposition is determined by its two
+        // members. Reuse set matching, including min and max on integers.
+        if let [pair] = ps
+            && pair.len() == 2
+            && let Some(points) = subject.with_resolved(|e| {
+                let E::AbstractLiteral(_, A::Permutation(rows)) = e else {
+                    return None;
+                };
+                let mut moved = rows.iter().filter(|row| row.len() > 1);
+                let cycle = moved.next()?;
+                (cycle.len() == 2 && moved.next().is_none()).then(|| A::Set(cycle.clone()))
+            })?
+        {
+            return self.visit(&P::Compound(A::Set(pair.clone())), &points.into());
+        }
         let values = ordered(&subject.domain_of()?.as_permutation()?.1)?;
         let n = ps.iter().map(Vec::len).sum();
         if values.len() < n {

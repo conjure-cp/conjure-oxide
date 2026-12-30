@@ -96,6 +96,16 @@ impl Entries {
                     expand_guarded_entries(c, updated.get_or_insert_with(|| symbols.clone()))?;
                 Some(Self::new(c.kind, items))
             }
+            Expr::AbstractLiteral(_, AbstractLiteral::Permutation(cycles))
+                if eval_constant(e).is_none() =>
+            {
+                Some(Self::literal(
+                    Kind::Permutation,
+                    cycles
+                        .iter()
+                        .map(|row| AbstractLiteral::Tuple(row.clone()).into()),
+                ))
+            }
             Expr::AbstractLiteral(_, AbstractLiteral::Function(pairs))
                 if (literal_graph || projection.is_some())
                     && conjure_cp::ast::eval_constant(e).is_none() =>
@@ -137,7 +147,42 @@ impl Entries {
         } else if projection.is_some() {
             return None;
         }
+        xs.check_parts_and_cycles()?;
         Some(xs)
+    }
+
+    /// Excluded rows impose no condition. Active parts must be
+    /// nonempty and either equal or disjoint. A point can occur only
+    /// once across the active cycles, including singleton cycles.
+    fn check_parts_and_cycles(&mut self) -> Option<()> {
+        if self.kind == Kind::Partition {
+            let card = |s: &Expr| Expr::Card(Metadata::new(), Moo::new(s.clone()));
+            for (i, [g, a]) in self.items.iter().enumerate() {
+                let size = card(a);
+                self.checks.push(essence_expr!(&g -> (&size > 0)));
+                for [h, b] in &self.items[..i] {
+                    let common = card(&Expr::Intersect(
+                        Metadata::new(),
+                        Moo::new(a.clone()),
+                        Moo::new(b.clone()),
+                    ));
+                    self.checks
+                        .push(essence_expr!(r"(&g /\ &h) -> ((&a = &b) \/ (&common = 0))"));
+                }
+            }
+        }
+        if self.kind == Kind::Permutation {
+            let mut seen: Vec<(Expr, Expr)> = Vec::new();
+            for [g, cycle] in &self.items {
+                for x in cycle.tuple_entries()? {
+                    for (h, y) in &seen {
+                        self.checks.push(essence_expr!(r"(&g /\ &h) -> (&x != &y)"));
+                    }
+                    seen.push((g.clone(), x));
+                }
+            }
+        }
+        Some(())
     }
 
     /// An undefined selected value makes the collection undefined, even if
@@ -943,14 +988,24 @@ fn consume_filtered_collection(expr: &Expr, symbols: &SymbolTable) -> Applicatio
     };
     let result = match expr {
         Expr::In(_, v, c) => {
-            let xs = entries(c)?;
-            if !matches!(
-                xs.kind,
-                Kind::Set | Kind::MSet | Kind::Relation | Kind::Function
-            ) {
-                return Err(RuleNotApplicable);
+            // For x in party(y,p), look for a retained part containing
+            // both points. This also checks that y participates in p.
+            if let Expr::Party(_, y, partition) = c.as_ref() {
+                let xs = entries(partition)?;
+                let together = xs.items.iter().map(|[guard, part]| {
+                    essence_expr!(r"&guard /\ (&v in &part) /\ (&y in &part)")
+                });
+                xs.protect(fold(Op::Or, together))
+            } else {
+                let xs = entries(c)?;
+                if !matches!(
+                    xs.kind,
+                    Kind::Set | Kind::MSet | Kind::Relation | Kind::Function
+                ) {
+                    return Err(RuleNotApplicable);
+                }
+                xs.protect(fold(Op::Or, xs.matches(v)))
             }
-            xs.protect(fold(Op::Or, xs.matches(v)))
         }
         Expr::Freq(_, c, v) => {
             let xs = entries(c)?;
@@ -984,6 +1039,7 @@ fn consume_filtered_collection(expr: &Expr, symbols: &SymbolTable) -> Applicatio
             } else {
                 (entries(b)?, a)
             };
+            let self_check = a == b && matches!(xs.kind, Kind::Partition | Kind::Permutation);
             // Use the actual parts. A nested generator's domain may refer
             // to an outer binding that is only known during expansion.
             let parts;
@@ -994,7 +1050,13 @@ fn consume_filtered_collection(expr: &Expr, symbols: &SymbolTable) -> Applicatio
             } else {
                 other.as_ref()
             };
-            let equal = xs.equal(other).ok_or(RuleNotApplicable)?;
+            let equal = if self_check {
+                // A literal or comprehension compared with itself just
+                // needs its definedness checks.
+                true.into()
+            } else {
+                xs.equal(other).ok_or(RuleNotApplicable)?
+            };
             xs.protect(if matches!(expr, Expr::Neq(..)) {
                 Expr::Not(Metadata::new(), Moo::new(equal))
             } else {
