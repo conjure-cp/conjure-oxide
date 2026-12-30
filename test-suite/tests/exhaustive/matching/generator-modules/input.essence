@@ -8,3 +8,7 @@ find r be M
 letting xs be [a+b | SAT(record {x=a,z=b}) <- [r]]
 letting amount be sum SAT(s) in [r] . s.z
 letting unsat be exists UNSAT in [r] . true
+such that amount = match (r,2) {
+    (SAT(s), k) --> k*s.x,
+    _ --> 0
+}

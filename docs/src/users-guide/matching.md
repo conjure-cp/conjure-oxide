@@ -22,10 +22,17 @@ letting amount be cost(task, urgent)
 
 Each arm has a pattern on the left of `-->` and an expression on
 the right. We use the same arrow as in the definition of `fee`.
-When `task` is `variant { Assigned = 2 }`, `w` stands for 2 and the
-amount is 7. When it is `variant { Unassigned }`, the amount is 20 for
+When `task` is `Assigned(2)`, `w` stands for 2 and the amount is 7.
+When it is `Unassigned`, the amount is 20 for
 an urgent task and 10 otherwise. We get six solutions, one for each
 combination of `task` and `urgent`. Each includes `amount`.
+
+We can use the same syntax to construct a value and to take it apart.
+For example, `cost(Assigned(2), true)` gives us 7. We can also write
+`cost(variant { Assigned = 2 }, true)`. In the first arm we could have
+written `variant { Assigned = w }` in place of `Assigned(w)`. The
+[domain declaration](quick-start.md#constructing-records-and-variants)
+tells us what the names mean and what type to expect for `w`.
 
 We can also match on the result of [solving a module](modules.md).
 Suppose we call the result `r` and the solution includes a value
@@ -57,9 +64,9 @@ start of an arm has the empty tuple as its payload. Inside `Some(x)`,
 inner alternative.
 
 A name declared as a member of an enumerated type tests for that
-value, including inside a pattern. If we have a colour `Red`
-and also a variant alternative `Red` with no payload, use `Red` for
-the colour and `variant { Red }` for the alternative.
+value, including inside a pattern. For example, if `Red` is a colour,
+`(Red,x)` binds only `x`. We cannot also declare a variant alternative
+called `Red` in the same scope.
 
 A name can occur as a binding only once in a pattern. To test for
 equal values, write `(x,y) where x = y`.
@@ -171,11 +178,8 @@ Suppose we have three tasks. We have assigned two of them and would
 like to know who is doing the work.
 
 ```essence
-letting tasks be [
-    variant { Assigned = 2 },
-    variant { Unassigned },
-    variant { Assigned = 1 }
-]
+letting Task be domain variant { Assigned : int(1..2), Unassigned }
+letting tasks be [Assigned(2), Unassigned, Assigned(1)]
 letting workers be [w | Assigned(w) <- tasks]
 ```
 
@@ -215,16 +219,16 @@ There would be no assignment to take the minimum or maximum of.
 We can group patterns just as we group names. For example,
 `[x+y | Assigned(x), Assigned(y) <- tasks]` is short for
 `[x+y | Assigned(x) <- tasks, Assigned(y) <- tasks]`. This gives us
-`[4,3,3,2]`. A call to an existing predicate before the comma is a
-guard. If we have a predicate called `Assigned`, we can write
-`variant { Assigned = x }` to make the pattern explicit.
+`[4,3,3,2]`. Each name in the group must be distinct. A call to an
+existing predicate before the comma is a guard.
 
 As usual `t <- tasks` binds a name to each whole task. `Unassigned`
 above is a known alternative with no payload, so it tests for that
-alternative. We can also write `variant { Unassigned }`. Use this
-spelling when the element type isn't known yet, e.g. in the body of
-a parameterised letting. `Assigned(_)` tests for an assignment
-without naming the worker.
+alternative. We can also write `variant { Unassigned }`. Both work
+in the body of a parameterised letting, e.g.
+`letting count(ts) be sum Unassigned in ts . 1`. Then `count(tasks)`
+gives us 1. `Assigned(_)` tests for an assignment without naming the
+worker.
 
 A pattern also works with a domain. For instance, these are the
 two-element subsets of `int(1..3)` written as pairs.

@@ -735,7 +735,7 @@ pub(super) fn accepts_member(source: &ReturnType, member: &ReturnType) -> bool {
         | ReturnType::UnnamedType(_) => return false,
         _ => return true,
     };
-    item.merge_literal_type(member.clone()).is_some()
+    type_accepts(&item, member)
 }
 
 /// Parse a unary operator, folding signed integer literals within the supported range.
@@ -954,13 +954,7 @@ pub fn parse_binary_expression(
             || matches!(right_type, ReturnType::EnumeratedType(_));
         let matrix = matches!(left_type, ReturnType::Matrix(_))
             || matches!(right_type, ReturnType::Matrix(_));
-        if ((unnamed || enumerated || (ordering && matrix))
-            && !type_accepts(&left_type, &right_type))
-            || (!ordering
-                && left_type
-                    .clone()
-                    .merge_literal_type(right_type.clone())
-                    .is_none())
+        if (!ordering || unnamed || enumerated || matrix) && !type_accepts(&left_type, &right_type)
         {
             ctx.record_error(RecoverableParseError::new(
                 format!("Cannot compare different types: {left_type} and {right_type}"),

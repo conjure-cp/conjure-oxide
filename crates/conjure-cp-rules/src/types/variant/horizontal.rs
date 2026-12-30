@@ -35,26 +35,24 @@ fn empty_variant_alternative(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
 }
 
 /// `variant { f = x }.f ~~> x`, also through a value letting.
-/// Only select the active field. An inactive projection is partial.
+/// For a different field, `variant { f = x }.g ~~> {padding @ false}`.
+/// Use the declared type of g for the failed projection.
 #[register_rule("Base", 8700, [RecordField])]
 fn variant_literal_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::RecordField(_, subject, name) = expr else {
         return Err(RuleNotApplicable);
     };
-    let value = subject
-        .with_resolved(|subject| match subject {
-            Expr::AbstractLiteral(_, AbstractLiteral::Variant(field)) if &field.name == name => {
-                Some(field.value.clone())
-            }
-            Expr::Atomic(
-                _,
-                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Variant(field))),
-            ) if &field.name == name => Some(Expr::from(field.value.clone())),
-            _ => None,
-        })
+    let (active, value) = subject
+        .with_resolved(super::variant_literal)
         .flatten()
         .ok_or(RuleNotApplicable)?;
-    Ok(Reduction::pure(value))
+    if &active == name {
+        return Ok(Reduction::pure(value));
+    }
+    let ty = expr.try_return_type().ok_or(RuleNotApplicable)?;
+    crate::shared::utils::undefined_value(&ty)
+        .map(Reduction::pure)
+        .ok_or(RuleNotApplicable)
 }
 
 /// `active(variant { f = x }, g) ~~> (f = g)`, also through a value letting.

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use tree_sitter::Node;
 
 use super::ParseContext;
-use super::domain::parse_domain;
+use super::domain::declared_domain;
 use super::keyword_checks::is_keyword_identifier;
 use super::util::named_children;
 use crate::diagnostics::diagnostics_api::SymbolKind;
@@ -221,6 +221,13 @@ fn parse_bindings(
             for (index, (variant, node)) in
                 variants.iter().zip(named_children(&members)).enumerate()
             {
+                if is_keyword_identifier(&ctx.source_code[node.byte_range()]) {
+                    ctx.record_error(RecoverableParseError::new(
+                        format!("Keyword '{variant}' used as identifier"),
+                        Some(node.range()),
+                    ));
+                    continue;
+                }
                 if symbol_table.lookup(variant).is_some()
                     || ctx.is_declared(variant)
                     || variant == &ty.name
@@ -243,12 +250,19 @@ fn parse_bindings(
             symbol_table.insert(DeclarationPtr::new_enumerated(Name::user(name), ty));
         }
     } else if variable_decl.child_by_field_name("domain").is_some() {
+        let Some(domain) = declared_domain(ctx, expr_or_domain)? else {
+            return Ok(None);
+        };
         for name in temp_symbols {
-            let Some(domain) = parse_domain(ctx, expr_or_domain)? else {
+            let name = Name::user(name);
+            if ctx.members.contains_local(&name, &ctx.symbols) {
+                ctx.record_error(RecoverableParseError::new(
+                    format!("'{name}' is already declared in this scope"),
+                    Some(variable_list.range()),
+                ));
                 continue;
-            };
-
-            symbol_table.insert(DeclarationPtr::new_domain_letting(Name::user(name), domain));
+            }
+            symbol_table.insert(DeclarationPtr::new_domain_letting(name, domain.clone()));
         }
     } else {
         for name in temp_symbols {

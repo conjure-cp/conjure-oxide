@@ -509,7 +509,19 @@ pub fn materialise_constant(expr: &Expr, constant: Lit) -> Expr {
         // how many axes lie beyond the first empty one.
         return materialise_constant(&call.expand_value(), constant);
     }
-    let folded = Expr::Atomic(Metadata::new(), Atom::Literal(constant));
+    let mut meta = Metadata::new();
+    // A constant carries only the active alternative. A later projection
+    // may need the type of an inactive field, even inside a collection.
+    if matches!(&constant, Lit::AbstractLiteral(_))
+        && let Some(ty) = expr.try_return_type()
+        && ty
+            .named_types()
+            .iter()
+            .any(|t| matches!(t, ReturnType::Variant(_)))
+    {
+        meta.etype = Some(Moo::new(ty));
+    }
+    let folded = Expr::Atomic(meta, Atom::Literal(constant));
     if empty {
         let domain = match expr {
             Expr::TypeAnnotation(_, _, domain) => {

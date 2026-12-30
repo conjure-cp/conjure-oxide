@@ -10,6 +10,7 @@ pub mod keyword_checks;
 pub mod letting;
 mod macros;
 mod matching;
+mod members;
 mod modules;
 mod objective;
 mod parameterised;

@@ -1,11 +1,12 @@
-//! Parsing and inference share the same patterns. A field selected by a
-//! pattern in a parameterised letting may only become known at a call site.
+//! Parsing and inference share the same patterns. A declared field can
+//! determine the type of an unannotated parameter in a pattern.
 
 use super::{
     ParseContext,
-    atom::typecheck_result,
+    atom::{common_type, type_accepts, typecheck_result},
     domain::parse_domain,
     expression::parse_expression,
+    members::Member,
     parameterised::{Check, error, field},
     traversal::WalkDFS,
     util::{TypecheckingContext, named_children},
@@ -36,19 +37,47 @@ pub(super) fn guard(arm: Node) -> Option<Node> {
 
 type Sites<'a> = BTreeMap<Name, Node<'a>>;
 
-/// A generator binds a bare name, as before. If the element type
-/// already declares it as a unit alternative it tests that alternative.
-/// Inside a constructor a bare name binds the payload in either context.
-pub(super) enum Head<'a> {
-    Arm,
-    Generator(&'a R),
+/// A bare name at the start of a match arm is an alternative. A bare
+/// generator binds the element unless the name is a unit alternative.
+pub(super) enum Head {
+    Alternative,
+    Binding,
+}
+
+impl Head {
+    /// Resolve a generator using the element type, or a visible alternative
+    /// when a parameter's type is still unknown.
+    pub fn generator(
+        ctx: &ParseContext,
+        node: Node,
+        element: &R,
+        lookup: impl FnOnce(&Name) -> Option<Member>,
+    ) -> Self {
+        if node.kind() != "identifier" {
+            return Self::Binding;
+        }
+        let name = Name::user(&ctx.source_code[node.byte_range()]);
+        let unit = match element {
+            R::Variant(fields) => fields
+                .iter()
+                .any(|f| f.name == name && matches!(&f.value, R::Tuple(items) if items.is_empty())),
+            // A generic collection can acquire its element type from the pattern.
+            R::Unknown => lookup(&name).is_some_and(|m| m.is_variant() && m.is_unit()),
+            _ => false,
+        };
+        if unit {
+            Self::Alternative
+        } else {
+            Self::Binding
+        }
+    }
 }
 
 pub(super) fn pattern<'a>(
     ctx: &ParseContext,
     node: Node<'a>,
     axes: &[(usize, DomainPtr)],
-    head: Head<'_>,
+    head: Head,
 ) -> Check<(P, Sites<'a>)> {
     fn read<'a>(
         ctx: &ParseContext,
@@ -225,52 +254,59 @@ pub(super) fn pattern<'a>(
         }))
     }
     let mut sites = Sites::new();
-    let alternative = match head {
-        Head::Arm => true,
-        Head::Generator(R::Variant(fields)) if node.kind() == "identifier" => {
-            let name = Name::user(&ctx.source_code[node.byte_range()]);
-            fields
-                .iter()
-                .any(|f| f.name == name && matches!(&f.value, R::Tuple(items) if items.is_empty()))
-        }
-        Head::Generator(_) => false,
-    };
+    let alternative = matches!(head, Head::Alternative);
     let pattern = read(ctx, node, axes, alternative, &mut sites)?;
     pattern.validate().map_err(|e| error(node, e.to_string()))?;
     Ok((pattern, sites))
 }
 
 /// Constrain each projection and return the types of the names it binds.
-/// A field selection requires an existing alternative. Unifying a variant
-/// literal instead would silently add a misspelt alternative to the type.
 pub(super) fn bindings(
+    ctx: &ParseContext,
+    domains: &[Var],
     pattern: &P,
     subject: Var,
     types: &mut Types,
     operations: &mut Vec<Operation>,
     node: Node,
 ) -> Check<Vec<(Name, Var)>> {
-    struct Context<'a, 't> {
+    struct Context<'a, 't, 'source> {
+        ctx: &'a ParseContext<'source>,
+        domains: &'a [Var],
         types: &'a mut Types,
-        operations: &'a mut Vec<Operation>,
         names: Vec<(Name, Var)>,
         node: Node<'t>,
     }
-    impl Context<'_, '_> {
-        fn elements(&mut self, items: &[P], ty: Var) -> Check<()> {
-            for p in items {
-                self.check(p, ty)?;
+    impl Context<'_, '_, '_> {
+        fn infer_owner(&mut self, ty: Var, name: &Name, variant: bool) -> Check<()> {
+            if self.types.get(ty) != R::Unknown {
+                return Ok(());
+            }
+            let Some(member) = Member::in_scope(self.ctx, self.types, self.domains, name)
+                .filter(|m| m.is_variant() == variant)
+            else {
+                let kind = if variant {
+                    "alternative"
+                } else {
+                    "record field"
+                };
+                return Err(error(self.node, format!("Unknown {kind} '{name}'")));
+            };
+            let owner = self.types.known(member.owner().clone());
+            if !self.types.unify(ty, owner) {
+                return Err(error(
+                    self.node,
+                    format!("Expected {} for '{name}'", member.owner()),
+                ));
             }
             Ok(())
         }
 
-        fn collection(&mut self, head: C, items: &[P]) -> Check<Var> {
-            let element = self.types.fresh();
-            self.elements(items, element)?;
-            Ok(self.types.construct(head, vec![element]))
-        }
-
         fn check(&mut self, p: &P, ty: Var) -> Check<()> {
+            // Unify the outer shape first. This gives a nested pattern its
+            // actual subject type, including implicit solution fields in
+            // patterns such as (SAT(s), x).
+            let mut children = Vec::<(&P, Var)>::new();
             let expected = match p {
                 P::Wildcard => return Ok(()),
                 P::Bind(name) => {
@@ -279,6 +315,7 @@ pub(super) fn bindings(
                 }
                 P::Literal(lit) => self.types.known(lit.return_type()),
                 P::Compound(A::Variant(field)) => {
+                    self.infer_owner(ty, &field.name, true)?;
                     if !self.types.require(ty, Requirement::Variant) {
                         return Err(error(
                             self.node,
@@ -288,40 +325,32 @@ pub(super) fn bindings(
                             ),
                         ));
                     }
-                    if let R::Variant(fields) = self.types.get(ty) {
-                        let name = &field.name;
-                        let Some(alternative) = fields.iter().find(|f| f.name == *name) else {
-                            return Err(error(self.node, format!("Unknown alternative '{name}'")));
-                        };
-                        if matches!(&field.value, P::Compound(A::Tuple(items)) if items.is_empty())
-                            && alternative.value != R::Unknown
-                            && alternative.value != R::Tuple(Vec::new())
-                        {
-                            return Err(error(
-                                self.node,
-                                format!(
-                                    "Alternative '{name}' carries a value of type {}. Use {name}(_) to ignore it.",
-                                    alternative.value
-                                ),
-                            ));
-                        }
+                    let name = &field.name;
+                    let Some(result) = self.types.field(ty, name) else {
+                        return Err(error(self.node, format!("Unknown alternative '{name}'")));
+                    };
+                    if matches!(&field.value, P::Compound(A::Tuple(items)) if items.is_empty())
+                        && let payload = self.types.get(result)
+                        && payload != R::Unknown
+                        && payload != R::Tuple(Vec::new())
+                    {
+                        return Err(error(
+                            self.node,
+                            format!(
+                                "Alternative '{name}' carries a value of type {payload}. Use {name}(_) to ignore it."
+                            ),
+                        ));
                     }
-                    let result = self.types.fresh();
-                    self.operations.push(Operation::Field {
-                        record: ty,
-                        name: field.name.clone(),
-                        result,
-                    });
-                    self.types
-                        .resolve_operations(self.operations)
-                        .map_err(|m| error(self.node, m))?;
                     return self.check(&field.value, result);
                 }
                 P::Compound(A::Record(fields)) => {
+                    if let Some(first) = fields.first() {
+                        self.infer_owner(ty, &first.name, false)?;
+                    }
                     let mut record = Vec::new();
                     for field in fields {
                         let value = self.types.fresh();
-                        self.check(&field.value, value)?;
+                        children.push((&field.value, value));
                         record.push(Field {
                             name: field.name.clone(),
                             value,
@@ -333,7 +362,7 @@ pub(super) fn bindings(
                     let mut fields = Vec::new();
                     for item in items {
                         let field = self.types.fresh();
-                        self.check(item, field)?;
+                        children.push((item, field));
                         fields.push(field);
                     }
                     self.types.construct(C::Tuple, fields)
@@ -342,8 +371,8 @@ pub(super) fn bindings(
                     let key = self.types.fresh();
                     let value = self.types.fresh();
                     for (k, v) in entries {
-                        self.check(k, key)?;
-                        self.check(v, value)?;
+                        children.push((k, key));
+                        children.push((v, value));
                     }
                     self.types.construct(C::Function, vec![key, value])
                 }
@@ -361,7 +390,7 @@ pub(super) fn bindings(
                             return Err(error(self.node, "Relation rows have different arities"));
                         }
                         for (item, &field) in row.iter().zip(&fields) {
-                            self.check(item, field)?;
+                            children.push((item, field));
                         }
                     }
                     self.types.construct(C::Relation, fields)
@@ -369,7 +398,7 @@ pub(super) fn bindings(
                 P::Compound(A::Partition(rows) | A::Permutation(rows)) => {
                     let element = self.types.fresh();
                     for row in rows {
-                        self.elements(row, element)?;
+                        children.extend(row.iter().map(|item| (item, element)));
                     }
                     let head = if matches!(p, P::Compound(A::Partition(_))) {
                         C::Partition
@@ -378,12 +407,20 @@ pub(super) fn bindings(
                     };
                     self.types.construct(head, vec![element])
                 }
-                P::List(items) | P::Compound(A::Matrix(items, _)) => {
-                    self.collection(C::Matrix, items)?
+                P::List(items)
+                | P::Compound(
+                    A::Matrix(items, _) | A::Sequence(items) | A::Set(items) | A::MSet(items),
+                ) => {
+                    let element = self.types.fresh();
+                    children.extend(items.iter().map(|item| (item, element)));
+                    let head = match p {
+                        P::Compound(A::Sequence(_)) => C::Sequence,
+                        P::Compound(A::Set(_)) => C::Set,
+                        P::Compound(A::MSet(_)) => C::MSet,
+                        _ => C::Matrix,
+                    };
+                    self.types.construct(head, vec![element])
                 }
-                P::Compound(A::Sequence(items)) => self.collection(C::Sequence, items)?,
-                P::Compound(A::Set(items)) => self.collection(C::Set, items)?,
-                P::Compound(A::MSet(items)) => self.collection(C::MSet, items)?,
             };
             if !self.types.unify(expected, ty) {
                 return Err(error(
@@ -395,20 +432,24 @@ pub(super) fn bindings(
                     ),
                 ));
             }
+            for (child, field) in children {
+                self.check(child, field)?;
+            }
             Ok(())
         }
     }
 
     let mut check = Context {
+        ctx,
+        domains,
         types,
-        operations,
         names: Vec::new(),
         node,
     };
     check.check(pattern, subject)?;
     check
         .types
-        .resolve_operations(check.operations)
+        .resolve_operations(operations)
         .map_err(|m| error(node, m))?;
     Ok(check.names)
 }
@@ -448,7 +489,7 @@ pub(super) fn checked_pattern<'a>(
     ctx: &mut ParseContext,
     at: Node<'a>,
     ty: &R,
-    head: Head<'_>,
+    head: Head,
 ) -> Result<Option<CheckedPattern<'a>>, FatalParseError> {
     let mut axes = Vec::new();
     for matrix in WalkDFS::new(&at).filter(|n| n.kind() == "matrix") {
@@ -462,7 +503,7 @@ pub(super) fn checked_pattern<'a>(
     let mut types = Types::default();
     let subject = types.known(ty.clone());
     match pattern(ctx, at, &axes, head).and_then(|(pattern, sites)| {
-        let names = bindings(&pattern, subject, &mut types, &mut Vec::new(), at)?;
+        let names = bindings(ctx, &[], &pattern, subject, &mut types, &mut Vec::new(), at)?;
         let bindings = names
             .into_iter()
             .map(|(name, ty)| {
@@ -530,7 +571,7 @@ pub(super) fn parse(ctx: &mut ParseContext, node: &Node) -> Result<Option<E>, Fa
             return Ok(None);
         };
         if let (Some(a), Some(b)) = (yes.try_return_type(), no.try_return_type())
-            && a.clone().merge_literal_type(b.clone()).is_none()
+            && !type_accepts(&a, &b)
         {
             ctx.record_error(*error(
                 *node,
@@ -556,7 +597,7 @@ pub(super) fn parse(ctx: &mut ParseContext, node: &Node) -> Result<Option<E>, Fa
                 return Ok(None);
             };
             let ty = subject.try_return_type().unwrap_or(R::Unknown);
-            let Some(checked) = checked_pattern(ctx, at, &ty, Head::Arm)? else {
+            let Some(checked) = checked_pattern(ctx, at, &ty, Head::Alternative)? else {
                 return Ok(None);
             };
             let pattern = &checked.pattern;
@@ -602,7 +643,7 @@ pub(super) fn parse(ctx: &mut ParseContext, node: &Node) -> Result<Option<E>, Fa
             };
             *scope.write().parent_mut_unchecked() = None;
             let ty = body.try_return_type().unwrap_or(R::Unknown);
-            let Some(merged) = result.clone().merge_literal_type(ty.clone()) else {
+            let Some(merged) = common_type(&result, &ty) else {
                 ctx.record_error(*error(
                     arm,
                     format!("Incompatible arm types {result} and {ty}"),

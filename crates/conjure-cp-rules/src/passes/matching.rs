@@ -57,6 +57,30 @@ fn lower_match(expr: &E, _: &SymbolTable) -> ApplicationResult {
         .ok_or(RuleNotApplicable)
 }
 
+/// `[None,Some(x)][i].Some ~~> if i = 1 then {0 @ false} else x`.
+/// For a literal matrix of variants, project the selected cell before
+/// its representation loses the types of inactive alternatives.
+#[register_rule("Base", 8750, [RecordField / SafeIndex, Active / SafeIndex])]
+fn indexed_variant_projection(expr: &E, _: &SymbolTable) -> ApplicationResult {
+    let (E::RecordField(_, subject, _) | E::Active(_, subject, _)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let E::SafeIndex(_, matrix, _) = subject.as_ref() else {
+        return Err(RuleNotApplicable);
+    };
+    if !matches!(subject.try_return_type(), Some(ReturnType::Variant(_)))
+        || !matrix
+            .with_value_lettings(E::is_matrix_literal)
+            .unwrap_or(false)
+        || !matrix.is_safe_resolving_lettings()
+    {
+        return Err(RuleNotApplicable);
+    }
+    indexed_match(subject, |cell| expr.with_children([cell].into()))
+        .map(RuleEffect::pure)
+        .ok_or(RuleNotApplicable)
+}
+
 /// `match m[j] { ... } ~~> if j=1 then match m[1] { ... } else match m[2] { ... }`
 /// for a safe index into two compound values. The cells can have different
 /// representations. Project each cell separately and keep its definedness

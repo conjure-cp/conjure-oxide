@@ -287,11 +287,13 @@ fn name(ctx: &ParseContext, node: Node) -> Name {
 
 fn lookup(ctx: &ParseContext, node: Node) -> Option<Item> {
     let key = name(ctx, node);
-    if ctx.symbols.as_ref().is_some_and(|s| {
-        s.read()
-            .lookup_local(&key)
-            .is_some_and(|d| !matches!(&*d.kind(), DeclarationKind::Module(_)))
-    }) {
+    if ctx.member(&key).is_some()
+        || ctx.symbols.as_ref().is_some_and(|s| {
+            s.read()
+                .lookup_local(&key)
+                .is_some_and(|d| !matches!(&*d.kind(), DeclarationKind::Module(_)))
+        })
+    {
         return None;
     }
     ctx.modules.names.get(&key).cloned()

@@ -283,6 +283,14 @@ impl Types {
         }
     }
 
+    /// The type variable of a declared record field or variant payload.
+    pub fn field(&self, owner: Var, name: &Name) -> Option<Var> {
+        let Type::Fields { fields, .. } = &self.0[self.root(owner)] else {
+            return None;
+        };
+        fields.iter().find(|f| &f.name == name).map(|f| f.value)
+    }
+
     /// Describe the strongest known requirement on a variable.
     pub fn expected(&self, v: Var) -> String {
         if let Type::Free(uses) = &self.0[self.root(v)]
@@ -397,25 +405,18 @@ impl Types {
                     fields: right,
                 },
             ) if variant == other => {
-                // Variant literals may supply different alternatives. Record
-                // literals must have the same labels in any order.
-                let variant = *variant;
-                if (!variant && left.len() != right.len()) || self.recursive(a, b) {
+                // Both spellings of a variant carry the full declared type.
+                if left.len() != right.len() || self.recursive(a, b) {
                     return false;
                 }
-                let mut fields = left.clone();
-                for field in right.clone() {
-                    if let Some(existing) = fields.iter().find(|entry| entry.name == field.name) {
-                        if !self.unify(existing.value, field.value) {
-                            return false;
-                        }
-                    } else if variant {
-                        fields.push(field);
-                    } else {
+                for field in left.clone() {
+                    let Some(value) = self.field(b, &field.name) else {
+                        return false;
+                    };
+                    if !self.unify(field.value, value) {
                         return false;
                     }
                 }
-                self.0[b] = Type::Fields { variant, fields };
                 self.0[a] = Type::Link(b);
             }
             (Type::Applied(c, xs), Type::Applied(d, ys)) if c == d && xs.len() == ys.len() => {
@@ -882,15 +883,13 @@ impl Types {
                         ref name,
                         result,
                     } => {
-                        let Type::Fields { fields, .. } = &self.0[self.root(record)] else {
-                            pending.push(op);
-                            continue;
+                        let Some(value) = self.field(record, name) else {
+                            if matches!(self.0[self.root(record)], Type::Free(_)) {
+                                pending.push(op);
+                                continue;
+                            }
+                            return Err(format!("Unknown field '{name}'"));
                         };
-                        let value = fields
-                            .iter()
-                            .find(|f| f.name == *name)
-                            .ok_or_else(|| format!("Unknown field '{name}'"))?
-                            .value;
                         self.same(value, result)?;
                     }
                     Operation::Index {

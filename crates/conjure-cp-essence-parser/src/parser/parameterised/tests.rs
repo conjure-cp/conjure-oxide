@@ -97,14 +97,24 @@ fn repeated_calls_share_the_same_index_requirement() {
 
 #[test]
 fn projections_of_the_same_parameter_share_unknown_component_types() {
-    for body in ["|defined(x)|", "|toSet(x)|", "|x[1]|", "|x.items|"] {
-        let mut source = format!("letting f0(x) be {body}\n");
+    for body in [
+        "|defined(x)|",
+        "|toSet(x)|",
+        "|x[1]|",
+        "|x.items|",
+        "|x.items[1]|",
+    ] {
+        let mut source =
+            format!("letting Row(D) be domain record {{items:D}}\nletting f0(x) be {body}\n");
         for i in 0..40 {
             writeln!(source, "letting f{}(x) be f{i}(x) + f{i}(x)", i + 1).unwrap();
         }
         let m = parse(&source);
         let f = declaration(&m, "f40").as_parameterised_letting().unwrap();
-        assert_eq!(f.signature.operations.len(), 1, "{body}");
+        // Looking up a declared field is resolved in the definition.
+        // Indexing its unknown payload still needs one deferred operation.
+        let expected = usize::from(body != "|x.items|");
+        assert_eq!(f.signature.operations.len(), expected, "{body}");
     }
     // Distinct positions can select different types from the same tuple.
     parse("letting check(t) be t[1] = 1 /\\ t[2]\nsuch that check((1,true))");
@@ -202,9 +212,9 @@ fn checks_at_the_call_site_include_indirect_requirements() {
         "letting asSet(x) be toSet(x)\nletting t be 1 in asSet([true])",
         "letting previous(x) be pred(x)\nletting n be previous(1)",
         "letting row(xs) be [y+1 | y <- xs]\nletting t be row({true})",
-        "letting wrap(x) be record {a=x}\nletting get(r) be r.a\nletting t be get(wrap(true))+1",
+        "letting Row be domain record {a:bool}\nletting wrap(x) be record {a=x}\nletting get(r) be r.a\nletting t be get(wrap(true))+1",
         "letting Row(D) be domain record {a:D}\nfind r : Row(bool)\nsuch that r.a = 1",
-        "letting pick(x) be x.foo\nletting t be pick(record {bar=1})",
+        "letting Row be domain record {bar:int}\nletting pick(x) be x.foo\nletting t be pick(record {bar=1})",
         "letting ix(xs,i) be xs[i]\nletting t be ix([1,2],true)",
         "letting first(x,y) be x\nletting belongs(x,s) be x in s\nletting t be first(1,belongs(1,bool))",
         "letting previous(x) be fromSolution(x)\nletting better(y) be y < previous(y)\nfind x : int(1..2)\ndominance relation better(x+1)",

@@ -365,6 +365,44 @@ find r : record {}
 Just one, with `r` equal to `record {}`. There is one way of choosing
 values for no fields. So `{record {}}` is a singleton set.
 
+## Constructing records and variants
+
+Suppose we want to record an answer when we have one. We can use a
+variant with two alternatives. One carries an integer and the other
+has no value to supply.
+
+```essence
+letting Maybe be domain variant { Some : int(1..42), None }
+letting first be Some(42)
+letting second be None
+```
+
+We can also write `variant { Some = 42 }` and `variant { None }`.
+We use the same names when [matching on a value](matching.md).
+For example, `match first { Some(n) --> n, None --> 0 }` gives us 42.
+
+We declare the names before using either spelling. The choice of
+capital letters is up to us. If we had declared `some` and `none`,
+we would write `some(42)` and `none`.
+
+We can put the answer in a record.
+
+```essence
+letting Entry be domain record { question : int, answer : Maybe }
+letting entry be record { question = 1, answer = Some(42) }
+```
+
+We give a value of the right type for each field, in any order.
+The names of fields and alternatives share a scope with all our other
+declarations. For example, we cannot also declare a variable called
+`answer` here. A name in an inner scope can shadow an outer name.
+
+We can repeat a record or variant declaration if the whole type
+agrees. For example, we can also declare
+`find result : variant { Some : int(1..10), None }`. Both occurrences
+of `Some` carry an integer. Changing the bounds is fine. Changing
+`int` to `bool` or replacing `None` with `Missing` would be an error.
+
 ## Omitting the domain of a variant alternative
 
 Suppose we can assign a task to one of two workers or leave it unassigned.
@@ -377,8 +415,9 @@ find task : variant { Assigned : int(1..2), Unassigned }
 `Unassigned` is shorthand for `Unassigned : tuple()`. The empty tuple
 has exactly one value, so there are three possible values for `task`.
 We can test whether the task is unassigned with `active(task,Unassigned)`.
-In a solution we write `variant { Unassigned }`, which is shorthand for
-`variant { Unassigned = tuple() }`.
+We can write the three values as `Assigned(1)`, `Assigned(2)` and
+`Unassigned`. In the longer spelling, `variant { Unassigned }` is
+shorthand for `variant { Unassigned = tuple() }`.
 
 What if an alternative has no values?
 

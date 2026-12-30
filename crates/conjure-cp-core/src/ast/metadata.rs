@@ -1,5 +1,5 @@
 use crate::ast::versioned_cache::VersionedCache;
-use crate::ast::{DomainPtr, ReturnType, declaration::declaration_content_generation};
+use crate::ast::{DomainPtr, Moo, ReturnType, declaration::declaration_content_generation};
 use polyquine::Quine;
 use proc_macro2::TokenStream;
 use quote::quote;
@@ -18,7 +18,10 @@ pub const NO_HASH: u64 = 0;
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Metadata {
     /// Cached or inferred return type for this expression.
-    pub etype: Option<ReturnType>,
+    pub etype: Option<Moo<ReturnType>>,
+    /// Preserve the constructor spelling of a variant in printed models.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub variant_shorthand: bool,
     /// Optional source span identifier for diagnostics and reporting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub span_id: Option<u32>,
@@ -42,6 +45,7 @@ impl Metadata {
     pub fn new() -> Metadata {
         Metadata {
             etype: None,
+            variant_shorthand: false,
             span_id: None,
             cached_content_hash: AtomicU64::new(NO_HASH),
             domain: VersionedCache::new(),
@@ -52,6 +56,7 @@ impl Metadata {
     pub fn with_span_id(span_id: u32) -> Metadata {
         Metadata {
             etype: None,
+            variant_shorthand: false,
             span_id: Some(span_id),
             cached_content_hash: AtomicU64::new(NO_HASH),
             domain: VersionedCache::new(),
@@ -96,6 +101,7 @@ impl Clone for Metadata {
     fn clone(&self) -> Self {
         Metadata {
             etype: self.etype.clone(),
+            variant_shorthand: self.variant_shorthand,
             span_id: self.span_id,
             cached_content_hash: AtomicU64::new(self.cached_content_hash.load(Ordering::Relaxed)),
             // Deliberately *not* carried over, unlike the other runtime caches above: some
@@ -119,10 +125,12 @@ impl Eq for Metadata {}
 impl Quine for Metadata {
     fn ctor_tokens(&self) -> TokenStream {
         let etype = self.etype.ctor_tokens();
+        let shorthand = self.variant_shorthand;
         let span_id = self.span_id.ctor_tokens();
         quote! {{
             let mut metadata = conjure_cp::ast::Metadata::new();
             metadata.etype = #etype;
+            metadata.variant_shorthand = #shorthand;
             metadata.span_id = #span_id;
             metadata
         }}

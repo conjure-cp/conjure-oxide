@@ -209,7 +209,7 @@ fn check(
             .zip(&t.parameters)
         {
             if let Some(annotation) = p.child_by_field_name("annotation")
-                && let Some(d) = parse_domain(&mut inner, annotation)?
+                && let Some(d) = crate::parser::domain::declared_domain(&mut inner, annotation)?
             {
                 let binding = parameters.read().lookup_local(key);
                 if binding

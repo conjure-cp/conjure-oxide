@@ -1,4 +1,6 @@
-const KEYWORDS: [&str; 25] = [
+const KEYWORDS: &[&str] = &[
+    "true",
+    "false",
     "forall",
     "exists",
     "such",

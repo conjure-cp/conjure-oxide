@@ -31,6 +31,14 @@ pub fn parse_atom(
     if super::modules::handles(ctx, *node) {
         return super::modules::value(ctx, *node);
     }
+    let tag = match node.kind() {
+        "identifier" => Some(*node),
+        "apply_expr" => node.child_by_field_name("function"),
+        _ => None,
+    };
+    if let Some(constructor) = tag.and_then(|tag| ctx.constructor(tag)) {
+        return constructor.parse(ctx, *node);
+    }
     match node.kind() {
         "atom" | "primary_atom" | "sub_atom_expr" => {
             let Some(inner) = named_child!(recover, ctx, node) else {
@@ -117,7 +125,7 @@ pub fn parse_atom(
             let Some(abs) = parse_abstract(ctx, node)? else {
                 return Ok(None);
             };
-            Ok(Some(Expression::AbstractLiteral(Metadata::new(), abs)))
+            Ok(ctx.literal(*node, abs))
         }
         "if_expr" | "match_expr" => super::matching::parse(ctx, node),
         "catch_undefined_expr" => parse_catch_undefined_expression(ctx, node),
@@ -318,11 +326,7 @@ fn table_error(inputs: &Expression, rows: &Expression, sparse: bool) -> Option<S
     };
     match row_type {
         ReturnType::Matrix(t) | ReturnType::Sequence(t) => {
-            if input_type
-                .clone()
-                .merge_literal_type((*t).clone())
-                .is_none()
-            {
+            if !type_accepts(&input_type, &t) {
                 return Some(format!(
                     "Expected table entries of type {input_type}, got {t}"
                 ));
@@ -1025,6 +1029,15 @@ fn parse_relation_application(
     }
 }
 
+/// Fill holes left by empty collections only after checking the complete
+/// types. The core can also merge raw variant values without declarations.
+pub(super) fn common_type(a: &ReturnType, b: &ReturnType) -> Option<ReturnType> {
+    if !type_accepts(a, b) {
+        return None;
+    }
+    a.clone().merge_literal_type(b.clone())
+}
+
 /// Match an inferred type against an expected type, allowing untyped empty literals.
 pub(super) fn type_accepts(expected: &ReturnType, actual: &ReturnType) -> bool {
     use ReturnType::{
@@ -1043,15 +1056,21 @@ pub(super) fn type_accepts(expected: &ReturnType, actual: &ReturnType) -> bool {
         | (Partition(x), Partition(y))
         | (Permutation(x), Permutation(y)) => type_accepts(x, y),
         (Function(x, y), Function(a, b)) => type_accepts(x, a) && type_accepts(y, b),
-        (Relation(_), Relation(fields)) if fields == &[Unknown] => true,
+        (Relation(xs), Relation(ys))
+            if xs.is_empty() || ys.is_empty() || xs == &[Unknown] || ys == &[Unknown] =>
+        {
+            true
+        }
         (Tuple(xs), Tuple(ys)) | (Relation(xs), Relation(ys)) => {
             xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| type_accepts(x, y))
         }
-        (Record(xs), Record(ys)) if xs.len() != ys.len() => false,
-        (Record(xs), Record(ys)) | (Variant(xs), Variant(ys)) => ys.iter().all(|y| {
-            xs.iter()
-                .any(|x| x.name == y.name && type_accepts(&x.value, &y.value))
-        }),
+        (Record(xs), Record(ys)) | (Variant(xs), Variant(ys)) => {
+            xs.len() == ys.len()
+                && ys.iter().all(|y| {
+                    xs.iter()
+                        .any(|x| x.name == y.name && type_accepts(&x.value, &y.value))
+                })
+        }
         _ => false,
     }
 }

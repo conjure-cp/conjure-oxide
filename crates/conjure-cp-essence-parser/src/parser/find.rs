@@ -5,29 +5,22 @@ use std::collections::BTreeMap;
 use tree_sitter::Node;
 
 use super::ParseContext;
-use super::domain::parse_domain;
+use super::domain::declared_domain;
 use super::util::named_children;
 use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::diagnostics::source_map::{HoverInfo, span_with_hover};
 use crate::errors::{FatalParseError, RecoverableParseError};
 use crate::parser::keyword_checks::is_keyword_identifier;
-use conjure_cp_core::ast::{DomainPtr, Name};
+use conjure_cp_core::ast::{DeclarationPtr, DomainPtr, Name};
 
-/// Parsed find / findAux declarations and whether they are auxiliary.
-pub struct ParsedFindStatement {
-    pub declarations: BTreeMap<Name, DomainPtr>,
-    pub auxiliary: bool,
-}
-
+/// Bind each group before the next one, just as for given declarations.
 pub fn parse_find_statement(
     ctx: &mut ParseContext,
     find_statement: Node,
-) -> Result<ParsedFindStatement, FatalParseError> {
+    model: &mut conjure_cp_core::Model,
+) -> Result<(), FatalParseError> {
     let Some(keyword) = field!(recover, ctx, find_statement, "find_keyword") else {
-        return Ok(ParsedFindStatement {
-            declarations: BTreeMap::new(),
-            auxiliary: false,
-        });
+        return Ok(());
     };
 
     let keyword_text = &ctx.source_code[keyword.start_byte()..keyword.end_byte()];
@@ -39,18 +32,17 @@ pub fn parse_find_statement(
     };
     ctx.add_span_and_doc_hover(&keyword, doc_key, symbol_kind, None, None);
 
-    let mut declarations = BTreeMap::new();
-    for var_decl in
-        named_children(&find_statement).filter(|node| node.kind() == "variable_declaration")
-    {
-        if let Ok(mut decls) = parse_declaration_statement(ctx, var_decl, var_kind, auxiliary) {
-            declarations.append(&mut decls);
+    for group in named_children(&find_statement).filter(|n| n.kind() == "variable_declaration") {
+        for (name, domain) in parse_declaration_statement(ctx, group, var_kind, auxiliary)? {
+            let decl = if auxiliary {
+                DeclarationPtr::new_find_auxiliary(name, domain)
+            } else {
+                DeclarationPtr::new_find(name, domain)
+            };
+            model.symbols_mut().insert(decl);
         }
     }
-    Ok(ParsedFindStatement {
-        declarations,
-        auxiliary,
-    })
+    Ok(())
 }
 
 /// Enter each parameter before parsing the next domain in the same given statement.
@@ -60,7 +52,7 @@ pub fn parse_given_statement(
     given_statement: Node,
     model: &mut conjure_cp_core::Model,
 ) -> Result<(), FatalParseError> {
-    use conjure_cp_core::ast::{DeclarationPtr, Moo, enumerated::EnumeratedType};
+    use conjure_cp_core::ast::{Moo, enumerated::EnumeratedType};
     let Some(keyword) = field!(recover, ctx, given_statement, "given_keyword") else {
         return Ok(());
     };
@@ -122,7 +114,7 @@ pub fn parse_declaration_statement(
         return Ok(vars);
     };
 
-    let Some(domain) = parse_domain(ctx, domain_node)? else {
+    let Some(domain) = declared_domain(ctx, domain_node)? else {
         return Ok(vars);
     };
 

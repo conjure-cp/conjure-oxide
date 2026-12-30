@@ -16,6 +16,10 @@ pub struct ParseContext<'a> {
     pub root: &'a Node<'a>,
     pub symbols: Option<SymbolTablePtr>,
     pub(super) modules: super::modules::Scope,
+    /// Record fields and variant alternatives in the current lexical scope.
+    pub(super) members: super::members::Members,
+    /// Field declarations collected while parsing a domain definition.
+    pub(super) new_members: Option<&'a mut Vec<super::members::Declaration>>,
     /// Checking the open body of a parameterised letting.
     pub(super) template: Option<&'a mut super::parameterised::Requirements>,
     /// Names bound by enclosing generators, including in domain bounds.
@@ -42,6 +46,8 @@ impl<'a> ParseContext<'a> {
         Self {
             source_code,
             root,
+            members: super::members::Members::from_symbols(symbols.clone()),
+            new_members: None,
             symbols,
             modules: Default::default(),
             template: None,
@@ -65,6 +71,8 @@ impl<'a> ParseContext<'a> {
             root: self.root,
             symbols,
             modules: self.modules.clone(),
+            members: self.members.clone(),
+            new_members: None,
             template: self.template.as_deref_mut(),
             generators: self.generators,
             errors: self.errors,

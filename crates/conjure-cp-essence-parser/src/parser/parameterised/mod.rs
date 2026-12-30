@@ -18,7 +18,7 @@ use tree_sitter::Node;
 use super::ParseContext;
 use super::abstract_literal::ambiguous_literal;
 use super::atom::typecheck_result;
-use super::domain::parse_domain;
+use super::domain::{declared_domain, domain_definition, parse_domain};
 use super::expression::parse_expression;
 use super::keyword_checks::{is_builtin_operator, is_keyword_identifier};
 use super::traversal::WalkDFS;
@@ -98,6 +98,7 @@ impl ParseContext<'_> {
             .as_ref()
             .is_some_and(|s| s.read().lookup_local(name).is_some())
             || self.modules.contains(name)
+            || self.members.contains_local(name, &self.symbols)
     }
 
     /// A generator surrounding an application may have the same spelling
@@ -127,10 +128,11 @@ impl ParseContext<'_> {
     }
 
     fn lookup(&self, node: Node) -> Option<DeclarationPtr> {
-        self.symbols
-            .as_ref()?
-            .read()
-            .lookup(&Name::user(&self.source_code[node.byte_range()]))
+        let name = Name::user(&self.source_code[node.byte_range()]);
+        if self.member(&name).is_some() {
+            return None;
+        }
+        self.symbols.as_ref()?.read().lookup(&name)
     }
 
     pub(super) fn declaration(&self, node: Node) -> Option<DeclarationPtr> {
@@ -199,14 +201,14 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<(), FatalPar
     scope.inner_typechecking_context = TypecheckingContext::Unknown;
     for (formal, param) in header.parameters.iter().zip(&mut parameters) {
         if let Some(node) = formal.annotation() {
-            let Some(ty) = parse_domain(&mut scope, node)? else {
+            let Some(ty) = declared_domain(&mut scope, node)? else {
                 return Ok(());
             };
             param.annotation = Some(ty);
         }
     }
     let annotation = if let Some((op, node)) = header.annotation {
-        let Some(d) = parse_domain(&mut scope, node)? else {
+        let Some(d) = declared_domain(&mut scope, node)? else {
             return Ok(());
         };
         Some(if op.kind() == ":" {
@@ -217,8 +219,9 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<(), FatalPar
     } else {
         None
     };
+    let mut declarations = Vec::new();
     let body = if header.body.kind() == "domain" {
-        let Some(d) = parse_domain(&mut scope, header.body)? else {
+        let Some(d) = domain_definition(&mut scope, header.body, &mut declarations)? else {
             return Ok(());
         };
         Argument::Domain(d)
@@ -242,6 +245,16 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<(), FatalPar
         requirements.dominance,
     );
     let name = header.name;
+    if !declarations.is_empty() {
+        ctx.declare_members(declarations);
+        if ctx.members.contains_local(&name, &ctx.symbols) {
+            ctx.record_error(*error(
+                name_node,
+                format!("'{name}' is already declared in this scope"),
+            ));
+            return Ok(());
+        }
+    }
     let span = span_with_hover(
         &name_node,
         ctx.source_code,
@@ -267,10 +280,7 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<(), FatalPar
 fn definition<'a>(ctx: &ParseContext, node: Node<'a>, name_node: Node) -> Check<Header<'a>> {
     let spelling = &ctx.source_code[name_node.byte_range()];
     let name = Name::user(spelling);
-    if is_keyword_identifier(spelling)
-        || matches!(spelling, "true" | "false")
-        || is_builtin_operator(spelling)
-    {
+    if is_keyword_identifier(spelling) || is_builtin_operator(spelling) {
         return Err(error(
             name_node,
             format!("Cannot use built-in name '{name}' for a parameterised letting"),
@@ -287,7 +297,7 @@ fn definition<'a>(ctx: &ParseContext, node: Node<'a>, name_node: Node) -> Check<
         let ident = field(parameter, "name")?;
         let spelling = &ctx.source_code[ident.byte_range()];
         let formal = Name::user(spelling);
-        if is_keyword_identifier(spelling) || matches!(spelling, "true" | "false") {
+        if is_keyword_identifier(spelling) {
             return Err(error(
                 ident,
                 format!("Keyword '{formal}' used as identifier"),

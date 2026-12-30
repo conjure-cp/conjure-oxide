@@ -3,7 +3,7 @@ use crate::errors::FatalParseError;
 use crate::expression::parse_expression;
 use crate::field;
 use crate::parser::ParseContext;
-use crate::parser::domain::parse_domain;
+use crate::parser::domain::declared_domain;
 use crate::parser::matching::{self, Head};
 use crate::util::{TypecheckingContext, named_children};
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
@@ -131,16 +131,28 @@ impl GeneratorBindings {
         element: ReturnType,
         add: impl Fn(ComprehensionBuilder, Name) -> ComprehensionBuilder,
     ) -> Result<Option<ComprehensionBuilder>, FatalParseError> {
+        // Each qualifier introduces a scope. The names in a single
+        // grouped generator are declared together.
+        let mut group = std::collections::BTreeSet::new();
         for node in variables {
-            let Some(checked) = matching::checked_pattern(
-                &mut self.context(ctx),
-                *node,
-                &element,
-                Head::Generator(&element),
-            )?
+            let mut inner = self.context(ctx);
+            let head = Head::generator(&inner, *node, &element, |name| inner.member(name).cloned());
+            let Some(checked) = matching::checked_pattern(&mut inner, *node, &element, head)?
             else {
                 return Ok(None);
             };
+            for binding in &checked.bindings {
+                let name = binding.name().clone();
+                if !group.insert(name.clone())
+                    || ctx.members.contains_local(&name, &Some(self.scope()))
+                {
+                    ctx.record_error(RecoverableParseError::new(
+                        format!("'{name}' is already declared in this generator"),
+                        Some(node.range()),
+                    ));
+                    return Ok(None);
+                }
+            }
             checked.record_spans(ctx);
             let name = self.generator_name(ctx, node, matches!(checked.pattern, Pattern::Bind(_)));
             builder = add(builder, name.clone());
@@ -171,7 +183,7 @@ fn parse_generator_domain(
     ctx: &mut ParseContext,
     node: Node,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
-    let Some(domain) = parse_domain(ctx, node)? else {
+    let Some(domain) = declared_domain(ctx, node)? else {
         return Ok(None);
     };
     // A parameter may force a collection to be empty. Check symbolic
@@ -288,6 +300,7 @@ fn parse_generator(
         let Some(var_domain) = parse_generator_domain(&mut domain_ctx, domain_node)? else {
             return Ok(None);
         };
+        ctx.members = domain_ctx.members;
         let modules = ctx.modules.in_scope();
         return bindings.add_generators(
             ctx,

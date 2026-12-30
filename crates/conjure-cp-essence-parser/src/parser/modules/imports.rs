@@ -4,7 +4,7 @@
 use super::{
     BTreeMap, E, FatalParseError, Item, Metadata, Model, Moo, Name, Node, ParseContext, PathBuf,
     Rc, RefCell, Reference, Scope, Source, SymbolTablePtr, Template, Typeable, WalkDFS, apply,
-    error, get_tree, name, named_children, parse_domain,
+    error, get_tree, name, named_children,
 };
 use std::path::Path;
 
@@ -90,7 +90,7 @@ pub(in crate::parser) fn given(
             error::<()>(ctx, decl, "Imported enumerations must have fixed members")?;
             continue;
         };
-        let Some(d) = parse_domain(ctx, domain)? else {
+        let Some(d) = crate::parser::domain::declared_domain(ctx, domain)? else {
             continue;
         };
         for var in named_children(&vars) {

@@ -7,7 +7,11 @@ fn value(model: &Model, name: &str) -> Option<Literal> {
 }
 
 fn evaluate(expr: &str) -> Option<Literal> {
-    let (model, _) = parse_essence(&format!("letting result be {expr}"))
+    evaluate_in("", expr)
+}
+
+fn evaluate_in(declarations: &str, expr: &str) -> Option<Literal> {
+    let (model, _) = parse_essence(&format!("{declarations}\nletting result be {expr}"))
         .unwrap_or_else(|e| panic!("{expr}\n{e}"));
     value(&model, "result")
 }
@@ -38,6 +42,13 @@ fn check_round_trip(source: &str, values: &[(&str, i32)]) {
     }
 }
 
+const PATTERN_DOMAINS: &str = "
+letting Row be domain record {a : int, b : int}
+letting Choice be domain variant {A : int, B}
+letting OptionalPair be domain variant {Some : tuple(int,int), None}
+letting Item be domain record {weight : int}
+";
+
 #[test]
 fn closed_literals_use_essence_equality() {
     for (subject, pattern) in [
@@ -56,7 +67,11 @@ fn closed_literals_use_essence_equality() {
         ("sequence(3,2)", "sequence(3,2)"),
     ] {
         let expr = format!("match {subject} {{ {pattern} --> 1, _ --> 0 }}");
-        assert_eq!(evaluate(&expr), Some(1.into()), "{expr}");
+        assert_eq!(
+            evaluate_in(PATTERN_DOMAINS, &expr),
+            Some(1.into()),
+            "{expr}"
+        );
     }
 }
 
@@ -80,7 +95,11 @@ fn bindings_follow_the_order_of_the_subject() {
     ] {
         let body = if pattern == "{2,x}" { "x" } else { "10*x+y" };
         let expr = format!("match {subject} {{ {pattern} --> {body}, _ --> -1 }}");
-        assert_eq!(evaluate(&expr), Some(answer.into()), "{expr}");
+        assert_eq!(
+            evaluate_in(PATTERN_DOMAINS, &expr),
+            Some(answer.into()),
+            "{expr}"
+        );
     }
 }
 
@@ -95,6 +114,9 @@ fn literal_equality_is_local_to_each_closed_subpattern() {
 #[test]
 fn guards_and_bindings_are_local_to_each_arm() {
     let source = r#"
+letting Maybe be domain variant {Some : int, None}
+letting Boxed be domain variant {Wrap : Maybe, Empty}
+letting Status be domain variant {Ready}
 letting x be 100
 letting cost(t) be match t {
     Some(x) where x = 1 --> 10,
@@ -103,11 +125,11 @@ letting cost(t) be match t {
 }
 letting a be cost(variant { Some = 2 })
 letting b be cost(variant { Some = 5 })
-letting c be match variant { Some = variant { None } } { Some(None(_)) --> 6 }
+letting c be match variant { Wrap = variant { None } } { Wrap(None(_)) --> 6 }
 letting d be match variant { Some = 2 } { Some(None) --> None }
 letting Colour be new type enum { Red, Blue }
 letting e be match Blue { Red --> 1, Blue --> 2 }
-letting f be match variant { Red } { variant { Red } --> 7 }
+letting f be match variant { Ready } { variant { Ready } --> 7 }
 "#;
     check_round_trip(
         source,
@@ -130,6 +152,41 @@ fn a_pattern_shadows_an_outer_name_in_the_editor_as_well() {
     assert_eq!(declaration(2), uses[1]);
     assert_eq!(declaration(3), uses[1]);
     assert_eq!(declaration(4), uses[0]);
+}
+
+#[test]
+fn constructor_types_and_spellings_survive_a_round_trip() {
+    check_round_trip(
+        r#"
+        letting Maybe be domain variant { Some : int, None }
+        letting a be Some(42)
+        letting b be variant { None }
+        letting unbox(x) be match x { Some(n) --> n, None --> 0 }
+        letting direct be unbox(a)
+        letting empty be unbox(b)
+        letting nest be match [a,b] { [Some(x),_] --> x, _ --> 0 }
+        "#,
+        &[("direct", 42), ("empty", 0), ("nest", 42)],
+    );
+}
+
+#[test]
+fn record_fields_and_variant_alternatives_link_to_their_declarations() {
+    let source = r#"
+        letting Maybe be domain variant { Some : int, None }
+        letting Row be domain record { value : Maybe, key : int }
+        letting row be record { key = 1, value = Some(42) }
+        letting other be record { value = variant { None }, key = 2 }
+    "#;
+    let (_, map) = parse_essence(source).unwrap();
+    for name in ["key", "value", "Some", "None"] {
+        let mut sites = source.match_indices(name).map(|(at, _)| at);
+        let declaration = sites.next().unwrap();
+        for use_site in sites {
+            let link = map.hover_info_at_byte(use_site).unwrap().decl_span.unwrap();
+            assert_eq!(map.spans[link as usize].start_byte, declaration, "{name}");
+        }
+    }
 }
 
 #[test]
@@ -165,6 +222,7 @@ letting m be [1,2,3]
 letting suffix(t) be match t { (x,_) --> sum(m[x..]) }
 letting a be suffix((2,0))
 letting b be sum([sum(m[x..y]) | (x,y) <- [(1,2),(2,3)]])
+letting Choice be domain variant { A : int, B }
 letting c be sum A(x) in [variant { A = 2 },variant { B }] . sum(m[x..])
 "#,
         &[("a", 5), ("b", 8), ("c", 5)],
@@ -305,7 +363,7 @@ fn rejects_incompatible_applications_and_covered_arms() {
             "covered",
         ),
         (
-            "letting z be match variant { None } { None --> 1, None(_) --> 2 }",
+            "letting Choice be domain variant { None }\nletting z be match variant { None } { None --> 1, None(_) --> 2 }",
             "covered",
         ),
         (
@@ -317,7 +375,7 @@ fn rejects_incompatible_applications_and_covered_arms() {
             "covered",
         ),
         (
-            "letting f(t) be match t { Bad(x) --> x }\nletting z be f(variant { Good = 1 })",
+            "letting Choice be domain variant { Good : int }\nletting f(t) be match t { Bad(x) --> x }\nletting z be f(variant { Good = 1 })",
             "Bad",
         ),
         (
@@ -367,7 +425,11 @@ fn generator_patterns_use_the_same_order_and_equality_as_arms() {
             format!("sum([{body} | {pattern} <- [{subject}]])"),
             format!("sum {pattern} in [{subject}] . {body}"),
         ] {
-            assert_eq!(evaluate(&expr), Some(expected.into()), "{expr}");
+            assert_eq!(
+                evaluate_in(PATTERN_DOMAINS, &expr),
+                Some(expected.into()),
+                "{expr}"
+            );
         }
     }
 }
@@ -418,6 +480,7 @@ fn failed_patterns_skip_the_body_including_in_a_universal_quantifier() {
 fn generator_bindings_are_scoped_and_survive_specialisation() {
     let source = r#"
 letting x be 100
+letting Task be domain variant { Assigned : int, Unassigned }
 letting tasks be [variant { Assigned = 2 }, variant { Unassigned }, variant { Assigned = 3 }]
 letting cost(ts) be sum Assigned(w) in ts . w
 letting a be cost(tasks)
@@ -434,7 +497,6 @@ letting j be sum (1,x) in [(1,3),(2,2)] . x
 letting k be sum Assigned(a),Assigned(b) in tasks . a*b
 letting idle(ts) be sum variant { Unassigned } in ts . 1
 letting l be idle(tasks)
-letting Task be domain variant { Assigned : int, Unassigned }
 letting count(ts :: matrix indexed by [int] of Task) be sum Unassigned in ts . 1
 letting m be count(tasks)
 "#;
@@ -492,6 +554,7 @@ find t : int(1..sum([x | {x,_} <- xs]))
 fn an_arm_in_a_generator_source_has_its_own_scope() {
     check_round_trip(
         r#"
+letting Choice be domain variant { A : int }
 letting t be variant { A = 2 }
 letting x be 10
 letting a be sum([x | (1,x) <- (match t { A(x) --> [(1,x),(2,x)] })])
@@ -509,13 +572,13 @@ fn rejects_bad_patterns_in_generators_and_quantifiers() {
         ("such that exists (x,y) in [1,2] . x = y", "expects"),
         ("letting a be sum {x,y} in [true] . x+y", "expects"),
         (
-            "letting a be [w | Missing(w) <- [variant { Assigned = 2 }]]",
+            "letting Task be domain variant { Assigned : int }\nletting a be [w | Missing(w) <- [variant { Assigned = 2 }]]",
             "Missing",
         ),
         ("letting a be [x | (x+1,_) <- [(1,2)]]", "pattern"),
         ("letting a be [1 | [x; int(1..2)] <- [[2]]]", "index domain"),
         (
-            "letting f(ts) be sum Bad(x) in ts . x\nletting a be f([variant { Good = 1 }])",
+            "letting Choice be domain variant { Good : int }\nletting f(ts) be sum Bad(x) in ts . x\nletting a be f([variant { Good = 1 }])",
             "Bad",
         ),
         (
@@ -532,8 +595,7 @@ fn rejects_bad_patterns_in_generators_and_quantifiers() {
 
 #[test]
 fn a_generator_pattern_shadows_outer_editor_links_only_in_its_scope() {
-    let source =
-        "letting w be 8\nletting a be [w | A(w) <- [variant { A=2 }], w=2]\nletting b be w";
+    let source = "letting Choice be domain variant { A : int }\nletting w be 8\nletting a be [w | A(w) <- [variant { A=2 }], w=2]\nletting b be w";
     let (_, map) = parse_essence(source).unwrap();
     let uses = source
         .match_indices('w')
@@ -573,13 +635,14 @@ fn patterns_inside_tuples_bind_only_the_matching_rows() {
             3,
         ),
     ] {
-        assert_eq!(evaluate(expr), Some(n.into()), "{expr}");
+        assert_eq!(evaluate_in(PATTERN_DOMAINS, expr), Some(n.into()), "{expr}");
     }
 }
 
 #[test]
 fn grouped_patterns_and_predicates_before_generators() {
     let source = r#"
+letting Choice be domain variant { A : int, B }
 letting tasks be [variant { A = 1 }, variant { B }, variant { A = 2 }]
 letting eligible(i) be i = 1
 letting f(xs) be sum([x+y | A(x), A(y) <- xs])

@@ -1,0 +1,383 @@
+//! Record fields and variant alternatives are declarations. A reference
+//! to an existing domain does not redeclare any of its members.
+
+use super::ParseContext;
+use super::abstract_literal::{typecheck_abstract_literal, variant_field};
+use super::atom::type_accepts;
+use super::parameterised::{Check, error};
+use crate::diagnostics::diagnostics_api::SymbolKind;
+use crate::diagnostics::source_map::{HoverInfo, SpanId, alloc_span, span_with_hover};
+use crate::errors::{FatalParseError, RecoverableParseError};
+use conjure_cp_core::ast::letting::types::{Types, Var};
+use conjure_cp_core::ast::{
+    AbstractLiteral, DeclarationKind as D, Expression, Field, Metadata, Moo, Name, ReturnType as R,
+    SymbolTablePtr, Typeable,
+};
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use tree_sitter::Node;
+
+/// The declaring type, shared by all its members.
+#[derive(Clone)]
+pub(super) struct Member {
+    owner: Moo<R>,
+    index: usize,
+    scope: Option<SymbolTablePtr>,
+    span: Option<SpanId>,
+}
+
+/// One explicit record or variant domain with its declaration sites.
+/// Uses of a domain name or a parameterised domain do not add entries.
+pub(super) struct Declaration {
+    pub owner: R,
+    // Record types order fields by name, irrespective of source order.
+    pub sites: BTreeMap<Name, tree_sitter::Range>,
+}
+
+/// Parser-only names. No extra values or decisions enter the model.
+#[derive(Clone, Default)]
+pub(super) struct Members(Rc<BTreeMap<Name, Member>>);
+
+fn fields(ty: &R) -> &[Field<R>] {
+    match ty {
+        R::Record(fields) | R::Variant(fields) => fields,
+        _ => &[],
+    }
+}
+
+impl Members {
+    /// Restore the names in an existing model, e.g. when reading a
+    /// parameter file or checking a module in its definition scope.
+    pub fn from_symbols(mut symbols: Option<SymbolTablePtr>) -> Self {
+        let mut members = BTreeMap::new();
+        while let Some(scope) = symbols.take() {
+            let table = scope.read();
+            for (_, decl) in table.iter_local() {
+                let declared = match &*decl.kind() {
+                    D::DomainLetting(_)
+                    | D::Given(_)
+                    | D::Find(_)
+                    | D::FindAuxiliary(_)
+                    | D::Quantified(_) => true,
+                    D::ParameterisedLetting(def) => def.is_domain(),
+                    _ => false,
+                };
+                if !declared {
+                    continue;
+                }
+                for ty in decl.return_type().named_types() {
+                    let owner = Moo::new(ty.clone());
+                    for (index, field) in fields(ty).iter().enumerate() {
+                        members.entry(field.name.clone()).or_insert_with(|| Member {
+                            owner: owner.clone(),
+                            index,
+                            scope: Some(scope.clone()),
+                            span: None,
+                        });
+                    }
+                }
+            }
+            symbols.clone_from(table.parent());
+        }
+        Self(Rc::new(members))
+    }
+
+    /// Only names in this scope can conflict with a new declaration.
+    pub fn contains_local(&self, name: &Name, scope: &Option<SymbolTablePtr>) -> bool {
+        self.0.get(name).is_some_and(|m| m.scope == *scope)
+    }
+}
+
+impl ParseContext<'_> {
+    /// Repeating the same type with different bounds is allowed. A
+    /// shared label alone does not make two records or variants the same.
+    pub(super) fn declare_members(&mut self, declarations: Vec<Declaration>) {
+        for Declaration { owner, sites } in declarations {
+            let owner = Moo::new(owner);
+            for (index, field) in fields(&owner).iter().enumerate() {
+                let name = &field.name;
+                let site = sites[name];
+                let member = Member {
+                    owner: owner.clone(),
+                    index,
+                    scope: self.symbols.clone(),
+                    span: None,
+                };
+                if self.members.contains_local(name, &self.symbols) {
+                    let previous = &self.members.0[name];
+                    if previous.owner != owner {
+                        self.record_error(RecoverableParseError::new(
+                            format!("'{name}' is already declared in {} and cannot also be declared in {owner}", previous.owner),
+                            Some(site),
+                        ));
+                    } else {
+                        alloc_span(site, self.source_map, Some(previous.hover()));
+                    }
+                    continue;
+                }
+                if self.is_declared(name) {
+                    self.record_error(RecoverableParseError::new(
+                        format!("'{name}' is already declared in this scope"),
+                        Some(site),
+                    ));
+                    continue;
+                }
+                let span = alloc_span(site, self.source_map, Some(member.hover()));
+                Rc::make_mut(&mut self.members.0).insert(
+                    name.clone(),
+                    Member {
+                        span: Some(span),
+                        ..member
+                    },
+                );
+            }
+        }
+    }
+
+    /// An intervening value or domain binding hides an outer member.
+    pub(super) fn member(&self, name: &Name) -> Option<&Member> {
+        let member = self.members.0.get(name)?;
+        let mut scope = self.symbols.clone();
+        while let Some(table) = scope.take() {
+            if Some(&table) == member.scope.as_ref() {
+                return Some(member);
+            }
+            let table = table.read();
+            if table.lookup_local(name).is_some() {
+                return None;
+            }
+            scope.clone_from(table.parent());
+        }
+        // A parameter file inherits the problem's member names only.
+        Some(member)
+    }
+
+    /// An explicit literal uses the same member declarations as a short
+    /// constructor. Fields in a record may be written in any order.
+    pub(super) fn literal(
+        &mut self,
+        node: Node,
+        value: AbstractLiteral<Expression>,
+    ) -> Option<Expression> {
+        let mut meta = Metadata::new();
+        let entries = match &value {
+            AbstractLiteral::Variant(f) => std::slice::from_ref(f.as_ref()),
+            AbstractLiteral::Record(fs) => fs.as_slice(),
+            _ => return Some(Expression::AbstractLiteral(meta, value)),
+        };
+        let variant = matches!(value, AbstractLiteral::Variant(_));
+        let mut cursor = node.walk();
+        let mut syntax = node
+            .named_children(&mut cursor)
+            .filter(|entry| !entry.is_extra());
+        for field in entries {
+            let entry = syntax.next().unwrap_or(node);
+            let ident = entry.child_by_field_name("name").unwrap_or(entry);
+            let Some(member) = self
+                .member(&field.name)
+                .cloned()
+                .filter(|m| m.is_variant() == variant)
+            else {
+                let kind = if variant {
+                    "variant alternative"
+                } else {
+                    "record field"
+                };
+                self.record_error(*error(ident, format!("Unknown {kind} '{}'", field.name)));
+                return None;
+            };
+            if let Some(ty) = &meta.etype {
+                if ty != &member.owner {
+                    self.record_error(*error(
+                        ident,
+                        format!("Field '{}' does not belong to {ty}", field.name),
+                    ));
+                    return None;
+                }
+            } else {
+                meta.etype = Some(member.owner.clone());
+            }
+            if let Some(actual) = field.value.try_return_type()
+                && let Err(e) = member
+                    .check_payload(&actual, entry.child_by_field_name("value").unwrap_or(ident))
+            {
+                self.record_error(*e);
+                return None;
+            }
+            span_with_hover(&ident, self.source_code, self.source_map, member.hover());
+        }
+        if let Some(R::Record(expected)) = meta.etype.as_deref()
+            && let Some(missing) = expected
+                .iter()
+                .find(|f| !entries.iter().any(|g| g.name == f.name))
+        {
+            self.record_error(*error(
+                node,
+                format!("Missing record field '{}'", missing.name),
+            ));
+            return None;
+        }
+        Some(Expression::AbstractLiteral(meta, value))
+    }
+
+    /// Recognise the short form only for a visible alternative.
+    pub(super) fn constructor(&self, tag: Node) -> Option<Member> {
+        if tag.kind() != "identifier" {
+            return None;
+        }
+        self.member(&Name::user(&self.source_code[tag.byte_range()]))
+            .filter(|m| m.is_variant())
+            .cloned()
+    }
+}
+
+impl Member {
+    /// During inference, the parameter and generator domains do not
+    /// yet have entries in the parser's scope.
+    pub fn in_scope(
+        ctx: &ParseContext,
+        types: &Types,
+        domains: &[Var],
+        name: &Name,
+    ) -> Option<Self> {
+        domains
+            .iter()
+            .rev()
+            .find_map(|v| Self::find(&types.get(*v), name))
+            .or_else(|| ctx.member(name).cloned())
+    }
+
+    fn find(ty: &R, name: &Name) -> Option<Self> {
+        ty.named_types().into_iter().find_map(|owner| {
+            let index = fields(owner).iter().position(|f| f.name == *name)?;
+            Some(Self {
+                owner: Moo::new(owner.clone()),
+                index,
+                scope: None,
+                span: None,
+            })
+        })
+    }
+
+    /// The complete type, including the inactive alternatives.
+    pub fn owner(&self) -> &R {
+        &self.owner
+    }
+
+    /// The selected field and its declared type.
+    pub fn field(&self) -> &Field<R> {
+        &fields(&self.owner)[self.index]
+    }
+
+    /// Whether the member can construct a variant.
+    pub fn is_variant(&self) -> bool {
+        matches!(self.owner(), R::Variant(_))
+    }
+
+    /// Whether the alternative takes no argument.
+    pub fn is_unit(&self) -> bool {
+        matches!(&self.field().value, R::Tuple(fields) if fields.is_empty())
+    }
+
+    fn hover(&self) -> HoverInfo {
+        HoverInfo {
+            description: self.field().name.to_string(),
+            doc_key: Some(
+                if self.is_variant() {
+                    "variant"
+                } else {
+                    "record"
+                }
+                .into(),
+            ),
+            kind: Some(SymbolKind::Constant),
+            ty: Some(self.field().value.to_string()),
+            decl_span: self.span,
+        }
+    }
+
+    /// A tuple payload such as Pair((1,2)) is a single argument.
+    pub fn argument<'a>(&self, node: Node<'a>) -> Check<Option<Node<'a>>> {
+        let name = &self.field().name;
+        let unit = self.is_unit();
+        if node.kind() == "identifier" {
+            if unit {
+                return Ok(None);
+            }
+            return Err(error(
+                node,
+                format!("Alternative '{name}' carries a value. Use {name}(value)."),
+            ));
+        }
+        if unit {
+            return Err(error(
+                node,
+                format!("Alternative '{name}' carries no value. Use {name}."),
+            ));
+        }
+        let mut cursor = node.walk();
+        let mut args = node.children_by_field_name("argument", &mut cursor);
+        if let (Some(arg), None) = (args.next(), args.next())
+            && !matches!(arg.kind(), "named_argument" | "int_range")
+        {
+            return Ok(Some(arg));
+        }
+        Err(error(
+            node,
+            format!("Expected one value for alternative '{name}'"),
+        ))
+    }
+
+    /// Check the supplied value against the declared field type.
+    pub fn check_payload(&self, actual: &R, at: Node) -> Check<()> {
+        let Field { name, value } = self.field();
+        if type_accepts(value, actual) {
+            return Ok(());
+        }
+        let kind = if self.is_variant() {
+            "Alternative"
+        } else {
+            "Record field"
+        };
+        Err(error(
+            at,
+            format!("{kind} '{name}' expects {value}, got {actual}"),
+        ))
+    }
+
+    /// Lower a bare or applied constructor to a typed variant literal.
+    pub fn parse(
+        &self,
+        ctx: &mut ParseContext,
+        node: Node,
+    ) -> Result<Option<Expression>, FatalParseError> {
+        let arg = match self.argument(node) {
+            Ok(arg) => arg,
+            Err(e) => {
+                ctx.record_error(*e);
+                return Ok(None);
+            }
+        };
+        if typecheck_abstract_literal(ctx, &node, "variant") {
+            return Ok(None);
+        }
+        let Some(field) = variant_field(ctx, self.field().name.clone(), arg)? else {
+            return Ok(None);
+        };
+        if let Some(actual) = field.value.try_return_type()
+            && let Err(e) = self.check_payload(&actual, arg.unwrap_or(node))
+        {
+            ctx.record_error(*e);
+            return Ok(None);
+        }
+        let mut meta = Metadata::new();
+        meta.etype = Some(self.owner.clone());
+        meta.variant_shorthand = true;
+        let tag = node.child_by_field_name("function").unwrap_or(node);
+        span_with_hover(&tag, ctx.source_code, ctx.source_map, self.hover());
+        Ok(Some(Expression::AbstractLiteral(
+            meta,
+            AbstractLiteral::Variant(field),
+        )))
+    }
+}
