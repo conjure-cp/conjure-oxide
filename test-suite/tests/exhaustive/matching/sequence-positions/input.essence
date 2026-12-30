@@ -1,0 +1,11 @@
+find x,y : int(1..2)
+letting tasks be sequence(variant { Assigned = x }, variant { Unassigned }, variant { Assigned = y })
+letting workers be [(i,w) | (i,Assigned(w)) <- tasks]
+letting weighted be sum (i,Assigned(w)) in tasks . i*w
+letting least be min (_,Assigned(w)) in tasks . w
+
+find z : int(0..8)
+such that
+    z = weighted,
+    z = sum (i,w) in workers . i*w,
+    forAll (_,Assigned(w)) in tasks . least <= w

@@ -27,7 +27,13 @@ fn lower_sequence_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicat
 
     let Some((index, old_ptr, source)) = comprehension
         .matching_generators(|source| {
-            matches!(source.return_type(), ReturnType::Sequence(_)).then(|| source.clone())
+            // Literal position/value pairs are handled directly by
+            // matrix_generator_items, without introducing image lookups.
+            (!matches!(
+                source,
+                Expr::AbstractLiteral(_, AbstractLiteral::Sequence(_))
+            ) && matches!(source.return_type(), ReturnType::Sequence(_)))
+            .then(|| source.clone())
         })
         .next()
     else {

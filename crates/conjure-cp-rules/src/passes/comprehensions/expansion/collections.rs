@@ -747,10 +747,11 @@ pub(crate) fn matrix_generator_items(
     source: &Expr,
     symbols: &SymbolTable,
 ) -> Option<FilteredMatrix> {
-    // A multiset literal has one entry per occurrence. Also iterate
-    // literals directly when there is no common domain to enumerate,
-    // e.g. variants with different active tags. Preserve positions in
-    // sequences and use only the first copy of each set or graph entry.
+    // Iterate a multiset once per occurrence, and a sequence together
+    // with its positions. Keep each literal cell intact so a failed
+    // pattern can discard it before projecting an inactive field.
+    // Also iterate sets and graphs without a common element domain,
+    // keeping only the first copy of each entry.
     let literal = match source {
         Expr::AbstractLiteral(_, AbstractLiteral::MSet(vs)) => {
             Some(Entries::literal(Kind::MSet, vs.iter().cloned()))
@@ -765,14 +766,12 @@ pub(crate) fn matrix_generator_items(
         Expr::AbstractLiteral(_, AbstractLiteral::Set(vs)) if source.domain_of().is_none() => {
             Some(Entries::literal(Kind::Set, vs.iter().cloned()))
         }
-        Expr::AbstractLiteral(_, AbstractLiteral::Sequence(vs)) if source.domain_of().is_none() => {
-            Some(Entries::literal(
-                Kind::Sequence,
-                (1_i32..)
-                    .zip(vs)
-                    .map(|(i, v)| AbstractLiteral::Tuple(vec![i.into(), v.clone()]).into()),
-            ))
-        }
+        Expr::AbstractLiteral(_, AbstractLiteral::Sequence(vs)) => Some(Entries::literal(
+            Kind::Sequence,
+            (1_i32..)
+                .zip(vs)
+                .map(|(i, v)| AbstractLiteral::Tuple(vec![i.into(), v.clone()]).into()),
+        )),
         Expr::AbstractLiteral(_, AbstractLiteral::Relation(rows))
             if source.domain_of().is_none() =>
         {

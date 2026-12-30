@@ -849,7 +849,13 @@ impl AbstractLiteral<Expression> {
                     to,
                 ))
             }
-            AbstractLiteral::Variant(_) => None,
+            // Each literal contributes just its active alternative. A
+            // collection of these combines their payload domains, including
+            // the ones referenced by a pattern before generator expansion.
+            AbstractLiteral::Variant(field) => Some(Domain::variant(vec![Field {
+                name: field.name.clone(),
+                value: member_domain(&field.value)?,
+            }])),
             AbstractLiteral::Relation(rows) => {
                 let Some((first, rest)) = rows.split_first() else {
                     // The other operand of a union can supply the missing columns.

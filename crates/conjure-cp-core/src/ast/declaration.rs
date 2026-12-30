@@ -417,7 +417,9 @@ impl DeclarationPtr {
             | DeclarationKind::ParameterisedLetting(_) => None,
             DeclarationKind::Given(domain) => Some(domain.clone()),
             DeclarationKind::Quantified(inner) => Some(inner.domain.clone()),
-            DeclarationKind::QuantifiedExpr(expr) => expr.domain_of_uncached()?.element_domain(),
+            DeclarationKind::QuantifiedExpr(expr) => {
+                super::expression_domains::generator_item_domain(expr)
+            }
             DeclarationKind::EnumeratedType(et) => Some(et.to_domain()),
             DeclarationKind::UnnamedType(size) => {
                 if matches!(size, IntVal::Const(_))
