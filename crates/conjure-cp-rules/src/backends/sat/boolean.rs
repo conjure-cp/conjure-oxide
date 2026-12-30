@@ -25,8 +25,9 @@ pub(super) fn create_bool_aux(symbols: &mut SymbolTable) -> Expr {
     )
 }
 
-/// Boolean order is false before true and shares the existing gate decisions.
-#[register_rule("SAT", 18500, [Lt, Gt, Leq, Geq])]
+/// Boolean order puts false before true. For Booleans,
+/// `a < b ~~> !a /\ b` and `a <= b ~~> a -> b`.
+#[register_rule(["SAT", "Smt"], 18500, [Lt, Gt, Leq, Geq])]
 fn boolean_order(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let (left, right, strict) = match expr {
         Expr::Lt(_, left, right) => (left, right, true),
