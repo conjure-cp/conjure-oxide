@@ -46,8 +46,8 @@ fn fields(ty: &R) -> &[Field<R>] {
 }
 
 impl Members {
-    /// Restore the names in an existing model, e.g. when reading a
-    /// parameter file or checking a module in its definition scope.
+    /// Restore the names of an existing model when reading a parameter
+    /// file or a standalone expression.
     pub fn from_symbols(mut symbols: Option<SymbolTablePtr>) -> Self {
         let mut members = BTreeMap::new();
         while let Some(scope) = symbols.take() {
@@ -152,6 +152,29 @@ impl ParseContext<'_> {
         Some(member)
     }
 
+    /// Keep just the names visible at a module's definition. Deriving
+    /// them from the types of variables would redeclare an outer domain's
+    /// members at every use. Module bodies have their own source maps.
+    pub(super) fn capture_members(&self, scope: &SymbolTablePtr) -> Members {
+        Members(Rc::new(
+            self.members
+                .0
+                .keys()
+                .filter_map(|name| {
+                    let member = self.member(name)?;
+                    Some((
+                        name.clone(),
+                        Member {
+                            scope: Some(scope.clone()),
+                            span: None,
+                            ..member.clone()
+                        },
+                    ))
+                })
+                .collect(),
+        ))
+    }
+
     /// An explicit literal uses the same member declarations as a short
     /// constructor. Fields in a record may be written in any order.
     pub(super) fn literal(
@@ -231,29 +254,50 @@ impl ParseContext<'_> {
     }
 }
 
+/// The names introduced while inferring a parameterised letting, in
+/// lexical order. Later qualifiers and pattern bindings can shadow any
+/// earlier declaration, including a field or a formal parameter.
+#[derive(Clone, Copy)]
+pub(super) enum Local {
+    Parameter(usize),
+    Value(Var),
+    Member(Var),
+}
+
+impl Local {
+    pub fn lookup(locals: &[(Name, Self)], name: &Name) -> Option<Self> {
+        locals
+            .iter()
+            .rev()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| *v)
+    }
+}
+
 impl Member {
     /// In a parameter or generator declaration the owner can still
     /// contain type variables. Use those same variables for its literals.
     pub fn in_scope(
         ctx: &ParseContext,
         types: &mut Types,
-        domains: &[Var],
+        locals: &[(Name, Local)],
         name: &Name,
     ) -> Option<(Self, Var)> {
-        for &ty in domains.iter().rev() {
-            if types.field(ty, name).is_some() {
-                let owner = Moo::new(types.get(ty));
-                let index = fields(&owner).iter().position(|f| f.name == *name)?;
-                return Some((
-                    Self {
-                        owner,
-                        index,
-                        scope: None,
-                        span: None,
-                    },
-                    ty,
-                ));
-            }
+        if let Some(local) = Local::lookup(locals, name) {
+            let Local::Member(ty) = local else {
+                return None;
+            };
+            let owner = Moo::new(types.get(ty));
+            let index = fields(&owner).iter().position(|f| f.name == *name)?;
+            return Some((
+                Self {
+                    owner,
+                    index,
+                    scope: None,
+                    span: None,
+                },
+                ty,
+            ));
         }
         let member = ctx.member(name)?;
         Some((member.clone(), types.known(member.owner().clone())))

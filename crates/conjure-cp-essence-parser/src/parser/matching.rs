@@ -6,7 +6,7 @@ use super::{
     atom::{common_type, type_accepts, typecheck_result},
     domain::parse_domain,
     expression::parse_expression,
-    members::Member,
+    members::{Local, Member},
     parameterised::{Check, error, field},
     traversal::WalkDFS,
     util::{TypecheckingContext, named_children},
@@ -263,7 +263,7 @@ pub(super) fn pattern<'a>(
 /// Constrain each projection and return the types of the names it binds.
 pub(super) fn bindings(
     ctx: &ParseContext,
-    domains: &[Var],
+    locals: &[(Name, Local)],
     pattern: &P,
     subject: Var,
     types: &mut Types,
@@ -272,7 +272,7 @@ pub(super) fn bindings(
 ) -> Check<Vec<(Name, Var)>> {
     struct Context<'a, 't, 'source> {
         ctx: &'a ParseContext<'source>,
-        domains: &'a [Var],
+        locals: &'a [(Name, Local)],
         types: &'a mut Types,
         names: Vec<(Name, Var)>,
         node: Node<'t>,
@@ -282,7 +282,7 @@ pub(super) fn bindings(
             if self.types.get(ty) != R::Unknown {
                 return Ok(());
             }
-            let Some((member, owner)) = Member::in_scope(self.ctx, self.types, self.domains, name)
+            let Some((member, owner)) = Member::in_scope(self.ctx, self.types, self.locals, name)
                 .filter(|(m, _)| m.is_variant() == variant)
             else {
                 let kind = if variant {
@@ -440,7 +440,7 @@ pub(super) fn bindings(
 
     let mut check = Context {
         ctx,
-        domains,
+        locals,
         types,
         names: Vec::new(),
         node,

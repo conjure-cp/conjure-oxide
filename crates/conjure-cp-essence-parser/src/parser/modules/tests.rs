@@ -28,6 +28,30 @@ fn call(m: &Model, name: &str) -> LettingApplication {
 }
 
 #[test]
+fn a_domain_alias_does_not_reintroduce_hidden_constructors_in_a_module() {
+    let m = parse(
+        r#"
+        letting X be domain variant { k : bool, skip }
+        letting M be module {
+            letting k be 7
+            letting Alias be domain X
+            letting N(T) be module {
+                letting z be k + 1
+                find v : T
+            }
+            letting answer be N(Alias).z
+        }
+        letting result be M.answer
+    "#,
+    );
+    assert_eq!(
+        value(&m, "result").return_type(),
+        conjure_cp_core::ast::ReturnType::Int
+    );
+    parse(&m.to_string());
+}
+
+#[test]
 fn printing_preserves_queries_members_and_choices() {
     let m = parse(
         "

@@ -521,6 +521,35 @@ letting m be count(tasks)
 }
 
 #[test]
+fn a_later_qualifier_can_shadow_a_field_or_introduce_one() {
+    check_round_trip(
+        r#"
+letting a be sum([k | v : variant { k : bool, none }, k : int(1..2)])
+letting b be sum([k | v : record { k : bool }, letting k be 4])
+letting c be sum([k | v : variant { k : bool, none }, (k,_) <- [(5,6)]])
+letting f(k) be sum([n | v : variant { k : int(1..2), none }, k(n) <- [k(2)]])
+letting d be f(1)
+letting g(n) be sum([x+y | k : int(1..2), v : variant { k : int(1..2), none }, k(x), k(y) <- [k(n)]])
+letting e be g(1)
+letting h(n) be sum([k | v : variant { k : int(1..2), none }, k <- [n]])
+letting i be h(3)
+"#,
+        &[("a", 9), ("b", 8), ("c", 15), ("d", 6), ("e", 12), ("i", 9)],
+    );
+    for source in [
+        "letting result be [k | k : variant {k : int(1..2), none}]",
+        "letting result be [k | k : record {k : bool}]",
+        "letting result be [k | k,k : int(1..2)]",
+    ] {
+        let error = parse_essence(source).unwrap_err().to_string();
+        assert!(
+            error.contains("already declared in this generator"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn later_qualifiers_can_use_pattern_bindings_after_a_round_trip() {
     check_round_trip(
         r#"

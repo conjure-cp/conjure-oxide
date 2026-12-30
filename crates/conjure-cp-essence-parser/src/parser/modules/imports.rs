@@ -167,6 +167,7 @@ pub(in crate::parser) fn import(ctx: &mut ParseContext, node: Node) -> Result<()
         source,
         body,
         symbols: SymbolTablePtr::new(),
+        members: Default::default(),
         scope: Scope {
             files: ctx.modules.files.clone(),
             ..Default::default()

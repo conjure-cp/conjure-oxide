@@ -46,7 +46,7 @@ impl<'a> ParseContext<'a> {
         Self {
             source_code,
             root,
-            members: super::members::Members::from_symbols(symbols.clone()),
+            members: Default::default(),
             new_members: None,
             symbols,
             modules: Default::default(),
@@ -69,8 +69,12 @@ impl<'a> ParseContext<'a> {
         ParseContext {
             source_code: self.source_code,
             root: self.root,
+            modules: if symbols == self.symbols {
+                self.modules.clone()
+            } else {
+                self.modules.child(&symbols, &self.symbols)
+            },
             symbols,
-            modules: self.modules.clone(),
             members: self.members.clone(),
             new_members: None,
             template: self.template.as_deref_mut(),

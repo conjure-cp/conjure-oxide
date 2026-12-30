@@ -202,6 +202,7 @@ fn check(
         &mut map,
         &mut spans,
     );
+    inner.members = t.members.clone();
     inner.modules = scope;
     if !imported && let Some(declaration) = body.parent() {
         for (p, key) in declaration

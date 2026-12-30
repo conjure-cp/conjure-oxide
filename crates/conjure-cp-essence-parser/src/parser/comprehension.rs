@@ -3,8 +3,9 @@ use crate::errors::FatalParseError;
 use crate::expression::parse_expression;
 use crate::field;
 use crate::parser::ParseContext;
-use crate::parser::domain::declared_domain;
+use crate::parser::domain::domain_definition;
 use crate::parser::matching::{self, Head};
+use crate::parser::members::Declaration;
 use crate::util::{TypecheckingContext, named_children};
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
 use conjure_cp_core::ast::comprehension::{Comprehension, ComprehensionBuilder, ComprehensionKind};
@@ -72,6 +73,35 @@ impl GeneratorBindings {
         builder.with_return_value(substitute_patterns(value, &self.projections))
     }
 
+    /// A qualifier can introduce both a domain's members and pattern
+    /// bindings. Keep them in one scope, inside the preceding qualifiers.
+    /// Ordinary generators can share the builder's table until a name
+    /// needs shadowing or a member is introduced.
+    fn begin_qualifier(&mut self, ctx: &mut ParseContext, members: Vec<Declaration>) {
+        if self.shadowing_scope.is_some() || !members.is_empty() {
+            self.shadowing_scope = Some(SymbolTablePtr::with_parent(self.scope()));
+        }
+        if !members.is_empty() {
+            let mut local = self.context(ctx);
+            local.declare_members(members);
+            ctx.members = local.members;
+        }
+    }
+
+    /// Expose the builder's declaration in the current source scope too.
+    /// An older field with this spelling may be hiding it in a parent.
+    fn added(&self, name: &Name) -> DeclarationPtr {
+        let decl = self
+            .generators
+            .read()
+            .lookup_local(name)
+            .expect("just inserted");
+        if let Some(scope) = &self.shadowing_scope {
+            scope.write().insert(decl.clone());
+        }
+        decl
+    }
+
     /// Choose a printable binding that cannot capture a name in the original source.
     fn generator_name(&self, ctx: &ParseContext, node: &Node, binds_name: bool) -> Name {
         let source = &ctx.source_code[node.byte_range()];
@@ -129,8 +159,10 @@ impl GeneratorBindings {
         mut builder: ComprehensionBuilder,
         variables: &[Node],
         element: ReturnType,
+        members: Vec<Declaration>,
         add: impl Fn(ComprehensionBuilder, Name) -> ComprehensionBuilder,
     ) -> Result<Option<ComprehensionBuilder>, FatalParseError> {
+        self.begin_qualifier(ctx, members);
         // Each qualifier introduces a scope. The names in a single
         // grouped generator are declared together.
         let mut group = std::collections::BTreeSet::new();
@@ -156,14 +188,10 @@ impl GeneratorBindings {
             checked.record_spans(ctx);
             let name = self.generator_name(ctx, node, matches!(checked.pattern, Pattern::Bind(_)));
             builder = add(builder, name.clone());
+            let declaration = self.added(&name);
             if matches!(&checked.pattern, Pattern::Bind(source) if *source == name) {
                 continue;
             }
-            let declaration = self
-                .generators
-                .read()
-                .lookup_local(&name)
-                .expect("just inserted");
             let (guard, bindings) = checked
                 .pattern
                 .generator(Reference::new(declaration).into(), checked.bindings);
@@ -182,8 +210,9 @@ impl GeneratorBindings {
 fn parse_generator_domain(
     ctx: &mut ParseContext,
     node: Node,
+    members: &mut Vec<Declaration>,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
-    let Some(domain) = declared_domain(ctx, node)? else {
+    let Some(domain) = domain_definition(ctx, node, members)? else {
         return Ok(None);
     };
     // A parameter may force a collection to be empty. Check symbolic
@@ -276,9 +305,9 @@ fn parse_generator(
     generator_node: &Node,
     bindings: &mut GeneratorBindings,
 ) -> Result<Option<ComprehensionBuilder>, FatalParseError> {
-    let (guards, variables) = generator_heads(ctx, *generator_node, |callee| {
-        let name = Name::user(&ctx.source_code[callee.byte_range()]);
-        bindings.scope().read().lookup(&name).is_some()
+    let current = bindings.context(ctx);
+    let (guards, variables) = generator_heads(&current, *generator_node, |callee| {
+        current.declaration(callee).is_some() || current.definition(callee).is_some()
     });
     if variables.is_empty() {
         ctx.record_error(RecoverableParseError::new(
@@ -297,16 +326,18 @@ fn parse_generator(
         let mut domain_ctx = bindings.context(ctx);
         domain_ctx.typechecking_context = TypecheckingContext::Unknown;
         domain_ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-        let Some(var_domain) = parse_generator_domain(&mut domain_ctx, domain_node)? else {
+        let mut members = Vec::new();
+        let Some(var_domain) = parse_generator_domain(&mut domain_ctx, domain_node, &mut members)?
+        else {
             return Ok(None);
         };
-        ctx.members = domain_ctx.members;
         let modules = ctx.modules.in_scope();
         return bindings.add_generators(
             ctx,
             builder,
             &variables,
             var_domain.return_type(),
+            members,
             |builder, name| domain_generator(builder, name, &var_domain, modules),
         );
     }
@@ -343,9 +374,14 @@ fn add_generators_from_collection(
         .try_return_type()
         .unwrap_or(ReturnType::Unknown)
         .generator_item();
-    bindings.add_generators(ctx, builder, variables, element, |builder, name| {
-        builder.expression_generator(name, collection_expr.clone())
-    })
+    bindings.add_generators(
+        ctx,
+        builder,
+        variables,
+        element,
+        Vec::new(),
+        |builder, name| builder.expression_generator(name, collection_expr.clone()),
+    )
 }
 
 /// Replace pattern names with projections. Explicit lettings keep their own declarations.
@@ -493,15 +529,12 @@ fn parse_collection(
                 };
                 let value = substitute_patterns(value, &bindings.projections);
 
+                bindings.begin_qualifier(ctx, Vec::new());
                 let name = bindings.generator_name(ctx, &name_node, true);
                 builder = builder.letting(name.clone(), value);
+                let ptr = bindings.added(&name);
                 let source = &ctx.source_code[name_node.byte_range()];
                 if source != "_" && name != Name::user(source) {
-                    let ptr = bindings
-                        .generators
-                        .read()
-                        .lookup_local(&name)
-                        .expect("just inserted");
                     bindings.bind(Name::user(source), Reference::new(ptr).into());
                 }
             }

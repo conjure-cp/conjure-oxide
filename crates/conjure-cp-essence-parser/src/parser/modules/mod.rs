@@ -142,6 +142,7 @@ struct Template {
     source: Rc<Source>,
     body: Range<usize>,
     symbols: SymbolTablePtr,
+    members: super::members::Members,
     scope: Scope,
 }
 
@@ -188,6 +189,35 @@ impl Scope {
 
     pub(super) fn in_scope(&self) -> bool {
         !self.names.is_empty()
+    }
+
+    /// Inherited modules remain visible but do not reserve local names.
+    pub(super) fn child(
+        &self,
+        symbols: &Option<SymbolTablePtr>,
+        outer: &Option<SymbolTablePtr>,
+    ) -> Self {
+        let mut scope = self.clone();
+        scope.local.clear();
+        // A comprehension can have several scopes between its body and
+        // the enclosing model. Keep only modules visible through all of them.
+        let mut current = symbols.clone();
+        while let Some(table) = current.take() {
+            if scope.names.is_empty() {
+                break;
+            }
+            let symbols = table.read();
+            scope.names.retain(|key, _| {
+                symbols
+                    .lookup_local(key)
+                    .is_none_or(|d| matches!(&*d.kind(), DeclarationKind::Module(_)))
+            });
+            if Some(&table) == outer.as_ref() {
+                break;
+            }
+            current.clone_from(symbols.parent());
+        }
+        scope
     }
 
     pub(super) fn contains(&self, name: &Name) -> bool {
@@ -453,15 +483,12 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
         };
         // A local value can shadow an enclosing module. Preserve this
         // resolution when the definition is later called in a child scope.
-        let mut scope = ctx.modules.clone();
-        if let Some(symbols) = &ctx.symbols {
-            scope.names.retain(|key, _| {
-                symbols
-                    .read()
-                    .lookup_local(key)
-                    .is_none_or(|d| matches!(&*d.kind(), DeclarationKind::Module(_)))
-            });
-        }
+        let scope = ctx.modules.child(&ctx.symbols, &ctx.symbols);
+        let symbols = ctx
+            .symbols
+            .as_ref()
+            .map(SymbolTablePtr::detach)
+            .unwrap_or_default();
         let template = Rc::new(Template {
             definitions: SymbolTablePtr::new(),
             cache: Default::default(),
@@ -471,11 +498,8 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
             parameters,
             source,
             body: body.byte_range(),
-            symbols: ctx
-                .symbols
-                .as_ref()
-                .map(SymbolTablePtr::detach)
-                .unwrap_or_default(),
+            members: ctx.capture_members(&symbols),
+            symbols,
             scope,
         });
         if parameterised {

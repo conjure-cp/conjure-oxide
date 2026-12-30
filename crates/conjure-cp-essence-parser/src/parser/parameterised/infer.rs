@@ -3,7 +3,7 @@
 
 use super::{Argument, Check, Definition, Formal, Kind, ParseContext, error, field};
 use crate::parser::atom::type_accepts;
-use crate::parser::members::Member;
+use crate::parser::members::{Local, Member};
 use crate::parser::util::named_children;
 use conjure_cp_core::ast::letting::types::{
     Constructor as C, Operation, Parameter, Position, Requirement, Signature, Types, Var,
@@ -120,8 +120,11 @@ pub(super) fn signature(
         ctx,
         name,
         parameters,
-        locals: Vec::new(),
-        domains: Vec::new(),
+        locals: parameters
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.name.clone(), Local::Parameter(i)))
+            .collect(),
         formals: variables,
         operations: Vec::new(),
         types,
@@ -168,8 +171,7 @@ struct Inference<'a, 'tree> {
     ctx: &'a ParseContext<'tree>,
     name: &'a Name,
     parameters: &'a [Formal<'tree>],
-    locals: Vec<(Name, Var)>,
-    domains: Vec<Var>,
+    locals: Vec<(Name, Local)>,
     formals: Vec<Parameter>,
     operations: Vec<Operation>,
     types: Types,
@@ -181,20 +183,13 @@ fn inner(node: Node) -> Check<Node> {
         .ok_or_else(|| error(node, "Missing expression or domain"))
 }
 
-fn index_position(
-    ctx: &ParseContext,
-    parameters: &[Formal],
-    locals: &[(Name, Var)],
-    node: Node,
-) -> Position {
+fn index_position(ctx: &ParseContext, locals: &[(Name, Local)], node: Node) -> Position {
     let text = &ctx.source_code[node.byte_range()];
     if let Ok(n) = text.parse() {
         return Position::Literal(n);
     }
     let name = Name::user(text);
-    if !locals.iter().any(|(local, _)| local == &name)
-        && let Some(i) = parameters.iter().position(|p| p.name == name)
-    {
+    if let Some(Local::Parameter(i)) = Local::lookup(locals, &name) {
         return Position::Parameter(i);
     }
     Position::Dynamic
@@ -259,17 +254,13 @@ impl Inference<'_, '_> {
         Ok(())
     }
 
-    fn local(&self, name: &Name) -> Option<Var> {
-        self.locals
-            .iter()
-            .rev()
-            .find(|(n, _)| n == name)
-            .map(|(_, v)| *v)
+    fn local(&self, name: &Name) -> Option<Local> {
+        Local::lookup(&self.locals, name)
     }
 
     fn lookup_member(&mut self, tag: Node) -> Option<(Member, Var)> {
         let name = self.name(tag);
-        Member::in_scope(self.ctx, &mut self.types, &self.domains, &name)
+        Member::in_scope(self.ctx, &mut self.types, &self.locals, &name)
     }
 
     fn payload(&mut self, member: &Member, ty: Var, value: Var, at: Node) -> Check<()> {
@@ -292,9 +283,10 @@ impl Inference<'_, '_> {
 
     fn reference(&mut self, node: Node, expected: Option<Kind>) -> Check<Var> {
         let name = self.name(node);
-        let (kind, var) = if let Some(local) = self.local(&name) {
-            (Kind::Value, local)
-        } else if let Some(i) = self.parameters.iter().position(|p| p.name == name) {
+        let local = self.local(&name);
+        let (kind, var) = if let Some(Local::Value(v)) = local {
+            (Kind::Value, v)
+        } else if let Some(Local::Parameter(i)) = local {
             if let Some(kind) = expected {
                 self.require_kind(i, kind, node)?;
             }
@@ -303,6 +295,14 @@ impl Inference<'_, '_> {
             && let Some(ctor) = self.lookup_member(node).filter(|(m, _)| m.is_variant())
         {
             return self.constructor(node, ctor);
+        } else if let Some(Local::Member(_)) = local {
+            return Err(error(
+                node,
+                format!(
+                    "'{name}' is a field, not a {}",
+                    expected.unwrap_or(Kind::Value).description()
+                ),
+            ));
         } else if let Some(decl) = self.ctx.declaration(node) {
             let kind = match &*decl.kind() {
                 DeclarationKind::DomainLetting(_)
@@ -390,29 +390,25 @@ impl Inference<'_, '_> {
             return self.tuple_domain(first);
         }
         let name = self.name(first.child_by_field_name("function").unwrap_or(first));
-        if self.local(&name).is_some() {
-            return false;
+        match self.local(&name) {
+            Some(Local::Parameter(i)) => self.formals[i].kind == Some(Kind::Domain),
+            Some(_) => false,
+            None => super::domain_argument(self.ctx, first, false).is_some(),
         }
-        if let Some(i) = self.parameters.iter().position(|p| p.name == name) {
-            return self.formals[i].kind == Some(Kind::Domain);
-        }
-        super::domain_argument(self.ctx, first, false).is_some()
     }
 
     fn application(&mut self, node: Node, required: Option<Kind>) -> Check<Var> {
         let callee = field(node, "function")?;
         let name = self.name(callee);
         if callee.kind() == "identifier"
-            && self.local(&name).is_none()
-            && !self.parameters.iter().any(|p| p.name == name)
+            && node.kind() == "apply_expr"
+            && required != Some(Kind::Domain)
+            && (name != *self.name || self.local(&name).is_some())
+            && let Some(ctor) = self.lookup_member(callee).filter(|(m, _)| m.is_variant())
         {
-            if node.kind() == "apply_expr"
-                && required != Some(Kind::Domain)
-                && name != *self.name
-                && let Some(ctor) = self.lookup_member(callee).filter(|(m, _)| m.is_variant())
-            {
-                return self.constructor(node, ctor);
-            }
+            return self.constructor(node, ctor);
+        }
+        if callee.kind() == "identifier" && self.local(&name).is_none() {
             if let Some(def) = self.ctx.definition(callee) {
                 if let Some(kind) = required
                     && def.is_domain() != (kind == Kind::Domain)
@@ -428,7 +424,7 @@ impl Inference<'_, '_> {
                 let args = def.match_arguments(self.ctx.source_code, node)?;
                 let sig = &def.signature;
                 let (fresh, result, operations) = sig.specialise(&mut self.types, |i| {
-                    index_position(self.ctx, self.parameters, &self.locals, args[i])
+                    index_position(self.ctx, &self.locals, args[i])
                 });
                 for ((param, formal), arg) in fresh.iter().zip(&def.parameters).zip(args) {
                     let actual = self.argument(arg, param.kind, param.member.is_some())?;
@@ -575,11 +571,7 @@ impl Inference<'_, '_> {
             "identifier" => return self.reference(node, Some(Kind::Domain)),
             "enum_domain" | "apply_expr" => return self.application(node, Some(Kind::Domain)),
             "record_domain" | "variant_domain" => {
-                let ty = self.named_fields(node, kind == "variant_domain", declare)?;
-                if declare {
-                    self.domains.push(ty);
-                }
-                return Ok(ty);
+                return self.named_fields(node, kind == "variant_domain", declare);
             }
             "bool_domain" => return Ok(self.types.known(R::Bool)),
             "int_domain" => {
@@ -694,7 +686,14 @@ impl Inference<'_, '_> {
             };
             fields.push(Field { name, value });
         }
-        Ok(self.types.named_fields(fields, variant))
+        let ty = self.types.named_fields(fields, variant);
+        if declare {
+            for name in named_children(&node).filter_map(|entry| entry.child_by_field_name("name"))
+            {
+                self.locals.push((self.name(name), Local::Member(ty)));
+            }
+        }
+        Ok(ty)
     }
 
     // Use the same key and value variables as an application. In particular
@@ -967,14 +966,15 @@ impl Inference<'_, '_> {
                         matching::pattern(self.ctx, at, &[], matching::Head::Alternative)?;
                     let names = matching::bindings(
                         self.ctx,
-                        &self.domains,
+                        &self.locals,
                         &pattern,
                         subject,
                         &mut self.types,
                         &mut self.operations,
                         at,
                     )?;
-                    self.locals.extend(names);
+                    self.locals
+                        .extend(names.into_iter().map(|(name, ty)| (name, Local::Value(ty))));
                     if let Some(test) = matching::guard(arm) {
                         self.expect(test, R::Bool)?;
                     }
@@ -1060,10 +1060,8 @@ impl Inference<'_, '_> {
             }
             "comprehension" | "quantifier_expr" | "aggregate_expr" => {
                 let previous = self.locals.len();
-                let domains = self.domains.len();
                 let result = self.comprehension(node);
                 self.locals.truncate(previous);
-                self.domains.truncate(domains);
                 return result;
             }
             "index_or_slice" => return self.index(node),
@@ -1114,11 +1112,9 @@ impl Inference<'_, '_> {
         let ty = self.types.get(collection);
         // Both r.v and r[v] select the field v. An unbound name in the
         // latter spelling can only be a label, never a caller's variable.
-        let member = (ty == R::Unknown
-            && self.local(&name).is_none()
-            && !self.parameters.iter().any(|p| p.name == name))
-        .then(|| Member::in_scope(self.ctx, &mut self.types, &self.domains, &name))
-        .flatten();
+        let member = (ty == R::Unknown)
+            .then(|| Member::in_scope(self.ctx, &mut self.types, &self.locals, &name))
+            .flatten();
         let label = selection.is_some()
             || matches!(ty, R::Record(_) | R::Variant(_))
             || (member.is_some() && first.child_by_field_name("variable").is_some());
@@ -1148,7 +1144,7 @@ impl Inference<'_, '_> {
                 retained += 1;
             }
             let result = self.types.fresh();
-            let position = index_position(self.ctx, self.parameters, &self.locals, index);
+            let position = index_position(self.ctx, &self.locals, index);
             self.operations.push(Operation::Index {
                 collection,
                 index: ty,
@@ -1188,9 +1184,7 @@ impl Inference<'_, '_> {
             "membership_domain" | "tuple" => Kind::Domain,
             "apply_expr" | "identifier" => {
                 let name = self.name(node.child_by_field_name("function").unwrap_or(node));
-                if self.local(&name).is_some() {
-                    Kind::Value
-                } else if let Some(i) = self.parameters.iter().position(|p| p.name == name) {
+                if let Some(Local::Parameter(i)) = self.local(&name) {
                     if node.kind() == "identifier" {
                         if let Some(previous) = self.formals[i].member.replace(member) {
                             self.same(previous, member, right)?;
@@ -1198,7 +1192,9 @@ impl Inference<'_, '_> {
                         return Ok(());
                     }
                     Kind::Value
-                } else if super::domain_argument(self.ctx, node, false).is_some() {
+                } else if self.local(&name).is_none()
+                    && super::domain_argument(self.ctx, node, false).is_some()
+                {
                     Kind::Domain
                 } else {
                     Kind::Value
@@ -1229,10 +1225,13 @@ impl Inference<'_, '_> {
         use crate::parser::{comprehension::generator_heads, matching};
         let (guards, variables) = generator_heads(self.ctx, node, |callee| {
             let name = self.name(callee);
-            self.local(&name).is_some()
-                || self.parameters.iter().any(|p| p.name == name)
-                || self.ctx.declaration(callee).is_some()
-                || self.ctx.definition(callee).is_some()
+            match self.local(&name) {
+                Some(Local::Member(_)) => false,
+                Some(_) => true,
+                None => {
+                    self.ctx.declaration(callee).is_some() || self.ctx.definition(callee).is_some()
+                }
+            }
         });
         for guard in guards {
             self.expect(guard, R::Bool)?;
@@ -1253,22 +1252,21 @@ impl Inference<'_, '_> {
         };
         for var in variables {
             let element = self.types.get(ty);
-            let head = matching::Head::generator(self.ctx, var, &element, |name| {
-                if self.local(name).is_some() || self.parameters.iter().any(|p| p.name == *name) {
-                    return None;
-                }
+            let head = matching::Head::generator(self.ctx, var, &element, |_| {
                 self.lookup_member(var).map(|(m, _)| m)
             });
             let (pattern, _) = matching::pattern(self.ctx, var, &[], head)?;
-            self.locals.extend(matching::bindings(
+            let names = matching::bindings(
                 self.ctx,
-                &self.domains,
+                &self.locals,
                 &pattern,
                 ty,
                 &mut self.types,
                 &mut self.operations,
                 var,
-            )?);
+            )?;
+            self.locals
+                .extend(names.into_iter().map(|(name, ty)| (name, Local::Value(ty))));
         }
         Ok(())
     }
@@ -1302,7 +1300,7 @@ impl Inference<'_, '_> {
                 let value = self.value(field(q, "value")?)?;
                 let name = self.name(field(q, "name")?);
                 if name != Name::user("_") {
-                    self.locals.push((name, value));
+                    self.locals.push((name, Local::Value(value)));
                 }
             }
         }

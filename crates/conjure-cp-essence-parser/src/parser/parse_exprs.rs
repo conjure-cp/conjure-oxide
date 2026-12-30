@@ -36,11 +36,12 @@ pub fn parse_exprs(
     let mut ctx = ParseContext::new(
         &source_code,
         &root,
-        Some(symbols_ptr),
+        Some(symbols_ptr.clone()),
         &mut errors,
         &mut source_map,
         &mut decl_spans,
     );
+    ctx.members = super::members::Members::from_symbols(Some(symbols_ptr));
     let mut ans = Vec::new();
     for expr in query_toplevel(&root, &node_is_expression) {
         ctx.typechecking_context = TypecheckingContext::Unknown;
