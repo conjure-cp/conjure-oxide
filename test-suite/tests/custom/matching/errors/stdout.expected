@@ -12,82 +12,82 @@ Incompatible branch types int and bool
 
 types.essence:4:42:
   |
-4 | letting c be match t { Assigned(x) where x -> 10, _ -> 0 }
+4 | letting c be match t { Assigned(x) where x --> 10, _ --> 0 }
   |                                          ^
 Expected a Boolean condition, got int
 
-types.essence:5:42:
+types.essence:5:43:
   |
-5 | letting d be match t { Assigned(x) -> x, Unassigned -> false }
-  |                                          ^
+5 | letting d be match t { Assigned(x) --> x, Unassigned --> false }
+  |                                           ^
 Incompatible arm types int and bool
 
 types.essence:6:24:
   |
-6 | letting e be match t { Assignd(x) -> 10, _ -> 0 }
+6 | letting e be match t { Assignd(x) --> 10, _ --> 0 }
   |                        ^
 Unknown alternative 'Assignd'
 
 types.essence:7:24:
   |
-7 | letting f be match t { Assigned -> 10, _ -> 0 }
+7 | letting f be match t { Assigned --> 10, _ --> 0 }
   |                        ^
 Alternative 'Assigned' carries a value of type int. Use Assigned(_) to ignore it.
 
 types.essence:8:24:
   |
-8 | letting g be match 1 { true -> 2, _ -> 3 }
+8 | letting g be match 1 { true --> 2, _ --> 3 }
   |                        ^
 Pattern true expects bool, got int
 patterns.essence:1:31:
   |
-1 | letting a be match (1,2) { (x,x) -> x }
+1 | letting a be match (1,2) { (x,x) --> x }
   |                               ^
 Repeated binding 'x' in pattern
 
 patterns.essence:2:28:
   |
-2 | letting b be match [1,2] { [x,y; int(1..3)] -> x }
+2 | letting b be match [1,2] { [x,y; int(1..3)] --> x }
   |                            ^
 matrix literal has 2 entries but index domain int(1..3) has 3 values
 
 patterns.essence:3:36:
   |
-3 | letting c be match permutation() { permutation((1,x,1)) -> 1 }
+3 | letting c be match permutation() { permutation((1,x,1)) --> 1 }
   |                                    ^
 permutation literal repeats point `1`
 
 patterns.essence:4:34:
   |
-4 | letting d be match partition() { partition({1},{1,2}) -> 1 }
+4 | letting d be match partition() { partition({1},{1,2}) --> 1 }
   |                                  ^
 partition literal contains `1` in distinct parts
 
 patterns.essence:5:33:
   |
-5 | letting e be match function() { function(1-->2,1-->3) -> 1 }
+5 | letting e be match function() { function(1-->2,1-->3) --> 1 }
   |                                 ^
 function literal maps key `1` to different images
 
-patterns.essence:6:40:
+patterns.essence:6:41:
   |
-6 | letting f be match {1,2} { {2,1} -> 3, {1,2} -> 4 }
-  |                                        ^
+6 | letting f be match {1,2} { {2,1} --> 3, {1,2} --> 4 }
+  |                                         ^
 Pattern {1,2} is already covered by {2,1}
 
-patterns.essence:7:57:
+patterns.essence:7:59:
   |
-7 | letting g be match (1,2) { (x,_) where false -> x, _ -> x }
-  |                                                         ^
+7 | letting g be match (1,2) { (x,_) where false --> x, _ --> x }
+  |                                                           ^
 The identifier 'x' is not defined
 
-patterns.essence:8:41:
+patterns.essence:8:42:
   |
-8 | letting h(t) be match t { Some(w) -> 1, Some(Left(x)) -> 2 }
-  |                                         ^
+8 | letting h(t) be match t { Some(w) --> 1, Some(Left(x)) --> 2 }
+  |                                          ^
 Pattern Some(Left(x)) is already covered by Some(w)
-malformed.essence:2:28:
+malformed.essence:2:29:
   |
-2 |     Some(x) where x = 6 -> if x = 6 then 2,
-  |                            ^
+2 |     Some(x) where x = 6 --> if x = 6 then 2,
+  |                             ^
 An `if` expression also needs an `else` branch.
