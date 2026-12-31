@@ -117,21 +117,15 @@ Unknown record field 'key'
 
 names.essence:7:41:
   |
-7 | letting Conflicting be domain variant { Some : int, Absent }
+7 | letting Conflicting be domain variant { Some : bool, Absent }
   |                                         ^
-'Some' is already declared in variant {Some: int, None: tuple of ()} and cannot also be declared in variant {Some: int, Absent: tuple of ()}
+'Some' is already declared in variant {Some: int, None: tuple of ()} and cannot also be declared in variant {Some: bool, Absent: tuple of ()}
 
 names.essence:8:38:
   |
 8 | letting Different be domain record { key : bool, flag : bool }
   |                                      ^
 'key' is already declared in record of {flag: bool, key: int} and cannot also be declared in record of {flag: bool, key: bool}
-
-names.essence:8:50:
-  |
-8 | letting Different be domain record { key : bool, flag : bool }
-  |                                                  ^
-'flag' is already declared in record of {flag: bool, key: int} and cannot also be declared in record of {flag: bool, key: bool}
 
 names.essence:9:38:
   |
@@ -258,56 +252,62 @@ constructors.essence:13:32:
   |                                ^
 Field 'label' does not belong to record of {flag: bool, key: int}
 
-constructors.essence:14:14:
+constructors.essence:17:14:
   |
-14 | letting j be if true then Some(42) else Yes
+17 | letting j be if true then small else large
   |              ^
-Incompatible branch types variant {Some: int, None: tuple of ()} and variant {Yes: tuple of (), No: tuple of ()}
+Incompatible branch types record of {key: int} and record of {flag: bool, key: int}
 
-constructors.essence:15:14:
+constructors.essence:18:14:
   |
-15 | letting k be [None, No]
+18 | letting k be [small, large]
   |              ^
-Incompatible literal elements of types variant {Some: int, None: tuple of ()} and variant {Yes: tuple of (), No: tuple of ()}
+Incompatible literal elements of types record of {key: int} and record of {flag: bool, key: int}
 
-constructors.essence:16:14:
+constructors.essence:19:14:
   |
-16 | letting l be Some(1) = Yes
+19 | letting l be small = large
   |              ^
-Cannot compare different types: variant {Some: int, None: tuple of ()} and variant {Yes: tuple of (), No: tuple of ()}
+Cannot compare different types: record of {key: int} and record of {flag: bool, key: int}
 
-constructors.essence:17:27:
+constructors.essence:20:27:
   |
-17 | letting m(v) be match v { Misspelt(x) --> x }
+20 | letting m(v) be match v { Misspelt(x) --> x }
   |                           ^
 Unknown alternative 'Misspelt'
 
-constructors.essence:18:18:
+constructors.essence:21:18:
   |
-18 | letting n(v) be v.missing
+21 | letting n(v) be v.missing
   |                  ^
 Unknown field 'missing'
 
-constructors.essence:19:27:
+constructors.essence:22:27:
   |
-19 | letting o(v) be active(v, Misspelt)
+22 | letting o(v) be active(v, Misspelt)
   |                           ^
 Unknown alternative 'Misspelt'
 
-constructors.essence:20:42:
+constructors.essence:25:23:
   |
-20 | letting p(v) be match v { Some(x) --> x, Yes --> 1 }
-  |                                          ^
-Unknown alternative 'Yes'
+25 | letting wrongTag be p(No)
+  |                       ^
+Type error in argument 'v' of 'p': expected variant {Some: int, None: tuple of ()}, got variant {No: tuple of ()}
 
-constructors.essence:21:17:
+constructors.essence:26:27:
   |
-21 | letting q(v) be if v then None else Yes
-  |                 ^
-Type error in definition of 'q': expected variant {Some: int, None: tuple of ()}, got variant {Yes: tuple of (), No: tuple of ()}
+26 | letting missingField be q(small)
+  |                           ^
+Type error in argument 'v' of 'q': expected record of {flag: bool, key: int}, got record of {key: int}
 
-constructors.essence:23:21:
+constructors.essence:27:60:
   |
-23 | letting bad be wrap(false)
+27 | letting covered be match large { record { key = 1 } --> 1, record { key = 1, flag = true } --> 2 }
+  |                                                            ^
+Pattern record {key = 1,flag = true} is already covered by record {key = 1}
+
+constructors.essence:29:21:
+  |
+29 | letting bad be wrap(false)
   |                     ^
 Type error in argument 'v' of 'wrap': expected int, got bool
