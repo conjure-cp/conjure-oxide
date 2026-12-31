@@ -2773,8 +2773,8 @@ impl Typeable for Expression {
                 meta,
                 lit @ (AbstractLiteral::Variant(_) | AbstractLiteral::Record(_)),
             ) => {
-                // Keep the full declared type, including inactive alternatives.
-                // Substitution may refine the types of the supplied values.
+                // A constructor contributes one tag. Substitution can
+                // refine types inside its payload or in a record.
                 let actual = lit.return_type();
                 match meta.etype.as_deref() {
                     Some(ty) => ty
@@ -2785,7 +2785,7 @@ impl Typeable for Expression {
                 }
             }
             Expression::AbstractLiteral(_, lit) => lit.return_type(),
-            Expression::RecordField(_, rec, field_name) => {
+            Expression::RecordField(meta, rec, field_name) => {
                 if let ReturnType::Record(ents) | ReturnType::Variant(ents) = rec.return_type() {
                     for Field { name, value } in ents {
                         if name.eq(field_name) {
@@ -2793,7 +2793,11 @@ impl Typeable for Expression {
                         }
                     }
                 }
-                ReturnType::Unknown
+                // The selected alternative may be absent after substitution.
+                meta.etype
+                    .as_deref()
+                    .cloned()
+                    .unwrap_or(ReturnType::Unknown)
             }
             Expression::UnsafeIndex(_, subject, idx) | Expression::SafeIndex(_, subject, idx) => {
                 let mut indexed_ty = subject.return_type();

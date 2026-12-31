@@ -217,8 +217,9 @@ fn check(
                 if binding
                     .as_ref()
                     .filter(|b| b.as_domain_letting().is_none())
-                    .map(|b| b.return_type())
-                    != Some(d.return_type())
+                    .is_none_or(|b| {
+                        !crate::parser::atom::accepts_parameter(d.return_type(), b.return_type())
+                    })
                 {
                     return error(
                         ctx,
@@ -310,7 +311,10 @@ fn check(
             let Some(Item::Value(value)) = result else {
                 return error(ctx, site, "Only a value can have a result annotation");
             };
-            if value.try_return_type() != Some(d.return_type()) {
+            if value
+                .try_return_type()
+                .is_none_or(|ty| !crate::parser::atom::type_accepts(&d.return_type(), &ty))
+            {
                 return error(
                     ctx,
                     site,

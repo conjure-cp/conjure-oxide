@@ -4,7 +4,7 @@
 
 use super::{A, Arm, E, Literal, Name, Pattern as P};
 use crate::ast::{
-    eval_constant, letting::Substitution, literals::set_essence_cmp,
+    Typeable, eval_constant, letting::Substitution, literals::set_essence_cmp,
     matrix::bound_index_domain_from_length,
 };
 
@@ -25,7 +25,7 @@ impl P {
             }
             _ => {}
         }
-        if let Some(literal) = self.literal() {
+        if let Some(literal) = self.literal_for(|| value.return_type()) {
             return literal.essence_eq(value);
         }
         if let (Self::List(items), Literal::AbstractLiteral(A::Matrix(vs, _))) = (self, value) {
@@ -38,14 +38,11 @@ impl P {
             (A::Variant(p), A::Variant(v)) => {
                 p.name == v.name && p.value.accepts(&v.value, bindings)
             }
-            (A::Record(ps), A::Record(vs)) => {
-                ps.len() == vs.len()
-                    && ps.iter().all(|p| {
-                        vs.iter()
-                            .find(|v| v.name == p.name)
-                            .is_some_and(|v| p.value.accepts(&v.value, bindings))
-                    })
-            }
+            (A::Record(ps), A::Record(vs)) => ps.iter().all(|p| {
+                vs.iter()
+                    .find(|v| v.name == p.name)
+                    .is_some_and(|v| p.value.accepts(&v.value, bindings))
+            }),
             (A::Tuple(ps), A::Tuple(vs))
             | (A::Sequence(ps), A::Sequence(vs))
             | (A::Set(ps), A::Set(vs))

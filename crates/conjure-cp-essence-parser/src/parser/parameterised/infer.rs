@@ -2,7 +2,7 @@
 //! operations so applications can be checked without visiting the body.
 
 use super::{Argument, Check, Definition, Formal, Kind, ParseContext, error, field};
-use crate::parser::atom::type_accepts;
+use crate::parser::atom::{accepts_parameter, type_accepts};
 use crate::parser::members::{Local, Member};
 use crate::parser::util::named_children;
 use conjure_cp_core::ast::letting::types::{
@@ -55,16 +55,24 @@ pub(super) fn check(
                 matrix = element;
             }
         }
-        let expected = types.get(fresh[i].ty);
-        if (formal.annotation.is_some() && !type_accepts(&expected, &ty))
-            || !types.unify(fresh[i].ty, actual)
-        {
+        // Inference may have joined a parameter with other alternatives
+        // in the body. The declared input type still limits the caller.
+        let accepted = formal
+            .annotation
+            .as_ref()
+            .is_none_or(|domain| accepts_parameter(domain.return_type(), ty.clone()))
+            && types.argument(fresh[i].ty, actual);
+        if !accepted {
             return Err(error(
                 nodes[i],
                 format!(
                     "Type error in argument '{parameter}' of '{}': expected {}, got {ty}",
                     def.name,
-                    types.expected(fresh[i].ty)
+                    formal
+                        .annotation
+                        .as_ref()
+                        .map(|d| d.return_type().to_string())
+                        .unwrap_or_else(|| types.expected(fresh[i].ty))
                 ),
             ));
         }
@@ -129,10 +137,15 @@ pub(super) fn signature(
         operations: Vec::new(),
         types,
     };
+    let mut variant_inputs = Vec::new();
     for (i, formal) in parameters.iter().enumerate() {
         if let Some(ty) = formal.annotation() {
             check.require_kind(i, Kind::Value, formal.node)?;
             let expected = check.domain_type(ty, true)?;
+            check.types.mark_parameter(expected);
+            if let Some(input) = check.types.variant_input(expected) {
+                variant_inputs.push((i, input));
+            }
             check.same(expected, check.formals[i].ty, ty)?;
         }
     }
@@ -158,6 +171,9 @@ pub(super) fn signature(
             check.membership(member, param.ty, kind, formal.node)?;
             check.formals[i].member = None;
         }
+    }
+    for (i, input) in variant_inputs {
+        check.formals[i].ty = input;
     }
     Ok(Signature::new(
         check.types,
@@ -269,6 +285,13 @@ impl Inference<'_, '_> {
             .types
             .field(ty, &member.field().name)
             .expect("declaring type");
+        if matches!(self.types.get(expected), R::Variant(_)) {
+            self.types.mark_parameter(expected);
+            if !self.types.argument(expected, value) {
+                return self.mismatch(expected, value, at);
+            }
+            return Ok(());
+        }
         self.same(expected, value, at)
     }
 
@@ -278,7 +301,9 @@ impl Inference<'_, '_> {
             let value = self.argument(arg, Some(Kind::Value), false)?;
             self.payload(&ctor, ty, value, arg)?;
         }
-        Ok(ty)
+        let name = ctor.field().name.clone();
+        let value = self.types.field(ty, &name).expect("declared alternative");
+        Ok(self.types.named_fields(vec![Field { name, value }], true))
     }
 
     fn reference(&mut self, node: Node, expected: Option<Kind>) -> Check<Var> {
@@ -428,10 +453,17 @@ impl Inference<'_, '_> {
                 });
                 for ((param, formal), arg) in fresh.iter().zip(&def.parameters).zip(args) {
                     let actual = self.argument(arg, param.kind, param.member.is_some())?;
-                    if formal.annotation.is_some() {
-                        self.annotated(param.ty, actual, arg)?;
-                    } else {
-                        self.same(param.ty, actual, arg)?;
+                    if let Some(domain) = &formal.annotation
+                        && !accepts_parameter(domain.return_type(), self.types.get(actual))
+                    {
+                        let declared = self.types.known(domain.return_type());
+                        self.mismatch(declared, actual, arg)?;
+                    }
+                    if !self
+                        .types
+                        .forward_argument(param.ty, actual, &mut self.operations)
+                    {
+                        self.mismatch(param.ty, actual, arg)?;
                     }
                     if let Some(member) = param.member {
                         self.require_member(member, actual, arg)?;
@@ -644,31 +676,27 @@ impl Inference<'_, '_> {
 
     fn named_literal(&mut self, node: Node, variant: bool) -> Check<Var> {
         let actual = self.named_fields(node, variant, false)?;
-        let Some(name) = named_children(&node).find_map(|entry| entry.child_by_field_name("name"))
-        else {
-            return Ok(actual);
-        };
-        let Some((member, expected)) = self
-            .lookup_member(name)
-            .filter(|(m, _)| m.is_variant() == variant)
-        else {
-            let kind = if variant {
-                "variant alternative"
-            } else {
-                "record field"
+        // Resolve each name separately. A field can occur in several
+        // record shapes. The literal parser verifies the complete shape.
+        for name in named_children(&node).filter_map(|entry| entry.child_by_field_name("name")) {
+            let Some((member, owner)) = self
+                .lookup_member(name)
+                .filter(|(m, _)| m.is_variant() == variant)
+            else {
+                let kind = if variant {
+                    "variant alternative"
+                } else {
+                    "record field"
+                };
+                return Err(error(name, format!("Unknown {kind} '{}'", self.name(name))));
             };
-            return Err(error(name, format!("Unknown {kind} '{}'", self.name(name))));
-        };
-        if variant {
             let payload = self
                 .types
                 .field(actual, &member.field().name)
                 .expect("literal field");
-            self.payload(&member, expected, payload, node)?;
-        } else {
-            self.annotated(expected, actual, node)?;
+            self.payload(&member, owner, payload, node)?;
         }
-        Ok(expected)
+        Ok(actual)
     }
 
     fn named_fields(&mut self, node: Node, variant: bool, declare: bool) -> Check<Var> {
@@ -1124,23 +1152,42 @@ impl Inference<'_, '_> {
             || matches!(ty, R::Record(_) | R::Variant(_))
             || (member.is_some() && first.child_by_field_name("variable").is_some());
         if label {
-            if ty == R::Unknown {
-                let Some((_, owner)) = member else {
+            let result = if ty == R::Unknown {
+                let Some((member, owner)) = member else {
                     return Err(error(first, format!("Unknown field '{name}'")));
                 };
-                self.same(owner, collection, first)?;
-            }
+                if member.is_variant() {
+                    self.same(owner, collection, first)?;
+                } else {
+                    self.require(collection, Requirement::Record, first)?;
+                }
+                self.types.field(owner, &name).expect("declared field")
+            } else {
+                self.types.fresh()
+            };
             self.require(collection, Requirement::NamedFields, first)?;
             if selection.is_none() {
                 selectors.next();
             }
-            let result = self.types.fresh();
-            self.operations.push(Operation::Field {
-                record: collection,
-                name,
-                result,
-            });
-            collection = result;
+            // Even an alternative known to be inactive has a payload type.
+            if matches!(ty, R::Variant(_))
+                && self.types.field(collection, &name).is_none()
+                && let Some((member, owner)) =
+                    Member::in_scope(self.ctx, &mut self.types, &self.locals, &name)
+                && member.is_variant()
+            {
+                collection = self
+                    .types
+                    .field(owner, &name)
+                    .expect("declared alternative");
+            } else {
+                self.operations.push(Operation::Field {
+                    record: collection,
+                    name,
+                    result,
+                });
+                collection = result;
+            }
         }
         let mut retained = 0;
         for index in selectors {

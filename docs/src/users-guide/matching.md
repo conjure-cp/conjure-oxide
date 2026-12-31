@@ -104,7 +104,17 @@ we have assigned it to worker 1.
 
 ## Matching other values
 
-A literal with no bindings or wildcards tests equality. For example,
+A record pattern only tests the fields we mention. Suppose we have
+a solution with fields `cost` and `duration`. To collect the costs we
+can write `[c | record { cost = c } <- solutions]`. To count the
+solutions of cost 1 we can write `sum record { cost = 1 } in solutions . 1`.
+Both patterns ignore `duration`. This also works inside a larger
+pattern, for example `SAT(record { cost = 1 })`.
+
+When we construct a record we still supply every field of a declared
+record type. Comparing two records with `=` compares all the fields.
+
+For other values a literal with no bindings or wildcards tests equality. For example,
 `{2,1}` matches `{1,2}`. A pattern containing bindings or wildcards
 also says which positions to inspect.
 
@@ -143,7 +153,7 @@ two mappings disagree and the function is undefined. Even a final
 | --- | --- |
 | `-2`, `true`, `Red` | An integer, Boolean or member of an enumerated type |
 | `(x,_)` | A pair, binding its first component |
-| `record { b = x, a = y }` | A record with fields `a` and `b`, in either order |
+| `record { b = x, a = y }` | A record with at least the fields `a` and `b`, in either order |
 | `[x,y]` | A two-entry matrix in index order. Write `[x,y; int(0..1)]` to require specific indices |
 | `sequence(x,y)` | A sequence of length two, in sequence order |
 | `{x,y}` | A two-element set in increasing order |

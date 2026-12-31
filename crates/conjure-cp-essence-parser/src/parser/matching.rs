@@ -3,7 +3,7 @@
 
 use super::{
     ParseContext,
-    atom::{common_type, type_accepts, typecheck_result},
+    atom::{common_type, typecheck_result},
     domain::parse_domain,
     expression::parse_expression,
     members::{Local, Member},
@@ -58,11 +58,13 @@ impl Head {
         }
         let name = Name::user(&ctx.source_code[node.byte_range()]);
         let unit = match element {
-            R::Variant(fields) => fields
+            R::Variant(fields) if fields.iter().any(|f| f.name == name) => fields
                 .iter()
                 .any(|f| f.name == name && matches!(&f.value, R::Tuple(items) if items.is_empty())),
-            // A generic collection can acquire its element type from the pattern.
-            R::Unknown => lookup(&name).is_some_and(|m| m.is_variant() && m.is_unit()),
+            // A collection of singleton variants may not contain this tag.
+            R::Unknown | R::Variant(_) => {
+                lookup(&name).is_some_and(|m| m.is_variant() && m.is_unit())
+            }
             _ => false,
         };
         if unit {
@@ -279,15 +281,13 @@ pub(super) fn bindings(
         ctx: &'a ParseContext<'source>,
         locals: &'a [(Name, Local)],
         types: &'a mut Types,
+        operations: &'a mut Vec<Operation>,
         names: Vec<(Name, Var)>,
         node: Node<'t>,
     }
     impl Context<'_, '_, '_> {
-        fn infer_owner(&mut self, ty: Var, name: &Name, variant: bool) -> Check<()> {
-            if self.types.get(ty) != R::Unknown {
-                return Ok(());
-            }
-            let Some((member, owner)) = Member::in_scope(self.ctx, self.types, self.locals, name)
+        fn member_type(&mut self, name: &Name, variant: bool) -> Check<Var> {
+            let Some((_, owner)) = Member::in_scope(self.ctx, self.types, self.locals, name)
                 .filter(|(m, _)| m.is_variant() == variant)
             else {
                 let kind = if variant {
@@ -297,13 +297,7 @@ pub(super) fn bindings(
                 };
                 return Err(error(self.node, format!("Unknown {kind} '{name}'")));
             };
-            if !self.types.unify(ty, owner) {
-                return Err(error(
-                    self.node,
-                    format!("Expected {} for '{name}'", member.owner()),
-                ));
-            }
-            Ok(())
+            Ok(self.types.field(owner, name).expect("declared member"))
         }
 
         fn check(&mut self, p: &P, ty: Var) -> Check<()> {
@@ -319,7 +313,6 @@ pub(super) fn bindings(
                 }
                 P::Literal(lit) => self.types.known(lit.return_type()),
                 P::Compound(A::Variant(field)) => {
-                    self.infer_owner(ty, &field.name, true)?;
                     if !self.types.require(ty, Requirement::Variant) {
                         return Err(error(
                             self.node,
@@ -330,8 +323,23 @@ pub(super) fn bindings(
                         ));
                     }
                     let name = &field.name;
-                    let Some(result) = self.types.field(ty, name) else {
-                        return Err(error(self.node, format!("Unknown alternative '{name}'")));
+                    let result = if let Some(result) = self.types.field(ty, name) {
+                        result
+                    } else {
+                        // This arm can target an alternative absent from a
+                        // particular application, e.g. unbox(None).
+                        let value = self.member_type(name, true)?;
+                        if self.types.get(ty) == R::Unknown {
+                            let row = self.types.named_fields(
+                                vec![Field {
+                                    name: name.clone(),
+                                    value,
+                                }],
+                                true,
+                            );
+                            self.types.unify(ty, row);
+                        }
+                        value
                     };
                     if matches!(&field.value, P::Compound(A::Tuple(items)) if items.is_empty())
                         && let payload = self.types.get(result)
@@ -348,19 +356,33 @@ pub(super) fn bindings(
                     return self.check(&field.value, result);
                 }
                 P::Compound(A::Record(fields)) => {
-                    if let Some(first) = fields.first() {
-                        self.infer_owner(ty, &first.name, false)?;
+                    if !self.types.require(ty, Requirement::Record) {
+                        return Err(error(
+                            self.node,
+                            format!(
+                                "Expected a record for pattern {p}, got {}",
+                                self.types.get(ty)
+                            ),
+                        ));
                     }
-                    let mut record = Vec::new();
                     for field in fields {
-                        let value = self.types.fresh();
-                        children.push((&field.value, value));
-                        record.push(Field {
-                            name: field.name.clone(),
-                            value,
-                        });
+                        let name = &field.name;
+                        let result = if let Some(value) = self.types.field(ty, name) {
+                            value
+                        } else if self.types.get(ty) == R::Unknown {
+                            let result = self.member_type(name, false)?;
+                            self.operations.push(Operation::Field {
+                                record: ty,
+                                name: name.clone(),
+                                result,
+                            });
+                            result
+                        } else {
+                            return Err(error(self.node, format!("Unknown record field '{name}'")));
+                        };
+                        self.check(&field.value, result)?;
                     }
-                    self.types.named_fields(record, false)
+                    return Ok(());
                 }
                 P::Compound(A::Tuple(items)) => {
                     let mut fields = Vec::new();
@@ -447,13 +469,14 @@ pub(super) fn bindings(
         ctx,
         locals,
         types,
+        operations,
         names: Vec::new(),
         node,
     };
     check.check(pattern, subject)?;
     check
         .types
-        .resolve_operations(operations)
+        .resolve_operations(check.operations)
         .map_err(|m| error(node, m))?;
     Ok(check.names)
 }
@@ -575,7 +598,7 @@ pub(super) fn parse(ctx: &mut ParseContext, node: &Node) -> Result<Option<E>, Fa
             return Ok(None);
         };
         if let (Some(a), Some(b)) = (yes.try_return_type(), no.try_return_type())
-            && !type_accepts(&a, &b)
+            && common_type(&a, &b).is_none()
         {
             ctx.record_error(*error(
                 *node,

@@ -410,11 +410,23 @@ declarations. For example, we cannot also declare a variable called
 Use [`--warn-shadows`](command-line-guide/logging.md#warnings-about-shadowed-names)
 to see where this happens.
 
-We can repeat a record or variant declaration if the whole type
-agrees. For example, we can also declare
-`find result : variant { Some : int(1..10), None }`. Both occurrences
-of `Some` carry an integer. Changing the bounds is fine. Changing
-`int` to `bool` or replacing `None` with `Missing` would be an error.
+Two records can have a field in common. Two variants can have an
+alternative in common. Each occurrence of the name must have the same
+type. For example, we can add a third possibility to our answers.
+
+```essence
+letting Result be domain variant { Some : int(1..10), None, Failed }
+letting Reply be domain variant { Yes, No }
+letting answers be [Some(1), Yes]
+```
+
+Both occurrences of `Some` carry an integer. The bounds can differ.
+Changing `int` to `bool` would be an error.
+
+What is the type of `answers`? We only use two alternatives, so the
+elements have type `variant { Some : int, Yes }`. We do not have to
+declare a domain with that particular combination of alternatives.
+The same rule applies to the results of `if` and `match`.
 
 ## Omitting the domain of a variant alternative
 

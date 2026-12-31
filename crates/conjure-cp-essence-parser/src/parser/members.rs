@@ -21,6 +21,9 @@ use tree_sitter::Node;
 #[derive(Clone)]
 pub(super) struct Member {
     owner: Moo<R>,
+    // A record literal must supply all the fields of one declaration.
+    // A shared name can occur in more than one such declaration.
+    other_records: Vec<Moo<R>>,
     index: usize,
     scope: Option<SymbolTablePtr>,
     span: Option<SpanId>,
@@ -68,12 +71,16 @@ impl Members {
                 for ty in decl.return_type().named_types() {
                     let owner = Moo::new(ty.clone());
                     for (index, field) in fields(ty).iter().enumerate() {
-                        members.entry(field.name.clone()).or_insert_with(|| Member {
+                        let member = members.entry(field.name.clone()).or_insert_with(|| Member {
                             owner: owner.clone(),
+                            other_records: Vec::new(),
                             index,
                             scope: Some(scope.clone()),
                             span: None,
                         });
+                        if member.scope.as_ref() == Some(&scope) {
+                            member.add_record(&owner);
+                        }
                     }
                 }
             }
@@ -97,8 +104,8 @@ impl Members {
 }
 
 impl ParseContext<'_> {
-    /// Repeating the same type with different bounds is allowed. A
-    /// shared label alone does not make two records or variants the same.
+    /// Repeated names must have the same kind and payload type in this
+    /// scope. Their enclosing records or variants can differ.
     pub(super) fn declare_members(&mut self, declarations: Vec<Declaration>) {
         for Declaration { owner, sites } in declarations {
             let owner = Moo::new(owner);
@@ -107,19 +114,26 @@ impl ParseContext<'_> {
                 let site = sites[name];
                 let member = Member {
                     owner: owner.clone(),
+                    other_records: Vec::new(),
                     index,
                     scope: self.symbols.clone(),
                     span: None,
                 };
                 if self.members.contains_local(name, &self.symbols) {
                     let previous = &self.members.0[name];
-                    if previous.owner != owner {
+                    if previous.is_variant() != member.is_variant()
+                        || previous.field().value != field.value
+                    {
                         self.record_error(RecoverableParseError::new(
                             format!("'{name}' is already declared in {} and cannot also be declared in {owner}", previous.owner),
                             Some(site),
                         ));
                     } else {
                         alloc_span(site, self.source_map, Some(previous.hover()));
+                        Rc::make_mut(&mut self.members.0)
+                            .get_mut(name)
+                            .unwrap()
+                            .add_record(&owner);
                     }
                     continue;
                 }
@@ -218,16 +232,19 @@ impl ParseContext<'_> {
                 self.record_error(*error(ident, format!("Unknown {kind} '{}'", field.name)));
                 return None;
             };
-            if let Some(ty) = &meta.etype {
-                if ty != &member.owner {
+            if variant {
+                meta.etype = Some(Moo::new(R::Variant(vec![member.field().clone()])));
+            } else {
+                let ty = meta
+                    .etype
+                    .get_or_insert_with(|| member.record_shape(entries));
+                if !fields(ty).iter().any(|f| f == member.field()) {
                     self.record_error(*error(
                         ident,
                         format!("Field '{}' does not belong to {ty}", field.name),
                     ));
                     return None;
                 }
-            } else {
-                meta.etype = Some(member.owner.clone());
             }
             if let Some(actual) = field.value.try_return_type()
                 && let Err(e) = member
@@ -301,6 +318,7 @@ impl Member {
             return Some((
                 Self {
                     owner,
+                    other_records: Vec::new(),
                     index,
                     scope: None,
                     span: None,
@@ -312,7 +330,31 @@ impl Member {
         Some((member.clone(), types.known(member.owner().clone())))
     }
 
-    /// The complete type, including the inactive alternatives.
+    fn add_record(&mut self, owner: &Moo<R>) {
+        if matches!(owner.as_ref(), R::Record(_))
+            && self.owner != *owner
+            && !self.other_records.contains(owner)
+        {
+            self.other_records.push(owner.clone());
+        }
+    }
+
+    fn record_shape(&self, entries: &[Field<Expression>]) -> Moo<R> {
+        std::iter::once(&self.owner)
+            .chain(&self.other_records)
+            .find(|ty| {
+                let shape = fields(ty);
+                shape.len() == entries.len()
+                    && shape
+                        .iter()
+                        .all(|f| entries.iter().any(|e| e.name == f.name))
+            })
+            // Use the first declaration to diagnose a missing or extra field.
+            .unwrap_or(&self.owner)
+            .clone()
+    }
+
+    /// A declaration containing this name.
     pub fn owner(&self) -> &R {
         &self.owner
     }
@@ -424,7 +466,7 @@ impl Member {
             return Ok(None);
         }
         let mut meta = Metadata::new();
-        meta.etype = Some(self.owner.clone());
+        meta.etype = Some(Moo::new(R::Variant(vec![self.field().clone()])));
         meta.variant_shorthand = true;
         let tag = node.child_by_field_name("function").unwrap_or(node);
         span_with_hover(&tag, ctx.source_code, ctx.source_map, self.hover());

@@ -22,10 +22,14 @@ for examples in generators and quantified expressions.
 
 The parser resolves each name against the declarations in scope.
 Both spellings of a value produce `AbstractLiteral::Variant(Moo<Field<T>>)`.
-The active field alone does not tell us the full type. In particular,
+A constructor has a singleton variant type. `ReturnType::merge_literal_type`
+combines the alternatives by name in collections and branches. Shared
+alternatives must agree on the type of their payload.
+
 `missing.Some` is a well-typed integer expression, but its value is
-undefined. We keep the declared type in `Metadata::etype` through
-constant folding so we can still type this projection. The pretty
+undefined. The parser resolves `Some` in the enclosing scope and stores
+the payload type in `Metadata::etype` on the projection. This keeps
+the projection typed even after folding the subject to `None`. The pretty
 printer uses `Metadata::variant_shorthand` to preserve the spelling.
 
 ## Operators

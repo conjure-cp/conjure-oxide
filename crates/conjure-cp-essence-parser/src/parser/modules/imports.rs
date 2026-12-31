@@ -6,6 +6,8 @@ use super::{
     Rc, RefCell, Reference, Scope, Source, SymbolTablePtr, Template, Typeable, WalkDFS, apply,
     error, get_tree, name, named_children,
 };
+use crate::parser::atom::type_accepts;
+use conjure_cp_core::ast::{AbstractLiteral, Field, ReturnType};
 use std::path::Path;
 
 #[derive(Clone, Default)]
@@ -77,6 +79,31 @@ impl Files {
     }
 }
 
+// An imported given has a domain constraint as well as a type. Check
+// bounds on the requested fields without changing the caller's record.
+fn domain_input(value: E, expected: &ReturnType, actual: &ReturnType) -> Option<E> {
+    if type_accepts(expected, actual) {
+        return Some(value);
+    }
+    let (ReturnType::Record(required), ReturnType::Record(supplied)) = (expected, actual) else {
+        return None;
+    };
+    let record = Moo::new(value);
+    let mut fields = Vec::new();
+    for field in required {
+        let actual = supplied.iter().find(|f| f.name == field.name)?;
+        let projection = E::RecordField(Metadata::new(), record.clone(), field.name.clone());
+        fields.push(Field {
+            name: field.name.clone(),
+            value: domain_input(projection, &field.value, &actual.value)?,
+        });
+    }
+    Some(E::AbstractLiteral(
+        Metadata::new(),
+        AbstractLiteral::Record(fields),
+    ))
+}
+
 pub(in crate::parser) fn given(
     ctx: &mut ParseContext,
     node: Node,
@@ -100,14 +127,17 @@ pub(in crate::parser) fn given(
                 continue;
             };
             let e = E::from(Reference::new(input.clone()));
-            if e.try_return_type() != Some(d.return_type()) {
+            let Some(e) = e
+                .try_return_type()
+                .and_then(|ty| domain_input(e, &d.return_type(), &ty))
+            else {
                 error::<()>(
                     ctx,
                     var,
                     format!("Type error for '{key}': expected {}", d.return_type()),
                 )?;
                 continue;
-            }
+            };
             ctx.sites.declare(key, var.start_position(), None);
             model.add_constraint(E::InDomain(Metadata::new(), Moo::new(e), d.clone()));
             // Givens are inputs, never fields of a solution.

@@ -136,6 +136,23 @@ impl Pattern {
         self.clone().into_literal()
     }
 
+    // A record pattern may omit fields, even when all the supplied
+    // values are constants. In that case descend into the pattern
+    // instead of comparing the whole subject for equality.
+    fn literal_for(&self, ty: impl FnOnce() -> ReturnType) -> Option<Literal> {
+        use super::Typeable;
+        let literal = self.literal()?;
+        let pattern = literal.return_type();
+        if pattern
+            .named_types()
+            .iter()
+            .any(|t| matches!(t, ReturnType::Record(_)))
+        {
+            pattern.merge_literal_type(ty())?;
+        }
+        Some(literal)
+    }
+
     fn into_literal(self) -> Option<Literal> {
         match self {
             Self::Wildcard | Self::Bind(_) => None,
@@ -176,13 +193,10 @@ impl Pattern {
             (A::Variant(x), A::Variant(y)) => {
                 x.name == y.name && (x.value.is_empty_tuple() || x.value.covers(&y.value))
             }
-            (A::Record(xs), A::Record(ys)) => {
-                xs.len() == ys.len()
-                    && xs.iter().all(|x| {
-                        ys.iter()
-                            .any(|y| x.name == y.name && x.value.covers(&y.value))
-                    })
-            }
+            (A::Record(xs), A::Record(ys)) => xs.iter().all(|x| {
+                ys.iter()
+                    .any(|y| x.name == y.name && x.value.covers(&y.value))
+            }),
             (A::Matrix(xs, a), A::Matrix(ys, b)) => {
                 use super::matrix::bound_index_domain_from_length;
                 let same = a == b

@@ -69,7 +69,7 @@ letting isOne(x) be same(x,1)
 such that isOne(1), same(true,true)
 ```
 
-The two arguments of `same` have to have the same type. We check this
+The two arguments of `same` need a common type. We check this
 independently at each application. We can compare two Booleans even
 though the definition of `isOne` compares integers. We cannot compare
 an integer with a Boolean using `same(1,true)`.
@@ -84,6 +84,40 @@ letting x be catchUndefined(double(6), 0)
 
 Here `x` is 0 because 12 is outside `int(1..10)`. The domain annotation
 applies to the whole result. A parameter can only have a type annotation.
+
+## Which fields do we need?
+
+Suppose we write a letting for the cost of a solution. We might want
+to use it for several models which have little else in common.
+
+```essence
+letting getCost(s :: record { cost : int }) be s.cost
+letting Plan be domain record { cost : int, duration : int }
+letting plan be record { duration = 3, cost = 7 }
+letting total be getCost(plan)
+```
+
+We get 7. The argument has to supply at least the fields we ask for.
+It keeps the other fields too. For example, if we return `s` we can
+still read `duration` on the result.
+
+For variants the rule goes the other way. Every possible alternative
+of the argument has to be one the parameter accepts.
+
+```essence
+letting Maybe be domain variant { Some : int, None }
+letting Result be domain variant { Some : int, None, Failed }
+letting value(v :: Result) be match v {
+    Some(n) --> n, None --> 0, Failed --> -1
+}
+find answer : variant { Some : int(1..3), None }
+letting n be value(answer)
+```
+
+We can pass `answer` to `value` because it can only be `Some` or
+`None`. If we change the parameter to `v :: Maybe`, we cannot pass
+a value that might be `Failed`. The same rules apply to module
+parameters.
 
 ## What if we don't use an argument?
 

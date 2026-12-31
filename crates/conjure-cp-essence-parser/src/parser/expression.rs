@@ -426,7 +426,9 @@ fn parse_active_expression(
         ));
         return Ok(None);
     };
-    if !entries.iter().any(|entry| entry.name == name) {
+    if !entries.iter().any(|entry| entry.name == name)
+        && !ctx.member(&name).is_some_and(|m| m.is_variant())
+    {
         ctx.record_error(RecoverableParseError::new(
             format!("unknown variant field `{name}`"),
             Some(name_node.range()),
@@ -735,7 +737,7 @@ pub(super) fn accepts_member(source: &ReturnType, member: &ReturnType) -> bool {
         | ReturnType::UnnamedType(_) => return false,
         _ => return true,
     };
-    type_accepts(&item, member)
+    super::atom::common_type(&item, member).is_some()
 }
 
 /// Parse a unary operator, folding signed integer literals within the supported range.
@@ -954,7 +956,8 @@ pub fn parse_binary_expression(
             || matches!(right_type, ReturnType::EnumeratedType(_));
         let matrix = matches!(left_type, ReturnType::Matrix(_))
             || matches!(right_type, ReturnType::Matrix(_));
-        if (!ordering || unnamed || enumerated || matrix) && !type_accepts(&left_type, &right_type)
+        if (!ordering || unnamed || enumerated || matrix)
+            && super::atom::common_type(&left_type, &right_type).is_none()
         {
             ctx.record_error(RecoverableParseError::new(
                 format!("Cannot compare different types: {left_type} and {right_type}"),
@@ -970,9 +973,7 @@ pub fn parse_binary_expression(
         let rhs = right.try_return_type().unwrap_or(Unknown);
         let collection =
             |ty: &ReturnType| matches!(ty, Set(_) | MSet(_) | Function(..) | Relation(_) | Unknown);
-        if !collection(&lhs)
-            || !collection(&rhs)
-            || !(type_accepts(&lhs, &rhs) || type_accepts(&rhs, &lhs))
+        if !collection(&lhs) || !collection(&rhs) || super::atom::common_type(&lhs, &rhs).is_none()
         {
             ctx.record_error(RecoverableParseError::new(
                 format!("{op_str} expects two compatible sets, multisets, functions or relations, got {lhs} and {rhs}"),
@@ -1006,7 +1007,7 @@ pub fn parse_binary_expression(
             if collection(&left) || collection(&right) {
                 let lhs = left.try_return_type().unwrap_or(ReturnType::Unknown);
                 let rhs = right.try_return_type().unwrap_or(ReturnType::Unknown);
-                if !(type_accepts(&lhs, &rhs) || type_accepts(&rhs, &lhs)) {
+                if super::atom::common_type(&lhs, &rhs).is_none() {
                     ctx.record_error(RecoverableParseError::new(
                         format!("Expected compatible multisets or relations, got {lhs} and {rhs}"),
                         Some(node.range()),

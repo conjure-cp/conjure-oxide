@@ -111,9 +111,9 @@ fn projections_of_the_same_parameter_share_unknown_component_types() {
         }
         let m = parse(&source);
         let f = declaration(&m, "f40").as_parameterised_letting().unwrap();
-        // Looking up a declared field is resolved in the definition.
-        // Indexing its unknown payload still needs one deferred operation.
-        let expected = usize::from(body != "|x.items|");
+        // Check the required field at the call site, independently of
+        // any extra fields. Indexing its payload needs a second operation.
+        let expected = 1 + usize::from(body == "|x.items[1]|");
         assert_eq!(f.signature.operations.len(), expected, "{body}");
     }
     // Distinct positions can select different types from the same tuple.
@@ -222,6 +222,83 @@ fn declared_members_share_the_type_variables_of_their_owner() {
     let sig = &local.signature;
     let some = sig.types.field(sig.result, &Name::user("Some")).unwrap();
     assert_eq!(sig.types.get(some), ReturnType::Bool);
+}
+
+#[test]
+fn constructors_infer_only_the_alternatives_used() {
+    let model = parse(
+        "
+        letting Maybe be domain variant { Some : int, None }
+        letting Answer be domain variant { Yes, No }
+        letting a be Some(2)
+        letting b be variant { Some = 2 }
+        letting both be [a, Yes]
+        letting choose(x) be if x then b else Yes
+        letting c be choose(true)
+        letting d be match a { Some(i) --> Some(i), _ --> Yes }
+    ",
+    );
+    let ReturnType::Variant(one) = value(&model, "a").return_type() else {
+        conjure_cp_core::bug!("expected a variant")
+    };
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].name, Name::user("Some"));
+    assert_eq!(value(&model, "b").return_type(), ReturnType::Variant(one));
+    let ReturnType::Matrix(element) = value(&model, "both").return_type() else {
+        conjure_cp_core::bug!("expected a matrix")
+    };
+    let ReturnType::Variant(fields) = element.as_ref() else {
+        conjure_cp_core::bug!("expected variant elements")
+    };
+    assert_eq!(
+        fields
+            .iter()
+            .map(|f| f.name.to_string())
+            .collect::<Vec<_>>(),
+        ["Some", "Yes"]
+    );
+    for name in ["c", "d"] {
+        assert_eq!(value(&model, name).return_type(), *element);
+    }
+}
+
+#[test]
+fn forwarded_arguments_keep_their_fields_and_input_constraints() {
+    let source = "
+        letting Key be domain record { key : int }
+        letting Row be domain record { flag : bool, key : int }
+        letting row be record { flag = true, key = 1 }
+        letting keyOnly be record { key = 1 }
+        letting keep(r :: Key) be r
+        letting readFlag(r :: Row) be r.flag
+        letting forward(r) be keep(r)
+        letting both(r) be (keep(r),readFlag(r))
+        letting pair be both(row)
+        letting same(r :: Key) be r = keyOnly
+        letting Maybe be domain variant { Some : int, None }
+        letting Answer be domain variant { Yes, No }
+        letting tag(x :: Maybe) be 1
+        letting indirect(x) be tag(x)
+        letting choice(x :: Maybe) be if true then x else Yes
+        letting indirectChoice(x) be choice(x)
+        letting valid be indirectChoice(None)
+        letting ok be forward(row).flag
+    ";
+    assert_eq!(value(&parse(source), "ok").return_type(), ReturnType::Bool);
+    for bad in [
+        "same(row)",
+        "indirect(Yes)",
+        "choice(Yes)",
+        "indirectChoice(Yes)",
+        "both(keyOnly)",
+        "row = keyOnly",
+        "[keyOnly,row]",
+    ] {
+        assert!(
+            parse_essence(&format!("{source}\nletting bad be {bad}")).is_err(),
+            "{bad}"
+        );
+    }
 }
 
 #[test]

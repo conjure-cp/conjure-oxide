@@ -1,0 +1,25 @@
+letting Maybe be domain variant { Some : int(1..3), None }
+letting Result be domain variant { Some : int(1..3), None, Error }
+letting Answer be domain variant { Yes, No }
+
+letting value(v :: Result) be match v {
+    Some(x) --> x, None --> 0, Error --> -1
+}
+letting score(v) be match v {
+    Some(x) --> x, Yes --> 1, None --> 0, No --> 2, Error --> 3
+}
+letting Box(a :: Maybe) be module {
+    letting b be match a { Some(x) --> x, None --> 0 }
+}
+letting vs be [Some(2), Yes, None, No, Error]
+letting choose(k) be if k then Some(2) else Yes
+
+find answer : Maybe
+find n : int(0..3)
+such that
+    n = value(answer),
+    score(choose(n = 0)) = (if n = 0 then 2 else 1),
+    sum([score(v) | v <- vs]) = 8,
+    Box(variant { Some = 2 }).b + Box(None).b = 2,
+    sum None in [Some(1), Some(2)] . 1 = 0,
+    Some(1) != Yes

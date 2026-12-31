@@ -3,7 +3,7 @@
 
 use super::{A, Arm, E, Literal, Name, Pattern as P, result_type};
 use crate::ast::{
-    Domain, DomainPtr, Metadata as M, Moo, collection_domains::capacity, eval_constant,
+    Domain, DomainPtr, Metadata as M, Moo, ReturnType, collection_domains::capacity, eval_constant,
     literals::AbstractLiteralValue, matrix::bound_index_domains_of_expr, undefined_value,
 };
 use crate::into_matrix_expr;
@@ -150,7 +150,8 @@ impl Case {
         // Project variants explicitly. Equality against a literal with
         // just one alternative would discard the other payload types.
         if !matches!(pattern, P::Compound(A::Variant(_)))
-            && let Some(value) = pattern.literal()
+            && let Some(value) =
+                pattern.literal_for(|| subject.try_return_type().unwrap_or(ReturnType::Unknown))
         {
             self.tests.push(eq(subject.clone(), value.into()));
             return Some(true);
@@ -170,6 +171,11 @@ impl Case {
                     } else {
                         Some(false)
                     };
+                }
+                if let Some(ReturnType::Variant(fields)) = subject.try_return_type()
+                    && !fields.iter().any(|field| field.name == p.name)
+                {
+                    return Some(false);
                 }
                 self.tests.push(E::Active(
                     M::new(),

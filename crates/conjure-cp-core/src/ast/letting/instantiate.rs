@@ -183,7 +183,12 @@ impl<'a> Frame<'a> {
                 let mut raw = Self::new(def, self.arguments, self.captures);
                 raw.in_annotation = true;
                 let domain = raw.domain(annotation);
-                if value.try_return_type().as_ref() != Some(&domain.return_type()) {
+                // An annotation can fill in holes or widen a variant, but
+                // must never hide additional fields of a record argument.
+                let expected = domain.return_type();
+                if value.try_return_type().is_none_or(|actual| {
+                    actual != expected && actual.merge_literal_type(expected).is_some()
+                }) {
                     return E::TypeAnnotation(Metadata::new(), Moo::new(value.clone()), domain);
                 }
             }
