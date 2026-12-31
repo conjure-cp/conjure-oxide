@@ -81,9 +81,9 @@ patterns.essence:7:59:
   |                                                           ^
 The identifier 'x' is not defined
 
-patterns.essence:8:42:
+patterns.essence:9:42:
   |
-8 | letting h(t) be match t { Some(w) --> 1, Some(Left(x)) --> 2 }
+9 | letting h(t) be match t { Some(w) --> 1, Some(Left(x)) --> 2 }
   |                                          ^
 Pattern Some(Left(x)) is already covered by Some(w)
 malformed.essence:2:29:
@@ -91,3 +91,223 @@ malformed.essence:2:29:
 2 |     Some(x) where x = 6 --> if x = 6 then 2,
   |                             ^
 An `if` expression also needs an `else` branch.
+names.essence:1:19:
+  |
+1 | letting Before be Some(1)
+  |                   ^
+The identifier 'Some' is not defined
+
+names.essence:2:23:
+  |
+2 | letting BeforeUnit be None
+  |                       ^
+The identifier 'None' is not defined
+
+names.essence:3:30:
+  |
+3 | letting TooSoon be variant { Some = 1 }
+  |                              ^
+Unknown variant alternative 'Some'
+
+names.essence:4:30:
+  |
+4 | letting TooEarly be record { key = 1 }
+  |                              ^
+Unknown record field 'key'
+
+names.essence:7:41:
+  |
+7 | letting Conflicting be domain variant { Some : int, Absent }
+  |                                         ^
+'Some' is already declared in variant {Some: int, None: tuple of ()} and cannot also be declared in variant {Some: int, Absent: tuple of ()}
+
+names.essence:8:38:
+  |
+8 | letting Different be domain record { key : bool, flag : bool }
+  |                                      ^
+'key' is already declared in record of {flag: bool, key: int} and cannot also be declared in record of {flag: bool, key: bool}
+
+names.essence:8:50:
+  |
+8 | letting Different be domain record { key : bool, flag : bool }
+  |                                                  ^
+'flag' is already declared in record of {flag: bool, key: int} and cannot also be declared in record of {flag: bool, key: bool}
+
+names.essence:9:38:
+  |
+9 | letting WrongKind be domain record { None : int }
+  |                                      ^
+'None' is already declared in variant {Some: int, None: tuple of ()} and cannot also be declared in record of {None: int}
+
+names.essence:10:9:
+  |
+10 | letting Some be 2
+  |         ^
+Variable 'Some' is already declared in a previous statement on line 5
+
+names.essence:11:6:
+  |
+11 | find key : int(1..2)
+  |      ^
+Variable 'key' is already declared in a previous statement on line 6
+
+names.essence:12:9:
+  |
+12 | letting flag(a) be a
+  |         ^
+'flag' is already declared in this scope
+
+names.essence:14:37:
+  |
+14 | letting Clashes be domain variant { known }
+  |                                     ^
+'known' is already declared in this scope
+
+names.essence:16:40:
+  |
+16 | letting AlsoClashes be domain record { Red : int }
+  |                                        ^
+'Red' is already declared in this scope
+
+names.essence:17:46:
+  |
+17 | letting Duplicate be domain variant { Twice, Twice }
+  |                                              ^
+Repeated alternative 'Twice'
+
+names.essence:18:18:
+  |
+18 | find x : int(1), x : bool
+  |                  ^
+Variable 'x' is already declared in a previous statement on line 18
+
+names.essence:19:29:
+  |
+19 | letting duplicate be [i | i,i : int(1..2)]
+  |                             ^
+'i' is already declared in this generator
+
+names.essence:20:33:
+  |
+20 | letting repeated be [i | (i,_), (_,i) <- [(1,2)]]
+  |                                 ^
+'i' is already declared in this generator
+
+names.essence:21:38:
+  |
+21 | letting Reserved be domain variant { true, solve : int }
+  |                                      ^
+Cannot use reserved name 'true' in a domain declaration
+
+names.essence:21:44:
+  |
+21 | letting Reserved be domain variant { true, solve : int }
+  |                                            ^
+Cannot use reserved name 'solve' in a domain declaration
+constructors.essence:5:19:
+  |
+5 | letting a be Some(true)
+  |                   ^
+Alternative 'Some' expects int, got bool
+
+constructors.essence:6:14:
+  |
+6 | letting b be Some
+  |              ^
+Alternative 'Some' carries a value. Use Some(value).
+
+constructors.essence:7:14:
+  |
+7 | letting c be Some(1,2)
+  |              ^
+Expected one value for alternative 'Some'
+
+constructors.essence:8:14:
+  |
+8 | letting d be None(1)
+  |              ^
+Alternative 'None' carries no value. Use None.
+
+constructors.essence:9:31:
+  |
+9 | letting e be variant { Some = true }
+  |                               ^
+Alternative 'Some' expects int, got bool
+
+constructors.essence:10:31:
+  |
+10 | letting f be variant { None = 1 }
+  |                               ^
+Alternative 'None' expects tuple of (), got int
+
+constructors.essence:11:29:
+  |
+11 | letting g be record { key = true, flag = false }
+  |                             ^
+Record field 'key' expects int, got bool
+
+constructors.essence:12:14:
+  |
+12 | letting h be record { key = 1 }
+  |              ^
+Missing record field 'flag'
+
+constructors.essence:13:32:
+  |
+13 | letting i be record { key = 1, label = 0 }
+  |                                ^
+Field 'label' does not belong to record of {flag: bool, key: int}
+
+constructors.essence:14:14:
+  |
+14 | letting j be if true then Some(42) else Yes
+  |              ^
+Incompatible branch types variant {Some: int, None: tuple of ()} and variant {Yes: tuple of (), No: tuple of ()}
+
+constructors.essence:15:14:
+  |
+15 | letting k be [None, No]
+  |              ^
+Incompatible literal elements of types variant {Some: int, None: tuple of ()} and variant {Yes: tuple of (), No: tuple of ()}
+
+constructors.essence:16:14:
+  |
+16 | letting l be Some(1) = Yes
+  |              ^
+Cannot compare different types: variant {Some: int, None: tuple of ()} and variant {Yes: tuple of (), No: tuple of ()}
+
+constructors.essence:17:27:
+  |
+17 | letting m(v) be match v { Misspelt(x) --> x }
+  |                           ^
+Unknown alternative 'Misspelt'
+
+constructors.essence:18:18:
+  |
+18 | letting n(v) be v.missing
+  |                  ^
+Unknown field 'missing'
+
+constructors.essence:19:27:
+  |
+19 | letting o(v) be active(v, Misspelt)
+  |                           ^
+Unknown alternative 'Misspelt'
+
+constructors.essence:20:42:
+  |
+20 | letting p(v) be match v { Some(x) --> x, Yes --> 1 }
+  |                                          ^
+Unknown alternative 'Yes'
+
+constructors.essence:21:17:
+  |
+21 | letting q(v) be if v then None else Yes
+  |                 ^
+Type error in definition of 'q': expected variant {Some: int, None: tuple of ()}, got variant {Yes: tuple of (), No: tuple of ()}
+
+constructors.essence:23:21:
+  |
+23 | letting bad be wrap(false)
+  |                     ^
+Type error in argument 'v' of 'wrap': expected int, got bool
