@@ -85,7 +85,7 @@ fn frequency(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 
 /// Count positions, including repetitions, once all entries are defined.
 /// `|mset(x,y)| ~~> 2`.
-#[register_rule("Minion", 8700, [Card])]
+#[register_rule("Base", 8700, [Card])]
 fn multiset_literal_size(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Card(_, source) = expr else {
         return Err(RuleNotApplicable);
@@ -107,7 +107,7 @@ fn multiset_literal_size(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 /// Compare a multiset with a literal containing decision expressions.
 /// `mset(x,y) = m ~~> |m| = 2 /\ freq(m,x) = freq(mset(x,y),x) /\ freq(m,y) = freq(mset(x,y),y)`
 /// once both sides are defined. Equal sizes rule out extra values in `m`.
-#[register_rule("Minion", 8700, [Eq])]
+#[register_rule("Base", 8700, [Eq])]
 fn multiset_literal_equality(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Eq(_, lhs, rhs) = expr else {
         return Err(RuleNotApplicable);

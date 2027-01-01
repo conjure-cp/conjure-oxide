@@ -1,10 +1,9 @@
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 use std::{fs, vec};
 
+use super::members::Members;
 use conjure_cp_core::Model;
-use conjure_cp_core::ast::DeclarationPtr;
 use conjure_cp_core::ast::assertions::debug_assert_model_well_formed;
 use conjure_cp_core::context::Context;
 #[allow(unused)]
@@ -22,12 +21,30 @@ use crate::expression::parse_expression;
 use crate::syntax_errors::detect_syntactic_errors;
 use tree_sitter::Tree;
 
+/// A parameter file can name the problem's enum members and variant
+/// constructors without gaining access to its decisions.
+struct InitialScope {
+    model: Model,
+    members: Members,
+    sites: super::sites::Sites,
+}
+
+impl InitialScope {
+    fn new(context: Arc<RwLock<Context<'static>>>) -> Self {
+        Self {
+            model: Model::new(context),
+            members: Members::default(),
+            sites: Default::default(),
+        }
+    }
+}
+
 /// Parse an Essence file into a Model using the tree-sitter parser.
 pub fn parse_essence_file_native(
     path: &str,
     context: Arc<RwLock<Context<'static>>>,
 ) -> Result<Model, Box<ParseErrorCollection>> {
-    parse_file_into_model(Path::new(path), Model::new(context))
+    parse_file_into_model(Path::new(path), InitialScope::new(context))
 }
 
 /// Parse source with an optional file location for imports and diagnostics.
@@ -36,10 +53,10 @@ pub fn parse_essence_source_at(
     path: Option<&Path>,
     context: Arc<RwLock<Context<'static>>>,
 ) -> Result<Model, Box<ParseErrorCollection>> {
-    parse_source_into_model(source, path, Model::new(context))
+    parse_source_into_model(source, path, InitialScope::new(context))
 }
 
-/// Parse a parameter file with the enumeration members declared by its problem.
+/// Parse a parameter file with the problem's enum members and variant constructors.
 pub fn parse_parameter_file(
     path: impl AsRef<Path>,
     problem: &Model,
@@ -47,32 +64,45 @@ pub fn parse_parameter_file(
     parse_file_into_model(path.as_ref(), parameter_scope(problem))
 }
 
-/// Parse parameter bindings in memory using the problem's enumeration members.
+/// Parse parameter bindings in memory with the same scope as a parameter file.
 pub fn parse_parameters(source: &str, problem: &Model) -> Result<Model, Box<ParseErrorCollection>> {
     parse_source_into_model(source, None, parameter_scope(problem))
 }
 
-/// Seed the parameter scope with the enum declarations and their member values.
-fn parameter_scope(problem: &Model) -> Model {
-    let mut model = Model::new(problem.context.clone());
+fn parameter_scope(problem: &Model) -> InitialScope {
+    let mut scope = InitialScope::new(problem.context.clone());
+    let owner = Some(problem.symbols_ptr_unchecked().clone());
+    scope.members = Members::from_symbols(owner.clone());
     let symbols = problem.symbols();
     for (_, decl) in symbols.iter_local() {
         if let Some(ty) = decl.as_enumerated_type()
             && !ty.is_empty()
         {
-            model.symbols_mut().insert(decl.clone());
+            scope.model.symbols_mut().insert(decl.clone());
             for member in &ty.variants {
                 if let Some(binding) = symbols.lookup_local(member) {
-                    model.symbols_mut().insert(binding);
+                    scope.model.symbols_mut().insert(binding);
                 }
             }
         }
     }
-    model
+    if let Some(locations) = &symbols.declaration_locations {
+        let inherited = scope.model.symbols();
+        for (name, location) in locations.iter() {
+            if inherited.lookup_local(name).is_some() || scope.members.contains_local(name, &owner)
+            {
+                scope.sites.inherit(name, location);
+            }
+        }
+    }
+    scope
 }
 
 /// Read a file into an initialised parser scope.
-fn parse_file_into_model(path: &Path, model: Model) -> Result<Model, Box<ParseErrorCollection>> {
+fn parse_file_into_model(
+    path: &Path,
+    initial: InitialScope,
+) -> Result<Model, Box<ParseErrorCollection>> {
     let source_code = fs::read_to_string(path).map_err(|source| {
         Box::new(ParseErrorCollection::fatal(FatalParseError::FileRead {
             path: path.display().to_string(),
@@ -80,14 +110,14 @@ fn parse_file_into_model(path: &Path, model: Model) -> Result<Model, Box<ParseEr
         }))
     })?;
 
-    parse_source_into_model(&source_code, Some(path), model)
+    parse_source_into_model(&source_code, Some(path), initial)
 }
 
 /// Preserve the source and filename when reporting a parser diagnostic.
 fn parse_source_into_model(
     source: &str,
     path: Option<&Path>,
-    initial: Model,
+    initial: InitialScope,
 ) -> Result<Model, Box<ParseErrorCollection>> {
     let mut errors = vec![];
     let model = parse_into_model(source, initial, &mut errors, None, path).map(|(model, _)| model);
@@ -130,13 +160,13 @@ pub fn parse_essence_with_context_and_map(
     errors: &mut Vec<RecoverableParseError>,
     tree: Option<&Tree>,
 ) -> Result<(Option<Model>, SourceMap), FatalParseError> {
-    parse_into_model(src, Model::new(context), errors, tree, None)
+    parse_into_model(src, InitialScope::new(context), errors, tree, None)
 }
 
 /// Parse into the supplied scope, optionally reusing an existing syntax tree.
 fn parse_into_model(
     src: &str,
-    mut model: Model,
+    initial: InitialScope,
     errors: &mut Vec<RecoverableParseError>,
     tree: Option<&Tree>,
     path: Option<&Path>,
@@ -157,6 +187,10 @@ fn parse_into_model(
     let has_syntax_errors = tree.root_node().has_error();
     if has_syntax_errors {
         detect_syntactic_errors(src, &tree, errors);
+        if tree.root_node().is_error() {
+            // There is no program node whose children are statements.
+            return Ok((None, SourceMap::default()));
+        }
     }
 
     // don't detect semantic errors if there are syntactic errors, but still parse for source map.
@@ -168,21 +202,25 @@ fn parse_into_model(
     };
 
     let mut source_map = SourceMap::default();
-    let mut declaration_spans = BTreeMap::new();
     let root_node = tree.root_node();
 
-    // Create a ParseContext
+    let mut model = initial.model;
     let mut ctx = ParseContext::new(
         &source_code,
         &root_node,
         Some(model.symbols_ptr_unchecked().clone()),
         semantic_errors,
         &mut source_map,
-        &mut declaration_spans,
     );
 
+    ctx.members = initial.members;
     ctx.modules = super::modules::Scope::root(src, &tree, path);
+    if model.context.read().unwrap().warn_shadows && !has_syntax_errors {
+        ctx.sites = initial.sites;
+        ctx.sites.enable_warnings(path);
+    }
     statements(&mut ctx, root_node, &mut model)?;
+    ctx.sites.finish(&mut model);
     if !errors.is_empty() {
         return Ok((None, source_map));
     }
@@ -206,17 +244,7 @@ pub(super) fn statements<'a>(
         match statement.kind() {
             "single_line_comment" => {}
             "language_declaration" => {}
-            "find_statement" => {
-                let parsed = parse_find_statement(ctx, statement)?;
-                for (name, domain) in parsed.declarations {
-                    let decl = if parsed.auxiliary {
-                        DeclarationPtr::new_find_auxiliary(name, domain)
-                    } else {
-                        DeclarationPtr::new_find(name, domain)
-                    };
-                    model.symbols_mut().insert(decl);
-                }
-            }
+            "find_statement" => parse_find_statement(ctx, statement, model)?,
             "given_statement" if ctx.modules.nested => {
                 super::modules::given(ctx, statement, model)?
             }

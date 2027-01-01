@@ -142,6 +142,8 @@ struct Template {
     source: Rc<Source>,
     body: Range<usize>,
     symbols: SymbolTablePtr,
+    members: super::members::Members,
+    sites: super::sites::Sites,
     scope: Scope,
 }
 
@@ -188,6 +190,35 @@ impl Scope {
 
     pub(super) fn in_scope(&self) -> bool {
         !self.names.is_empty()
+    }
+
+    /// Inherited modules remain visible but do not reserve local names.
+    pub(super) fn child(
+        &self,
+        symbols: &Option<SymbolTablePtr>,
+        outer: &Option<SymbolTablePtr>,
+    ) -> Self {
+        let mut scope = self.clone();
+        scope.local.clear();
+        // A comprehension can have several scopes between its body and
+        // the enclosing model. Keep only modules visible through all of them.
+        let mut current = symbols.clone();
+        while let Some(table) = current.take() {
+            if scope.names.is_empty() {
+                break;
+            }
+            let symbols = table.read();
+            scope.names.retain(|key, _| {
+                symbols
+                    .lookup_local(key)
+                    .is_none_or(|d| matches!(&*d.kind(), DeclarationKind::Module(_)))
+            });
+            if Some(&table) == outer.as_ref() {
+                break;
+            }
+            current.clone_from(symbols.parent());
+        }
+        scope
     }
 
     pub(super) fn contains(&self, name: &Name) -> bool {
@@ -287,11 +318,13 @@ fn name(ctx: &ParseContext, node: Node) -> Name {
 
 fn lookup(ctx: &ParseContext, node: Node) -> Option<Item> {
     let key = name(ctx, node);
-    if ctx.symbols.as_ref().is_some_and(|s| {
-        s.read()
-            .lookup_local(&key)
-            .is_some_and(|d| !matches!(&*d.kind(), DeclarationKind::Module(_)))
-    }) {
+    if ctx.member(&key).is_some()
+        || ctx.symbols.as_ref().is_some_and(|s| {
+            s.read()
+                .lookup_local(&key)
+                .is_some_and(|d| !matches!(&*d.kind(), DeclarationKind::Module(_)))
+        })
+    {
         return None;
     }
     ctx.modules.names.get(&key).cloned()
@@ -419,10 +452,7 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
             return Ok(true);
         }
         if parameterised
-            && (key == Name::user("solve")
-                || tree_sitter::Language::from(tree_sitter_essence::LANGUAGE)
-                    .id_for_node_kind(&ctx.source_code[ident.byte_range()], false)
-                    != 0)
+            && super::keyword_checks::is_builtin_operator(&ctx.source_code[ident.byte_range()])
         {
             error::<()>(
                 ctx,
@@ -454,15 +484,16 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
         };
         // A local value can shadow an enclosing module. Preserve this
         // resolution when the definition is later called in a child scope.
-        let mut scope = ctx.modules.clone();
-        if let Some(symbols) = &ctx.symbols {
-            scope.names.retain(|key, _| {
-                symbols
-                    .read()
-                    .lookup_local(key)
-                    .is_none_or(|d| matches!(&*d.kind(), DeclarationKind::Module(_)))
-            });
+        let scope = ctx.modules.child(&ctx.symbols, &ctx.symbols);
+        let sites = ctx.sites.module(ctx.source_code, node);
+        if parameterised && literal {
+            sites.check_module(ctx.source_code, body);
         }
+        let symbols = ctx
+            .symbols
+            .as_ref()
+            .map(SymbolTablePtr::detach)
+            .unwrap_or_default();
         let template = Rc::new(Template {
             definitions: SymbolTablePtr::new(),
             cache: Default::default(),
@@ -472,14 +503,13 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
             parameters,
             source,
             body: body.byte_range(),
-            symbols: ctx
-                .symbols
-                .as_ref()
-                .map(SymbolTablePtr::detach)
-                .unwrap_or_default(),
+            members: ctx.capture_members(&symbols),
+            sites,
+            symbols,
             scope,
         });
         if parameterised {
+            ctx.sites.declare(key.clone(), ident.start_position(), None);
             define(ctx, key, Item::Template(template), source_text);
             return Ok(true);
         }
@@ -488,10 +518,17 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<bool, FatalP
         resolve(ctx, bare(body))?
     };
     let Some(item) = item else { return Ok(true) };
+    for ident in identifiers {
+        ctx.sites
+            .declare(name(ctx, ident), ident.start_position(), None);
+    }
     for (i, key) in names.into_iter().enumerate() {
         match item.clone() {
             module @ Item::Module(_) if i == 0 => define(ctx, key, module, source_text.clone()),
-            module @ Item::Module(_) => ctx.modules.insert(key, module),
+            module @ Item::Module(_) => {
+                ctx.members.hide(&key);
+                ctx.modules.insert(key, module);
+            }
             Item::Value(e) => {
                 if let Some(s) = &ctx.symbols {
                     s.write().insert(DeclarationPtr::new_value_letting(key, e));
@@ -727,6 +764,7 @@ pub(super) fn choice(
         return Ok(());
     }
     if let Some(instance) = module(ctx, target)? {
+        ctx.sites.declare(key.clone(), ident.start_position(), None);
         let path = ctx.source_code[target.byte_range()].to_owned();
         let call = |kind| Body::call(&instance.body, &instance.bindings, kind, path.clone());
         let Arg::Domain(domain) = call(Kind::ChoiceDomain).into_argument() else {

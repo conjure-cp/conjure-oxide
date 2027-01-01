@@ -1,15 +1,11 @@
 use conjure_cp::{
-    ast::{
-        Atom, Definedness, Domain, Expression as Expr, Literal, Metadata, Moo, Range, ReturnType,
-        SymbolTable,
-    },
-    matrix_expr,
+    ast::{Atom, Definedness, Expression as Expr, Literal, Metadata, Moo, ReturnType, SymbolTable},
     rule_engine::{
         ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
     },
 };
 
-/// `catchUndefined({v @ c}, d) ~~> [d, v; int(0..1)][toInt(c)]`.
+/// `catchUndefined({v @ c}, d) ~~> if c then v else d`.
 /// `catchUndefined({v @ false}, d) ~~> d` even when v has no representation.
 /// A partial default need only be defined when selected.
 /// For Boolean `b`, `catchUndefined(b, d) ~~> b` since a failed guard gives false.
@@ -35,41 +31,17 @@ fn catch_undefined_bubble(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
             default.as_ref().clone()
         }));
     }
-    let (default, default_condition) = match default.definedness() {
-        Definedness::Total => (default.as_ref().clone(), None),
-        Definedness::Guarded { value, guard } => (
-            Moo::unwrap_or_clone(value),
-            Some(Moo::unwrap_or_clone(guard)),
-        ),
-        Definedness::Undefined => {
-            return Ok(RuleEffect::pure(Expr::Bubble(
-                Metadata::new(),
-                value,
-                condition,
-            )));
-        }
-        Definedness::Unknown => return Err(RuleNotApplicable),
-    };
-    let condition = Moo::unwrap_or_clone(condition);
-    let value = Moo::unwrap_or_clone(value);
-    let definedness = default_condition.map(|default_condition| {
-        Expr::Or(
-            Metadata::new(),
-            Moo::new(matrix_expr![condition.clone(), default_condition]),
-        )
-    });
-    let selected = Expr::UnsafeIndex(
+    // An integer default can occur inside a scalar letting generated
+    // after representation selection. Finish the selection in place.
+    if expr.try_return_type() == Some(ReturnType::Int) {
+        return super::matching::select_integer(&condition, &value, default);
+    }
+    Ok(RuleEffect::pure(Expr::IfThenElse(
         Metadata::new(),
-        Moo::new(matrix_expr![default, value; Domain::int(vec![Range::Bounded(0, 1)])]),
-        vec![Expr::ToInt(Metadata::new(), Moo::new(condition))],
-    );
-    let result = match definedness {
-        Some(definedness) => {
-            Expr::Bubble(Metadata::new(), Moo::new(selected), Moo::new(definedness))
-        }
-        None => selected,
-    };
-    Ok(RuleEffect::pure(result))
+        condition,
+        value,
+        default.clone(),
+    )))
 }
 
 /// `catchUndefined(e, d)` ~~> `e` when `e` is total.

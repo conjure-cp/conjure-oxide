@@ -10,7 +10,7 @@ use super::Model;
 #[cfg(debug_assertions)]
 use crate::collections::{HashSet, HashSetExt};
 #[cfg(debug_assertions)]
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 #[cfg(debug_assertions)]
 use super::{Expression, Name, Reference, SymbolTablePtr, serde::HasId};
@@ -38,7 +38,8 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
     // declarations themselves are shared: an outer letting may already refer
     // to an auxiliary created after the snapshot. Check its body in its owner.
     let mut seen = HashSet::new();
-    for table_ptr in model_symbol_tables(model) {
+    let mut pending = model_symbol_tables(model);
+    while let Some(table_ptr) = pending.pop_front() {
         if !seen.insert(table_ptr.id()) {
             continue;
         }
@@ -46,6 +47,7 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
 
         for (name, decl) in table.iter_local() {
             declared_names.insert(name.clone());
+            super::model::scopes::in_declaration(decl, &mut pending);
 
             if let Some(expr) = decl.as_value_letting() {
                 referenced_names.extend(
@@ -192,28 +194,22 @@ pub fn debug_assert_root_at_top_level_only(_model: &Model, _origin: &str) {}
 
 /// Scopes owned by this model, excluding snapshots of its enclosing scopes.
 #[cfg(debug_assertions)]
-fn model_symbol_tables(model: &Model) -> Vec<SymbolTablePtr> {
-    let mut pending_tables: Vec<SymbolTablePtr> = vec![model.symbols_ptr_unchecked().clone()];
-    for (_, decl) in model.symbols().iter_local() {
-        pending_tables.extend(super::module::owned_tables(decl));
-    }
-    pending_tables.extend(Biplate::<SymbolTablePtr>::universe_bi(model.root()));
-
+fn model_symbol_tables(model: &Model) -> VecDeque<SymbolTablePtr> {
+    use super::model::scopes::in_expression;
+    let mut pending = VecDeque::from([model.symbols_ptr_unchecked().clone()]);
+    in_expression(model.root(), &mut pending);
     if let Some(dominance) = &model.dominance {
-        pending_tables.extend(Biplate::<SymbolTablePtr>::universe_bi(dominance));
+        in_expression(dominance, &mut pending);
     }
-
     if let Some(objective) = &model.objective {
-        pending_tables.extend(Biplate::<SymbolTablePtr>::universe_bi(
-            &objective.expression,
-        ));
+        in_expression(&objective.expression, &mut pending);
     }
-
-    for clause in model.sat_decisions() {
-        for literal in clause.expressions().into_iter() {
-            pending_tables.extend(Biplate::<SymbolTablePtr>::universe_bi(literal));
-        }
+    for literal in model
+        .sat_decisions()
+        .iter()
+        .flat_map(|clause| clause.expressions())
+    {
+        in_expression(literal, &mut pending);
     }
-
-    pending_tables
+    pending
 }

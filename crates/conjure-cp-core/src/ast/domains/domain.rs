@@ -77,15 +77,9 @@ pub enum Domain {
 }
 
 /// Types that have a [`Domain`].
-pub trait HasDomain {
+pub trait HasDomain: Typeable {
     /// Gets the [`Domain`] of `self`.
     fn domain_of(&self) -> DomainPtr;
-}
-
-impl<T: HasDomain> Typeable for T {
-    fn return_type(&self) -> ReturnType {
-        self.domain_of().return_type()
-    }
 }
 
 // Domain::Bool is completely static, so reuse the same chunk of memory

@@ -176,6 +176,8 @@ fn inspect_generators(expr: &Expression, expand: bool) -> Result<bool, RewriteEr
     let mut visit = |e: &Expression| {
         if let Expression::Comprehension(_, c) = e {
             result = check(c, expand).map(|needs_filter| symbolic |= needs_filter);
+        } else if expand && let Expression::Match(_, _, arms) = e {
+            symbolic |= generators::has_arm_generators(arms);
         }
         result.is_err()
     };

@@ -86,6 +86,10 @@ pub struct GlobalArgs {
     )]
     pub verbose: u8,
 
+    /// Warn when a declaration hides a name from an enclosing scope.
+    #[arg(long, global = true, help_heading = LOGGING_HELP_HEADING)]
+    pub warn_shadows: bool,
+
     /// Disable warning and progress logs on stderr
     #[arg(long, short = 'q', global = true, help_heading = LOGGING_HELP_HEADING)]
     pub quiet: bool,
@@ -345,6 +349,7 @@ impl GlobalArgs {
     pub(crate) fn library_config(&self) -> conjure_cp::pipeline::Config {
         use conjure_cp::pipeline::{Config, TraceConfig};
         Config {
+            warn_shadows: self.warn_shadows,
             rewriter: self.rewriter,
             comprehension_expander: self.comprehension_expander,
             module_queries: self.module_queries.clone(),

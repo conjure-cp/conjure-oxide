@@ -4,7 +4,9 @@ use crate::field;
 use crate::parser::ParseContext;
 use crate::parser::domain::parse_domain;
 use crate::util::{TypecheckingContext, named_children};
-use conjure_cp_core::ast::{AbstractLiteral, Domain, DomainPtr, Expression, Metadata};
+use conjure_cp_core::ast::{
+    AbstractLiteral, Domain, DomainPtr, Expression, Field, Metadata, Moo, Name,
+};
 use conjure_cp_core::{domain_int, range};
 use tree_sitter::Node;
 
@@ -49,7 +51,7 @@ pub(super) fn parse_argument_literal(
             return Ok(None);
         }
     };
-    Ok(Some(Expression::AbstractLiteral(Metadata::new(), literal)))
+    Ok(ctx.literal(ambiguous_literal(node).unwrap_or(node), literal))
 }
 
 /// Parse a literal and check any element types already known at this point.
@@ -57,7 +59,7 @@ pub fn parse_abstract(
     ctx: &mut ParseContext,
     node: &Node,
 ) -> Result<Option<AbstractLiteral<Expression>>, FatalParseError> {
-    if typecheck_abstract_literal(ctx, node) {
+    if typecheck_abstract_literal(ctx, node, node.kind()) {
         return Ok(None);
     }
 
@@ -95,9 +97,7 @@ fn check_entries<'a>(entries: impl Iterator<Item = &'a Expression>) -> Result<()
     use conjure_cp_core::ast::ReturnType;
     let mut common = ReturnType::Unknown;
     for ty in entries.filter_map(Expression::try_return_type) {
-        common = common
-            .clone()
-            .merge_literal_type(ty.clone())
+        common = super::atom::common_type(&common, &ty)
             .ok_or_else(|| format!("Incompatible literal elements of types {common} and {ty}"))?;
     }
     Ok(())
@@ -161,8 +161,8 @@ fn check_literal(literal: &AbstractLiteral<Expression>) -> Result<(), String> {
     }
 }
 
-fn typecheck_abstract_literal(ctx: &mut ParseContext, node: &Node) -> bool {
-    let got = match node.kind() {
+pub(super) fn typecheck_abstract_literal(ctx: &mut ParseContext, node: &Node, kind: &str) -> bool {
+    let got = match kind {
         "set_literal" => "set",
         "mset_literal" => "mset",
         "sequence_literal" => "sequence",
@@ -214,15 +214,25 @@ fn parse_variant(
     let Some(name_node) = field!(recover, ctx, pair, "name") else {
         return Ok(None);
     };
-    let name = conjure_cp_core::ast::Name::user(
-        &ctx.source_code[name_node.start_byte()..name_node.end_byte()],
-    );
-    let value = if pair.kind() == "unit_variant" {
-        Expression::AbstractLiteral(Metadata::new(), AbstractLiteral::Tuple(Vec::new()))
+    let name = Name::user(&ctx.source_code[name_node.byte_range()]);
+    let payload = if pair.kind() == "unit_variant" {
+        None
     } else {
-        let Some(value_node) = field!(recover, ctx, pair, "value") else {
+        let Some(value) = field!(recover, ctx, pair, "value") else {
             return Ok(None);
         };
+        Some(value)
+    };
+    Ok(variant_field(ctx, name, payload)?.map(AbstractLiteral::Variant))
+}
+
+/// Both spellings carry the empty tuple for an alternative without a payload.
+pub(super) fn variant_field(
+    ctx: &mut ParseContext,
+    name: Name,
+    payload: Option<Node>,
+) -> Result<Option<Moo<Field<Expression>>>, FatalParseError> {
+    let value = if let Some(value_node) = payload {
         let saved_context = ctx.typechecking_context;
         let saved_inner_context = ctx.inner_typechecking_context;
         ctx.typechecking_context = ctx.inner_typechecking_context;
@@ -234,10 +244,10 @@ fn parse_variant(
             return Ok(None);
         };
         value
+    } else {
+        Expression::AbstractLiteral(Metadata::new(), AbstractLiteral::Tuple(Vec::new()))
     };
-    Ok(Some(AbstractLiteral::Variant(
-        conjure_cp_core::ast::Moo::new(conjure_cp_core::ast::records::Field { name, value }),
-    )))
+    Ok(Some(Moo::new(Field { name, value })))
 }
 
 fn parse_record(

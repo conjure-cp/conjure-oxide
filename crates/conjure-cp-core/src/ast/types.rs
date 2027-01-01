@@ -116,6 +116,55 @@ impl ReturnType {
         }
     }
 
+    /// Record and variant types occurring in this type, including those
+    /// nested in collections or the payloads of alternatives.
+    pub fn named_types(&self) -> Vec<&Self> {
+        fn visit<'a>(ty: &'a ReturnType, out: &mut Vec<&'a ReturnType>) {
+            use ReturnType as R;
+            match ty {
+                R::Unknown | R::Bool | R::Int | R::EnumeratedType(_) | R::UnnamedType(_) => {}
+                R::Tuple(ts) | R::Relation(ts) => {
+                    for t in ts {
+                        visit(t, out);
+                    }
+                }
+                R::Record(fields) | R::Variant(fields) => {
+                    out.push(ty);
+                    for field in fields {
+                        visit(&field.value, out);
+                    }
+                }
+                R::Matrix(t)
+                | R::Sequence(t)
+                | R::Set(t)
+                | R::MSet(t)
+                | R::Partition(t)
+                | R::Permutation(t) => visit(t, out),
+                R::Function(k, v) => {
+                    visit(k, out);
+                    visit(v, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        visit(self, &mut out);
+        out
+    }
+
+    /// Type of one generator binding. Iterating over a sequence or a
+    /// function gives both the position or key and the associated value.
+    pub fn generator_item(self) -> Self {
+        use ReturnType as T;
+        match self {
+            T::Matrix(t) | T::MSet(t) | T::Set(t) => *t,
+            T::Function(k, v) => T::Tuple(vec![*k, *v]),
+            T::Sequence(t) => T::Tuple(vec![T::Int, *t]),
+            T::Partition(t) => T::Set(t),
+            T::Relation(ts) => T::Tuple(ts),
+            _ => T::Unknown,
+        }
+    }
+
     /// If this is a collection of elements of the same type (e.g. matrix / set),
     /// get the element type. Otherwise, returns None.
     pub fn elem_type(&self) -> Option<ReturnType> {

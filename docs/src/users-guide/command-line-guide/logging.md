@@ -18,6 +18,47 @@ The **`RUST_LOG`** environment variable remains available as an advanced overrid
 levels or modules when no verbosity flag is supplied. Explicit `-v`/`-vv`/`-vvv` and `--quiet`
 take precedence over it.
 
+## Warnings about shadowed names
+
+Suppose we have the following model in `names.essence`.
+
+```essence
+letting x be 10
+letting xs be [x + 1 | x : int(1..3)]
+```
+
+Which `x` did we add 1 to? The generator introduces a new `x`, so we
+get `[2,3,4]`. The `x` on the first line still has the value 10. We say
+that the generator's `x` *shadows* the earlier one.
+
+This is allowed, but it can be easy to do by accident. We can ask
+Conjure Oxide to point out both declarations.
+
+```sh
+conjure-oxide --warn-shadows pretty names.essence
+```
+
+```text
+names.essence:2:24: 'x' shadows the declaration at names.essence:1:9
+```
+
+The numbers are the line and column of each name. If we reuse a name
+several times, each warning points to the declaration it hides. The
+same check applies to parameters, [pattern bindings](../matching.md),
+record fields, variant alternatives and names in modules. If a name
+in a parameter file shadows a constructor declared in the problem,
+the warning gives the location in each file.
+
+We can see a shadowing declaration in a module even if we never
+call it. For example, a `find` in the module may hide a parameter.
+Whether a name in a pattern is a binding can depend on the type of
+an argument. We check these patterns when we check the module body
+for that argument type.
+
+We can use `--warn-shadows` with `solve` and `test-solve` too. The
+warnings go to `stderr` and any log file we request. They are off by
+default and have no effect on the solutions.
+
 ## To a file
 
 `--log-file <PATH>` creates one general log file. Its format and detail are independent of the

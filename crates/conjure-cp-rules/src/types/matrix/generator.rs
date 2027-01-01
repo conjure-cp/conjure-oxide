@@ -1,5 +1,6 @@
+use conjure_cp::ast::letting::replace_reference;
 use conjure_cp::ast::{
-    AbstractLiteral, Atom, DeclarationKind, DeclarationPtr, Domain, DomainPtr, Expression as Expr,
+    AbstractLiteral, DeclarationKind, DeclarationPtr, Domain, DomainPtr, Expression as Expr,
     Metadata, Moo, Range, Reference, SymbolTable,
     ac_operators::ACOperatorKind,
     comprehension::{
@@ -11,7 +12,7 @@ use conjure_cp::into_matrix_expr;
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
-use uniplate::{Biplate, Uniplate};
+use uniplate::Biplate;
 
 /// An expanded source supplies a guard for each potential index.
 struct Filter {
@@ -111,20 +112,13 @@ fn lower_matrix_expression_generator(expr: &Expr, symbols: &SymbolTable) -> Appl
             .qualifiers
             .insert(index + 1, ComprehensionQualifier::Letting { ptr });
     } else {
-        let replace_reference = |expression: Expr| {
-            expression.transform(&|candidate| match candidate {
-                Expr::Atomic(_, Atom::Reference(reference)) if reference.ptr() == &old_ptr => {
-                    value.clone()
-                }
-                other => other,
-            })
-        };
+        let substitute = |expr| replace_reference(expr, &old_ptr, &value);
         comprehension.symbols = comprehension.symbols.detach();
-        comprehension.return_expression = replace_reference(comprehension.return_expression);
+        comprehension.return_expression = substitute(comprehension.return_expression);
         comprehension.qualifiers = comprehension
             .qualifiers
             .into_iter()
-            .map(|qualifier| qualifier.transform_bi(&replace_reference))
+            .map(|qualifier| qualifier.transform_bi(&substitute))
             .collect();
     }
     comprehension.qualifiers[index] = ComprehensionQualifier::Generator {

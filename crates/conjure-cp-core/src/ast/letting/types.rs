@@ -19,6 +19,7 @@ enum Shape {
     Sequence,
     Set,
     Tuple,
+    Variant,
 }
 
 /// A type variable in a single inference context.
@@ -36,6 +37,9 @@ pub enum Requirement {
     Invertible,
     Indexable,
     NamedFields,
+    Record,
+    Variant,
+    Relation,
     Difference,
     SetOperation,
     IntegerSource,
@@ -59,8 +63,11 @@ impl Requirement {
             Self::ToSet => &[Function, Matrix, MSet, Relation],
             Self::ToMSet => &[Function, Set, Relation],
             Self::Invertible => &[Function, Permutation],
-            Self::Indexable => &[Tuple, Record, Matrix],
-            Self::NamedFields => &[Record],
+            Self::Indexable => &[Tuple, Record, Matrix, Shape::Variant],
+            Self::NamedFields => &[Record, Shape::Variant],
+            Self::Record => &[Record],
+            Self::Variant => &[Shape::Variant],
+            Self::Relation => &[Relation],
             Self::Difference => &[Arithmetic, Set, MSet, Relation],
             Self::SetOperation => &[Set, MSet, Function, Relation],
             Self::IntegerSource => &[Arithmetic, Matrix, Sequence, Set, MSet],
@@ -109,6 +116,9 @@ impl Requirement {
             Self::Invertible => "a function or permutation",
             Self::Indexable => "a matrix, tuple, record or variant",
             Self::NamedFields => "a record or variant",
+            Self::Record => "a record",
+            Self::Variant => "a variant",
+            Self::Relation => "a relation",
             Self::Difference => "integers, sets, multisets or relations",
             Self::SetOperation => "a set, multiset, function or relation",
             Self::IntegerSource => "an integer or a collection of integers",
@@ -160,6 +170,10 @@ enum Type {
     Fields {
         variant: bool,
         fields: Vec<Field<Var>>,
+        // Keep the direction of a parameter constraint when forwarding
+        // an unknown argument through another definition.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        parameter: bool,
     },
 }
 
@@ -190,7 +204,11 @@ impl Types {
 
     /// A record or variant can contain formal types in its fields.
     pub fn named_fields(&mut self, fields: Vec<Field<Var>>, variant: bool) -> Var {
-        self.push(Type::Fields { variant, fields })
+        self.push(Type::Fields {
+            variant,
+            fields,
+            parameter: false,
+        })
     }
 
     /// Import an Essence type, giving each unknown its own variable.
@@ -238,7 +256,9 @@ impl Types {
         match &self.0[self.root(v)] {
             Type::Free(_) => ReturnType::Unknown,
             Type::Known(t) => t.clone(),
-            Type::Fields { variant, fields } => {
+            Type::Fields {
+                variant, fields, ..
+            } => {
                 let fields = fields
                     .iter()
                     .map(|f| Field {
@@ -274,6 +294,14 @@ impl Types {
             Type::Applied(head, fields) => Some((*head, fields)),
             _ => None,
         }
+    }
+
+    /// The type variable of a declared record field or variant payload.
+    pub fn field(&self, owner: Var, name: &Name) -> Option<Var> {
+        let Type::Fields { fields, .. } = &self.0[self.root(owner)] else {
+            return None;
+        };
+        fields.iter().find(|f| &f.name == name).map(|f| f.value)
     }
 
     /// Describe the strongest known requirement on a variable.
@@ -314,8 +342,8 @@ impl Types {
             }
             Type::Known(ReturnType::Int) => T::Arithmetic,
             Type::Known(ReturnType::EnumeratedType(_)) => T::Enum,
-            // Selection has the same syntax on records and variants.
-            Type::Fields { .. } => T::Record,
+            Type::Fields { variant: true, .. } => T::Variant,
+            Type::Fields { variant: false, .. } => T::Record,
             Type::Applied(c, _) => match c {
                 C::Tuple => T::Tuple,
                 C::Matrix => T::Matrix,
@@ -357,7 +385,126 @@ impl Types {
         a != b && (self.occurs(a, b) || self.occurs(b, a))
     }
 
-    /// Require two variables to have the same type.
+    /// Record annotations state a minimum set of fields, variant
+    /// annotations a maximum set of alternatives. Ordinary unification
+    /// (e.g. comparing two records) still requires matching record shapes.
+    pub fn mark_parameter(&mut self, ty: Var) {
+        let root = self.root(ty);
+        match &mut self.0[root] {
+            Type::Fields {
+                parameter, fields, ..
+            } => {
+                *parameter = true;
+                for f in fields.clone() {
+                    self.mark_parameter(f.value);
+                }
+            }
+            Type::Applied(_, children) => {
+                for child in children.clone() {
+                    self.mark_parameter(child);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A variant parameter may be used in a branch whose other arm
+    /// contributes more alternatives. Share the payload variables with
+    /// the body, but keep the declared input tags separate from the join.
+    pub fn variant_input(&mut self, ty: Var) -> Option<Var> {
+        let root = self.root(ty);
+        matches!(self.0[root], Type::Fields { variant: true, .. })
+            .then(|| self.push(self.0[root].clone()))
+    }
+
+    /// Forwarding an unknown record to two lettings may require a
+    /// different set of fields at each call. Keep both sets of checks
+    /// pending and share the whole record with any result that returns it.
+    pub fn forward_argument(
+        &mut self,
+        expected: Var,
+        actual: Var,
+        pending: &mut Vec<Operation>,
+    ) -> bool {
+        let (a, b) = (self.root(expected), self.root(actual));
+        if let Type::Fields {
+            variant: false,
+            parameter: true,
+            fields,
+        } = &self.0[a]
+            && matches!(self.0[b], Type::Free(_))
+        {
+            let fields = fields.clone();
+            if self.recursive(a, b) || !self.require(b, Requirement::Record) {
+                return false;
+            }
+            pending.extend(fields.into_iter().map(|field| Operation::Field {
+                record: b,
+                name: field.name,
+                result: field.value,
+            }));
+            self.0[a] = Type::Link(b);
+            return true;
+        }
+        self.argument(a, b)
+    }
+
+    /// Match a value against a parameter. The caller retains
+    /// the entire record, including fields the function does not inspect.
+    /// A variant argument can supply fewer alternatives, never more.
+    pub fn argument(&mut self, expected: Var, actual: Var) -> bool {
+        let (a, b) = (self.root(expected), self.root(actual));
+        if a == b {
+            return true;
+        }
+        match (&self.0[a], &self.0[b]) {
+            (
+                Type::Fields {
+                    variant,
+                    fields: left,
+                    parameter,
+                },
+                Type::Fields {
+                    variant: other,
+                    fields: right,
+                    ..
+                },
+            ) if variant == other => {
+                if !parameter {
+                    return self.unify(a, b);
+                }
+                if self.recursive(a, b) {
+                    return false;
+                }
+                let variant = *variant;
+                let required = if variant { right } else { left };
+                for field in required.clone() {
+                    let Some(expected) = self.field(a, &field.name) else {
+                        return false;
+                    };
+                    let Some(actual) = self.field(b, &field.name) else {
+                        return false;
+                    };
+                    if !self.argument(expected, actual) {
+                        return false;
+                    }
+                }
+                if !variant {
+                    self.0[a] = Type::Link(b);
+                }
+                true
+            }
+            (Type::Applied(c, xs), Type::Applied(d, ys)) if c == d && xs.len() == ys.len() => xs
+                .clone()
+                .into_iter()
+                .zip(ys.clone())
+                .all(|(x, y)| self.argument(x, y)),
+            _ => self.unify(a, b),
+        }
+    }
+
+    /// Unify the common fields. A variant can acquire new alternatives
+    /// when inferring the common type of several values.
     pub fn unify(&mut self, a: Var, b: Var) -> bool {
         let (a, b) = (self.root(a), self.root(b));
         if a == b {
@@ -384,22 +531,22 @@ impl Types {
                 Type::Fields {
                     variant,
                     fields: left,
+                    ..
                 },
                 Type::Fields {
                     variant: other,
                     fields: right,
+                    ..
                 },
             ) if variant == other => {
-                // Variant literals may supply different alternatives. Record
-                // literals must have the same labels in any order.
-                let variant = *variant;
                 if (!variant && left.len() != right.len()) || self.recursive(a, b) {
                     return false;
                 }
+                let variant = *variant;
                 let mut fields = left.clone();
                 for field in right.clone() {
-                    if let Some(existing) = fields.iter().find(|entry| entry.name == field.name) {
-                        if !self.unify(existing.value, field.value) {
+                    if let Some(value) = self.field(a, &field.name) {
+                        if !self.unify(value, field.value) {
                             return false;
                         }
                     } else if variant {
@@ -408,7 +555,11 @@ impl Types {
                         return false;
                     }
                 }
-                self.0[b] = Type::Fields { variant, fields };
+                self.0[b] = Type::Fields {
+                    variant,
+                    fields,
+                    parameter: false,
+                };
                 self.0[a] = Type::Link(b);
             }
             (Type::Applied(c, xs), Type::Applied(d, ys)) if c == d && xs.len() == ys.len() => {
@@ -437,7 +588,11 @@ impl Types {
             return copy;
         }
         let copy = match &scheme.0[v] {
-            Type::Fields { variant, fields } => {
+            Type::Fields {
+                variant,
+                fields,
+                parameter,
+            } => {
                 let fields = fields
                     .iter()
                     .map(|f| Field {
@@ -445,7 +600,11 @@ impl Types {
                         value: self.copy_type(scheme, f.value, copies),
                     })
                     .collect();
-                self.named_fields(fields, *variant)
+                self.push(Type::Fields {
+                    variant: *variant,
+                    fields,
+                    parameter: *parameter,
+                })
             }
             Type::Applied(c, fields) => {
                 let children = fields
@@ -875,15 +1034,13 @@ impl Types {
                         ref name,
                         result,
                     } => {
-                        let Type::Fields { fields, .. } = &self.0[self.root(record)] else {
-                            pending.push(op);
-                            continue;
+                        let Some(value) = self.field(record, name) else {
+                            if matches!(self.0[self.root(record)], Type::Free(_)) {
+                                pending.push(op);
+                                continue;
+                            }
+                            return Err(format!("Unknown field '{name}'"));
                         };
-                        let value = fields
-                            .iter()
-                            .find(|f| f.name == *name)
-                            .ok_or_else(|| format!("Unknown field '{name}'"))?
-                            .value;
                         self.same(value, result)?;
                     }
                     Operation::Index {

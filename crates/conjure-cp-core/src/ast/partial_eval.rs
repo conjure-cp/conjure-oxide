@@ -171,14 +171,34 @@ fn resolve_matrix_element(subject: &Expr, index: &Lit) -> Option<Expr> {
             // For example, [1/i,1][2] still requires i != 0.
             let offset = ground_matrix_index_offset(index_domain.resolve().ok()?.as_ref(), index)?;
             let selected = elems.get(offset)?;
-            if elems
-                .iter()
-                .enumerate()
-                .any(|(i, cell)| i != offset && !is_semantically_safe(cell))
-            {
-                return None;
+            let mut checks = Vec::new();
+            for (i, cell) in elems.iter().enumerate() {
+                if i == offset || is_semantically_safe(cell) {
+                    continue;
+                }
+                // A collection literal can be undefined even when every
+                // entry is defined (e.g. two images for one key). Likewise,
+                // a conditional row may have a guard on just one branch.
+                // Neither check can bubble out of an individual entry.
+                if !cell.any_expression(|e| {
+                    matches!(e, Expr::Match(..) | Expr::IfThenElse(..))
+                        || matches!(e, Expr::AbstractLiteral(..))
+                            && e.has_collection_literal_guard()
+                }) {
+                    return None;
+                }
+                cell.require_value(&mut checks);
             }
-            Some(selected.clone())
+            let guard = match checks.len() {
+                0 => return Some(selected.clone()),
+                1 => checks.pop()?,
+                _ => Expr::And(Metadata::new(), Moo::new(into_matrix_expr![checks])),
+            };
+            Some(Expr::Bubble(
+                Metadata::new(),
+                Moo::new(selected.clone()),
+                Moo::new(guard),
+            ))
         }
         Expr::Atomic(
             _,
@@ -458,7 +478,9 @@ fn run_partial_evaluator_with_mode(expr: &Expr, mode: PartialEvalMode) -> Applic
         Expr::Subset(_, _, _) => Err(RuleNotApplicable),
         Expr::SubsetEq(_, _, _) => Err(RuleNotApplicable),
         Expr::AbstractLiteral(_, _) => Err(RuleNotApplicable),
-        Expr::CatchUndefined(_, _, _) => Err(RuleNotApplicable),
+        Expr::IfThenElse(..) | Expr::Match(..) | Expr::CatchUndefined(_, _, _) => {
+            Err(RuleNotApplicable)
+        }
         Expr::Comprehension(_, _) => Err(RuleNotApplicable),
         Expr::DominanceRelation(..) | Expr::Pareto(..) => Err(RuleNotApplicable),
         Expr::TypeAnnotation(_, _, _) => Err(RuleNotApplicable),

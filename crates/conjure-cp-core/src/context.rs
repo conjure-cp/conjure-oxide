@@ -18,6 +18,11 @@ use crate::stats::Stats;
 pub struct Context<'a> {
     pub target_solver_family: Option<SolverFamily>,
 
+    /// Emit shadowing warnings during parsing. This does not affect the model.
+    #[serde(skip)]
+    #[educe(PartialEq(ignore))]
+    pub warn_shadows: bool,
+
     pub essence_file_name: Option<String>,
     pub param_file_name: Option<String>,
 

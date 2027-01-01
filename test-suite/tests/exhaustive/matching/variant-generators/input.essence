@@ -1,0 +1,8 @@
+letting Task be domain variant { Assigned : int(1..2), Unassigned }
+find tasks : matrix indexed by [int(1..2)] of Task
+letting workers be [w | Assigned(w) <- tasks]
+letting idle be sum Unassigned in tasks . 1
+letting fees be sum Assigned(w) in tasks . w
+letting onlyFirst be forAll Assigned(w) in tasks . w = 1
+letting second be exists Assigned(w) in tasks . w = 2
+such that fees = 2, second, idle = 1

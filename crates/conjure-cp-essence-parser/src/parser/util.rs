@@ -6,9 +6,9 @@ use tree_sitter_essence::LANGUAGE;
 
 use super::traversal::WalkDFS;
 use crate::diagnostics::diagnostics_api::SymbolKind;
-use crate::diagnostics::source_map::{HoverInfo, SourceMap, SpanId, span_with_hover};
+use crate::diagnostics::source_map::{HoverInfo, SourceMap, span_with_hover};
 use crate::errors::RecoverableParseError;
-use conjure_cp_core::ast::{DeclarationPtr, Expression, Name, SymbolTablePtr};
+use conjure_cp_core::ast::SymbolTablePtr;
 
 /// Context for parsing, containing shared state passed through parser functions.
 pub struct ParseContext<'a> {
@@ -16,13 +16,17 @@ pub struct ParseContext<'a> {
     pub root: &'a Node<'a>,
     pub symbols: Option<SymbolTablePtr>,
     pub(super) modules: super::modules::Scope,
+    /// Record fields and variant alternatives in the current lexical scope.
+    pub(super) members: super::members::Members,
+    /// Field declarations collected while parsing a domain definition.
+    pub(super) new_members: Option<&'a mut Vec<super::members::Declaration>>,
     /// Checking the open body of a parameterised letting.
     pub(super) template: Option<&'a mut super::parameterised::Requirements>,
-    /// Projections introduced by generator patterns, including those in domain bounds.
-    pub(crate) pattern_bindings: &'a [(DeclarationPtr, Expression)],
+    /// Names bound by enclosing generators, including in domain bounds.
+    pub(super) generators: Option<&'a super::comprehension::GeneratorBindings>,
     pub errors: &'a mut Vec<RecoverableParseError>,
     pub source_map: &'a mut SourceMap,
-    pub decl_spans: &'a mut BTreeMap<Name, SpanId>,
+    pub(super) sites: super::sites::Sites,
     /// What type the current expression/literal itself should be
     pub typechecking_context: TypecheckingContext,
     /// What type the elements within a collection should be
@@ -37,18 +41,19 @@ impl<'a> ParseContext<'a> {
         symbols: Option<SymbolTablePtr>,
         errors: &'a mut Vec<RecoverableParseError>,
         source_map: &'a mut SourceMap,
-        decl_spans: &'a mut BTreeMap<Name, SpanId>,
     ) -> Self {
         Self {
             source_code,
             root,
+            members: Default::default(),
+            new_members: None,
             symbols,
             modules: Default::default(),
             template: None,
-            pattern_bindings: &[],
+            generators: None,
             errors,
             source_map,
-            decl_spans,
+            sites: Default::default(),
             typechecking_context: TypecheckingContext::Unknown,
             inner_typechecking_context: TypecheckingContext::Unknown,
         }
@@ -63,30 +68,22 @@ impl<'a> ParseContext<'a> {
         ParseContext {
             source_code: self.source_code,
             root: self.root,
+            modules: if symbols == self.symbols {
+                self.modules.clone()
+            } else {
+                self.modules.child(&symbols, &self.symbols)
+            },
             symbols,
-            modules: self.modules.clone(),
+            members: self.members.clone(),
+            new_members: None,
             template: self.template.as_deref_mut(),
-            pattern_bindings: self.pattern_bindings,
+            generators: self.generators,
             errors: self.errors,
             source_map: self.source_map,
-            decl_spans: self.decl_spans,
+            sites: self.sites.clone(),
             typechecking_context: self.typechecking_context,
             inner_typechecking_context: self.inner_typechecking_context,
         }
-    }
-
-    pub fn save_decl_span(&mut self, name: Name, span_id: SpanId) {
-        self.decl_spans.insert(name, span_id);
-    }
-
-    pub fn lookup_decl_span(&self, name: &Name) -> Option<SpanId> {
-        self.decl_spans.get(name).copied()
-    }
-
-    pub fn lookup_decl_line(&self, name: &Name) -> Option<u32> {
-        let span_id = self.lookup_decl_span(name)?;
-        let span = self.source_map.spans.get(span_id as usize)?;
-        Some(span.start_point.line + 1)
     }
 
     /// Helper to add to span and documentation hover info into the source map
@@ -182,19 +179,13 @@ impl TypecheckingContext {
 
 /// Parse the given source code into a syntax tree using tree-sitter.
 ///
-/// If successful, returns a tuple containing the syntax tree and the raw source code.
-/// If the source code is not valid Essence, returns None.
+/// Preserve error nodes, including an error at the root. They carry
+/// tokens and spans needed by the syntax diagnostics.
 pub fn get_tree(src: &str) -> Option<(Tree, String)> {
     let mut parser = Parser::new();
     parser.set_language(&LANGUAGE.into()).unwrap();
 
-    parser.parse(src, None).and_then(|tree| {
-        let root = tree.root_node();
-        if root.is_error() {
-            return None;
-        }
-        Some((tree, src.to_string()))
-    })
+    parser.parse(src, None).map(|tree| (tree, src.to_string()))
 }
 
 /// Check an external name against the native identifier grammar and reserved words.

@@ -53,7 +53,7 @@ fn maps(f: &Moo<Expr>, key: &Moo<Expr>, value: &Moo<Expr>) -> Expr {
 /// `[e | p <- f] ~~> [e | p : (K,V), p in f]`.
 /// For a partial expression `f(i)`, require a valid graph at every reachable `i`.
 /// `[e | i : D, g, p <- f(i)] ~~> {[e | i : D, g, p : (K,V), p in f(i)] @ and([valid(f(i)) | i : D, g])}`.
-#[register_rule("Minion", 8600, [Comprehension])]
+#[register_rule("Base", 8600, [Comprehension])]
 fn function_generator(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     crate::passes::comprehensions::membership::lower_guarded_membership_generator(
         expr,
@@ -115,7 +115,7 @@ fn contains_mapping(f: &Moo<Expr>, member: &Moo<Expr>) -> Expr {
 /// `y in imageSet(f,x) ~~> x in defined(f) /\ f(x) = y`.
 /// `x in preImage(f,y) ~~> y in imageSet(f,x)`.
 /// `x in defined(restrict(f,D)) ~~> x in defined(f) /\ x in D`.
-#[register_rule("Minion", 8900, [In])]
+#[register_rule("Base", 8900, [In])]
 fn graph_membership(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::In(_, member, source) = expr else {
         return Err(RuleNotApplicable);
@@ -259,9 +259,9 @@ fn inverse_graphs(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     )))
 }
 
-/// `f = function(k --> v) ~~> |f| = 1 /\ v in imageSet(f,k)`.
+/// `f = function(k --> v) ~~> |defined(f)| = 1 /\ v in imageSet(f,k)`.
 /// Counting the distinct constant mappings excludes additional keys.
-#[register_rule("Minion", 8650, [Eq,Neq])]
+#[register_rule("Base", 8650, [Eq,Neq])]
 fn compare_constant_graph(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let (a, b, negate) = as_eq_or_neq(expr)?;
     for (f, literal) in [(a, b), (b, a)] {
@@ -278,7 +278,10 @@ fn compare_constant_graph(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         let entries = conjure_cp::ast::distinct_mappings(entries).map_err(|_| RuleNotApplicable)?;
         let n = i32::try_from(entries.len()).map_err(|_| RuleNotApplicable)?;
         let f = Moo::new(f.clone());
-        let card = Expr::Card(Metadata::new(), f.clone());
+        let card = Expr::Card(
+            Metadata::new(),
+            Moo::new(Expr::Defined(Metadata::new(), f.clone())),
+        );
         let mut terms = vec![essence_expr!(&card = &n)];
         terms.extend(
             entries

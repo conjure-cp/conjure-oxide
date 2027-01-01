@@ -111,6 +111,73 @@ fn missing_separator(error: &Node<'_>) -> Option<tree_sitter::Range> {
     selection
 }
 
+// If the first arm uses the implication arrow, recovery can leave
+// "match" as the final identifier of the previous statement. For a
+// later arm the error is usually inside an otherwise complete match.
+fn implication_instead_of_arm(error: &Node<'_>, source: &str) -> Option<tree_sitter::Range> {
+    // A guard can swallow the result as an implication. In that case
+    // the error starts at the comma before the next arm.
+    if let Some(guard) = error.prev_sibling().filter(|p| p.kind() == "match_guard")
+        && error.child(0).is_some_and(|n| n.kind() == ",")
+    {
+        return WalkDFS::new(&guard)
+            .filter(|n| n.kind() == "->")
+            .last()
+            .map(|n| n.range());
+    }
+    // A trailing implication after a complete arm is in its result.
+    if error
+        .prev_sibling()
+        .is_some_and(|prev| prev.kind() == "match_arm")
+    {
+        return None;
+    }
+    // The parser can use the *next* arm's separator to finish this
+    // one, leaving an error between the pattern and the separator.
+    let mut in_arm = error.parent().is_some_and(|p| match p.kind() {
+        "match_expr" => true,
+        "match_arm" => error.next_sibling().is_some_and(|n| n.kind() == "-->"),
+        _ => false,
+    });
+    let mut after_match = error.prev_named_sibling().is_some_and(|prev| {
+        WalkDFS::new(&prev)
+            .last()
+            .is_some_and(|last| source.get(last.byte_range()) == Some("match"))
+    });
+    let mut arrow = None;
+    for node in WalkDFS::new(error) {
+        match node.kind() {
+            "match" => after_match = true,
+            "{" if after_match => in_arm = true,
+            // An arm with its own separator can use implication on either side.
+            // Function patterns also contain mapping arrows.
+            "-->"
+                if in_arm
+                    && !node
+                        .parent()
+                        .is_some_and(|p| p.kind() == "function_literal_pair") =>
+            {
+                return None;
+            }
+            "->" if in_arm => arrow = Some(node.range()),
+            "," if arrow.is_some() => break,
+            _ => {}
+        }
+    }
+    arrow
+}
+
+// An unfinished conditional can leave the entire enclosing match or
+// declaration in one ERROR node. Completed inner conditionals are already
+// grouped into their own nodes.
+fn missing_else(error: &Node<'_>) -> Option<tree_sitter::Range> {
+    let mut cursor = error.walk();
+    let mut tokens = error.children(&mut cursor);
+    let start = tokens.find(|n| n.kind() == "if")?;
+    tokens.find(|n| n.kind() == "then")?;
+    (!tokens.any(|n| n.kind() == "else")).then(|| start.range())
+}
+
 pub fn detect_syntactic_errors(
     source: &str,
     tree: &tree_sitter::Tree,
@@ -150,6 +217,34 @@ pub fn detect_syntactic_errors(
                 continue;
             }
 
+            // With an unrecognised quantifier the parser can consume
+            // "for" as a variable before recovering at the separator.
+            if let Some(word) = node.prev_named_sibling()
+                && source.get(word.byte_range()) == Some("for")
+                && node.children(&mut node.walk()).any(|n| n.kind() == "in")
+                && node.children(&mut node.walk()).any(|n| n.kind() == ".")
+            {
+                errors.push(RecoverableParseError::new(
+                    "Use `forAll` or `exists` to quantify over a collection.".to_owned(),
+                    Some(word.range()),
+                ));
+                continue;
+            }
+            if let Some(range) = implication_instead_of_arm(&node, source) {
+                errors.push(RecoverableParseError::new(
+                    "Use `-->` between a match pattern and its result. `->` is implication."
+                        .to_owned(),
+                    Some(range),
+                ));
+                continue;
+            }
+            if let Some(range) = missing_else(&node) {
+                errors.push(RecoverableParseError::new(
+                    "An `if` expression also needs an `else` branch.".to_owned(),
+                    Some(range),
+                ));
+                continue;
+            }
             if let Some(range) = missing_separator(&node) {
                 errors.push(separator_error(range));
                 continue;

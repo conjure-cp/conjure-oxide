@@ -111,6 +111,18 @@ whether there is one. If there is, `r.SAT` is its record. Otherwise
 For example, `catchUndefined(r.SAT.total, 0)` returns 0 when there
 is no pair. Two separate choices can pick different pairs.
 
+We can also [match on the two alternatives](matching.md#two-ways-to-write-a-variant).
+
+```essence
+letting chosenTotal be match r {
+    SAT(s) --> s.total,
+    UNSAT  --> 0
+}
+```
+
+The patterns `variant { SAT = s }` and `variant { UNSAT }` mean the
+same thing. Here the type of `r` supplies the two alternative names.
+
 Use `findAux r be M` if the choice itself should be hidden. We count
 two assignments as one solution if they differ only in auxiliaries.
 The solution record also omits lettings that depend on those

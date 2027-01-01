@@ -1,6 +1,7 @@
 use super::super::RelationPacked;
 use crate::types::relation::common::fresh_column_declarations;
 use conjure_cp::ast::ReprLookup;
+use conjure_cp::ast::letting::replace_reference;
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationPtr, Expression as Expr, GroundDomain, HasDomain, Metadata,
     Moo, Reference, SymbolTable, comprehension::ComprehensionQualifier,
@@ -8,16 +9,7 @@ use conjure_cp::ast::{
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
-use uniplate::{Biplate, Uniplate};
-
-fn replace_reference(expr: Expr, old_ptr: &DeclarationPtr, replacement: &Expr) -> Expr {
-    expr.transform(&|candidate| match candidate {
-        Expr::Atomic(_, Atom::Reference(reference)) if reference.ptr() == old_ptr => {
-            replacement.clone()
-        }
-        other => other,
-    })
-}
+use uniplate::Biplate;
 
 /// Iterate a packed relation by its column domains directly: one domain generator per column,
 /// guarded by that combination's occurrence bit, yielding the tuple of column values. Column

@@ -50,6 +50,8 @@ impl Drop for ActivePipelineGuard {
 /// Modelling and solver options shared by library callers and the CLI.
 #[derive(Clone, Debug)]
 pub struct Config {
+    /// Report shadowed Essence names while parsing.
+    pub warn_shadows: bool,
     /// Rewrite engine configuration.
     pub rewriter: Rewriter,
     /// Strategy for expanding comprehensions.
@@ -105,6 +107,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            warn_shadows: false,
             rewriter: Rewriter::default(),
             comprehension_expander: QuantifiedExpander::Auto,
             module_queries: Vec::new(),
@@ -216,6 +219,7 @@ impl Pipeline {
             rules,
             rule_sets,
         );
+        context.write().unwrap().warn_shadows = config.warn_shadows;
         Ok(Self { config, context })
     }
 

@@ -132,8 +132,12 @@ pub(super) fn matrix_aggregate_domain(
     Some(Domain::int(vec![Range::Bounded(bounds.0, bounds.1)]))
 }
 
-pub(super) fn matrix_element_domain(e: &Expression) -> Option<DomainPtr> {
-    let (elem_domain, _) = e.domain_of()?.as_matrix()?;
+pub(super) fn extremum_element_domain(e: &Expression) -> Option<DomainPtr> {
+    let domain = e.domain_of()?;
+    let elem_domain = domain
+        .as_matrix()
+        .map(|(elem, _)| elem)
+        .or_else(|| domain.element_domain())?;
     elem_domain.as_ref().as_int()?;
     Some(elem_domain)
 }
@@ -174,7 +178,7 @@ pub(super) fn empty_matrix_integer_element_domain(e: &Expression) -> Option<Doma
             {
                 return None;
             }
-            matrix_element_domain(e)
+            extremum_element_domain(e)
         }
     }
 }
@@ -498,22 +502,84 @@ pub(super) fn expression_size(source: &Expression, domain: &DomainPtr) -> Option
     Some(bounds)
 }
 
+/// Inspect each possible collection separately. In `if b then [x] else [y,z]`
+/// we can bound both the number of bindings and their values, even though
+/// the two lists do not have a common index domain.
+fn generator_sources(
+    source: &Expression,
+    visit: &mut impl FnMut(&Expression) -> Option<()>,
+) -> Option<()> {
+    source.with_value_lettings(|expr| match expr {
+        // A module query has a result domain of its own. Computing a
+        // bound must not run the query.
+        Expression::LettingApplication(_, call)
+            if call.module.as_ref().is_none_or(|op| !op.kind.is_query()) =>
+        {
+            generator_sources(&call.expand_value(), visit)
+        }
+        Expression::IfThenElse(_, c, yes, no) => match super::eval_constant(c) {
+            Some(super::Literal::Bool(b)) => generator_sources(if b { yes } else { no }, visit),
+            _ => {
+                generator_sources(yes, visit)?;
+                generator_sources(no, visit)
+            }
+        },
+        Expression::Match(_, subject, arms) => {
+            generator_sources(&super::matching::lower(subject, arms)?, visit)
+        }
+        Expression::Bubble(_, value, _) => generator_sources(value, visit),
+        _ => visit(expr),
+    })?
+}
+
+/// Project away the outer index before joining the possible element domains.
+pub(super) fn generator_item_domain(source: &Expression) -> Option<DomainPtr> {
+    let item = |s: &Expression| s.domain_of_uncached()?.element_domain();
+    item(source).or_else(|| {
+        let mut domain: Option<DomainPtr> = None;
+        generator_sources(source, &mut |s| {
+            // An empty list contributes no values and needs no element type.
+            if !s.is_empty_matrix_literal() {
+                let d = item(s)?;
+                domain = Some(match domain.take() {
+                    Some(prev) => prev.union(&d).ok()?,
+                    None => d,
+                });
+            }
+            Some(())
+        })?;
+        domain
+    })
+}
+
 /// Bounds on the number of bindings produced by a collection expression.
 fn generator_size(source: &Expression) -> Option<SizeBounds> {
-    if let Some(len) = source.list_len() {
-        let n = i64::try_from(len).ok()?;
-        return Some(SizeBounds::new(n, Some(n)));
-    }
-    if let Expression::Atomic(_, Atom::Reference(reference)) = source
-        && let Some(bounds) = reference.with_alias_body(generator_size)
-    {
-        return bounds;
-    }
-    let domain = source.domain_of_uncached()?;
-    expression_size(source, &domain).or_else(|| {
-        let (attrs, from, to) = domain.as_function()?;
-        Some(function_size(&attrs, &from, &to))
-    })
+    let mut size: Option<SizeBounds> = None;
+    generator_sources(source, &mut |s| {
+        let length = s
+            .unwrap_matrix_unchecked_ref()
+            .map(|(rows, _)| rows.len())
+            .or_else(|| s.list_len());
+        let bounds = if let Some(len) = length {
+            let n = i64::try_from(len).ok()?;
+            SizeBounds::new(n, Some(n))
+        } else {
+            let domain = s.domain_of_uncached()?;
+            expression_size(s, &domain).or_else(|| {
+                let (attrs, from, to) = domain.as_function()?;
+                Some(function_size(&attrs, &from, &to))
+            })?
+        };
+        size = Some(match size {
+            None => bounds,
+            Some(prev) => SizeBounds::new(
+                prev.low.min(bounds.low),
+                prev.high.zip(bounds.high).map(|(a, b)| a.max(b)),
+            ),
+        });
+        Some(())
+    })?;
+    size
 }
 
 /// A dependent interval such as `int(1..i)` has no fixed length until

@@ -1,0 +1,11 @@
+letting Task be domain variant { Assigned : int(1..2), Unassigned }
+letting cost(t, urgent) be match t {
+    Assigned(w) where urgent /\ w = 2 --> 3,
+    Assigned(w) --> 10*w,
+    Unassigned --> if urgent then 20 else 10
+}
+
+find task : Task
+find urgent : bool
+find amount : int(0..20)
+such that amount = cost(task, urgent)

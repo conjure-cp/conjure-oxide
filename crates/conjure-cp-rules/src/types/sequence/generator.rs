@@ -1,12 +1,12 @@
-use conjure_cp::ast::serde::HasId as _;
+use conjure_cp::ast::letting::replace_reference;
 use conjure_cp::ast::{
-    AbstractLiteral, Atom, DeclarationPtr, Domain, Expression as Expr, Literal, Metadata, Moo,
-    Range, ReturnType, SymbolTable, Typeable, comprehension::ComprehensionQualifier, eval_constant,
+    AbstractLiteral, DeclarationPtr, Domain, Expression as Expr, Literal, Metadata, Moo, Range,
+    ReturnType, SymbolTable, Typeable, comprehension::ComprehensionQualifier, eval_constant,
 };
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
-use uniplate::{Biplate, Uniplate as _};
+use uniplate::Biplate;
 
 /// Lower iteration over a sequence to iteration over its positions.
 ///
@@ -27,7 +27,13 @@ fn lower_sequence_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicat
 
     let Some((index, old_ptr, source)) = comprehension
         .matching_generators(|source| {
-            matches!(source.return_type(), ReturnType::Sequence(_)).then(|| source.clone())
+            // Literal position/value pairs are handled directly by
+            // matrix_generator_items, without introducing image lookups.
+            (!matches!(
+                source,
+                Expr::AbstractLiteral(_, AbstractLiteral::Sequence(_))
+            ) && matches!(source.return_type(), ReturnType::Sequence(_)))
+            .then(|| source.clone())
         })
         .next()
     else {
@@ -75,14 +81,7 @@ fn lower_sequence_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicat
 
     // References to the generator variable stand for the whole pair, so they are replaced
     // expression-for-expression rather than by rebinding the declaration.
-    let old_id = old_ptr.id();
-    let substitute = |expr: Expr| {
-        expr.transform(&|expr| match &expr {
-            Expr::Atomic(_, Atom::Reference(reference)) if reference.id() == old_id => pair.clone(),
-            _ => expr,
-        })
-    };
-
+    let substitute = |expr| replace_reference(expr, &old_ptr, &pair);
     let mut comprehension = comprehension.as_ref().clone();
     comprehension.symbols = comprehension.symbols.detach();
     comprehension.return_expression = substitute(comprehension.return_expression);

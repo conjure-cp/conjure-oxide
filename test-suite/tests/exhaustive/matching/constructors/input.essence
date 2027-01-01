@@ -1,0 +1,13 @@
+letting Maybe be domain variant { Some : int(1..42), None }
+letting make(n) be if n = 0 then None else Some(n)
+letting unbox(v) be match v { Some(n) --> n, None --> 0 }
+
+find x : int(0,42)
+find v : Maybe
+letting z be unbox(make(x))
+such that
+    v = make(x),
+    z = x,
+    unbox(v) = x,
+    Some(42) = variant { Some = 42 },
+    None = variant { None }

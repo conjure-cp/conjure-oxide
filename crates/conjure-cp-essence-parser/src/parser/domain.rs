@@ -1,3 +1,5 @@
+use super::keyword_checks::{is_builtin_operator, is_keyword_identifier};
+use super::members::Declaration;
 use super::parameterised::Argument;
 use super::util::named_children;
 use crate::diagnostics::diagnostics_api::SymbolKind;
@@ -16,6 +18,31 @@ use conjure_cp_core::ast::{
 use tree_sitter::Node;
 
 use crate::field;
+
+/// Collect declarations in the same pass as their types. A parameterised
+/// domain's labels belong to its definition scope, not its parameter scope.
+pub(super) fn domain_definition(
+    ctx: &mut ParseContext,
+    node: Node,
+    declarations: &mut Vec<Declaration>,
+) -> Result<Option<DomainPtr>, FatalParseError> {
+    let mut inner = ctx.with_new_symbols(ctx.symbols.clone());
+    inner.new_members = Some(declarations);
+    parse_domain(&mut inner, node)
+}
+
+/// Parse a declared domain and make its members visible to later expressions.
+pub(super) fn declared_domain(
+    ctx: &mut ParseContext,
+    node: Node,
+) -> Result<Option<DomainPtr>, FatalParseError> {
+    let mut declarations = Vec::new();
+    let domain = domain_definition(ctx, node, &mut declarations)?;
+    if domain.is_some() {
+        ctx.declare_members(declarations);
+    }
+    Ok(domain)
+}
 
 /// Parse an Essence variable domain into its Conjure AST representation.
 pub fn parse_domain(
@@ -100,8 +127,8 @@ pub fn parse_domain(
         }
         "tuple" | "tuple_domain" | "annotation_tuple_domain" => parse_tuple_domain(ctx, domain),
         "matrix_domain" | "annotation_matrix_domain" => parse_matrix_domain(ctx, domain),
-        "record_domain" | "annotation_record_domain" => parse_record_domain(ctx, domain),
-        "variant_domain" | "annotation_variant_domain" => parse_variant_domain(ctx, domain),
+        "record_domain" | "annotation_record_domain" => parse_named_domain(ctx, domain, false),
+        "variant_domain" | "annotation_variant_domain" => parse_named_domain(ctx, domain, true),
         "set_domain" | "annotation_set_domain" => parse_set_domain(ctx, domain),
         "mset_domain" | "annotation_mset_domain" => parse_mset_domain(ctx, domain),
         "sequence_domain" | "annotation_sequence_domain" => parse_sequence_domain(ctx, domain),
@@ -388,7 +415,7 @@ fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, F
     }
 
     if node.kind() == "identifier"
-        && ctx.pattern_bindings.is_empty()
+        && ctx.pattern_bindings().is_empty()
         && ctx.definition(node).is_none()
     {
         let Some(decl) = get_declaration_ptr_from_identifier(ctx, node)? else {
@@ -410,7 +437,7 @@ fn parse_int_val(ctx: &mut ParseContext, node: Node) -> Result<Option<IntVal>, F
         return Ok(None);
     };
 
-    let expr = super::comprehension::substitute_patterns(expr, ctx.pattern_bindings);
+    let expr = super::comprehension::substitute_patterns(expr, ctx.pattern_bindings());
     if let Expression::Atomic(_, Atom::Reference(reference)) = &expr
         && let Ok(reference_val) = IntVal::new_ref(reference)
     {
@@ -518,78 +545,73 @@ fn parse_matrix_domain(
     )))
 }
 
-fn parse_record_domain(
+fn parse_named_domain(
     ctx: &mut ParseContext,
-    record_domain: Node,
+    node: Node,
+    variant: bool,
 ) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut record_entries: Vec<Field<DomainPtr>> = Vec::new();
-    let representation = representation_field(ctx, record_domain);
-    for record_entry in named_children(&record_domain) {
-        if record_entry.kind() == "representation_attribute" {
+    let mut entries = Vec::<Field<DomainPtr>>::new();
+    let mut sites = std::collections::BTreeMap::new();
+    for entry in named_children(&node) {
+        if entry.is_extra() || entry.kind() == "representation_attribute" {
             continue;
         }
-        let Some(name_node) = field!(recover, ctx, record_entry, "name") else {
+        let Some(ident) = field!(recover, ctx, entry, "name") else {
             return Ok(None);
         };
-        let name = Name::user(&ctx.source_code[name_node.start_byte()..name_node.end_byte()]);
-        let Some(domain_node) = field!(recover, ctx, record_entry, "domain") else {
-            return Ok(None);
-        };
-        let Some(value) = parse_domain(ctx, domain_node)? else {
-            return Ok(None);
-        };
-        record_entries.push(Field { name, value });
-    }
-
-    // Adding record keyword to the source map with hover info from documentation
-    let record_keyword_node = child!(record_domain, 0, "record");
-    ctx.add_span_and_doc_hover(
-        &record_keyword_node,
-        "L_record",
-        SymbolKind::Domain,
-        None,
-        None,
-    );
-    Ok(Some(with_representation(
-        Domain::record(record_entries),
-        representation,
-    )))
-}
-
-/// An alternative with no explicit domain has domain `tuple()`.
-fn parse_variant_domain(
-    ctx: &mut ParseContext,
-    variant_domain: Node,
-) -> Result<Option<DomainPtr>, FatalParseError> {
-    let mut entries = Vec::new();
-    let representation = representation_field(ctx, variant_domain);
-    for entry in named_children(&variant_domain) {
-        if entry.kind() == "representation_attribute" {
+        let spelling = &ctx.source_code[ident.byte_range()];
+        let name = Name::user(spelling);
+        if is_keyword_identifier(spelling) || (variant && is_builtin_operator(spelling)) {
+            ctx.record_error(RecoverableParseError::new(
+                format!("Cannot use reserved name '{name}' in a domain declaration"),
+                Some(ident.range()),
+            ));
             continue;
         }
-        let Some(name_node) = field!(recover, ctx, entry, "name") else {
-            return Ok(None);
-        };
-        let name = Name::user(&ctx.source_code[name_node.start_byte()..name_node.end_byte()]);
+        if sites.contains_key(&name) {
+            let kind = if variant {
+                "alternative"
+            } else {
+                "record field"
+            };
+            ctx.record_error(RecoverableParseError::new(
+                format!("Repeated {kind} '{name}'"),
+                Some(ident.range()),
+            ));
+            continue;
+        }
         let value = if entry.kind() == "unit_variant" {
             Domain::tuple(Vec::new())
         } else {
-            let Some(domain_node) = field!(recover, ctx, entry, "domain") else {
+            let Some(d) = field!(recover, ctx, entry, "domain") else {
                 return Ok(None);
             };
-            let Some(value) = parse_domain(ctx, domain_node)? else {
+            let Some(value) = parse_domain(ctx, d)? else {
                 return Ok(None);
             };
             value
         };
+        sites.insert(name.clone(), ident.range());
         entries.push(Field { name, value });
     }
-
-    let keyword = child!(variant_domain, 0, "variant");
-    ctx.add_span_and_doc_hover(&keyword, "variant", SymbolKind::Domain, None, None);
+    let domain = if variant {
+        let keyword = child!(node, 0, "variant");
+        ctx.add_span_and_doc_hover(&keyword, "variant", SymbolKind::Domain, None, None);
+        Domain::variant(entries)
+    } else {
+        let keyword = child!(node, 0, "record");
+        ctx.add_span_and_doc_hover(&keyword, "L_record", SymbolKind::Domain, None, None);
+        Domain::record(entries)
+    };
+    if let Some(declarations) = &mut ctx.new_members {
+        declarations.push(Declaration {
+            owner: domain.return_type(),
+            sites,
+        });
+    }
     Ok(Some(with_representation(
-        Domain::variant(entries),
-        representation,
+        domain,
+        representation_field(ctx, node),
     )))
 }
 

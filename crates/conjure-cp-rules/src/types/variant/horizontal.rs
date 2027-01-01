@@ -35,51 +35,73 @@ fn empty_variant_alternative(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
 }
 
 /// `variant { f = x }.f ~~> x`, also through a value letting.
-/// Only select the active field. An inactive projection is partial.
+/// For a different field, `variant { f = x }.g ~~> {padding @ false}`.
+/// Use the declared type of g for the failed projection.
 #[register_rule("Base", 8700, [RecordField])]
 fn variant_literal_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::RecordField(_, subject, name) = expr else {
         return Err(RuleNotApplicable);
     };
-    let value = subject
-        .with_resolved(|subject| match subject {
-            Expr::AbstractLiteral(_, AbstractLiteral::Variant(field)) if &field.name == name => {
-                Some(field.value.clone())
-            }
-            Expr::Atomic(
-                _,
-                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Variant(field))),
-            ) if &field.name == name => Some(Expr::from(field.value.clone())),
-            _ => None,
-        })
+    let (active, value) = subject
+        .with_resolved(super::variant_literal)
         .flatten()
         .ok_or(RuleNotApplicable)?;
-    Ok(Reduction::pure(value))
+    if &active == name {
+        return Ok(Reduction::pure(value));
+    }
+    let ty = expr.try_return_type().ok_or(RuleNotApplicable)?;
+    crate::shared::utils::undefined_value(&ty)
+        .map(Reduction::pure)
+        .ok_or(RuleNotApplicable)
 }
 
-/// Evaluate `active` when its variant operand is already a literal.
+/// `active(variant { f = x }, g) ~~> (f = g)`, also through a value letting.
 #[register_rule("ReprGeneral", 9800, [Active])]
 fn variant_literal_active(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::Active(_, subject, name) = expr else {
         return Err(RuleNotApplicable);
     };
-    let active_name = match subject.as_ref() {
-        Expr::AbstractLiteral(_, AbstractLiteral::Variant(field)) => &field.name,
-        Expr::Atomic(
-            _,
-            Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Variant(field))),
-        ) => &field.name,
-        _ => return Err(RuleNotApplicable),
-    };
-    Ok(Reduction::pure(Expr::from(active_name == name)))
+    let active = subject
+        .with_resolved(|value| match value {
+            Expr::AbstractLiteral(_, AbstractLiteral::Variant(field)) => Some(field.name == *name),
+            Expr::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Variant(field))),
+            ) => Some(field.name == *name),
+            _ => None,
+        })
+        .flatten()
+        .ok_or(RuleNotApplicable)?;
+    Ok(Reduction::pure(active.into()))
 }
 
+/// `variant { A = x } = variant { A = y } ~~> x = y` for literal alternatives.
 /// Different domains can assign different padding or ranks to the same value.
 /// `x = y ~~> or([active(x,f) /\ active(y,f) /\ x[f] = y[f] | f <- commonFields])`.
 #[register_rule("ReprGeneral", 9750, [Eq, Neq])]
 fn compare_variant_domains(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     use conjure_cp::{into_matrix_expr, matrix_expr};
     let (a, b, negate) = crate::shared::utils::as_eq_or_neq(expr)?;
+    if let Some((left, x)) = super::variant_literal(a)
+        && let Some((right, y)) = super::variant_literal(b)
+    {
+        if left == right {
+            return Ok(Reduction::pure(crate::shared::utils::eq_or_neq(
+                negate, x, y,
+            )));
+        }
+        // A different tag proves inequality only for defined values.
+        let mut checks = Vec::new();
+        if negate {
+            x.require_value(&mut checks);
+            y.require_value(&mut checks);
+        }
+        return Ok(Reduction::pure(if checks.is_empty() {
+            negate.into()
+        } else {
+            Expr::And(Metadata::new(), Moo::new(into_matrix_expr!(checks)))
+        }));
+    }
     if !matches!(a, Expr::Atomic(_, Atom::Reference(_)))
         || !matches!(b, Expr::Atomic(_, Atom::Reference(_)))
         || !matches!(a.try_return_type(), Some(ReturnType::Variant(_)))

@@ -1,0 +1,11 @@
+letting Worker be domain variant { Left : int(1..2), Right : int(1..3) }
+letting Task be domain variant { None, Some : Worker }
+letting fee be function(1 --> 4)
+find v : Task
+find amount : int(0..20)
+such that
+    amount = catchUndefined(match v {
+        None          --> 10,
+        Some(Left(x)) --> fee(x),
+        Some(w)       --> 8
+    }, 20)

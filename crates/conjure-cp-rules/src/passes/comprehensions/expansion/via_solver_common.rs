@@ -88,11 +88,13 @@ pub(super) fn rewrite_model_with_configured_rewriter<'a>(
     model: Model,
     rule_sets: &Vec<&'a RuleSet<'a>>,
     configured_rewriter: Rewriter,
-) -> Model {
+) -> Result<Model, SolverError> {
     with_solver_family(SolverFamily::Minion, || {
         with_compact_heuristic(|| {
+            // An unsupported temporary model can still be expanded
+            // natively by the caller.
             rewrite_model_with_configured_rewriter_core(model, rule_sets, configured_rewriter)
-                .unwrap()
+                .map_err(|e| SolverError::ModelFeatureNotSupported(e.to_string()))
         })
     })
 }
@@ -495,6 +497,7 @@ pub(super) fn instantiate_expression(expr: Expression, symbols: &SymbolTable) ->
     if !symbols
         .iter_local()
         .any(|(_, decl)| matches!(&*decl.kind(), DeclarationKind::ValueLetting(..)))
+        && !expr.any_expression(|e| matches!(e, Expression::Match(..)))
     {
         return expr.transform_bi(&|atom: Atom| match atom {
             Atom::Reference(reference) if stored_matrix(&reference) => Atom::Reference(reference),
@@ -514,6 +517,16 @@ pub(super) fn instantiate_expression(expr: Expression, symbols: &SymbolTable) ->
         });
     }
     expr.transform(&|expr| {
+        if let Expression::Match(md, subject, arms) = expr {
+            // A nested comprehension inside an arm may be visited only
+            // after the outer generator has lost its temporary value.
+            let bindings = symbols
+                .iter_local()
+                .filter_map(|(_, ptr)| Some((ptr.clone(), ptr.as_value_letting()?.clone())))
+                .collect::<Vec<_>>();
+            let arms = arms.iter().map(|arm| arm.substitute(&bindings)).collect();
+            return Expression::Match(md, subject, arms);
+        }
         if let Expression::LettingApplication(meta, call) = &expr {
             return Expression::LettingApplication(
                 meta.clone(),
@@ -549,6 +562,7 @@ pub(super) fn lift_machine_references_into_parent_scope(
         if matches!(
             &decl.kind() as &DeclarationKind,
             DeclarationKind::Quantified(_)
+                | DeclarationKind::QuantifiedExpr(_)
                 | DeclarationKind::TemporaryValueLetting(_)
                 | DeclarationKind::ValueLetting(..)
         ) {

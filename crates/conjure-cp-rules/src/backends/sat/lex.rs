@@ -139,6 +139,23 @@ fn decompose_compound_lex(expr: &Expression, _: &SymbolTable) -> ApplicationResu
     };
     let lhs = super::counting::matrix_entries(lhs).ok_or(RuleNotApplicable)?;
     let rhs = super::counting::matrix_entries(rhs).ok_or(RuleNotApplicable)?;
+    // A set representation compares two members as singleton lists.
+    // For matrix members, [[a,b]] < [[c,d]] ~~> [a,b] < [c,d].
+    if let ([a], [b]) = (lhs.as_slice(), rhs.as_slice())
+        && a.is_matrix_literal()
+        && b.is_matrix_literal()
+    {
+        let op = if strict {
+            Expression::LexLt
+        } else {
+            Expression::LexLeq
+        };
+        return Ok(RuleEffect::pure(op(
+            Metadata::new(),
+            Moo::new(a.clone()),
+            Moo::new(b.clone()),
+        )));
+    }
     // Wait for every entry to be a variable or a scalar, so representation rules see references.
     let ready = |entry: &Expression| is_scalar(entry) || matches!(entry, Expression::Atomic(..));
     if lhs.iter().chain(&rhs).all(is_scalar)

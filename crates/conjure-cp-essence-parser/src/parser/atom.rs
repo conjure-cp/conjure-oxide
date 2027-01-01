@@ -31,6 +31,14 @@ pub fn parse_atom(
     if super::modules::handles(ctx, *node) {
         return super::modules::value(ctx, *node);
     }
+    let tag = match node.kind() {
+        "identifier" => Some(*node),
+        "apply_expr" => node.child_by_field_name("function"),
+        _ => None,
+    };
+    if let Some(constructor) = tag.and_then(|tag| ctx.constructor(tag)) {
+        return constructor.parse(ctx, *node);
+    }
     match node.kind() {
         "atom" | "primary_atom" | "sub_atom_expr" => {
             let Some(inner) = named_child!(recover, ctx, node) else {
@@ -117,8 +125,9 @@ pub fn parse_atom(
             let Some(abs) = parse_abstract(ctx, node)? else {
                 return Ok(None);
             };
-            Ok(Some(Expression::AbstractLiteral(Metadata::new(), abs)))
+            Ok(ctx.literal(*node, abs))
         }
+        "if_expr" | "match_expr" => super::matching::parse(ctx, node),
         "catch_undefined_expr" => parse_catch_undefined_expression(ctx, node),
         "flatten" => parse_flatten(ctx, node),
         "element_id" => parse_element_id(ctx, node),
@@ -317,11 +326,7 @@ fn table_error(inputs: &Expression, rows: &Expression, sparse: bool) -> Option<S
     };
     match row_type {
         ReturnType::Matrix(t) | ReturnType::Sequence(t) => {
-            if input_type
-                .clone()
-                .merge_literal_type((*t).clone())
-                .is_none()
-            {
+            if !type_accepts(&input_type, &t) {
                 return Some(format!(
                     "Expected table entries of type {input_type}, got {t}"
                 ));
@@ -892,7 +897,7 @@ fn parse_apply_expr(
 /// directional check for a declared function or relation.
 fn accepts_argument(source: &Expression, expected: &ReturnType, actual: &ReturnType) -> bool {
     type_accepts(expected, actual)
-        || (type_accepts(actual, expected)
+        || (common_type(expected, actual).is_some()
             && source.with_value_lettings(|value| {
                 matches!(
                     value,
@@ -1024,6 +1029,21 @@ fn parse_relation_application(
     }
 }
 
+/// Literal elements and alternatives of a conditional have a common type.
+/// Variants contribute their tags. Record fields are never dropped.
+pub(super) fn common_type(a: &ReturnType, b: &ReturnType) -> Option<ReturnType> {
+    a.clone().merge_literal_type(b.clone())
+}
+
+/// Check an annotated module argument using the same rules as a letting.
+pub(super) fn accepts_parameter(expected: ReturnType, actual: ReturnType) -> bool {
+    let mut types = conjure_cp_core::ast::letting::types::Types::default();
+    let expected = types.known(expected);
+    let actual = types.known(actual);
+    types.mark_parameter(expected);
+    types.argument(expected, actual)
+}
+
 /// Match an inferred type against an expected type, allowing untyped empty literals.
 pub(super) fn type_accepts(expected: &ReturnType, actual: &ReturnType) -> bool {
     use ReturnType::{
@@ -1042,15 +1062,21 @@ pub(super) fn type_accepts(expected: &ReturnType, actual: &ReturnType) -> bool {
         | (Partition(x), Partition(y))
         | (Permutation(x), Permutation(y)) => type_accepts(x, y),
         (Function(x, y), Function(a, b)) => type_accepts(x, a) && type_accepts(y, b),
-        (Relation(_), Relation(fields)) if fields == &[Unknown] => true,
+        (Relation(xs), Relation(ys))
+            if xs.is_empty() || ys.is_empty() || xs == &[Unknown] || ys == &[Unknown] =>
+        {
+            true
+        }
         (Tuple(xs), Tuple(ys)) | (Relation(xs), Relation(ys)) => {
             xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| type_accepts(x, y))
         }
-        (Record(xs), Record(ys)) if xs.len() != ys.len() => false,
-        (Record(xs), Record(ys)) | (Variant(xs), Variant(ys)) => ys.iter().all(|y| {
-            xs.iter()
-                .any(|x| x.name == y.name && type_accepts(&x.value, &y.value))
-        }),
+        (Record(xs), Record(ys)) | (Variant(xs), Variant(ys)) => {
+            (matches!(expected, Variant(_)) || xs.len() == ys.len())
+                && ys.iter().all(|y| {
+                    xs.iter()
+                        .any(|x| x.name == y.name && type_accepts(&x.value, &y.value))
+                })
+        }
         _ => false,
     }
 }
@@ -1110,7 +1136,7 @@ fn parse_function_binary_operator(
     use ReturnType::{Function, Permutation, Sequence, Unknown};
     let lhs = first.try_return_type().unwrap_or(Unknown);
     let rhs = second.try_return_type().unwrap_or(Unknown);
-    let compatible = |x, y| type_accepts(x, y) || type_accepts(y, x);
+    let compatible = |x, y| common_type(x, y).is_some();
     let error = match (node.kind(), &lhs, &rhs) {
         ("pre_image_expr", Function(_, value) | Sequence(value), arg)
             if !accepts_argument(&first, value, arg) =>
@@ -1267,16 +1293,27 @@ fn parse_index_or_slice(
             ))?;
         let raw = ctx.source_code[idx.byte_range()].trim();
         let name = Name::user(raw.strip_prefix('.').unwrap_or(raw));
-        if let ReturnType::Record(ents) | ReturnType::Variant(ents) = &ty
-            && !ents.iter().any(|e| e.name == name)
-        {
-            ctx.record_error(RecoverableParseError::new(
-                format!("Unknown field '{name}' in {collection}"),
-                Some(idx.range()),
-            ));
-            return Ok(None);
+        let mut meta = Metadata::new();
+        if let ReturnType::Record(ents) | ReturnType::Variant(ents) = &ty {
+            // A known but inactive alternative still has a payload type.
+            let field = ents.iter().find(|e| e.name == name).or_else(|| {
+                ctx.member(&name)
+                    .filter(|m| m.is_variant() && matches!(ty, ReturnType::Variant(_)))
+                    .map(|m| m.field())
+            });
+            if let Some(field) = field {
+                if matches!(ty, ReturnType::Variant(_)) {
+                    meta.etype = Some(Moo::new(field.value.clone()));
+                }
+            } else {
+                ctx.record_error(RecoverableParseError::new(
+                    format!("Unknown field '{name}' in {collection}"),
+                    Some(idx.range()),
+                ));
+                return Ok(None);
+            }
         }
-        collection = Expression::RecordField(Metadata::new(), Moo::new(collection), name);
+        collection = Expression::RecordField(meta, Moo::new(collection), name);
 
         // If there are no more indices, return the record field directly
         if idx_nodes.is_empty() {

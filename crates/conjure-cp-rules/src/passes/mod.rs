@@ -8,6 +8,7 @@ mod domain_membership;
 mod element_id;
 mod indicators;
 mod lex;
+mod matching;
 mod normalisers;
 pub(crate) mod representation;
 mod representation_cost;

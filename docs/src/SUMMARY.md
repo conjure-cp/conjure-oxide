@@ -14,6 +14,7 @@
 - [Quick Start](users-guide/quick-start.md)
 - [Parameterised lettings](users-guide/parameterised_lettings.md)
 - [Modules and imports](users-guide/modules.md)
+- [Choosing a value with if and match](users-guide/matching.md)
 - [Collection comprehensions](users-guide/comprehensions.md)
 - [Matrix slices](users-guide/matrix-slices.md)
 - [Modes of Use]()

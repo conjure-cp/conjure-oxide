@@ -1,3 +1,5 @@
+pub(super) mod scopes;
+
 use crate::collections::{HashMap, HashMapExt, IndexSet, IndexSetExt};
 use itertools::Itertools;
 use std::collections::VecDeque;
@@ -263,7 +265,11 @@ impl Model {
 
     /// Collects all ObjId values from the model using uniplate traversal.
     pub fn collect_stable_id_mapping(&self) -> HashMap<ObjId, ObjId> {
-        fn visit_symbol_table(symbol_table: SymbolTablePtr, id_list: &mut IndexSet<ObjId>) {
+        fn visit_symbol_table(
+            symbol_table: SymbolTablePtr,
+            id_list: &mut IndexSet<ObjId>,
+            pending: &mut VecDeque<SymbolTablePtr>,
+        ) {
             if !id_list.insert(symbol_table.id()) {
                 return;
             }
@@ -271,21 +277,27 @@ impl Model {
             let table_ref = symbol_table.read();
             table_ref.iter_local().for_each(|(_, decl)| {
                 id_list.insert(decl.id());
+                scopes::in_declaration(decl, pending);
                 for table in super::module::owned_tables(decl) {
-                    visit_symbol_table(table, id_list);
+                    visit_symbol_table(table, id_list, pending);
                 }
                 if let Some(def) = decl.as_parameterised_letting() {
-                    visit_symbol_table(def.scope.clone(), id_list);
+                    visit_symbol_table(def.scope.clone(), id_list, pending);
                     for table in Biplate::<SymbolTablePtr>::universe_bi(&def.body) {
-                        visit_symbol_table(table, id_list);
+                        visit_symbol_table(table, id_list, pending);
                     }
                 }
             });
         }
 
         let mut id_list: IndexSet<ObjId> = IndexSet::new();
+        let mut pending = VecDeque::new();
 
-        visit_symbol_table(self.symbols_ptr_unchecked().clone(), &mut id_list);
+        visit_symbol_table(
+            self.symbols_ptr_unchecked().clone(),
+            &mut id_list,
+            &mut pending,
+        );
 
         let mut exprs: VecDeque<Expression> = self.universe_bi();
         exprs.extend(self.sat_decisions.universe_bi());
@@ -297,10 +309,19 @@ impl Model {
         }
 
         for symbol_table in Biplate::<SymbolTablePtr>::universe_bi(&exprs) {
-            visit_symbol_table(symbol_table, &mut id_list);
+            visit_symbol_table(symbol_table, &mut id_list, &mut pending);
         }
         for declaration in Biplate::<DeclarationPtr>::universe_bi(&exprs) {
             id_list.insert(declaration.id());
+        }
+
+        // Preserve the IDs of already visible names. Then include the scopes
+        // in generator sources, domain bounds and annotations.
+        for d in Biplate::<super::DomainPtr>::children_bi(&exprs) {
+            scopes::in_domain(d, &mut pending);
+        }
+        while let Some(scope) = pending.pop_front() {
+            visit_symbol_table(scope, &mut id_list, &mut pending);
         }
 
         let mut id_map = HashMap::new();
@@ -664,50 +685,40 @@ impl SerdeModel {
     pub fn initialise(mut self, context: Arc<RwLock<Context<'static>>>) -> Option<Model> {
         let mut tables: HashMap<ObjId, SymbolTablePtr> = HashMap::new();
 
-        // Root model symbol table is always definitive.
-        tables.insert(self.symbols.id(), self.symbols.clone());
+        // Start with the definitive copy of the model's symbol table.
+        let mut scopes = VecDeque::from([self.symbols.clone()]);
 
-        let mut exprs: VecDeque<Expression> = self.constraints.universe_bi();
-        exprs.extend(self.sat_decisions.universe_bi());
-        exprs.extend(self.instantiation_conditions.clone());
-        exprs.extend(self.branching.iter().flatten().cloned());
-        if let Some(dominance) = &self.dominance {
-            exprs.push_back(dominance.clone());
-        }
-        if let Some(objective) = &self.objective {
-            exprs.push_back(objective.expression.clone());
+        scopes::in_expression(&self.constraints, &mut scopes);
+        for expr in Biplate::<Expression>::children_bi(&self.sat_decisions)
+            .iter()
+            .chain(&self.instantiation_conditions)
+            .chain(self.branching.iter().flatten())
+            .chain(&self.dominance)
+            .chain(self.objective.iter().map(|o| &o.expression))
+        {
+            scopes::in_expression(expr, &mut scopes);
         }
 
-        // Definitions own a scope which is deliberately outside the
-        // ordinary constraint traversal. Collect it before reconnecting
-        // the parents of any comprehensions in their bodies.
-        for (_, declaration) in self.symbols.read().iter_local() {
-            for table in super::module::owned_tables(declaration) {
-                tables.entry(table.id()).or_insert(table);
+        let mut copies = Vec::new();
+        while let Some(table) = scopes.pop_front() {
+            let std::collections::hash_map::Entry::Vacant(entry) = tables.entry(table.id()) else {
+                copies.push(table);
+                continue;
+            };
+            // A pattern can occur in a later generator, including in its
+            // bounds. These expressions live in the local declarations.
+            for (_, decl) in table.read().iter_local() {
+                scopes::in_declaration(decl, &mut scopes);
             }
-            if let Some(def) = declaration.as_parameterised_letting() {
-                tables.insert(def.scope.id(), def.scope.clone());
-                for table in Biplate::<SymbolTablePtr>::universe_bi(&def.body) {
-                    tables.entry(table.id()).or_insert(table);
-                }
-            } else if let Some(e) = declaration.as_value_letting() {
-                exprs.push_back(e.clone());
-            }
-        }
-
-        // Some expressions (e.g. abstract comprehensions) contain additional symbol tables.
-        for table in Biplate::<SymbolTablePtr>::universe_bi(&exprs) {
-            tables.entry(table.id()).or_insert(table);
+            entry.insert(table);
         }
 
         for table in tables.clone().into_values() {
             let mut table_mut = table.write();
             let parent_mut = table_mut.parent_mut_unchecked();
 
-            #[allow(clippy::unwrap_used)]
             if let Some(parent) = parent_mut {
-                let parent_id = parent.id();
-                *parent = tables.get(&parent_id).unwrap().clone();
+                *parent = tables.get(&parent.id())?.clone();
             }
         }
 
@@ -734,6 +745,14 @@ impl SerdeModel {
             }
         }
 
+        // A generator guard and its projections can share a match arm.
+        // Each copy is stored inline with the same table ID. Replacing the
+        // pointer alone would compare equal inside a copy-on-write expression.
+        for copy in copies {
+            let live = tables[&copy.id()].read().clone();
+            *copy.write() = live;
+        }
+
         let rebind = |decl: DeclarationPtr| {
             let id = decl.id();
             all_declarations
@@ -745,18 +764,13 @@ impl SerdeModel {
                 })
                 .clone()
         };
-        // Also restore calls in stored expressions, annotations and symbolic
-        // bounds. References are serialised by ID, including the callee.
-        use super::comprehension::scope::{
-            rebind_comprehension_references, replace_declaration_ptrs_in_domain,
+        let bindings = scopes::Bindings {
+            tables: &tables,
+            declarations: &all_declarations,
         };
-        use super::{DomainPtr, LettingArgument, letting::ResultAnnotation};
-        let by_name = HashMap::new();
-        let domain =
-            |d: DomainPtr| replace_declaration_ptrs_in_domain(d, &all_declarations, &by_name);
-        let expression = |e: Expression| {
-            rebind_comprehension_references(e, &tables, &all_declarations).descend_bi(&domain)
-        };
+        let domain = |d| bindings.domain(d);
+        let expression = |e| bindings.expression(e);
+        use super::{LettingArgument, letting::ResultAnnotation};
         for decl in all_declarations.values() {
             let mut kind = decl.kind().clone();
             match &mut kind {

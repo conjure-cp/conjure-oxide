@@ -2,7 +2,7 @@ use crate::diagnostics::diagnostics_api::SymbolKind;
 use crate::errors::{FatalParseError, RecoverableParseError};
 use crate::parser::ParseContext;
 use crate::parser::atom::{parse_atom, parse_table_operand, type_accepts};
-use crate::parser::comprehension::parse_quantifier_or_aggregate_expr;
+use crate::parser::comprehension::parse_comprehension;
 use crate::parser::domain::parse_domain;
 use crate::parser::global_constraints::{
     ALL_DIFFERENT, ALL_DIFFERENT_EXCEPT, AT_LEAST, AT_MOST, GLOBAL_CARDINALITY,
@@ -58,6 +58,8 @@ fn parse_expression_in_context(
         | "comprehension"
         | "index_or_slice"
         | "flatten"
+        | "if_expr"
+        | "match_expr"
         | "catch_undefined_expr"
         | "element_id"
         | "table"
@@ -253,7 +255,7 @@ fn parse_arithmetic_expression(
         }
         "aggregate_expr" => {
             ctx.inner_typechecking_context = TypecheckingContext::Arithmetic;
-            parse_quantifier_or_aggregate_expr(ctx, &inner)
+            parse_comprehension(ctx, &inner)
         }
         _ => {
             ctx.record_error(RecoverableParseError::new(
@@ -334,7 +336,7 @@ fn parse_boolean_expression(
             ctx.inner_typechecking_context = TypecheckingContext::Boolean;
             parse_list_combining_expression(ctx, &inner)
         }
-        "quantifier_expr" => parse_quantifier_or_aggregate_expr(ctx, &inner),
+        "quantifier_expr" => parse_comprehension(ctx, &inner),
         _ => {
             ctx.record_error(RecoverableParseError::new(
                 format!("Expected boolean expression, found '{}'", inner.kind()),
@@ -424,7 +426,9 @@ fn parse_active_expression(
         ));
         return Ok(None);
     };
-    if !entries.iter().any(|entry| entry.name == name) {
+    if !entries.iter().any(|entry| entry.name == name)
+        && !ctx.member(&name).is_some_and(|m| m.is_variant())
+    {
         ctx.record_error(RecoverableParseError::new(
             format!("unknown variant field `{name}`"),
             Some(name_node.range()),
@@ -733,7 +737,7 @@ pub(super) fn accepts_member(source: &ReturnType, member: &ReturnType) -> bool {
         | ReturnType::UnnamedType(_) => return false,
         _ => return true,
     };
-    item.merge_literal_type(member.clone()).is_some()
+    super::atom::common_type(&item, member).is_some()
 }
 
 /// Parse a unary operator, folding signed integer literals within the supported range.
@@ -952,13 +956,8 @@ pub fn parse_binary_expression(
             || matches!(right_type, ReturnType::EnumeratedType(_));
         let matrix = matches!(left_type, ReturnType::Matrix(_))
             || matches!(right_type, ReturnType::Matrix(_));
-        if ((unnamed || enumerated || (ordering && matrix))
-            && !type_accepts(&left_type, &right_type))
-            || (!ordering
-                && left_type
-                    .clone()
-                    .merge_literal_type(right_type.clone())
-                    .is_none())
+        if (!ordering || unnamed || enumerated || matrix)
+            && super::atom::common_type(&left_type, &right_type).is_none()
         {
             ctx.record_error(RecoverableParseError::new(
                 format!("Cannot compare different types: {left_type} and {right_type}"),
@@ -974,9 +973,7 @@ pub fn parse_binary_expression(
         let rhs = right.try_return_type().unwrap_or(Unknown);
         let collection =
             |ty: &ReturnType| matches!(ty, Set(_) | MSet(_) | Function(..) | Relation(_) | Unknown);
-        if !collection(&lhs)
-            || !collection(&rhs)
-            || !(type_accepts(&lhs, &rhs) || type_accepts(&rhs, &lhs))
+        if !collection(&lhs) || !collection(&rhs) || super::atom::common_type(&lhs, &rhs).is_none()
         {
             ctx.record_error(RecoverableParseError::new(
                 format!("{op_str} expects two compatible sets, multisets, functions or relations, got {lhs} and {rhs}"),
@@ -1010,7 +1007,7 @@ pub fn parse_binary_expression(
             if collection(&left) || collection(&right) {
                 let lhs = left.try_return_type().unwrap_or(ReturnType::Unknown);
                 let rhs = right.try_return_type().unwrap_or(ReturnType::Unknown);
-                if !(type_accepts(&lhs, &rhs) || type_accepts(&rhs, &lhs)) {
+                if super::atom::common_type(&lhs, &rhs).is_none() {
                     ctx.record_error(RecoverableParseError::new(
                         format!("Expected compatible multisets or relations, got {lhs} and {rhs}"),
                         Some(node.range()),

@@ -1,5 +1,5 @@
 use crate::shared::utils::{as_resolved_atom, to_aux_var_in};
-use crate::types::enumerated::nominal_rank;
+use crate::types::enumerated::nominal_ranks;
 use crate::types::matrix::MatrixComponents;
 use crate::types::record::{RecordComponents, RecordPacked, record_expr_entries};
 use crate::types::tuple::{TupleComponents, TuplePacked};
@@ -77,17 +77,8 @@ impl LexPrefix {
 /// Compare members of one nominal type by their declaration indices.
 /// Packed ranks are comparable only within the same field domains.
 fn common_ranks(a: &Expr, b: &Expr) -> Option<(Expr, Expr)> {
-    if let Some(ty @ (ReturnType::EnumeratedType(_) | ReturnType::UnnamedType(_))) =
-        a.try_return_type()
-    {
-        if b.try_return_type().as_ref() != Some(&ty) {
-            return None;
-        }
-        let last = match ty {
-            ReturnType::EnumeratedType(t) => Some(i32::try_from(t.len()).ok()? - 1),
-            _ => None,
-        };
-        return Some((nominal_rank(a, last)?, nominal_rank(b, last)?));
+    if let Some(pair) = nominal_ranks(a, b) {
+        return Some(pair);
     }
     let (Expr::Atomic(_, Atom::Reference(a)), Expr::Atomic(_, Atom::Reference(b))) = (a, b) else {
         return None;

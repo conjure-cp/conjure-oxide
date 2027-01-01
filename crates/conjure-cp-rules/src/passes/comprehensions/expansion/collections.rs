@@ -96,6 +96,16 @@ impl Entries {
                     expand_guarded_entries(c, updated.get_or_insert_with(|| symbols.clone()))?;
                 Some(Self::new(c.kind, items))
             }
+            Expr::AbstractLiteral(_, AbstractLiteral::Permutation(cycles))
+                if eval_constant(e).is_none() =>
+            {
+                Some(Self::literal(
+                    Kind::Permutation,
+                    cycles
+                        .iter()
+                        .map(|row| AbstractLiteral::Tuple(row.clone()).into()),
+                ))
+            }
             Expr::AbstractLiteral(_, AbstractLiteral::Function(pairs))
                 if (literal_graph || projection.is_some())
                     && conjure_cp::ast::eval_constant(e).is_none() =>
@@ -137,7 +147,42 @@ impl Entries {
         } else if projection.is_some() {
             return None;
         }
+        xs.check_parts_and_cycles()?;
         Some(xs)
+    }
+
+    /// Excluded rows impose no condition. Active parts must be
+    /// nonempty and either equal or disjoint. A point can occur only
+    /// once across the active cycles, including singleton cycles.
+    fn check_parts_and_cycles(&mut self) -> Option<()> {
+        if self.kind == Kind::Partition {
+            let card = |s: &Expr| Expr::Card(Metadata::new(), Moo::new(s.clone()));
+            for (i, [g, a]) in self.items.iter().enumerate() {
+                let size = card(a);
+                self.checks.push(essence_expr!(&g -> (&size > 0)));
+                for [h, b] in &self.items[..i] {
+                    let common = card(&Expr::Intersect(
+                        Metadata::new(),
+                        Moo::new(a.clone()),
+                        Moo::new(b.clone()),
+                    ));
+                    self.checks
+                        .push(essence_expr!(r"(&g /\ &h) -> ((&a = &b) \/ (&common = 0))"));
+                }
+            }
+        }
+        if self.kind == Kind::Permutation {
+            let mut seen: Vec<(Expr, Expr)> = Vec::new();
+            for [g, cycle] in &self.items {
+                for x in cycle.tuple_entries()? {
+                    for (h, y) in &seen {
+                        self.checks.push(essence_expr!(r"(&g /\ &h) -> (&x != &y)"));
+                    }
+                    seen.push((g.clone(), x));
+                }
+            }
+        }
+        Some(())
     }
 
     /// An undefined selected value makes the collection undefined, even if
@@ -695,19 +740,155 @@ pub(crate) fn filtered_matrix_items(
     matrix_items(comp, views, symbols)
 }
 
-/// Generator sources live in declarations. Expand even an unfiltered
-/// comprehension here, since ordinary rewriting cannot reach it.
+/// Generator sources live in declarations and ordinary rewriting cannot
+/// reach them. Project a literal or a comprehension to entries and guards.
 /// `[x | x <- [i+j | j : int(1..2)]] ~~> [x | x <- [i+1,i+2]]`.
 pub(crate) fn matrix_generator_items(
     source: &Expr,
     symbols: &SymbolTable,
 ) -> Option<FilteredMatrix> {
-    let mut views = Vec::new();
+    // Iterate a multiset once per occurrence, and a sequence together
+    // with its positions. Keep each literal cell intact so a failed
+    // pattern can discard it before projecting an inactive field.
+    // Also iterate sets and graphs without a common element domain,
+    // keeping only the first copy of each entry.
+    let literal = match source {
+        Expr::AbstractLiteral(_, AbstractLiteral::MSet(vs)) => {
+            Some(Entries::literal(Kind::MSet, vs.iter().cloned()))
+        }
+        Expr::Atomic(
+            _,
+            conjure_cp::ast::Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::MSet(vs))),
+        ) => Some(Entries::literal(
+            Kind::MSet,
+            vs.iter().cloned().map(Into::into),
+        )),
+        Expr::AbstractLiteral(_, AbstractLiteral::Set(vs)) if source.domain_of().is_none() => {
+            Some(Entries::literal(Kind::Set, vs.iter().cloned()))
+        }
+        Expr::AbstractLiteral(_, AbstractLiteral::Sequence(vs)) => Some(Entries::literal(
+            Kind::Sequence,
+            (1_i32..)
+                .zip(vs)
+                .map(|(i, v)| AbstractLiteral::Tuple(vec![i.into(), v.clone()]).into()),
+        )),
+        Expr::AbstractLiteral(_, AbstractLiteral::Relation(rows))
+            if source.domain_of().is_none() =>
+        {
+            Some(Entries::literal(
+                Kind::Relation,
+                rows.iter()
+                    .map(|row| AbstractLiteral::Tuple(row.clone()).into()),
+            ))
+        }
+        Expr::AbstractLiteral(_, AbstractLiteral::Function(_)) if source.domain_of().is_none() => {
+            Entries::filtered(source, symbols, &mut None, true)
+        }
+        _ => None,
+    };
+    if let Some(entries) = literal {
+        let guards: Vec<_> = (0..entries.items.len())
+            .map(|i| entries.present(i))
+            .collect();
+        let items = guards
+            .into_iter()
+            .zip(entries.items)
+            .map(|(guard, [_, mut value])| {
+                pad_excluded_cells(&mut value);
+                [guard, value]
+            })
+            .collect();
+        return Some(FilteredMatrix {
+            items,
+            checks: entries.checks,
+            symbols: symbols.clone(),
+        });
+    }
+    if matches!(
+        source,
+        Expr::IfThenElse(..) | Expr::Match(..) | Expr::Bubble(..)
+    ) {
+        let mut result = FilteredMatrix {
+            items: vec![],
+            checks: vec![],
+            symbols: symbols.clone(),
+        };
+        result.append_choice(source, true.into())?;
+        return Some(result);
+    }
     if let Some(cells) = rows::flattened(source, symbols) {
         return Some(cells);
     }
+    let mut views = Vec::new();
     let comp = matrix_comprehension(source, &mut views)?;
     matrix_items(comp, views, symbols)
+}
+
+impl FilteredMatrix {
+    /// A later source may depend on an earlier binding. Keep the choice
+    /// inside the generator and guard every row of the chosen branch.
+    /// `[x | i:D, x <- if p(i) then [a] else [b,c]]` iterates over
+    /// `[a,b,c]` with respective guards `p(i), !p(i), !p(i)`.
+    fn append_choice(&mut self, source: &Expr, active: Expr) -> Option<()> {
+        source.with_resolved(|value| {
+            match value {
+                Expr::Match(_, subject, arms) => {
+                    let body = conjure_cp::ast::matching::lower(subject, arms)?;
+                    return self.append_choice(&body, active);
+                }
+                Expr::IfThenElse(_, condition, yes, no) => {
+                    let test = condition.as_ref();
+                    self.append_choice(yes, essence_expr!(r"&active /\ &test"))?;
+                    return self.append_choice(no, essence_expr!(r"&active /\ !&test"));
+                }
+                Expr::Bubble(_, inner, condition) => {
+                    let check = condition.as_ref();
+                    self.checks.push(essence_expr!(&active -> &check));
+                    return self.append_choice(inner, active);
+                }
+                _ => {}
+            }
+            if let Some(list) = matrix_generator_items(value, &self.symbols) {
+                self.symbols = list.symbols;
+                for check in list.checks {
+                    self.checks.push(essence_expr!(&active -> &check));
+                }
+                for [guard, cell] in list.items {
+                    self.items.push([essence_expr!(r"&active /\ &guard"), cell]);
+                }
+                return Some(());
+            }
+            let entries = if let Some((cells, _)) = value.unwrap_matrix_unchecked_ref() {
+                cells.to_vec()
+            } else {
+                let axes = matrix::bound_index_domains_of_expr(value)?;
+                let matrix = Moo::new(value.clone());
+                axes.first()?
+                    .values()
+                    .ok()?
+                    .map(|i| {
+                        if axes.len() == 1 {
+                            Expr::SafeIndex(Metadata::new(), matrix.clone(), vec![i.into()])
+                        } else {
+                            let mut slice = vec![None; axes.len()];
+                            slice[0] = Some(i.into());
+                            Expr::SafeSlice(Metadata::new(), matrix.clone(), slice)
+                        }
+                    })
+                    .collect()
+            };
+            let mut checks = Vec::new();
+            value.require_value(&mut checks);
+            for check in checks {
+                self.checks.push(essence_expr!(&active -> &check));
+            }
+            for mut cell in entries {
+                pad_excluded_cells(&mut cell);
+                self.items.push([active.clone(), cell]);
+            }
+            Some(())
+        })?
+    }
 }
 
 /// Selection and iteration build a fixed matrix including discarded entries.
@@ -717,12 +898,12 @@ fn pad_excluded_cells(value: &mut Expr) {
     if value.is_safe_resolving_lettings() {
         return;
     }
-    if let Some((cells, axis)) = value.unwrap_matrix_unchecked_ref() {
-        let mut cells = cells.to_vec();
-        for cell in &mut cells {
-            pad_excluded_cells(cell);
-        }
-        *value = into_matrix_expr![cells;axis.clone()];
+    if matches!(value, Expr::AbstractLiteral(..)) {
+        use uniplate::Uniplate;
+        *value = value.descend(&|mut cell| {
+            pad_excluded_cells(&mut cell);
+            cell
+        });
     } else if value.try_return_type() == Some(ReturnType::Int) {
         *value = Expr::CatchUndefined(Metadata::new(), Moo::new(value.clone()), Moo::new(0.into()));
     }
@@ -943,14 +1124,24 @@ fn consume_filtered_collection(expr: &Expr, symbols: &SymbolTable) -> Applicatio
     };
     let result = match expr {
         Expr::In(_, v, c) => {
-            let xs = entries(c)?;
-            if !matches!(
-                xs.kind,
-                Kind::Set | Kind::MSet | Kind::Relation | Kind::Function
-            ) {
-                return Err(RuleNotApplicable);
+            // For x in party(y,p), look for a retained part containing
+            // both points. This also checks that y participates in p.
+            if let Expr::Party(_, y, partition) = c.as_ref() {
+                let xs = entries(partition)?;
+                let together = xs.items.iter().map(|[guard, part]| {
+                    essence_expr!(r"&guard /\ (&v in &part) /\ (&y in &part)")
+                });
+                xs.protect(fold(Op::Or, together))
+            } else {
+                let xs = entries(c)?;
+                if !matches!(
+                    xs.kind,
+                    Kind::Set | Kind::MSet | Kind::Relation | Kind::Function
+                ) {
+                    return Err(RuleNotApplicable);
+                }
+                xs.protect(fold(Op::Or, xs.matches(v)))
             }
-            xs.protect(fold(Op::Or, xs.matches(v)))
         }
         Expr::Freq(_, c, v) => {
             let xs = entries(c)?;
@@ -984,6 +1175,7 @@ fn consume_filtered_collection(expr: &Expr, symbols: &SymbolTable) -> Applicatio
             } else {
                 (entries(b)?, a)
             };
+            let self_check = a == b && matches!(xs.kind, Kind::Partition | Kind::Permutation);
             // Use the actual parts. A nested generator's domain may refer
             // to an outer binding that is only known during expansion.
             let parts;
@@ -994,7 +1186,13 @@ fn consume_filtered_collection(expr: &Expr, symbols: &SymbolTable) -> Applicatio
             } else {
                 other.as_ref()
             };
-            let equal = xs.equal(other).ok_or(RuleNotApplicable)?;
+            let equal = if self_check {
+                // A literal or comprehension compared with itself just
+                // needs its definedness checks.
+                true.into()
+            } else {
+                xs.equal(other).ok_or(RuleNotApplicable)?
+            };
             xs.protect(if matches!(expr, Expr::Neq(..)) {
                 Expr::Not(Metadata::new(), Moo::new(equal))
             } else {

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use tree_sitter::Node;
 
 use super::ParseContext;
-use super::domain::parse_domain;
+use super::domain::declared_domain;
 use super::keyword_checks::is_keyword_identifier;
 use super::util::named_children;
 use crate::diagnostics::diagnostics_api::SymbolKind;
@@ -107,6 +107,7 @@ fn parse_bindings(
 ) -> Result<Option<SymbolTable>, FatalParseError> {
     let mut symbol_table = SymbolTable::new();
     let mut temp_symbols = BTreeSet::new();
+    let mut sites = Vec::new();
 
     let Some(variable_list) = field!(recover, ctx, variable_decl, "variable_list") else {
         return Ok(None);
@@ -165,7 +166,7 @@ fn parse_bindings(
             decl_span: None,
         };
         let span_id = span_with_hover(&variable, ctx.source_code, ctx.source_map, hover);
-        ctx.save_decl_span(name, span_id);
+        sites.push((name, span_id));
     }
 
     let Some(expr_or_domain) = field!(recover, ctx, variable_decl, "expr_or_domain") else {
@@ -221,6 +222,13 @@ fn parse_bindings(
             for (index, (variant, node)) in
                 variants.iter().zip(named_children(&members)).enumerate()
             {
+                if is_keyword_identifier(&ctx.source_code[node.byte_range()]) {
+                    ctx.record_error(RecoverableParseError::new(
+                        format!("Keyword '{variant}' used as identifier"),
+                        Some(node.range()),
+                    ));
+                    continue;
+                }
                 if symbol_table.lookup(variant).is_some()
                     || ctx.is_declared(variant)
                     || variant == &ty.name
@@ -231,6 +239,8 @@ fn parse_bindings(
                     ));
                     continue;
                 }
+                ctx.sites
+                    .declare(variant.clone(), node.start_position(), None);
                 let value = Expression::Atomic(
                     Metadata::new(),
                     Atom::Literal(Literal::EnumVariant(EnumVariant::new(
@@ -243,12 +253,19 @@ fn parse_bindings(
             symbol_table.insert(DeclarationPtr::new_enumerated(Name::user(name), ty));
         }
     } else if variable_decl.child_by_field_name("domain").is_some() {
+        let Some(domain) = declared_domain(ctx, expr_or_domain)? else {
+            return Ok(None);
+        };
         for name in temp_symbols {
-            let Some(domain) = parse_domain(ctx, expr_or_domain)? else {
+            let name = Name::user(name);
+            if ctx.members.contains_local(&name, &ctx.symbols) {
+                ctx.record_error(RecoverableParseError::new(
+                    format!("'{name}' is already declared in this scope"),
+                    Some(variable_list.range()),
+                ));
                 continue;
-            };
-
-            symbol_table.insert(DeclarationPtr::new_domain_letting(Name::user(name), domain));
+            }
+            symbol_table.insert(DeclarationPtr::new_domain_letting(name, domain.clone()));
         }
     } else {
         for name in temp_symbols {
@@ -262,6 +279,12 @@ fn parse_bindings(
                 None => DeclarationPtr::new_value_letting(Name::user(name), expr),
             };
             symbol_table.insert(declaration);
+        }
+    }
+    // The right hand side is in the enclosing scope.
+    for (name, span) in sites {
+        if symbol_table.lookup_local(&name).is_some() {
+            ctx.save_decl_span(name, span);
         }
     }
     Ok(Some(symbol_table))

@@ -137,6 +137,18 @@ where
     }
 }
 
+// Option<T> only participates in Uniplate traversal if T implements
+// Biplate<Option<T>>. Treat optional expression pointers as opaque
+// when looking specifically for those pointers. Traversals targeting
+// expressions and their contents can then visit slice bounds and
+// attribute arguments through Option<Moo<Expression>> as usual.
+impl Biplate<Option<Moo<super::Expression>>> for Moo<super::Expression> {
+    fn biplate(&self) -> (Tree<Option<Self>>, Box<dyn Fn(Tree<Option<Self>>) -> Self>) {
+        let value = self.clone();
+        (Tree::Zero, Box::new(move |_| value.clone()))
+    }
+}
+
 impl<To, U> Biplate<To> for Moo<U>
 where
     To: Uniplate,
@@ -365,6 +377,15 @@ mod replacement_tests {
                 }),
             )
         }
+    }
+
+    #[test]
+    fn an_optional_pointer_exposes_the_expression_to_substitution() {
+        use crate::ast::Expression;
+        let bound = Some(Moo::new(Expression::from(1)));
+        let replacement = bound.transform_bi(&|_: Expression| Expression::from(2));
+        assert_eq!(replacement.as_deref(), Some(&Expression::from(2)));
+        assert_eq!(bound.as_deref(), Some(&Expression::from(1)));
     }
 
     #[test]

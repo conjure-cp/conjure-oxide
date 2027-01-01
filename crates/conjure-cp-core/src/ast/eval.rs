@@ -509,7 +509,19 @@ pub fn materialise_constant(expr: &Expr, constant: Lit) -> Expr {
         // how many axes lie beyond the first empty one.
         return materialise_constant(&call.expand_value(), constant);
     }
-    let folded = Expr::Atomic(Metadata::new(), Atom::Literal(constant));
+    let mut meta = Metadata::new();
+    // A constant carries only the active alternative. A later projection
+    // may need the type of an inactive field, even inside a collection.
+    if matches!(&constant, Lit::AbstractLiteral(_))
+        && let Some(ty) = expr.try_return_type()
+        && ty
+            .named_types()
+            .iter()
+            .any(|t| matches!(t, ReturnType::Variant(_)))
+    {
+        meta.etype = Some(Moo::new(ty));
+    }
+    let folded = Expr::Atomic(meta, Atom::Literal(constant));
     if empty {
         let domain = match expr {
             Expr::TypeAnnotation(_, _, domain) => {
@@ -630,9 +642,20 @@ pub fn mapping_agreement(
     (key, image): &(Expr, Expr),
     (other_key, other_image): &(Expr, Expr),
 ) -> Option<Expr> {
+    // Channelling can replace equal constants with different bit
+    // vectors. A singleton still has its original value.
+    fn known(expr: &Expr) -> Option<Lit> {
+        match expr {
+            Expr::SATInt(_, _, _, (lo, hi)) if lo == hi => Some((*lo).into()),
+            _ => eval_constant(expr),
+        }
+    }
     if image == other_image
-        || eval_constant(key)
-            .zip(eval_constant(other_key))
+        || known(image)
+            .zip(known(other_image))
+            .is_some_and(|(a, b)| a.essence_eq(&b))
+        || known(key)
+            .zip(known(other_key))
             .is_some_and(|(a, b)| !a.essence_eq(&b))
     {
         return None;
@@ -661,7 +684,7 @@ pub fn validate_permutation_literal(cycles: &[Vec<Expr>]) -> anyhow::Result<()> 
 }
 
 /// Compare known points across all cycles in Essence order.
-fn validate_points(mut points: Vec<Lit>) -> anyhow::Result<()> {
+pub(super) fn validate_points(mut points: Vec<Lit>) -> anyhow::Result<()> {
     points.sort_unstable_by(Lit::essence_cmp);
     for pair in points.windows(2) {
         if pair[0].essence_eq(&pair[1]) {
@@ -682,7 +705,7 @@ pub fn validate_partition_literal(parts: &[Vec<Expr>]) -> anyhow::Result<()> {
 }
 
 /// Normalise before looking for a participant shared by two different parts.
-fn validate_parts(parts: Vec<Vec<Lit>>) -> anyhow::Result<()> {
+pub(super) fn validate_parts(parts: Vec<Vec<Lit>>) -> anyhow::Result<()> {
     let Lit::AbstractLiteral(AbstractLiteral::Partition(parts)) =
         Lit::AbstractLiteral(AbstractLiteral::Partition(parts)).normalise_collection()
     else {
@@ -715,7 +738,7 @@ pub fn validate_function_literal(entries: &[(Expr, Expr)]) -> anyhow::Result<()>
 }
 
 /// The same mapping may occur more than once.
-fn validate_mappings(mut known: Vec<(Lit, Lit)>) -> anyhow::Result<()> {
+pub(super) fn validate_mappings(mut known: Vec<(Lit, Lit)>) -> anyhow::Result<()> {
     known.sort_unstable_by(|a, b| a.0.essence_cmp(&b.0));
     for pair in known.windows(2) {
         let (key, image) = &pair[0];
@@ -746,6 +769,8 @@ pub fn eval_constant(expr: &Expr) -> Option<Lit> {
             }
             Expr::UnsafeIndex(..)
             | Expr::Image(..)
+            | Expr::Match(..)
+            | Expr::IfThenElse(..)
             | Expr::Bubble(..)
             | Expr::DomainAnnotation(..)
                 if constant_failure(expr) && expr.try_return_type() == Some(ReturnType::Bool) =>
@@ -793,12 +818,35 @@ fn constant_failure(expr: &Expr) -> bool {
                 || eval_constant(inner)
                     .is_some_and(|v| domain.resolve().and_then(|d| d.contains(&v)) == Ok(false))
         }
-        Expr::AbstractLiteral(_, _) => {
-            let mut failed = false;
+        Expr::AbstractLiteral(_, literal) => {
+            let mut failed = match literal {
+                AbstractLiteral::Function(entries) => validate_function_literal(entries).is_err(),
+                AbstractLiteral::Partition(parts) => validate_partition_literal(parts).is_err(),
+                AbstractLiteral::Permutation(cycles) => {
+                    validate_permutation_literal(cycles).is_err()
+                }
+                _ => false,
+            };
             expr.for_each_expr_child(&mut |child| failed |= constant_undefined(child));
             failed
         }
-        Expr::Bubble(_, _, guard) => matches!(eval_constant(guard), Some(Lit::Bool(false))),
+        Expr::Comprehension(_, comp) => comprehension_failure(comp, false),
+        Expr::IfThenElse(_, c, yes, no) => match eval_constant(c) {
+            Some(Lit::Bool(true)) => constant_undefined(yes),
+            Some(Lit::Bool(false)) => constant_undefined(no),
+            _ => false,
+        },
+        Expr::Match(_, subject, arms) => {
+            constant_undefined(subject)
+                || super::matching::select(subject, arms)
+                    .is_some_and(|selected| selected.is_none_or(|body| constant_undefined(&body)))
+        }
+        Expr::LettingApplication(_, call) => constant_undefined(&call.expand_value()),
+        Expr::Bubble(_, value, guard) => match eval_constant(guard) {
+            Some(Lit::Bool(true)) => constant_undefined(value),
+            Some(Lit::Bool(false)) => true,
+            _ => false,
+        },
         Expr::CatchUndefined(_, value, default) => {
             constant_undefined(value) && constant_undefined(default)
         }
@@ -808,10 +856,16 @@ fn constant_failure(expr: &Expr) -> bool {
         | Expr::Product(_, terms)
         | Expr::Min(_, terms)
         | Expr::Max(_, terms) => {
-            (matches!(expr, Expr::Min(..) | Expr::Max(..)) && terms.list_len() == Some(0))
-                || terms
-                    .unwrap_matrix_unchecked_ref()
-                    .is_some_and(|(items, _)| items.iter().any(constant_undefined))
+            let needs_row = matches!(expr, Expr::Min(..) | Expr::Max(..));
+            if let Expr::Comprehension(_, comp) = terms.as_ref() {
+                return comprehension_failure(comp, needs_row);
+            }
+            constant_undefined(terms)
+                || needs_row
+                    && terms
+                        .list_len()
+                        .or_else(|| Some(constant_collection_items(eval_constant(terms)?)?.len()))
+                        == Some(0)
         }
         Expr::UnsafeDiv(_, dividend, divisor) | Expr::UnsafeMod(_, dividend, divisor) => {
             matches!(eval_constant(divisor), Some(Lit::Int(0)))
@@ -888,6 +942,12 @@ fn constant_failure(expr: &Expr) -> bool {
 /// Evaluate one node. All children go through the same collection normalisation as the root.
 fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
     match expr {
+        Expr::IfThenElse(_, c, yes, no) => match eval_constant(c)? {
+            Lit::Bool(true) => eval_constant(yes),
+            Lit::Bool(false) => eval_constant(no),
+            _ => None,
+        },
+        Expr::Match(_, subject, arms) => eval_constant(&super::matching::select(subject, arms)??),
         Expr::LettingApplication(_, call) => eval_constant(&call.expand_value()),
         Expr::TypeAnnotation(_, expr, _) => eval_constant(expr),
         Expr::DomainAnnotation(_, inner, domain) => {
@@ -1285,7 +1345,10 @@ fn eval_constant_inner(expr: &Expr) -> Option<Lit> {
             let div = super::floor_div(a, b)?;
             Some(Lit::Bool(div == c))
         }
-        Expr::Bubble(_, a, b) => bin_op::<bool, bool>(|a, b| a && b, a, b).map(Lit::Bool),
+        Expr::Bubble(_, value, guard) => match eval_constant(guard)? {
+            Lit::Bool(true) => eval_constant(value),
+            _ => None,
+        },
         Expr::MinionReify(_, a, b) => {
             let result = eval_constant(a)?;
 
@@ -1869,12 +1932,54 @@ pub(super) fn visit_comprehension_bindings(
     include_possible_rows: bool,
     visit: &mut impl FnMut(&Expr) -> Option<()>,
 ) -> Option<()> {
+    visit_qualifiers(
+        comprehension,
+        qualifier_index,
+        include_possible_rows,
+        &mut |value| match value {
+            ComprehensionValue::Source(_) => Some(()),
+            ComprehensionValue::Row(expr) => visit(expr),
+        },
+    )
+}
+
+enum ComprehensionValue<'a> {
+    Source(&'a Expr),
+    Row(&'a Expr),
+}
+
+/// A generator source must have a value. Only evaluate the body of
+/// rows that survive the pattern and all remaining guards. For min/max,
+/// only a completed traversal can establish that no row matched.
+fn comprehension_failure(comp: &Comprehension, needs_row: bool) -> bool {
+    let mut empty = true;
+    let mut failed = false;
+    let complete = visit_qualifiers(comp, 0, false, &mut |value| {
+        let expr = match value {
+            ComprehensionValue::Source(expr) => expr,
+            ComprehensionValue::Row(expr) => {
+                empty = false;
+                expr
+            }
+        };
+        failed = constant_undefined(expr);
+        (!failed).then_some(())
+    });
+    failed || (needs_row && complete.is_some() && empty)
+}
+
+fn visit_qualifiers(
+    comprehension: &Comprehension,
+    qualifier_index: usize,
+    include_possible_rows: bool,
+    visit: &mut impl FnMut(ComprehensionValue<'_>) -> Option<()>,
+) -> Option<()> {
     if qualifier_index == comprehension.qualifiers.len() {
-        return visit(&comprehension.return_expression);
+        return visit(ComprehensionValue::Row(&comprehension.return_expression));
     }
 
-    let mut next = || {
-        visit_comprehension_bindings(
+    let next = |visit: &mut _| {
+        visit_qualifiers(
             comprehension,
             qualifier_index + 1,
             include_possible_rows,
@@ -1891,20 +1996,21 @@ pub(super) fn visit_comprehension_bindings(
                 .collect_vec();
 
             for value in generator_values {
-                with_temporary_quantified_binding(ptr, &value, &mut next)?;
+                with_temporary_quantified_binding(ptr, &value, || next(visit))?;
             }
         }
         ComprehensionQualifier::ExpressionGenerator { ptr } => {
             // clone immediately so the read lock guard is dropped
             let expr = ptr.as_quantified_expr()?.clone();
+            visit(ComprehensionValue::Source(&expr))?;
             let generator_values = generator_values_from_expr(&expr)?;
 
             for value in generator_values {
-                with_temporary_quantified_binding(ptr, &value, &mut next)?;
+                with_temporary_quantified_binding(ptr, &value, || next(visit))?;
             }
         }
         // References evaluate the local declaration lazily under the current bindings.
-        ComprehensionQualifier::Letting { .. } => next()?,
+        ComprehensionQualifier::Letting { .. } => next(visit)?,
         ComprehensionQualifier::Condition(condition) => {
             // A later independent filter may discard this row. In particular
             // solve(Even(i),sat), i%2=0 must not run a solver on odd inputs.
@@ -1935,7 +2041,7 @@ pub(super) fn visit_comprehension_bindings(
             match eval_constant(condition) {
                 Some(Lit::Bool(false)) => {}
                 None if !include_possible_rows => return None,
-                Some(Lit::Bool(true)) | None => next()?,
+                Some(Lit::Bool(true)) | None => next(visit)?,
                 _ => return None,
             }
         }
@@ -1973,6 +2079,15 @@ fn generator_values_from_literal(literal: Lit) -> Option<Vec<Lit>> {
                 .map(|(key, value)| Lit::AbstractLiteral(AbstractLiteral::Tuple(vec![key, value])))
                 .collect(),
         ),
+        Lit::AbstractLiteral(AbstractLiteral::Partition(parts)) => {
+            validate_disjoint_parts(&parts).ok()?;
+            let mut values: Vec<_> = parts
+                .into_iter()
+                .map(|part| Lit::AbstractLiteral(AbstractLiteral::Set(part)))
+                .collect();
+            values.sort_by(Lit::essence_cmp);
+            Some(values)
+        }
         Lit::AbstractLiteral(AbstractLiteral::Relation(rows)) => {
             let mut values: Vec<_> = rows
                 .into_iter()

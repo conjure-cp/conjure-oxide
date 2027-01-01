@@ -125,18 +125,27 @@ fn is_reference(expr: &Expr) -> bool {
 
 /// Compare the first differing active position, then the lengths for a shared prefix.
 /// `x < y ~~> (|x| < |y|)` when either sequence is a prefix of the other.
-#[register_rule("Minion", 9500, [Lt, Leq, Gt, Geq])]
+/// A singleton lex comparison of sequences uses that same order.
+#[register_rule("ReprGeneral", 9500, [Lt, Leq, Gt, Geq, LexLt, LexLeq])]
 fn sequence_order(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     use conjure_cp::essence_expr;
-    let (left, right) = match expr {
-        Expr::Lt(_, x, y) | Expr::Leq(_, x, y) => (x, y),
-        Expr::Gt(_, x, y) | Expr::Geq(_, x, y) => (y, x),
+    let pair = |a: &Expr, b: &Expr| Some((sequence_side(a)?, sequence_side(b)?));
+    let (x, y) = match expr {
+        Expr::Lt(_, x, y) | Expr::Leq(_, x, y) => pair(x, y),
+        Expr::Gt(_, x, y) | Expr::Geq(_, x, y) => pair(y, x),
+        Expr::LexLt(_, x, y) | Expr::LexLeq(_, x, y) => {
+            let left = x.unwrap_list_cow().ok_or(RuleNotApplicable)?;
+            let right = y.unwrap_list_cow().ok_or(RuleNotApplicable)?;
+            let ([a], [b]) = (left.as_ref(), right.as_ref()) else {
+                return Err(RuleNotApplicable);
+            };
+            pair(a, b)
+        }
         _ => return Err(RuleNotApplicable),
-    };
-    let x = sequence_side(left).ok_or(RuleNotApplicable)?;
-    let y = sequence_side(right).ok_or(RuleNotApplicable)?;
+    }
+    .ok_or(RuleNotApplicable)?;
     let (m, n) = (x.length_expr, y.length_expr);
-    let mut suffix = if matches!(expr, Expr::Lt(..) | Expr::Gt(..)) {
+    let mut suffix = if matches!(expr, Expr::Lt(..) | Expr::Gt(..) | Expr::LexLt(..)) {
         essence_expr!(&m < &n)
     } else {
         essence_expr!(&m <= &n)

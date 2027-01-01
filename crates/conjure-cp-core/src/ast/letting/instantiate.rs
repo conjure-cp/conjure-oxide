@@ -7,6 +7,7 @@ use crate::ast::{
     IntVal, Literal, Metadata, Moo, Name, Range, Reference, ReturnType, SymbolTablePtr, Typeable,
     UnresolvedDomain as D,
     comprehension::{Comprehension, ComprehensionBuilder, ComprehensionQualifier as Q},
+    matching::{Arm, Pattern},
 };
 use funcmap::FuncMap;
 use uniplate::Uniplate;
@@ -53,6 +54,38 @@ impl LettingApplication {
     }
 }
 
+/// Substitute a generator value wherever its declaration is used.
+/// A match exposes only its subject to ordinary rewriting. Inside each
+/// arm, include the pattern domains, guard and body in the substitution.
+pub fn replace_reference(expr: E, old: &DeclarationPtr, value: &E) -> E {
+    expr.transform(&|e| match e {
+        E::Atomic(_, Atom::Reference(r)) if r.ptr() == old => value.clone(),
+        E::LettingApplication(md, call) => E::LettingApplication(
+            md,
+            call.map_values(|arg| replace_reference(arg, old, value)),
+        ),
+        E::Match(md, subject, arms) => {
+            let bindings = [(old.clone(), value.clone())];
+            E::Match(
+                md,
+                subject,
+                arms.iter().map(|arm| arm.substitute(&bindings)).collect(),
+            )
+        }
+        other => other,
+    })
+}
+
+impl Arm {
+    /// Capture enclosing generator bindings while they are in scope.
+    /// A binding in the arm itself has its own declaration, even if it
+    /// has the same name as one of the generators.
+    pub fn substitute(&self, bindings: &[(DeclarationPtr, E)]) -> Self {
+        let frame = Substitution::pattern(self.scope.clone(), bindings);
+        frame.0.arm(self)
+    }
+}
+
 /// Rebind declarations in a module instance using the same capture-avoiding
 /// traversal as a parameterised letting. Local aliases leave their scope here.
 pub struct Substitution<'a>(Frame<'a>);
@@ -67,8 +100,16 @@ impl<'a> Substitution<'a> {
             captures: &[],
             locals: vec![],
             scope: Some(scope),
+            expand_aliases: true,
             in_annotation: false,
         })
+    }
+
+    /// Arm bindings are local. Aliases from the enclosing model stay references.
+    pub(crate) fn pattern(scope: SymbolTablePtr, bindings: &'a [(DeclarationPtr, E)]) -> Self {
+        let mut substitution = Self::new(scope, bindings);
+        substitution.0.expand_aliases = false;
+        substitution
     }
 
     /// Expand a value in the destination scope.
@@ -90,6 +131,7 @@ struct Frame<'a> {
     locals: Vec<(DeclarationPtr, DeclarationPtr)>,
     scope: Option<SymbolTablePtr>,
     in_annotation: bool,
+    expand_aliases: bool,
 }
 
 impl<'a> Frame<'a> {
@@ -101,6 +143,7 @@ impl<'a> Frame<'a> {
             captures,
             locals: vec![],
             scope: None,
+            expand_aliases: false,
             in_annotation: false,
         }
     }
@@ -117,7 +160,9 @@ impl<'a> Frame<'a> {
             if let Some((_, value)) = self.bindings.iter().find(|(ptr, _)| ptr == r.ptr()) {
                 return value.clone();
             }
-            if let Some(value) = r.ptr().as_value_letting() {
+            if self.expand_aliases
+                && let Some(value) = r.ptr().as_value_letting()
+            {
                 return self.expression(&value);
             }
         }
@@ -138,7 +183,12 @@ impl<'a> Frame<'a> {
                 let mut raw = Self::new(def, self.arguments, self.captures);
                 raw.in_annotation = true;
                 let domain = raw.domain(annotation);
-                if value.try_return_type().as_ref() != Some(&domain.return_type()) {
+                // An annotation can fill in holes or widen a variant, but
+                // must never hide additional fields of a record argument.
+                let expected = domain.return_type();
+                if value.try_return_type().is_none_or(|actual| {
+                    actual != expected && actual.merge_literal_type(expected).is_some()
+                }) {
                     return E::TypeAnnotation(Metadata::new(), Moo::new(value.clone()), domain);
                 }
             }
@@ -184,6 +234,21 @@ impl<'a> Frame<'a> {
         Moo::new(instance)
     }
 
+    fn arm(&self, arm: &Arm) -> Arm {
+        Arm {
+            bare_alternative: arm.bare_alternative,
+            pattern: arm.pattern.transform(&|mut p| {
+                if let Pattern::Compound(AbstractLiteral::Matrix(_, domain)) = &mut p {
+                    *domain = self.domain(domain);
+                }
+                p
+            }),
+            scope: arm.scope.clone(),
+            guard: arm.guard.as_ref().map(|e| self.expression(e)),
+            body: self.expression(&arm.body),
+        }
+    }
+
     fn expression(&self, e: &E) -> E {
         match e {
             E::Atomic(_, Atom::Reference(r)) => return self.reference(r),
@@ -197,6 +262,10 @@ impl<'a> Frame<'a> {
             }
             E::LettingApplication(md, call) => {
                 return E::LettingApplication(md.clone(), self.call(call));
+            }
+            E::Match(md, subject, arms) => {
+                let arms = arms.iter().map(|arm| self.arm(arm)).collect();
+                return E::Match(md.clone(), Moo::new(self.expression(subject)), arms);
             }
             E::Comprehension(md, c) => {
                 return E::Comprehension(md.clone(), Moo::new(self.comprehension(c)));

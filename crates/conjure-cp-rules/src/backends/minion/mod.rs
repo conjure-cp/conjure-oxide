@@ -107,12 +107,20 @@ fn inline_decision_integer_letting(expr: &Expr, _: &SymbolTable) -> ApplicationR
     };
     reference
         .with_alias_body(|value| {
+            // A filtered aggregate has to expose its guard at the use site.
+            // A decision can occur only in a generator bound, outside the
+            // operands visited by category_of.
+            if matches!(value, Expr::Sum(_, xs) | Expr::Product(_, xs)
+                if matches!(xs.as_ref(), Expr::Comprehension(..)))
+                && value.decision_dependency().is_some()
+            {
+                return Ok(RuleEffect::pure(value.clone()));
+            }
             if matches!(value, Expr::Atomic(..))
                 || value.try_return_type() != Some(ReturnType::Int)
                 || value.category_of() != Category::Decision
-                // A filtered extremum must expand at the point that consumes
-                // its guard. Otherwise the guard can be stranded in the letting.
-                || (!value.is_safe_resolving_lettings() && !matches!(value, Expr::Min(..) | Expr::Max(..)))
+                || (!value.is_safe_resolving_lettings()
+                    && !matches!(value, Expr::Min(..) | Expr::Max(..)))
             {
                 return Err(RuleNotApplicable);
             }
@@ -1195,7 +1203,12 @@ fn flatten_expression_to_atom(
     if let Expr::ToInt(_, inner) = &expr
         && let Expr::Atomic(_, atom) = inner.as_ref()
     {
-        return Ok(atom.clone());
+        // A literal still participates in integer constant folding after
+        // flattening, e.g. the false guard in a filtered sum.
+        return Ok(match atom {
+            Atom::Literal(Lit::Bool(b)) => Atom::Literal(Lit::Int(i32::from(*b))),
+            _ => atom.clone(),
+        });
     }
 
     // Once toInt has been stripped, a product containing Boolean atoms has

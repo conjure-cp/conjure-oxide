@@ -17,6 +17,19 @@ fn channelled_set_alphabet(matrix: &DeclarationPtr) -> Option<Vec<Literal>> {
     Some(values)
 }
 
+impl SetExplicit {
+    /// Do adjacent slots need one equality per possible member to compare them?
+    pub(crate) fn orders_by_equality(member: &GroundDomain) -> bool {
+        matches!(
+            member,
+            GroundDomain::Function(..)
+                | GroundDomain::Relation(..)
+                | GroundDomain::Partition(..)
+                | GroundDomain::Permutation(..)
+        )
+    }
+}
+
 register_representation!(
     SetExplicit("explicit")
     struct State<T> {
@@ -173,11 +186,12 @@ register_representation!(
             .ok_or_else(|| domain_err("set inner domain is empty"))?;
         let set_size = (min != max).then(|| domain_int!(min..max));
         let mut elems_matrix = Domain::matrix(inner_dom.clone().into(), vec![domain_int!(1..max)]);
-        // Comparing two set slots needs their individual representations.
+        // Comparing compound slots needs their individual representations.
         // With an SMT array, [parts[i]] < [parts[j]] cycles between scalar
         // and lexicographic comparisons. The state is cached by domain, so
         // the layout must be the same whichever solver first requested it.
-        if matches!(inner_dom.as_ref(), GroundDomain::Set(..)) {
+        if matches!(inner_dom.as_ref(), GroundDomain::Set(..))
+            || SetExplicit::orders_by_equality(inner_dom) {
             elems_matrix = elems_matrix.with_representation_preference("components");
         }
         Ok(State {

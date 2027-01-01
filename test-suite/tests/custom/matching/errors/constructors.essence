@@ -1,0 +1,29 @@
+letting Maybe be domain variant { Some : int(1..42), None }
+letting Answer be domain variant { Yes, No }
+letting Row be domain record { key : int, flag : bool }
+letting Other be domain record { label : int }
+letting a be Some(true)
+letting b be Some
+letting c be Some(1,2)
+letting d be None(1)
+letting e be variant { Some = true }
+letting f be variant { None = 1 }
+letting g be record { key = true, flag = false }
+letting h be record { key = 1 }
+letting i be record { key = 1, label = 0 }
+letting Key be domain record { key : int }
+letting small be record { key = 1 }
+letting large be record { key = 1, flag = true }
+letting j be if true then small else large
+letting k be [small, large]
+letting l be small = large
+letting m(v) be match v { Misspelt(x) --> x }
+letting n(v) be v.missing
+letting o(v) be active(v, Misspelt)
+letting p(v :: Maybe) be if true then v else Yes
+letting q(v :: Row) be v.flag
+letting wrongTag be p(No)
+letting missingField be q(small)
+letting covered be match large { record { key = 1 } --> 1, record { key = 1, flag = true } --> 2 }
+letting wrap(v) be Some(v)
+letting bad be wrap(false)

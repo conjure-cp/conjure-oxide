@@ -4,8 +4,10 @@
 use super::{
     BTreeMap, E, FatalParseError, Item, Metadata, Model, Moo, Name, Node, ParseContext, PathBuf,
     Rc, RefCell, Reference, Scope, Source, SymbolTablePtr, Template, Typeable, WalkDFS, apply,
-    error, get_tree, name, named_children, parse_domain,
+    error, get_tree, name, named_children,
 };
+use crate::parser::atom::type_accepts;
+use conjure_cp_core::ast::{AbstractLiteral, Field, ReturnType};
 use std::path::Path;
 
 #[derive(Clone, Default)]
@@ -77,6 +79,31 @@ impl Files {
     }
 }
 
+// An imported given has a domain constraint as well as a type. Check
+// bounds on the requested fields without changing the caller's record.
+fn domain_input(value: E, expected: &ReturnType, actual: &ReturnType) -> Option<E> {
+    if type_accepts(expected, actual) {
+        return Some(value);
+    }
+    let (ReturnType::Record(required), ReturnType::Record(supplied)) = (expected, actual) else {
+        return None;
+    };
+    let record = Moo::new(value);
+    let mut fields = Vec::new();
+    for field in required {
+        let actual = supplied.iter().find(|f| f.name == field.name)?;
+        let projection = E::RecordField(Metadata::new(), record.clone(), field.name.clone());
+        fields.push(Field {
+            name: field.name.clone(),
+            value: domain_input(projection, &field.value, &actual.value)?,
+        });
+    }
+    Some(E::AbstractLiteral(
+        Metadata::new(),
+        AbstractLiteral::Record(fields),
+    ))
+}
+
 pub(in crate::parser) fn given(
     ctx: &mut ParseContext,
     node: Node,
@@ -90,7 +117,7 @@ pub(in crate::parser) fn given(
             error::<()>(ctx, decl, "Imported enumerations must have fixed members")?;
             continue;
         };
-        let Some(d) = parse_domain(ctx, domain)? else {
+        let Some(d) = crate::parser::domain::declared_domain(ctx, domain)? else {
             continue;
         };
         for var in named_children(&vars) {
@@ -100,14 +127,18 @@ pub(in crate::parser) fn given(
                 continue;
             };
             let e = E::from(Reference::new(input.clone()));
-            if e.try_return_type() != Some(d.return_type()) {
+            let Some(e) = e
+                .try_return_type()
+                .and_then(|ty| domain_input(e, &d.return_type(), &ty))
+            else {
                 error::<()>(
                     ctx,
                     var,
                     format!("Type error for '{key}': expected {}", d.return_type()),
                 )?;
                 continue;
-            }
+            };
+            ctx.sites.declare(key, var.start_position(), None);
             model.add_constraint(E::InDomain(Metadata::new(), Moo::new(e), d.clone()));
             // Givens are inputs, never fields of a solution.
             if let Some(parent) = model.symbols().parent() {
@@ -157,6 +188,10 @@ pub(in crate::parser) fn import(ctx: &mut ParseContext, node: Node) -> Result<()
         }
     }
     let body = root.byte_range();
+    let sites = ctx.sites.import(source.path.as_deref());
+    if !parameters.is_empty() {
+        sites.check_module(text, root);
+    }
     let t = Rc::new(Template {
         definitions: SymbolTablePtr::new(),
         bindings: vec![],
@@ -167,6 +202,8 @@ pub(in crate::parser) fn import(ctx: &mut ParseContext, node: Node) -> Result<()
         source,
         body,
         symbols: SymbolTablePtr::new(),
+        members: Default::default(),
+        sites,
         scope: Scope {
             files: ctx.modules.files.clone(),
             ..Default::default()
@@ -178,6 +215,7 @@ pub(in crate::parser) fn import(ctx: &mut ParseContext, node: Node) -> Result<()
         Some(Item::Template(t))
     };
     if let Some(item) = item {
+        ctx.sites.declare(key.clone(), alias.start_position(), None);
         ctx.modules.private.insert(key.clone());
         super::define(ctx, key, item, ctx.source_code[node.byte_range()].into());
     }

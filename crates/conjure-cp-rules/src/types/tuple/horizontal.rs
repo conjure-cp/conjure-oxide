@@ -114,8 +114,9 @@ fn tuple_index_to_bubble(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         let Expr::UnsafeIndex(_, subject, indices) = expr &&
         let Some(idx) = indices.first()                   &&
         let Some(idx_dom) = idx.domain_of()               &&
-        let Some(dom) = subject.domain_of()               &&
-        let Some(inner_doms) = dom.as_tuple()
+        // Tuple arity is a type property. A tuple containing variant
+        // literals need not have an inferred domain for every field.
+        let Some(conjure_cp::ast::ReturnType::Tuple(fields)) = subject.try_return_type()
         else {
             return Err(RuleNotApplicable);
         }
@@ -125,7 +126,7 @@ fn tuple_index_to_bubble(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         "tuple indexing expression must be integer"
     );
 
-    let len = inner_doms.len() as i32;
+    let len = fields.len() as i32;
     let bubble_cond = essence_expr!(r"(&idx >= 1) /\ (&idx <= &len)");
     // A computed tuple has no representation of its own. Expose its body so the
     // same projection rules apply to `letting v be t[i]` and to `t[i][1]`.

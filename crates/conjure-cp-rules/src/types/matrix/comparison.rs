@@ -5,6 +5,9 @@ use conjure_cp::rule_engine::{
 };
 use conjure_cp::{ast::matrix, essence_expr};
 
+/// The bounds guard of a lookup has already been checked.
+/// `m[i] = m[i] ~~> true` for a total cell. Comparing its components
+/// can require building a matrix of unrepresented compound values.
 /// Matrices with the same index labels compare element by element.
 #[register_rule("Base", 3000, [Eq, Neq])]
 fn flatten_matrix_eq_neq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
@@ -12,6 +15,10 @@ fn flatten_matrix_eq_neq(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         Expr::Eq(_, a, b) | Expr::Neq(_, a, b) => (a, b),
         _ => return Err(RuleNotApplicable),
     };
+
+    if matches!(a.as_ref(), Expr::SafeIndex(..)) && a == b && a.is_safe_resolving_lettings() {
+        return Ok(RuleEffect::pure(matches!(expr, Expr::Eq(..)).into()));
+    }
 
     let a_idx_domains = matrix::bound_index_domains_of_expr(a.as_ref()).ok_or(RuleNotApplicable)?;
     let b_idx_domains = matrix::bound_index_domains_of_expr(b.as_ref()).ok_or(RuleNotApplicable)?;

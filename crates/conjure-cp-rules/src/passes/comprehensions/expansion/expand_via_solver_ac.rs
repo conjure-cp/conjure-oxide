@@ -81,7 +81,7 @@ pub fn expand_via_solver_ac(
         // Rewrite with quantified vars materialised as finds so Minion flattening can
         // introduce auxiliaries for constraints involving quantified variables.
         let solver_model =
-            rewrite_model_with_configured_rewriter(solver_model, &rule_sets, configured_rewriter);
+            rewrite_model_with_configured_rewriter(solver_model, &rule_sets, configured_rewriter)?;
         let symbols_for_solution = solver_model.symbols().clone();
 
         let minion = Solver::new(Minion::new());
@@ -152,14 +152,16 @@ fn prepare_ac_generator_model(
     ) {
         return (generator_model, false);
     }
-    let constraint = {
-        let mut symtab = generator_model.symbols_mut();
-        derive_return_expression_constraint(
-            comprehension.return_expression.clone(),
-            &mut symtab,
-            &quantified_vars,
-            &ac_operator,
-        )
+    // Return-value pruning is optional. Keep its dummy declarations
+    // separate until we know the constraint is both well typed and useful.
+    let mut symtab = generator_model.symbols().clone();
+    let Some(constraint) = derive_return_expression_constraint(
+        comprehension.return_expression.clone(),
+        &mut symtab,
+        &quantified_vars,
+        &ac_operator,
+    ) else {
+        return (generator_model, false);
     };
     let constraint = simplify_expression(constraint);
     let useful = Biplate::<Name>::universe_bi(&constraint)
@@ -167,13 +169,14 @@ fn prepare_ac_generator_model(
         .any(|name| quantified_vars.contains(name));
 
     if useful {
+        *generator_model.symbols_mut() = symtab;
         generator_model.add_constraint(constraint);
     }
 
     (generator_model, useful)
 }
 
-/// Skip return-value pruning for nested comprehensions, shadowed declarations or partial value lettings.
+/// Skip return-value pruning for nested scopes, shadowed declarations or partial value lettings.
 fn requires_plain_expansion(
     expr: &Expression,
     symbols: &SymbolTable,
@@ -183,7 +186,9 @@ fn requires_plain_expansion(
     let mut visited = BTreeSet::new();
     let mut inspect = |body: &Expression, pending: &mut Vec<Reference>| {
         body.any_expression(|part| match part {
-            Expression::Comprehension(_, _) => true,
+            // An arm binds its own names. They have neither a domain for
+            // a dummy variable nor a meaning outside the selected arm.
+            Expression::Comprehension(..) | Expression::Match(..) => true,
             // A bound in a domain can refer to an outer decision. It
             // cannot be replaced by a dummy in the generator model.
             Expression::InDomain(_, _, domain) | Expression::DomainAnnotation(_, _, domain)
@@ -196,9 +201,15 @@ fn requires_plain_expansion(
                     return false;
                 }
                 let name = reference.name();
-                if quantified_vars.contains(&*name)
-                    && let Some(local) = symbols.lookup_local(&name)
-                    && !refers_to_local(reference, &local)
+                let local = symbols
+                    .lookup_local(&name)
+                    .is_some_and(|decl| refers_to_local(reference, &decl));
+                if !local
+                    && (quantified_vars.contains(&*name)
+                        || !reference
+                            .ptr()
+                            .domain()
+                            .is_some_and(|d| d.has_finite_bounds()))
                 {
                     return true;
                 }
@@ -244,7 +255,7 @@ fn derive_return_expression_constraint(
     symtab: &mut SymbolTable,
     quantified_vars: &BTreeSet<Name>,
     ac_operator: &ACOperatorKind,
-) -> Expression {
+) -> Option<Expression> {
     let return_expression = localise_non_local_references_deep(return_expression, symtab);
 
     let mut zipper = Zipper::new(return_expression);
@@ -254,127 +265,35 @@ fn derive_return_expression_constraint(
     let dummy_var_type = ac_operator.identity().return_type();
 
     'outer: loop {
-        let focus: &mut Expression = zipper.focus_mut();
-
-        let (non_quantified_vars, quantified_references) =
-            partition_variables(focus, quantified_vars);
-
-        // an expression or its descendants needs to be turned into a dummy variable if it
-        // contains non-quantified variables.
-        let has_non_quantified_vars = !non_quantified_vars.is_empty();
-
-        // does this expression contain quantified variables?
-        let has_quantified_vars = !quantified_references.is_empty();
-
-        // can this expression be turned into a dummy variable?
-        let can_be_dummy_var = can_be_dummy_variable(focus, &dummy_var_type);
-
-        // The expression and its descendants don't need a dummy variables, so we don't
-        // need to descend into its children.
-        if !has_non_quantified_vars {
-            // go to next node or quit
-            while zipper.go_right().is_none() {
-                let Some(()) = zipper.go_up() else {
-                    // visited all nodes
-                    break 'outer;
-                };
+        let focus = zipper.focus_mut();
+        let (outer, local) = partition_variables(focus, quantified_vars);
+        if !outer.is_empty() {
+            let eligible_child = focus.any_expression_descendant(|child| {
+                can_be_dummy_variable(child, &dummy_var_type)
+                    && contains_non_quantified_variables(child, quantified_vars)
+            });
+            // Keep any quantified dependencies we can. In particular,
+            // the matrix in [x,x,1][i] is not an integer dummy, even if
+            // it depends entirely on outer decisions. Visit its cells.
+            if eligible_child
+                && (!local.is_empty() || !can_be_dummy_variable(focus, &dummy_var_type))
+            {
+                zipper.go_down()?;
+                continue;
             }
-            continue;
-        }
-
-        // The expression contains non-quantified variables:
-
-        // does this expression have any children that can be turned into dummy variables?
-        let has_eligible_child = focus.any_expression_descendant(|expr| {
-            // eligible if it can be turned into a dummy variable, and turning it into a
-            // dummy variable removes a non-quantified variable from the model.
-            can_be_dummy_variable(expr, &dummy_var_type)
-                && contains_non_quantified_variables(expr, quantified_vars)
-        });
-
-        // This expression has no child that can be turned into a dummy variable, but can
-        // be a dummy variable => turn it into a dummy variable and continue.
-        if !has_eligible_child && can_be_dummy_var {
-            // introduce dummy var and continue
-            let dummy_domain = focus.domain_of().unwrap();
-            let dummy_decl = symtab.gen_find_auxiliary(&dummy_domain);
-            *focus = Expression::Atomic(
-                Metadata::new(),
-                Atom::Reference(conjure_cp::ast::Reference::new(dummy_decl)),
-            );
-
-            // go to next node
-            while zipper.go_right().is_none() {
-                let Some(()) = zipper.go_up() else {
-                    // visited all nodes
-                    break 'outer;
-                };
+            // A tag or tuple may need its enclosing projection replaced.
+            // If it has no finite scalar domain, use guard-only expansion.
+            while !can_be_dummy_variable(zipper.focus_mut(), &dummy_var_type) {
+                zipper.go_up()?;
             }
-            continue;
+            let focus = zipper.focus_mut();
+            let domain = focus.domain_of().filter(|d| d.has_finite_bounds())?;
+            *focus = Reference::new(symtab.gen_find_auxiliary(&domain)).into();
         }
-        // This expression has no child that can be turned into a dummy variable, and
-        // cannot be a dummy variable => backtrack upwards to find a parent that can be a
-        // dummy variable, and make it a dummy variable.
-        else if !has_eligible_child && !can_be_dummy_var {
-            // TODO: remove this case, make has_eligible_child check better?
-
-            // go upwards until we find something that can be a dummy variable, make it
-            // a dummy variable, then continue.
-            while let Some(()) = zipper.go_up() {
-                let focus = zipper.focus_mut();
-                if can_be_dummy_variable(focus, &dummy_var_type) {
-                    // TODO: this expression we are rewritng might already contain
-                    // dummy vars - we might need a pass to get rid of the unused
-                    // ones!
-                    //
-                    // introduce dummy var and continue
-                    let dummy_domain = focus.domain_of().unwrap();
-                    let dummy_decl = symtab.gen_find_auxiliary(&dummy_domain);
-                    *focus = Expression::Atomic(
-                        Metadata::new(),
-                        Atom::Reference(conjure_cp::ast::Reference::new(dummy_decl)),
-                    );
-
-                    // go to next node
-                    while zipper.go_right().is_none() {
-                        let Some(()) = zipper.go_up() else {
-                            // visited all nodes
-                            break 'outer;
-                        };
-                    }
-                    continue;
-                }
+        while zipper.go_right().is_none() {
+            if zipper.go_up().is_none() {
+                break 'outer;
             }
-            conjure_cp::bug!("no enclosing expression can be replaced by a dummy variable");
-        }
-        // If the expression contains quantified variables as well as non-quantified
-        // variables, try to retain the quantified variables by finding a child that can be
-        // made a dummy variable which has only non-quantified variables.
-        else if has_eligible_child && has_quantified_vars {
-            zipper
-                .go_down()
-                .expect("we know the focus has a child, so zipper.go_down() should succeed");
-        }
-        // This expression contains no quantified variables, so no point trying to turn a
-        // child into a dummy variable.
-        else if has_eligible_child && !has_quantified_vars {
-            // introduce dummy var and continue
-            let dummy_domain = focus.domain_of().unwrap();
-            let dummy_decl = symtab.gen_find_auxiliary(&dummy_domain);
-            *focus = Expression::Atomic(
-                Metadata::new(),
-                Atom::Reference(conjure_cp::ast::Reference::new(dummy_decl)),
-            );
-
-            // go to next node
-            while zipper.go_right().is_none() {
-                let Some(()) = zipper.go_up() else {
-                    // visited all nodes
-                    break 'outer;
-                };
-            }
-        } else {
-            conjure_cp::bug!("unhandled combination of quantified variables and eligible children")
         }
     }
 
@@ -395,7 +314,7 @@ fn derive_return_expression_constraint(
         "generator model should only contain references to variables in its symbol table."
     );
 
-    new_return_expression
+    Some(new_return_expression)
 }
 
 /// Replaces references to declarations outside `symtab` with local dummy declarations.

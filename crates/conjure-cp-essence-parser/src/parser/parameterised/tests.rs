@@ -97,14 +97,24 @@ fn repeated_calls_share_the_same_index_requirement() {
 
 #[test]
 fn projections_of_the_same_parameter_share_unknown_component_types() {
-    for body in ["|defined(x)|", "|toSet(x)|", "|x[1]|", "|x.items|"] {
-        let mut source = format!("letting f0(x) be {body}\n");
+    for body in [
+        "|defined(x)|",
+        "|toSet(x)|",
+        "|x[1]|",
+        "|x.items|",
+        "|x.items[1]|",
+    ] {
+        let mut source =
+            format!("letting Row(D) be domain record {{items:D}}\nletting f0(x) be {body}\n");
         for i in 0..40 {
             writeln!(source, "letting f{}(x) be f{i}(x) + f{i}(x)", i + 1).unwrap();
         }
         let m = parse(&source);
         let f = declaration(&m, "f40").as_parameterised_letting().unwrap();
-        assert_eq!(f.signature.operations.len(), 1, "{body}");
+        // Check the required field at the call site, independently of
+        // any extra fields. Indexing its payload needs a second operation.
+        let expected = 1 + usize::from(body == "|x.items[1]|");
+        assert_eq!(f.signature.operations.len(), expected, "{body}");
     }
     // Distinct positions can select different types from the same tuple.
     parse("letting check(t) be t[1] = 1 /\\ t[2]\nsuch that check((1,true))");
@@ -189,6 +199,109 @@ fn expanding_a_comprehension_allocates_fresh_locals_and_preserves_free_names() {
 }
 
 #[test]
+fn declared_members_share_the_type_variables_of_their_owner() {
+    let model = parse(
+        "
+        letting make(D, old :: variant { Has : D, Empty }) be Has(true)
+        letting replace(D, row :: record { item : D }) be record { item = true }
+        letting Maybe be domain variant { Some : int, None }
+        letting local(x :: variant { Some : bool, None }, y :: record { value : Maybe }) be Some(true)
+        ",
+    );
+    for name in ["make", "replace"] {
+        let def = declaration(&model, name)
+            .as_parameterised_letting()
+            .unwrap();
+        let sig = &def.signature;
+        assert_eq!(sig.types.get(sig.parameters[0].ty), ReturnType::Bool);
+    }
+    // The reference to Maybe does not redeclare Some in the inner scope.
+    let local = declaration(&model, "local")
+        .as_parameterised_letting()
+        .unwrap();
+    let sig = &local.signature;
+    let some = sig.types.field(sig.result, &Name::user("Some")).unwrap();
+    assert_eq!(sig.types.get(some), ReturnType::Bool);
+}
+
+#[test]
+fn constructors_infer_only_the_alternatives_used() {
+    let model = parse(
+        "
+        letting Maybe be domain variant { Some : int, None }
+        letting Answer be domain variant { Yes, No }
+        letting a be Some(2)
+        letting b be variant { Some = 2 }
+        letting both be [a, Yes]
+        letting choose(x) be if x then b else Yes
+        letting c be choose(true)
+        letting d be match a { Some(i) --> Some(i), _ --> Yes }
+    ",
+    );
+    let ReturnType::Variant(one) = value(&model, "a").return_type() else {
+        conjure_cp_core::bug!("expected a variant")
+    };
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].name, Name::user("Some"));
+    assert_eq!(value(&model, "b").return_type(), ReturnType::Variant(one));
+    let ReturnType::Matrix(element) = value(&model, "both").return_type() else {
+        conjure_cp_core::bug!("expected a matrix")
+    };
+    let ReturnType::Variant(fields) = element.as_ref() else {
+        conjure_cp_core::bug!("expected variant elements")
+    };
+    assert_eq!(
+        fields
+            .iter()
+            .map(|f| f.name.to_string())
+            .collect::<Vec<_>>(),
+        ["Some", "Yes"]
+    );
+    for name in ["c", "d"] {
+        assert_eq!(value(&model, name).return_type(), *element);
+    }
+}
+
+#[test]
+fn forwarded_arguments_keep_their_fields_and_input_constraints() {
+    let source = "
+        letting Key be domain record { key : int }
+        letting Row be domain record { flag : bool, key : int }
+        letting row be record { flag = true, key = 1 }
+        letting keyOnly be record { key = 1 }
+        letting keep(r :: Key) be r
+        letting readFlag(r :: Row) be r.flag
+        letting forward(r) be keep(r)
+        letting both(r) be (keep(r),readFlag(r))
+        letting pair be both(row)
+        letting same(r :: Key) be r = keyOnly
+        letting Maybe be domain variant { Some : int, None }
+        letting Answer be domain variant { Yes, No }
+        letting tag(x :: Maybe) be 1
+        letting indirect(x) be tag(x)
+        letting choice(x :: Maybe) be if true then x else Yes
+        letting indirectChoice(x) be choice(x)
+        letting valid be indirectChoice(None)
+        letting ok be forward(row).flag
+    ";
+    assert_eq!(value(&parse(source), "ok").return_type(), ReturnType::Bool);
+    for bad in [
+        "same(row)",
+        "indirect(Yes)",
+        "choice(Yes)",
+        "indirectChoice(Yes)",
+        "both(keyOnly)",
+        "row = keyOnly",
+        "[keyOnly,row]",
+    ] {
+        assert!(
+            parse_essence(&format!("{source}\nletting bad be {bad}")).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn checks_at_the_call_site_include_indirect_requirements() {
     for source in [
         "letting pair(x) be [x]\nletting at(xs,i) be xs[i]\nletting t be at(pair(1),true)",
@@ -202,9 +315,10 @@ fn checks_at_the_call_site_include_indirect_requirements() {
         "letting asSet(x) be toSet(x)\nletting t be 1 in asSet([true])",
         "letting previous(x) be pred(x)\nletting n be previous(1)",
         "letting row(xs) be [y+1 | y <- xs]\nletting t be row({true})",
-        "letting wrap(x) be record {a=x}\nletting get(r) be r.a\nletting t be get(wrap(true))+1",
+        "letting Row be domain record {a:bool}\nletting wrap(x) be record {a=x}\nletting get(r) be r.a\nletting t be get(wrap(true))+1",
         "letting Row(D) be domain record {a:D}\nfind r : Row(bool)\nsuch that r.a = 1",
-        "letting pick(x) be x.foo\nletting t be pick(record {bar=1})",
+        "letting Row be domain record {bar:int}\nletting pick(x) be x.foo\nletting t be pick(record {bar=1})",
+        "letting f(D, x :: variant {Has:D, Empty}) be Has(true)\nletting V be domain variant {Has:int, Empty}\nletting t be f(int, Has(1))",
         "letting ix(xs,i) be xs[i]\nletting t be ix([1,2],true)",
         "letting first(x,y) be x\nletting belongs(x,s) be x in s\nletting t be first(1,belongs(1,bool))",
         "letting previous(x) be fromSolution(x)\nletting better(y) be y < previous(y)\nfind x : int(1..2)\ndominance relation better(x+1)",

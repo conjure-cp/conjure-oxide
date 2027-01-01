@@ -1,0 +1,9 @@
+find x,y : int(0..2)
+find task : variant { Assigned : int(1..2), Unassigned }
+letting fee be function(1 --> 4)
+letting tasks be [variant { Assigned = x }, variant { Unassigned }, variant { Assigned = y }]
+
+minimising match task {
+    Assigned(w) --> fee(w) + (sum Assigned(v) in tasks . if v = 0 then 2 else v),
+    Unassigned  --> 10
+}

@@ -1,0 +1,9 @@
+letting Colour be new type enum { Red, Blue }
+letting pick(Red) be match (4,2) { (Red,_) --> Red }
+letting count(Red) be sum([Red | Red : int(1..2)])
+letting later(n) be sum([Red | x : int(1..2), letting Red be n, (Red,_) <- [(2,1)]])
+letting tags(n) be sum([n | v : variant { Red, Empty }, Red <- [Red]])
+letting original be sum Red in [Red, Blue] . 1
+
+find answer : int(1..50)
+such that answer = pick(10) + count(10) + later(10) + tags(3) + original

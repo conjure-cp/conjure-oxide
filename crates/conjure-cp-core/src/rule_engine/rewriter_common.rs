@@ -317,11 +317,11 @@ type ApplicableLettingRule<'a> = (
     LettingCtxFn,
 );
 
-/// Module values have their own definedness checks. Opening one just
-/// to create a rewrite surface would evaluate even a discarded argument.
+/// Keep module applications and conditional values at their uses.
+/// Their consumers decide which arguments or fields they need.
 pub(super) fn rewritable_letting(decl: &DeclarationPtr) -> Option<Expression> {
     let expr = decl.as_value_letting()?;
-    (!expr.depends_on_module()).then(|| expr.clone())
+    (!expr.expand_at_use()).then(|| expr.clone())
 }
 
 pub(crate) fn try_rewrite_value_letting_once<O: RuleAttemptObserver>(

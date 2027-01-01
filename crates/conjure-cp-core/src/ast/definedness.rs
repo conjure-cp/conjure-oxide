@@ -178,12 +178,15 @@ impl Expression {
 
     /// Whether a collection literal needs a check across entries.
     pub(super) fn has_collection_literal_guard(&self) -> bool {
+        use super::comprehension::ComprehensionKind as Kind;
         matches!(self, Self::AbstractLiteral(_, AbstractLiteral::Function(entries))
             if super::eval::function_literal_guards(entries).next().is_some())
+            || matches!(self, Self::AbstractLiteral(_, AbstractLiteral::Permutation(cycles))
+                if cycles.iter().flatten().nth(1).is_some() && super::eval_constant(self).is_none())
             || matches!(self, Self::AbstractLiteral(_, AbstractLiteral::Partition(parts))
                 if parts.len() > 1 && parts.iter().any(|p| p.len() > 1) && super::eval_constant(self).is_none())
-            || matches!(self, Self::Comprehension(_, comp) if comp.builds_partition_literal()
-                || comp.kind == super::comprehension::ComprehensionKind::Function)
+            || matches!(self, Self::Comprehension(_, comp) if matches!(comp.kind,
+                Kind::Function | Kind::Partition | Kind::Permutation))
     }
 
     /// Add the conditions needed for a value declaration. Each referenced
@@ -216,9 +219,7 @@ impl Expression {
                 ));
             }
             Self::CatchUndefined(_, _, default) if default.is_safe() => {}
-            Self::Comprehension(_, comp)
-                if !comp.builds_partition_literal() && comp.kind != ComprehensionKind::Function =>
-            {
+            Self::Comprehension(_, comp) if !self.has_collection_literal_guard() => {
                 // forAll over precisely the contributing entries. In
                 // particular there is no condition for a discarded row.
                 let mut body = Vec::new();
@@ -238,7 +239,9 @@ impl Expression {
             }
             // Ordinary strict constructors only need their operands.
             // catchUndefined instead chooses which operand is required.
-            _ if !self.is_partial_operation() && !matches!(self, Self::CatchUndefined(..)) => {
+            _ if !self.is_partial_operation()
+                && !matches!(self, Self::CatchUndefined(..) | Self::IfThenElse(..)) =>
+            {
                 self.for_each_expr_child(&mut |child| child.require_value(checks));
             }
             _ => {

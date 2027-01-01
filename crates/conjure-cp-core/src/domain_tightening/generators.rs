@@ -8,6 +8,7 @@ use crate::{
         categories::{Category, CategoryOf},
         comprehension::{ComprehensionQualifier as Q, scope::detach_comprehension_scopes},
         declaration::Quantified,
+        matching::{self, Arm},
     },
     rule_engine::RewriteError,
 };
@@ -41,6 +42,20 @@ pub(crate) fn prepare(expr: Expr) -> Result<Expr, RewriteError> {
     Ok(expr)
 }
 
+/// In `V(x) --> sum i : int(1..x) . i` the generator domain depends
+/// on a bound name. Check those bounds after substitution.
+pub(super) fn has_arm_generators(arms: &[Arm]) -> bool {
+    arms.iter()
+        .flat_map(|a| a.guard.iter().chain([&a.body]))
+        .any(|e| {
+            e.any_instantiated_expression(|e| match e {
+                Expr::Comprehension(..) => true,
+                Expr::Match(_, _, nested) => has_arm_generators(nested),
+                _ => false,
+            })
+        })
+}
+
 fn expand_domains(expr: &mut Expr) -> Result<(), RewriteError> {
     // Open a call only when its generators need guards. In particular,
     // unused arguments are not generators of the enclosing expression.
@@ -52,6 +67,15 @@ fn expand_domains(expr: &mut Expr) -> Result<(), RewriteError> {
         if super::finite::check_generators(&value)? {
             expand_domains(&mut value)?;
             *expr = value;
+        }
+    } else if let Expr::Match(_, subject, arms) = expr {
+        if has_arm_generators(arms)
+            && let Some(value) = matching::lower(subject, arms)
+            && super::finite::check_generators(&value)?
+        {
+            *expr = prepare(value)?;
+        } else {
+            expand_domains(subject)?;
         }
     } else if let Expr::Comprehension(_, body) = expr {
         for mut q in std::mem::take(&mut body.qualifiers) {

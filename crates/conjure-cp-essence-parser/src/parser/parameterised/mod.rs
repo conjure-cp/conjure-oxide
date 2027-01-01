@@ -18,9 +18,9 @@ use tree_sitter::Node;
 use super::ParseContext;
 use super::abstract_literal::ambiguous_literal;
 use super::atom::typecheck_result;
-use super::domain::parse_domain;
+use super::domain::{declared_domain, domain_definition, parse_domain};
 use super::expression::parse_expression;
-use super::keyword_checks::is_keyword_identifier;
+use super::keyword_checks::{is_builtin_operator, is_keyword_identifier};
 use super::traversal::WalkDFS;
 use super::util::TypecheckingContext;
 use crate::diagnostics::diagnostics_api::SymbolKind;
@@ -28,16 +28,16 @@ use crate::diagnostics::source_map::{HoverInfo, span_with_hover};
 use crate::errors::{FatalParseError, RecoverableParseError};
 use crate::field;
 
-type Check<T> = Result<T, Box<RecoverableParseError>>;
+pub(super) type Check<T> = Result<T, Box<RecoverableParseError>>;
 
-fn error(node: Node, message: impl Into<String>) -> Box<RecoverableParseError> {
+pub(super) fn error(node: Node, message: impl Into<String>) -> Box<RecoverableParseError> {
     Box::new(RecoverableParseError::new(
         message.into(),
         Some(node.range()),
     ))
 }
 
-fn field<'t>(node: Node<'t>, key: &str) -> Check<Node<'t>> {
+pub(super) fn field<'t>(node: Node<'t>, key: &str) -> Check<Node<'t>> {
     node.child_by_field_name(key)
         .ok_or_else(|| error(node, format!("Missing {key}")))
 }
@@ -98,6 +98,7 @@ impl ParseContext<'_> {
             .as_ref()
             .is_some_and(|s| s.read().lookup_local(name).is_some())
             || self.modules.contains(name)
+            || self.members.contains_local(name, &self.symbols)
     }
 
     /// A generator surrounding an application may have the same spelling
@@ -127,10 +128,11 @@ impl ParseContext<'_> {
     }
 
     fn lookup(&self, node: Node) -> Option<DeclarationPtr> {
-        self.symbols
-            .as_ref()?
-            .read()
-            .lookup(&Name::user(&self.source_code[node.byte_range()]))
+        let name = Name::user(&self.source_code[node.byte_range()]);
+        if self.member(&name).is_some() {
+            return None;
+        }
+        self.symbols.as_ref()?.read().lookup(&name)
     }
 
     pub(super) fn declaration(&self, node: Node) -> Option<DeclarationPtr> {
@@ -195,18 +197,25 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<(), FatalPar
     let mut scope = ctx.with_new_symbols(Some(symbols.clone()));
     let mut requirements = Requirements::default();
     scope.template = Some(&mut requirements);
+    for formal in &header.parameters {
+        if let Some(param) = formal.node.child_by_field_name("name") {
+            scope
+                .sites
+                .declare(formal.name.clone(), param.start_position(), None);
+        }
+    }
     scope.typechecking_context = TypecheckingContext::Unknown;
     scope.inner_typechecking_context = TypecheckingContext::Unknown;
     for (formal, param) in header.parameters.iter().zip(&mut parameters) {
         if let Some(node) = formal.annotation() {
-            let Some(ty) = parse_domain(&mut scope, node)? else {
+            let Some(ty) = declared_domain(&mut scope, node)? else {
                 return Ok(());
             };
             param.annotation = Some(ty);
         }
     }
     let annotation = if let Some((op, node)) = header.annotation {
-        let Some(d) = parse_domain(&mut scope, node)? else {
+        let Some(d) = declared_domain(&mut scope, node)? else {
             return Ok(());
         };
         Some(if op.kind() == ":" {
@@ -217,8 +226,9 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<(), FatalPar
     } else {
         None
     };
+    let mut declarations = Vec::new();
     let body = if header.body.kind() == "domain" {
-        let Some(d) = parse_domain(&mut scope, header.body)? else {
+        let Some(d) = domain_definition(&mut scope, header.body, &mut declarations)? else {
             return Ok(());
         };
         Argument::Domain(d)
@@ -242,6 +252,16 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<(), FatalPar
         requirements.dominance,
     );
     let name = header.name;
+    if !declarations.is_empty() {
+        ctx.declare_members(declarations);
+        if ctx.members.contains_local(&name, &ctx.symbols) {
+            ctx.record_error(*error(
+                name_node,
+                format!("'{name}' is already declared in this scope"),
+            ));
+            return Ok(());
+        }
+    }
     let span = span_with_hover(
         &name_node,
         ctx.source_code,
@@ -267,13 +287,7 @@ pub(super) fn declare(ctx: &mut ParseContext, node: Node) -> Result<(), FatalPar
 fn definition<'a>(ctx: &ParseContext, node: Node<'a>, name_node: Node) -> Check<Header<'a>> {
     let spelling = &ctx.source_code[name_node.byte_range()];
     let name = Name::user(spelling);
-    // Built-in operators have literal tokens in the grammar, even when
-    // the lexer accepts the same spelling as a name in a declaration.
-    let grammar = tree_sitter::Language::from(tree_sitter_essence::LANGUAGE);
-    if is_keyword_identifier(spelling)
-        || matches!(spelling, "true" | "false" | "solve")
-        || grammar.id_for_node_kind(spelling, false) != 0
-    {
+    if is_keyword_identifier(spelling) || is_builtin_operator(spelling) {
         return Err(error(
             name_node,
             format!("Cannot use built-in name '{name}' for a parameterised letting"),
@@ -290,7 +304,7 @@ fn definition<'a>(ctx: &ParseContext, node: Node<'a>, name_node: Node) -> Check<
         let ident = field(parameter, "name")?;
         let spelling = &ctx.source_code[ident.byte_range()];
         let formal = Name::user(spelling);
-        if is_keyword_identifier(spelling) || matches!(spelling, "true" | "false") {
+        if is_keyword_identifier(spelling) {
             return Err(error(
                 ident,
                 format!("Keyword '{formal}' used as identifier"),

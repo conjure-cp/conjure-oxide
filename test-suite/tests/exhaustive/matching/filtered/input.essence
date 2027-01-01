@@ -1,0 +1,20 @@
+find n : int(0..2)
+find prefix, images, suffix : int(0..23)
+letting remaining be partition({i} | i : int(1..2), i > n)
+
+such that
+    prefix = match [i | i : int(1..2), i <= n] {
+        [a,b] --> 10*a+b,
+        [a] --> a,
+        _ --> 0
+    },
+    images = match function((i,i+1) | i : int(1..2), i <= n) {
+        function(_ --> a, _ --> b) --> 10*a+b,
+        function(_ --> a) --> a,
+        _ --> 0
+    },
+    suffix = match remaining {
+        partition({a},{b}) --> 10*a+b,
+        partition({a}) --> a,
+        _ --> 0
+    }

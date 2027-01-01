@@ -1,4 +1,5 @@
-//! Compact's structural work estimate for Minion's collection representations.
+//! Compact's choice for collections with expensive element comparisons
+//! and its structural work estimate for Minion's collection representations.
 //!
 //! One primitive variable and one estimated expanded structural AST node each cost one unit.
 //! Domain bits break ties. These are work counts, not fitted coefficients or predicted seconds.
@@ -54,6 +55,22 @@ pub(super) fn choose(
     declaration: &DeclarationPtr,
     candidates: &[(ReprRulePtr, usize)],
 ) -> Option<ReprRulePtr> {
+    use crate::types::set::{SetExplicit, SetOccurrence};
+    use conjure_cp::representation::ReprRule;
+
+    // Comparing two slots by equality already visits every possible
+    // member twice. An occurrence vector visits them once and needs no
+    // comparisons. An explicit user preference takes precedence in the caller.
+    if let Some((occurrence, _)) = candidates
+        .iter()
+        .find(|(rule, _)| rule.id() == SetOccurrence::id())
+        && let Some(domain) = declaration.domain()
+        && let Some((attr, inner)) = domain.as_set_ground()
+        && attr.size.high().is_none_or(|&n| n > 1)
+        && SetExplicit::orders_by_equality(inner)
+    {
+        return Some(*occurrence);
+    }
     if try_current_solver_family() != Some(SolverFamily::Minion) || channelling() != Channelling::No
     {
         return None;

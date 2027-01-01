@@ -66,6 +66,50 @@ fn enum_equality(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     nominal_equality(lhs, rhs, neq, Some(last))
 }
 
+/// Compare members of the same nominal type by their declaration indices.
+pub(crate) fn nominal_ranks(a: &Expression, b: &Expression) -> Option<(Expression, Expression)> {
+    if let Some(ty @ (ReturnType::EnumeratedType(_) | ReturnType::UnnamedType(_))) =
+        a.try_return_type()
+    {
+        if b.try_return_type().as_ref() != Some(&ty) {
+            return None;
+        }
+        let last = match ty {
+            ReturnType::EnumeratedType(t) => Some(i32::try_from(t.len()).ok()? - 1),
+            _ => None,
+        };
+        return Some((nominal_rank(a, last)?, nominal_rank(b, last)?));
+    }
+    None
+}
+
+/// Internal ordering of tuple fields (e.g. the keys of a function)
+/// wraps compound fields in singleton lists. Compare the ranks directly
+/// or a scalar comparison will be promoted back to the same list.
+/// `LexLt([Red], [Blue]) ~~> rank(Red) < rank(Blue)`.
+#[register_rule(["SAT", "Smt"], 9400, [LexLt, LexLeq])]
+fn nominal_lex_comparison(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
+    let (Expression::LexLt(_, lhs, rhs) | Expression::LexLeq(_, lhs, rhs)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let left = lhs.unwrap_list_cow().ok_or(RuleNotApplicable)?;
+    let right = rhs.unwrap_list_cow().ok_or(RuleNotApplicable)?;
+    let ([a], [b]) = (left.as_ref(), right.as_ref()) else {
+        return Err(RuleNotApplicable);
+    };
+    let (a, b) = nominal_ranks(a, b).ok_or(RuleNotApplicable)?;
+    let op = if matches!(expr, Expression::LexLt(..)) {
+        Expression::Lt
+    } else {
+        Expression::Leq
+    };
+    Ok(RuleEffect::pure(op(
+        Metadata::new(),
+        Moo::new(a),
+        Moo::new(b),
+    )))
+}
+
 /// Translate one enum or unnamed value to its integer representation.
 /// Only enums have a last rank for checking predecessor and successor.
 /// `succ(x) = y ~~> rank(x) + 1 = rank(y)` subject to rank(x) < last.

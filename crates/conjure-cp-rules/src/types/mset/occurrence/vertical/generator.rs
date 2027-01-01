@@ -1,7 +1,8 @@
 use super::super::MSetOccurrence;
 use conjure_cp::ast::ReprLookup;
+use conjure_cp::ast::letting::replace_reference;
 use conjure_cp::ast::{
-    Atom, DeclarationPtr, Expression as Expr, Metadata, Moo, Name, Reference, SymbolTable,
+    DeclarationPtr, Expression as Expr, Metadata, Moo, Name, Reference, SymbolTable,
     comprehension::ComprehensionQualifier,
 };
 use conjure_cp::representation::ReprRule;
@@ -9,15 +10,7 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 use conjure_cp::{domain_int, into_matrix_expr, range};
-use uniplate::{Biplate, Uniplate};
-
-/// Substitute the value at the active slot for the generator variable.
-fn replace_reference(expr: Expr, old: &DeclarationPtr, replacement: &Expr) -> Expr {
-    expr.transform(&|candidate| match candidate {
-        Expr::Atomic(_, Atom::Reference(r)) if r.ptr() == old => replacement.clone(),
-        other => other,
-    })
-}
+use uniplate::Biplate;
 
 /// Iterate once for every occurrence of every value, not merely once per distinct value.
 /// `[f(x) | x <- m] ~~> []` when the largest possible multiset is empty.

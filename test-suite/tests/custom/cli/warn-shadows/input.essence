@@ -1,0 +1,12 @@
+letting x be 10
+letting Maybe be domain variant { Some : int, None }
+letting Info be domain record { value : Maybe }
+letting inc(x) be x + 1
+
+letting a be match Some(2) { Some(value) --> inc(value), None --> 0 }
+letting b be sum([x | x : int(1..2), letting x be x+1])
+letting c be sum None : int(1..2) . None
+letting d be sum([n | (x,n) <- [(1,2)], x = 1])
+
+find answer : int(1..30)
+such that answer = x + a + b + c + d

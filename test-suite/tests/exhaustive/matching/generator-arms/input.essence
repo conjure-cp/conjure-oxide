@@ -1,0 +1,10 @@
+find t : variant { A : int(1..2), B }
+letting xs be [x | (1,x) <- (match t {
+    A(x) --> [(1,x),(2,x)],
+    B    --> [(1,3)]
+})]
+letting ys be [i+w | i : int(1..2), (1,w) <- (match t {
+    A(x) --> [(1,i),(2,x)],
+    B    --> [(1,3)]
+})]
+such that sum(ys) = 6, sum(xs) = 2

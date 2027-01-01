@@ -3,9 +3,7 @@ use crate::guard;
 use crate::shared::utils::{
     as_eq_or_neq, as_ordering_op, collect_cmp_exprs, collect_eq_or_neq, eq_or_neq,
 };
-use conjure_cp::ast::{
-    AbstractLiteral, Atom, Expression as Expr, Metadata, Moo, Reference, SymbolTable,
-};
+use conjure_cp::ast::{Atom, Expression as Expr, Metadata, Moo, Reference, SymbolTable};
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect as Reduction, register_rule,
 };
@@ -102,7 +100,7 @@ fn variant_components_var_eq_lit(expr: &Expr, _: &SymbolTable) -> ApplicationRes
         let Some(repr) = reference.get_repr_as::<VariantComponents>() else {
             continue;
         };
-        let Some((name, value)) = variant_literal(literal) else {
+        let Some((name, value)) = super::super::variant_literal(literal) else {
             continue;
         };
         let Some(index) = repr.indices.get_by_left(&name).copied() else {
@@ -177,21 +175,6 @@ fn component_field(
     let repr = reference.get_repr_as::<VariantComponents>()?;
     let index = *repr.indices.get_by_left(name)?;
     Some((repr, index))
-}
-
-fn variant_literal(expr: &Expr) -> Option<(conjure_cp::ast::Name, Expr)> {
-    match expr {
-        Expr::AbstractLiteral(_, AbstractLiteral::Variant(field)) => {
-            Some((field.name.clone(), field.value.clone()))
-        }
-        Expr::Atomic(
-            _,
-            Atom::Literal(conjure_cp::ast::Literal::AbstractLiteral(AbstractLiteral::Variant(
-                field,
-            ))),
-        ) => Some((field.name.clone(), Expr::from(field.value.clone()))),
-        _ => None,
-    }
 }
 
 fn comparison_reference(expr: &Expr) -> Option<Reference> {

@@ -1,6 +1,5 @@
 pub(super) mod matrix_index;
 
-use funcmap::FuncMap;
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -38,6 +37,20 @@ pub enum Literal {
     //abstract literal variant ends in Literal, but that's ok
     #[allow(clippy::enum_variant_names)]
     AbstractLiteral(AbstractLiteral<Literal>),
+}
+
+// A type does not require a common domain. For example, the two
+// matrices in {[1; int(0)], [1; int(2)]} have different index labels.
+impl Typeable for Literal {
+    fn return_type(&self) -> ReturnType {
+        match self {
+            Literal::Int(_) => ReturnType::Int,
+            Literal::Bool(_) => ReturnType::Bool,
+            Literal::EnumVariant(value) => ReturnType::EnumeratedType(value.ty.clone()),
+            Literal::Unnamed(value) => ReturnType::UnnamedType(value.ty.clone()),
+            Literal::AbstractLiteral(value) => value.return_type(),
+        }
+    }
 }
 
 impl HasDomain for Literal {
@@ -849,7 +862,13 @@ impl AbstractLiteral<Expression> {
                     to,
                 ))
             }
-            AbstractLiteral::Variant(_) => None,
+            // Each literal contributes just its active alternative. A
+            // collection of these combines their payload domains, including
+            // the ones referenced by a pattern before generator expansion.
+            AbstractLiteral::Variant(field) => Some(Domain::variant(vec![Field {
+                name: field.name.clone(),
+                value: member_domain(&field.value)?,
+            }])),
             AbstractLiteral::Relation(rows) => {
                 let Some((first, rest)) = rows.split_first() else {
                     // The other operand of a union can supply the missing columns.
@@ -935,15 +954,19 @@ impl AbstractLiteral<Literal> {
 
 /// Infer the alternatives seen across a literal. Each variant expression
 /// describes just its active alternative, e.g. {a = 1} or {b = true}.
-fn common_literal_type<'a>(items: impl Iterator<Item = &'a Expression>) -> ReturnType {
+fn common_literal_type<'a, T: Typeable + 'a>(items: impl Iterator<Item = &'a T>) -> ReturnType {
     items
         .map(Typeable::return_type)
         .try_fold(ReturnType::Unknown, ReturnType::merge_literal_type)
         .unwrap_or(ReturnType::Unknown)
 }
 
-impl Typeable for AbstractLiteral<Expression> {
+impl<T: AbstractLiteralValue + Typeable> Typeable for AbstractLiteral<T> {
     fn return_type(&self) -> ReturnType {
+        let field_type = |field: &Field<T>| Field {
+            name: field.name.clone(),
+            value: field.value.return_type(),
+        };
         match self {
             AbstractLiteral::Set(xs) => ReturnType::Set(Box::new(common_literal_type(xs.iter()))),
             AbstractLiteral::MSet(xs) => ReturnType::MSet(Box::new(common_literal_type(xs.iter()))),
@@ -967,10 +990,7 @@ impl Typeable for AbstractLiteral<Expression> {
                 ReturnType::Tuple(item_types)
             }
             AbstractLiteral::Record(items) => {
-                let mut item_types = vec![];
-                for item in items {
-                    item_types.push(item.clone().func_map(|x| x.return_type()));
-                }
+                let mut item_types: Vec<_> = items.iter().map(field_type).collect();
                 item_types.sort();
                 ReturnType::Record(item_types)
             }
@@ -978,10 +998,8 @@ impl Typeable for AbstractLiteral<Expression> {
                 Box::new(common_literal_type(items.iter().map(|(key, _)| key))),
                 Box::new(common_literal_type(items.iter().map(|(_, value)| value))),
             ),
-            AbstractLiteral::Variant(item) => {
-                // Variants hold multiple possible types. In the case of a literal we know which type it chose
-                ReturnType::Variant(vec![item.as_ref().clone().func_map(|x| x.return_type())])
-            }
+            // A literal on its own only tells us the active alternative.
+            AbstractLiteral::Variant(item) => ReturnType::Variant(vec![field_type(item)]),
             AbstractLiteral::Relation(items) => {
                 if items.is_empty() {
                     return ReturnType::Relation(vec![ReturnType::Unknown]);
@@ -1248,11 +1266,34 @@ where
                     (f1_tree, Box::new(move |x| AbstractLiteral::MSet(f1_ctx(x))))
                 }
                 AbstractLiteral::Matrix(elems, index_domain) => {
-                    let index_domain = index_domain.clone();
-                    let (f1_tree, f1_ctx) = <Vec<U> as Biplate<To>>::biplate(elems);
+                    use uniplate::impl_helpers::{
+                        transmute_if_same_type, try_transmute_if_same_type,
+                    };
+                    let (items, rebuild) = <Vec<U> as Biplate<To>>::biplate(elems);
+                    // Matrix axes are domains in their own right. A pattern
+                    // can refer to a parameter here, e.g. [x,y; int(i..)].
+                    // Keep the axis out of ordinary expression traversals.
+                    if let Some(axis) = transmute_if_same_type::<U::Dom, To>(index_domain) {
+                        return (
+                            Tree::Many([items, Tree::One(axis.clone())].into()),
+                            Box::new(move |x| {
+                                let Tree::Many(mut parts) = x else {
+                                    crate::bug!("expected the entries and axis of a matrix");
+                                };
+                                let (Some(xs), Some(Tree::One(axis))) =
+                                    (parts.pop_front(), parts.pop_front())
+                                else {
+                                    crate::bug!("expected the entries and axis of a matrix");
+                                };
+                                let axis = try_transmute_if_same_type::<To, U::Dom>(&axis);
+                                AbstractLiteral::Matrix(rebuild(xs), axis.clone())
+                            }),
+                        );
+                    }
+                    let axis = index_domain.clone();
                     (
-                        f1_tree,
-                        Box::new(move |x| AbstractLiteral::Matrix(f1_ctx(x), index_domain.clone())),
+                        items,
+                        Box::new(move |x| AbstractLiteral::Matrix(rebuild(x), axis.clone())),
                     )
                 }
                 AbstractLiteral::Sequence(vec) => {
@@ -1533,18 +1574,18 @@ impl AbstractLiteral<Expression> {
             _ => None,
         })
     }
+}
 
+impl<T: AbstractLiteralValue<Dom = DomainPtr>> AbstractLiteral<T> {
     /// Convert the elements of a compound literal using the caller's evaluator.
     pub(super) fn into_literals_with(
         self,
-        value: impl Fn(Expression) -> Option<Literal>,
+        value: impl Fn(T) -> Option<Literal>,
     ) -> Option<AbstractLiteral<Literal>> {
         use AbstractLiteral as A;
-        let row =
-            |items: Vec<Expression>| items.into_iter().map(&value).collect::<Option<Vec<_>>>();
-        let rows =
-            |items: Vec<Vec<Expression>>| items.into_iter().map(row).collect::<Option<Vec<_>>>();
-        let field = |f: Field<Expression>| {
+        let row = |items: Vec<T>| items.into_iter().map(&value).collect::<Option<Vec<_>>>();
+        let rows = |items: Vec<Vec<T>>| items.into_iter().map(row).collect::<Option<Vec<_>>>();
+        let field = |f: Field<T>| {
             Some(Field {
                 name: f.name,
                 value: value(f.value)?,
@@ -1756,6 +1797,21 @@ mod tests {
                 None
             )))
         );
+    }
+
+    #[test]
+    fn literal_type_survives_different_matrix_labels() {
+        let matrix = |index| {
+            Literal::from(AbstractLiteral::Matrix(
+                vec![Literal::Int(1)],
+                Moo::new(GroundDomain::Int(vec![Range::Single(index)], None)),
+            ))
+        };
+        let value = Literal::from(AbstractLiteral::Set(vec![matrix(0), matrix(2)]));
+        assert!(value.try_domain_of().is_none());
+        let expected = ReturnType::Set(Box::new(ReturnType::Matrix(Box::new(ReturnType::Int))));
+        assert_eq!(value.return_type(), expected);
+        assert_eq!(Expression::from(value).try_return_type(), Some(expected));
     }
 
     #[test]

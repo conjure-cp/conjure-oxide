@@ -1,5 +1,6 @@
 //! Representation-independent rules for partitions, their parts and participants.
 
+use conjure_cp::ast::letting::replace_reference;
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationPtr, Expression as Expr, Literal, Metadata, Moo, Name,
     Reference, ReturnType, SymbolTable, SymbolTablePtr, Typeable,
@@ -11,7 +12,7 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 use conjure_cp::{essence_expr, into_matrix_expr};
-use uniplate::{Biplate, Uniplate};
+use uniplate::Biplate;
 
 /// Recognise a partition operand after resolving its type.
 fn is_partition(e: &Expr) -> bool {
@@ -112,26 +113,31 @@ fn parts_of_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
             AbstractLiteral::Set(sets).into(),
         )));
     }
-    let result: Expr = match partition.as_ref() {
-        Expr::Comprehension(_, c)
-            if c.kind == conjure_cp::ast::comprehension::ComprehensionKind::Partition =>
-        {
-            let mut sets = c.as_ref().clone();
-            sets.kind = conjure_cp::ast::comprehension::ComprehensionKind::Set;
-            Expr::Comprehension(Metadata::new(), Moo::new(sets))
-        }
-        Expr::Atomic(
-            _,
-            Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Partition(parts))),
-        ) => Literal::AbstractLiteral(AbstractLiteral::Set(
-            parts
-                .iter()
-                .map(|part| Literal::AbstractLiteral(AbstractLiteral::Set(part.clone())))
-                .collect(),
-        ))
-        .into(),
-        _ => return Err(RuleNotApplicable),
-    };
+    let result: Expr = partition
+        .with_resolved(|body| match body {
+            Expr::Comprehension(_, c)
+                if c.kind == conjure_cp::ast::comprehension::ComprehensionKind::Partition =>
+            {
+                let mut sets = c.as_ref().clone();
+                sets.kind = conjure_cp::ast::comprehension::ComprehensionKind::Set;
+                Some(Expr::Comprehension(Metadata::new(), Moo::new(sets)))
+            }
+            Expr::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Partition(parts))),
+            ) => Some(
+                Literal::AbstractLiteral(AbstractLiteral::Set(
+                    parts
+                        .iter()
+                        .map(|part| Literal::AbstractLiteral(AbstractLiteral::Set(part.clone())))
+                        .collect(),
+                ))
+                .into(),
+            ),
+            _ => None,
+        })
+        .flatten()
+        .ok_or(RuleNotApplicable)?;
     Ok(RuleEffect::pure(result))
 }
 
@@ -457,15 +463,6 @@ fn expand_party_comprehension_generator(expr: &Expr, _: &SymbolTable) -> Applica
         metadata.clone(),
         Moo::new(comprehension),
     )))
-}
-
-fn replace_reference(expr: Expr, old_ptr: &DeclarationPtr, replacement: &Expr) -> Expr {
-    expr.transform(&|candidate| match candidate {
-        Expr::Atomic(_, Atom::Reference(reference)) if reference.ptr() == old_ptr => {
-            replacement.clone()
-        }
-        other => other,
-    })
 }
 
 #[cfg(test)]

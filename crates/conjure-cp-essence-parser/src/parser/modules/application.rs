@@ -144,6 +144,7 @@ fn check(
     }
     let imported = body.kind() == "program";
     let mut scope = t.scope.clone();
+    let mut members = t.members.clone();
     scope.source = Some(t.source.clone());
     scope.calls.clone_from(&ctx.modules.calls);
     scope.calls.push((Rc::downgrade(&t.cache), call.clone()));
@@ -181,7 +182,8 @@ fn check(
                 DeclarationPtr::new_domain_letting(param.clone(), d.clone())
             }
             Shape::Module(..) => {
-                scope.names.insert(param.clone(), arg.clone());
+                members.hide(param);
+                scope.insert(param.clone(), arg.clone());
                 continue;
             }
         };
@@ -193,15 +195,15 @@ fn check(
     }
     let mut errors = vec![];
     let mut map = Default::default();
-    let mut spans = Default::default();
     let mut inner = ParseContext::new(
         &t.source.text,
         &root,
         Some(parameters.clone()),
         &mut errors,
         &mut map,
-        &mut spans,
     );
+    inner.members = members;
+    inner.sites = t.sites.clone();
     inner.modules = scope;
     if !imported && let Some(declaration) = body.parent() {
         for (p, key) in declaration
@@ -209,14 +211,15 @@ fn check(
             .zip(&t.parameters)
         {
             if let Some(annotation) = p.child_by_field_name("annotation")
-                && let Some(d) = parse_domain(&mut inner, annotation)?
+                && let Some(d) = crate::parser::domain::declared_domain(&mut inner, annotation)?
             {
                 let binding = parameters.read().lookup_local(key);
                 if binding
                     .as_ref()
                     .filter(|b| b.as_domain_letting().is_none())
-                    .map(|b| b.return_type())
-                    != Some(d.return_type())
+                    .is_none_or(|b| {
+                        !crate::parser::atom::accepts_parameter(d.return_type(), b.return_type())
+                    })
                 {
                     return error(
                         ctx,
@@ -235,6 +238,7 @@ fn check(
     let result = if imported || body.kind() == "module_literal" {
         let mut model = Model::new_in_parent_scope(parameters.clone());
         inner.symbols = Some(model.symbols_ptr_unchecked().clone());
+        inner.modules.local.clear();
         inner.modules.nested = true;
         statements(&mut inner, body, &mut model)?;
         if inner.errors.is_empty()
@@ -307,7 +311,10 @@ fn check(
             let Some(Item::Value(value)) = result else {
                 return error(ctx, site, "Only a value can have a result annotation");
             };
-            if value.try_return_type() != Some(d.return_type()) {
+            if value
+                .try_return_type()
+                .is_none_or(|ty| !crate::parser::atom::type_accepts(&d.return_type(), &ty))
+            {
                 return error(
                     ctx,
                     site,
