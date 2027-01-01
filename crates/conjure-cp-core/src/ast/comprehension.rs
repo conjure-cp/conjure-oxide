@@ -52,7 +52,6 @@ pub enum ComprehensionQualifier {
 #[biplate(to=DomainPtr)]
 #[biplate(to=SymbolTable)]
 #[biplate(to=SymbolTablePtr)]
-#[non_exhaustive]
 pub struct Comprehension {
     pub return_expression: Expression,
     /// The type of collection to construct after applying the qualifiers.

@@ -14,9 +14,15 @@ mod expression_domains;
 mod expressions;
 mod function_domains;
 mod integer_arithmetic;
+<<<<<<< HEAD
+pub mod literals;
+||||||| b5e1a7205
+mod literals;
+=======
 pub mod letting;
 mod literals;
 pub mod matching;
+>>>>>>> main
 pub mod matrix;
 mod metadata;
 mod model;

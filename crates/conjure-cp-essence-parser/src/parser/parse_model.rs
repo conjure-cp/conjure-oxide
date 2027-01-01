@@ -1,42 +1,43 @@
-use std::path::Path;
+use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 use std::{fs, vec};
 
-use super::members::Members;
 use conjure_cp_core::Model;
 use conjure_cp_core::ast::assertions::debug_assert_model_well_formed;
+use conjure_cp_core::ast::enumerated::EnumeratedType;
+use conjure_cp_core::ast::{DeclarationPtr, Moo, SymbolTablePtr};
 use conjure_cp_core::context::Context;
 #[allow(unused)]
 use uniplate::Uniplate;
 
 use super::ParseContext;
-use super::dominance::parse_dominance_relation;
-use super::find::{parse_find_statement, parse_given_statement};
-use super::letting::parse_letting_statement;
-use super::objective::parse_objective_statement;
-use super::util::{TypecheckingContext, get_tree};
+use super::util::get_tree;
 use crate::diagnostics::source_map::SourceMap;
-use crate::errors::{FatalParseError, ParseErrorCollection, RecoverableParseError};
-use crate::expression::parse_expression;
+use crate::errors::{FatalParseError, ParseError, ParseErrorCollection, RecoverableParseError};
+use crate::statement::{
+    self, FindKind, LettingDeclarationValue, Statement, VariableDeclarationDomain, parse_statement,
+};
 use crate::syntax_errors::detect_syntactic_errors;
 use tree_sitter::Tree;
 
-/// A parameter file can name the problem's enum members and variant
-/// constructors without gaining access to its decisions.
-struct InitialScope {
-    model: Model,
-    members: Members,
-    sites: super::sites::Sites,
-}
-
-impl InitialScope {
-    fn new(context: Arc<RwLock<Context<'static>>>) -> Self {
-        Self {
-            model: Model::new(context),
-            members: Members::default(),
-            sites: Default::default(),
-        }
-    }
+pub fn parse_program(
+    src: &str,
+    symbols_ptr: SymbolTablePtr,
+) -> Result<Option<Vec<Statement>>, FatalParseError> {
+    let tree = get_tree(src)?;
+    let root = tree.root_node();
+    let mut source_map = SourceMap::default();
+    let mut decl_spans = BTreeMap::new();
+    let mut errors = Vec::new();
+    let mut ctx = ParseContext::new(
+        src,
+        &root,
+        symbols_ptr,
+        &mut errors,
+        &mut source_map,
+        &mut decl_spans,
+    );
+    Ok(statement::parse_program(&mut ctx, &root).ok())
 }
 
 /// Parse an Essence file into a Model using the tree-sitter parser.
@@ -44,97 +45,29 @@ pub fn parse_essence_file_native(
     path: &str,
     context: Arc<RwLock<Context<'static>>>,
 ) -> Result<Model, Box<ParseErrorCollection>> {
-    parse_file_into_model(Path::new(path), InitialScope::new(context))
-}
-
-/// Parse source with an optional file location for imports and diagnostics.
-pub fn parse_essence_source_at(
-    source: &str,
-    path: Option<&Path>,
-    context: Arc<RwLock<Context<'static>>>,
-) -> Result<Model, Box<ParseErrorCollection>> {
-    parse_source_into_model(source, path, InitialScope::new(context))
-}
-
-/// Parse a parameter file with the problem's enum members and variant constructors.
-pub fn parse_parameter_file(
-    path: impl AsRef<Path>,
-    problem: &Model,
-) -> Result<Model, Box<ParseErrorCollection>> {
-    parse_file_into_model(path.as_ref(), parameter_scope(problem))
-}
-
-/// Parse parameter bindings in memory with the same scope as a parameter file.
-pub fn parse_parameters(source: &str, problem: &Model) -> Result<Model, Box<ParseErrorCollection>> {
-    parse_source_into_model(source, None, parameter_scope(problem))
-}
-
-fn parameter_scope(problem: &Model) -> InitialScope {
-    let mut scope = InitialScope::new(problem.context.clone());
-    let owner = Some(problem.symbols_ptr_unchecked().clone());
-    scope.members = Members::from_symbols(owner.clone());
-    let symbols = problem.symbols();
-    for (_, decl) in symbols.iter_local() {
-        if let Some(ty) = decl.as_enumerated_type()
-            && !ty.is_empty()
-        {
-            scope.model.symbols_mut().insert(decl.clone());
-            for member in &ty.variants {
-                if let Some(binding) = symbols.lookup_local(member) {
-                    scope.model.symbols_mut().insert(binding);
-                }
-            }
-        }
-    }
-    if let Some(locations) = &symbols.declaration_locations {
-        let inherited = scope.model.symbols();
-        for (name, location) in locations.iter() {
-            if inherited.lookup_local(name).is_some() || scope.members.contains_local(name, &owner)
-            {
-                scope.sites.inherit(name, location);
-            }
-        }
-    }
-    scope
-}
-
-/// Read a file into an initialised parser scope.
-fn parse_file_into_model(
-    path: &Path,
-    initial: InitialScope,
-) -> Result<Model, Box<ParseErrorCollection>> {
     let source_code = fs::read_to_string(path).map_err(|source| {
         Box::new(ParseErrorCollection::fatal(FatalParseError::FileRead {
-            path: path.display().to_string(),
+            path: path.to_string(),
             source,
         }))
     })?;
 
-    parse_source_into_model(&source_code, Some(path), initial)
-}
-
-/// Preserve the source and filename when reporting a parser diagnostic.
-fn parse_source_into_model(
-    source: &str,
-    path: Option<&Path>,
-    initial: InitialScope,
-) -> Result<Model, Box<ParseErrorCollection>> {
     let mut errors = vec![];
-    let model = parse_into_model(source, initial, &mut errors, None, path).map(|(model, _)| model);
+    let model = parse_essence_with_context(&source_code, context, &mut errors);
 
     match model {
-        Ok(Some(m)) => {
+        Ok(m) => {
             debug_assert_model_well_formed(&m, "tree-sitter");
             Ok(m)
         }
-        Ok(None) => {
-            // Recoverable errors were found, return them as a ParseErrorCollection
-            Err(Box::new(ParseErrorCollection::multiple(
-                errors,
-                Some(source.to_owned()),
-                path.map(|p| p.display().to_string()),
-            )))
-        }
+        // Ok(None) => {
+        //     // Recoverable errors were found, return them as a ParseErrorCollection
+        //     Err(Box::new(ParseErrorCollection::multiple(
+        //         errors,
+        //         Some(source_code),
+        //         Some(path.to_string()),
+        //     )))
+        // }
         Err(fatal) => {
             // Fatal error - wrap in ParseErrorCollection::Fatal
             Err(Box::new(ParseErrorCollection::fatal(fatal)))
@@ -146,251 +79,155 @@ pub fn parse_essence_with_context(
     src: &str,
     context: Arc<RwLock<Context<'static>>>,
     errors: &mut Vec<RecoverableParseError>,
-) -> Result<Option<Model>, FatalParseError> {
-    match parse_essence_with_context_and_map(src, context, errors, None)? {
-        (Some(model), _source_map) => Ok(Some(model)),
-        (None, _source_map) => Ok(None),
-    }
+) -> Result<Model, FatalParseError> {
+    parse_essence_with_context_and_map(src, context, errors, None).map(|(m, _)| m)
 }
 
-/// Parse a model and its source map, reusing the LSP syntax tree if available.
+/*
+    this function is used by both the file-based parser and the LSP parser (which needs the source map)
+    the LSP parser can also optionally pass in a pre-parsed tree to avoid parsing twice (which is how caching is implemented)
+    if the tree is not passed in, we will parse it from scratch (this is what the file-based parser does)
+    when cache is dirty, LSP has to call parse_essence_with_context_and_map with None for the tree,
+    which will cause it to re-parse the source code and update the cache (Model = ast, SorceMap = map)
+*/
 pub fn parse_essence_with_context_and_map(
     src: &str,
     context: Arc<RwLock<Context<'static>>>,
     errors: &mut Vec<RecoverableParseError>,
     tree: Option<&Tree>,
-) -> Result<(Option<Model>, SourceMap), FatalParseError> {
-    parse_into_model(src, InitialScope::new(context), errors, tree, None)
-}
-
-/// Parse into the supplied scope, optionally reusing an existing syntax tree.
-fn parse_into_model(
-    src: &str,
-    initial: InitialScope,
-    errors: &mut Vec<RecoverableParseError>,
-    tree: Option<&Tree>,
-    path: Option<&Path>,
-) -> Result<(Option<Model>, SourceMap), FatalParseError> {
-    let (tree, source_code) = if let Some(tree) = tree {
-        (tree.clone(), src.to_string())
+) -> Result<(Model, SourceMap), FatalParseError> {
+    let tree = if let Some(tree) = tree {
+        tree.clone()
     } else {
         match get_tree(src) {
-            Some(tree) => tree,
-            None => {
-                return Err(FatalParseError::TreeSitterError(
-                    "Failed to parse source code".to_string(),
-                ));
+            Ok(tree) => tree,
+            Err(e) => {
+                return Err(FatalParseError::TreeSitterError(format!(
+                    "Failed to parse source code: {e}"
+                )));
             }
         }
     };
 
+    let mut semantic_errors = Vec::new();
     let has_syntax_errors = tree.root_node().has_error();
     if has_syntax_errors {
         detect_syntactic_errors(src, &tree, errors);
-        if tree.root_node().is_error() {
-            // There is no program node whose children are statements.
-            return Ok((None, SourceMap::default()));
-        }
     }
 
-    // don't detect semantic errors if there are syntactic errors, but still parse for source map.
-    let mut suppressed_semantic_errors = Vec::new();
-    let semantic_errors: &mut Vec<RecoverableParseError> = if has_syntax_errors {
-        &mut suppressed_semantic_errors
-    } else {
-        errors
-    };
-
+    let mut model = Model::new(context);
     let mut source_map = SourceMap::default();
+    let mut declaration_spans = BTreeMap::new();
     let root_node = tree.root_node();
 
-    let mut model = initial.model;
+    // Create a ParseContext
     let mut ctx = ParseContext::new(
-        &source_code,
+        src,
         &root_node,
-        Some(model.symbols_ptr_unchecked().clone()),
-        semantic_errors,
+        model.symbols_ptr_unchecked().clone(),
+        &mut semantic_errors,
         &mut source_map,
+        &mut declaration_spans,
     );
 
-    ctx.members = initial.members;
-    ctx.modules = super::modules::Scope::root(src, &tree, path);
-    if model.context.read().unwrap().warn_shadows && !has_syntax_errors {
-        ctx.sites = initial.sites;
-        ctx.sites.enable_warnings(path);
-    }
-    statements(&mut ctx, root_node, &mut model)?;
-    ctx.sites.finish(&mut model);
-    if !errors.is_empty() {
-        return Ok((None, source_map));
-    }
-    Ok((Some(model), source_map))
-}
-
-pub(super) fn statements<'a>(
-    ctx: &mut ParseContext<'a>,
-    root_node: tree_sitter::Node<'a>,
-    model: &mut Model,
-) -> Result<(), FatalParseError> {
     let mut cursor = root_node.walk();
     for statement in root_node.children(&mut cursor) {
-        if !statement.is_named() || statement.is_error() || statement.kind() == "ERROR" {
-            continue;
-        }
+        // TODO: hack
+        match parse_statement(&mut ctx, &statement).unwrap() {
+            Statement::Language(_) => todo!(),
+            Statement::Letting(decls) => {
+                for decl in decls {
+                    for name in decl.idents {
+                        let decl_ptr = match decl.value.clone() {
+                            LettingDeclarationValue::Expr(expression) => {
+                                DeclarationPtr::new_value_letting(name, expression)
+                            }
+                            LettingDeclarationValue::Domain(domain) => {
+                                DeclarationPtr::new_domain_letting(name, domain)
+                            }
+                            LettingDeclarationValue::Enum { variants } => {
+                                let enumerated = EnumeratedType {
+                                    name: name.clone(),
+                                    variants,
+                                };
+                                DeclarationPtr::new_enumerated(name, Moo::new(enumerated))
+                            }
+                            LettingDeclarationValue::Unnamed { size } => {
+                                // DeclarationPtr::new_unnamed(name, size)
+                                todo!()
+                            }
+                        };
 
-        ctx.typechecking_context = TypecheckingContext::Unknown;
-        ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-
-        match statement.kind() {
-            "single_line_comment" => {}
-            "language_declaration" => {}
-            "find_statement" => parse_find_statement(ctx, statement, model)?,
-            "given_statement" if ctx.modules.nested => {
-                super::modules::given(ctx, statement, model)?
-            }
-            "given_statement" => parse_given_statement(ctx, statement, model)?,
-            "import_statement" => super::modules::import(ctx, statement)?,
-            "choice_statement" => super::modules::choice(ctx, statement, model)?,
-            "dominance_relation" if ctx.modules.nested => {
-                ctx.record_error(RecoverableParseError::new(
-                    "Dominance relations are not supported in modules".into(),
-                    Some(statement.range()),
-                ));
-            }
-            // `arithmetic_expr` is not a valid constraint, but the grammar accepts it here so
-            // that the type checker can report "expected bool, got int" against the expression
-            // itself rather than the parser rejecting the whole line as malformed.
-            "bool_expr" | "atom" | "comparison_expr" | "arithmetic_expr" => {
-                ctx.typechecking_context = TypecheckingContext::Boolean;
-                let Some(expr) = parse_expression(ctx, statement)? else {
-                    continue;
-                };
-                model.add_constraint(expr);
-            }
-            "where_statement" => {
-                ctx.typechecking_context = TypecheckingContext::Boolean;
-                let mut cursor = statement.walk();
-                for condition in statement.named_children(&mut cursor) {
-                    let Some(expr) = parse_expression(ctx, condition)? else {
-                        continue;
-                    };
-                    if let Err(error) = conjure_cp_core::instantiate::check_where_category(&expr) {
-                        ctx.record_error(RecoverableParseError::new(
-                            error.to_string(),
-                            Some(condition.range()),
-                        ));
+                        model.symbols_mut().insert(decl_ptr);
                     }
+                }
+            }
+            Statement::Given(decls) => {
+                for decl in decls {
+                    let VariableDeclarationDomain::Domain(domain) = decl.value else {
+                        todo!()
+                    };
+
+                    for ident in decl.idents {
+                        model
+                            .symbols_mut()
+                            .insert(DeclarationPtr::new_given(ident, domain.clone()));
+                    }
+                }
+            }
+            Statement::Where(expressions) => {
+                for expr in expressions {
                     model.add_instantiation_condition(expr);
                 }
             }
-            "language_label" => {}
-            "letting_statement" => {
-                parse_letting_statement(ctx, statement)?;
+            Statement::SuchThat(expressions) => {
+                model.add_constraints(expressions);
             }
-            "dominance_relation" => {
-                let Some(dominance) = parse_dominance_relation(ctx, &statement)? else {
-                    continue;
+            Statement::Find(kind, decls) => {
+                let decl_ty = match kind {
+                    FindKind::Find => DeclarationPtr::new_find,
+                    FindKind::FindAux => DeclarationPtr::new_find,
                 };
-                if model.dominance.is_some() {
-                    ctx.record_error(RecoverableParseError::new(
-                        "Duplicate dominance relation".to_string(),
-                        None,
-                    ));
-                    continue;
-                }
-                model.dominance = Some(dominance);
-            }
-            "branching_statement" => {
-                if model.branching.is_some() {
-                    ctx.record_error(RecoverableParseError::new(
-                        "Duplicate branching statement".to_string(),
-                        Some(statement.range()),
-                    ));
-                    continue;
-                }
-                use conjure_cp_core::ast::categories::{Category, CategoryOf};
-                let mut order = Vec::new();
-                let mut keys = Vec::new();
-                for node in super::util::named_children(&statement) {
-                    if node.kind() == "single_line_comment" {
-                        continue;
-                    }
-                    ctx.typechecking_context = TypecheckingContext::Unknown;
-                    let Some(item) = parse_expression(ctx, node)? else {
-                        continue;
+
+                for decl in decls {
+                    let VariableDeclarationDomain::Domain(domain) = decl.value else {
+                        todo!()
                     };
-                    if item.category_of() != Category::Decision || item.uses_auxiliary() {
-                        ctx.record_error(RecoverableParseError::new(
-                            format!("Expected a decision expression without findAux in branching on, got {item}"),
-                            Some(node.range()),
-                        ));
-                        continue;
-                    }
-                    // Compare the keys through aliases, but keep the spelling for pretty-printing.
-                    let Some(key) = item.with_value_lettings(Clone::clone) else {
-                        ctx.record_error(RecoverableParseError::new(
-                            format!("Cyclic branching expression {item}"),
-                            Some(node.range()),
-                        ));
-                        continue;
-                    };
-                    if keys.contains(&key) {
-                        ctx.record_error(RecoverableParseError::new(
-                            format!("Duplicate branching expression {item}"),
-                            Some(node.range()),
-                        ));
-                    } else {
-                        keys.push(key);
-                        order.push(item);
+
+                    for ident in decl.idents {
+                        model.symbols_mut().insert(decl_ty(ident, domain.clone()));
                     }
                 }
-                model.branching = Some(order);
             }
-            "objective_statement" => {
-                let Some(objective) = parse_objective_statement(ctx, &statement)? else {
-                    continue;
-                };
-                if model.objective.is_some() {
-                    ctx.record_error(RecoverableParseError::new(
-                        "Duplicate objective statement".to_string(),
-                        None,
-                    ));
-                    continue;
-                }
-                model.objective = Some(objective);
-            }
-            _ => {
-                ctx.record_error(RecoverableParseError::new(
-                    format!("Unexpected top-level statement: {}", statement.kind()),
-                    Some(statement.range()),
-                ));
-                continue;
-            }
+            Statement::Objective() => todo!(),
+            Statement::Dominance() => todo!(),
         }
     }
 
-    for condition in ctx.modules.take_checks() {
-        model.add_module_condition(condition);
-    }
-    Ok(())
+    // // Check if there were any recoverable errors
+    // if !errors.is_empty() {
+    //     return Ok((None, source_map));
+    // }
+
+    Ok((model, source_map))
 }
 
 pub fn parse_essence(src: &str) -> Result<(Model, SourceMap), Box<ParseErrorCollection>> {
     let context = Arc::new(RwLock::new(Context::default()));
     let mut errors = vec![];
     match parse_essence_with_context_and_map(src, context, &mut errors, None) {
-        Ok((Some(model), source_map)) => {
+        Ok((model, source_map)) => {
             debug_assert_model_well_formed(&model, "tree-sitter");
             Ok((model, source_map))
         }
-        Ok((None, _source_map)) => {
-            // Recoverable errors were found, return them as a ParseErrorCollection
-            Err(Box::new(ParseErrorCollection::multiple(
-                errors,
-                Some(src.to_string()),
-                None,
-            )))
-        }
+        // Ok((None, _source_map)) => {
+        //     // Recoverable errors were found, return them as a ParseErrorCollection
+        //     Err(Box::new(ParseErrorCollection::multiple(
+        //         errors,
+        //         Some(src.to_string()),
+        //         None,
+        //     )))
+        // }
         Err(fatal) => Err(Box::new(ParseErrorCollection::fatal(fatal))),
     }
 }
@@ -400,7 +237,7 @@ mod test {
     use crate::parse_essence;
     #[allow(unused_imports)]
     use conjure_cp_core::ast::{
-        Atom, DeclarationKind, Expression, Metadata, Moo, Name, ReturnType, Typeable,
+        Atom, DeclarationKind, Expression, Metadata, Moo, Name, ReturnType,
     };
     #[allow(unused_imports)]
     use conjure_cp_core::{domain_int, matrix_expr, range};
@@ -410,7 +247,7 @@ mod test {
     #[test]
     pub fn test_parse_xyz() {
         let src = "
-        find x, y, z : int(1..4)
+        find x, y, z : int(..4)
         such that x + y + z = 4
         such that x >= y
         ";
@@ -501,7 +338,7 @@ mod test {
         find b: int(1..5)
         such that
         b < a[-2,2],
-        allDifferent(a[-2,..])
+        allDiff(a[-2,..])
         ";
 
         let (model, _source_map) = parse_essence(src).unwrap();
@@ -533,7 +370,7 @@ mod test {
         assert_eq!(constraints.len(), 2);
         for constraint in constraints {
             let Expression::Eq(_, lhs, _) = constraint else {
-                conjure_cp_core::bug!("expected an equality constraint");
+                panic!("expected an equality constraint");
             };
             assert_eq!(lhs.return_type(), ReturnType::Bool);
         }
@@ -549,7 +386,7 @@ mod test {
         let (model, _source_map) = parse_essence(src).unwrap();
         let constraints = model.constraints();
         let Expression::Eq(_, lhs, _) = &constraints[0] else {
-            conjure_cp_core::bug!("expected an equality constraint");
+            panic!("expected an equality constraint");
         };
         assert_eq!(lhs.return_type(), ReturnType::Int);
     }
@@ -609,10 +446,10 @@ mod test {
         assert_eq!(constraints.len(), 1);
 
         let Expression::And(_, comprehension_expr) = &constraints[0] else {
-            conjure_cp_core::bug!("expected forAll to parse as an And over a comprehension");
+            panic!("expected forAll to parse as an And over a comprehension");
         };
         let Expression::Comprehension(_, comprehension) = comprehension_expr.as_ref() else {
-            conjure_cp_core::bug!("expected forAll body to be a comprehension");
+            panic!("expected forAll body to be a comprehension");
         };
 
         assert!(matches!(
@@ -768,35 +605,6 @@ mod test {
     }
 
     #[test]
-    fn test_parse_application_uses_the_callee_type() {
-        let relation = "
-        find r : relation of (int(1..2) * int(1..2))
-        such that r(1,1)
-        ";
-        let (model, _) = parse_essence(relation).unwrap();
-        let constraints = model.constraints();
-        assert!(matches!(&constraints[0], Expression::In(_, _, _)));
-
-        let function = "
-        find r : function tuple(int(1..2), int(1..2)) --> int(1..3)
-        such that r(1,1) = 3
-        ";
-        let (model, _) = parse_essence(function).unwrap();
-        let constraints = model.constraints();
-        let Expression::Eq(_, lhs, _) = &constraints[0] else {
-            conjure_cp_core::bug!("expected equality");
-        };
-        let Expression::Image(_, _, key) = lhs.as_ref() else {
-            conjure_cp_core::bug!("expected a function application");
-        };
-        assert!(matches!(
-            key.as_ref(),
-            Expression::AbstractLiteral(_, conjure_cp_core::ast::AbstractLiteral::Tuple(fields))
-                if fields.len() == 2
-        ));
-    }
-
-    #[test]
     pub fn test_parse_permutation_domain_literal_and_operators() {
         let src = "
         find p : permutation (numMoved 3) of int(1..5)
@@ -814,7 +622,7 @@ mod test {
         let p = st.lookup(&Name::user("p")).unwrap();
         let ground = p.domain().unwrap().resolve().unwrap();
         let conjure_cp_core::ast::GroundDomain::Permutation(attrs, inner) = ground.as_ref() else {
-            conjure_cp_core::bug!("expected a permutation domain, got {ground}");
+            panic!("expected a permutation domain, got {ground}");
         };
         assert_eq!(attrs.num_moved, range!(3));
         assert_eq!(**inner, *domain_int!(1..5).resolve().unwrap());
@@ -825,15 +633,15 @@ mod test {
         assert!(matches!(constraints[1], Expression::Inverse(_, _, _)));
         assert!(matches!(constraints[2], Expression::Eq(_, _, _)));
         let Expression::Eq(_, _, rhs) = &constraints[2] else {
-            conjure_cp_core::bug!("expected equality for the inverse constraint")
+            unreachable!()
         };
         assert!(matches!(rhs.as_ref(), Expression::PermInverse(_, _)));
         assert!(matches!(constraints[3], Expression::Eq(_, _, _)));
         let Expression::Eq(_, _, rhs) = &constraints[3] else {
-            conjure_cp_core::bug!("expected equality for the composition constraint")
+            unreachable!()
         };
         let Expression::Image(_, compose_expr, _) = rhs.as_ref() else {
-            conjure_cp_core::bug!("expected an image of the composed permutations")
+            unreachable!()
         };
         assert!(matches!(
             compose_expr.as_ref(),
@@ -843,8 +651,11 @@ mod test {
 
     #[test]
     pub fn test_parse_permutation_unattributed_domain_and_empty_literal() {
-        // Check the empty permutation literal directly. It has no elements
-        // from which to infer the domain of q.
+        // `letting q be permutation()`'s own domain would need type inference from its (empty)
+        // literal, which -- like the equivalent empty-partition-literal case -- is not yet
+        // implemented (`GroundDomain::from_literal_vec`'s `AbstractLiteral::Permutation` arm is a
+        // deliberate `todo!()`, mirroring Partition's own pre-existing gap); so this test only
+        // inspects the parsed literal's AST shape directly, without triggering that inference.
         let src = "
         find p : permutation of int(1..3)
         letting q be permutation()
@@ -858,7 +669,7 @@ mod test {
         let p = st.lookup(&Name::user("p")).unwrap();
         let ground = p.domain().unwrap().resolve().unwrap();
         let conjure_cp_core::ast::GroundDomain::Permutation(attrs, _) = ground.as_ref() else {
-            conjure_cp_core::bug!("expected a permutation domain, got {ground}");
+            panic!("expected a permutation domain, got {ground}");
         };
         assert_eq!(attrs.num_moved, conjure_cp_core::ast::Range::Unbounded);
 

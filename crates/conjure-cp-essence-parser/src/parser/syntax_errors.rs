@@ -1,7 +1,7 @@
 use crate::errors::RecoverableParseError;
 use crate::parser::traversal::WalkDFS;
 use capitalize::Capitalize;
-use conjure_cp_core::collections::{HashSet, HashSetExt};
+use std::collections::HashSet;
 use tree_sitter::Node;
 
 /// Returns the absolute byte offset of the start of `row` in `source`.
@@ -81,103 +81,6 @@ fn clamp_range_before_line_comment(range: &mut tree_sitter::Range, source: &str)
     range.end_byte = line_start + range.end_point.column;
 }
 
-/// Explain how to separate the body of a quantifier or aggregate from
-/// a collection that can itself end in a field selection.
-pub(super) fn separator_error(range: tree_sitter::Range) -> RecoverableParseError {
-    RecoverableParseError::new(
-        "Put a space on at least one side of the separator dot, as in `forAll x in xs . P(x)`. A dot in `xs.P` selects a field.".to_owned(), Some(range))
-}
-
-// A missing separator often leaves the entire quantified expression
-// in one ERROR node. Tree-sitter has already recognised the tight dots
-// as selectors. Look at its tokens so comments cannot trigger this hint.
-fn missing_separator(error: &Node<'_>) -> Option<tree_sitter::Range> {
-    let mut quantified = false;
-    let mut collection = false;
-    let mut selection = None;
-    for child in error.children(&mut error.walk()) {
-        match child.kind() {
-            "forAll" | "exists" | "sum" | "min" | "max" => quantified = true,
-            "in" if quantified => collection = true,
-            "." => return None,
-            _ if collection => {
-                if let Some(field) = WalkDFS::new(&child).find(|n| n.kind() == "field_selector") {
-                    selection = Some(field.range());
-                }
-            }
-            _ => {}
-        }
-    }
-    selection
-}
-
-// If the first arm uses the implication arrow, recovery can leave
-// "match" as the final identifier of the previous statement. For a
-// later arm the error is usually inside an otherwise complete match.
-fn implication_instead_of_arm(error: &Node<'_>, source: &str) -> Option<tree_sitter::Range> {
-    // A guard can swallow the result as an implication. In that case
-    // the error starts at the comma before the next arm.
-    if let Some(guard) = error.prev_sibling().filter(|p| p.kind() == "match_guard")
-        && error.child(0).is_some_and(|n| n.kind() == ",")
-    {
-        return WalkDFS::new(&guard)
-            .filter(|n| n.kind() == "->")
-            .last()
-            .map(|n| n.range());
-    }
-    // A trailing implication after a complete arm is in its result.
-    if error
-        .prev_sibling()
-        .is_some_and(|prev| prev.kind() == "match_arm")
-    {
-        return None;
-    }
-    // The parser can use the *next* arm's separator to finish this
-    // one, leaving an error between the pattern and the separator.
-    let mut in_arm = error.parent().is_some_and(|p| match p.kind() {
-        "match_expr" => true,
-        "match_arm" => error.next_sibling().is_some_and(|n| n.kind() == "-->"),
-        _ => false,
-    });
-    let mut after_match = error.prev_named_sibling().is_some_and(|prev| {
-        WalkDFS::new(&prev)
-            .last()
-            .is_some_and(|last| source.get(last.byte_range()) == Some("match"))
-    });
-    let mut arrow = None;
-    for node in WalkDFS::new(error) {
-        match node.kind() {
-            "match" => after_match = true,
-            "{" if after_match => in_arm = true,
-            // An arm with its own separator can use implication on either side.
-            // Function patterns also contain mapping arrows.
-            "-->"
-                if in_arm
-                    && !node
-                        .parent()
-                        .is_some_and(|p| p.kind() == "function_literal_pair") =>
-            {
-                return None;
-            }
-            "->" if in_arm => arrow = Some(node.range()),
-            "," if arrow.is_some() => break,
-            _ => {}
-        }
-    }
-    arrow
-}
-
-// An unfinished conditional can leave the entire enclosing match or
-// declaration in one ERROR node. Completed inner conditionals are already
-// grouped into their own nodes.
-fn missing_else(error: &Node<'_>) -> Option<tree_sitter::Range> {
-    let mut cursor = error.walk();
-    let mut tokens = error.children(&mut cursor);
-    let start = tokens.find(|n| n.kind() == "if")?;
-    tokens.find(|n| n.kind() == "then")?;
-    (!tokens.any(|n| n.kind() == "else")).then(|| start.range())
-}
-
 pub fn detect_syntactic_errors(
     source: &str,
     tree: &tree_sitter::Tree,
@@ -192,15 +95,7 @@ pub fn detect_syntactic_errors(
 
     for node in WalkDFS::with_retract(&root_node, &retract) {
         if node.start_position() == node.end_position() {
-            if node.kind() == "."
-                && node
-                    .parent()
-                    .is_some_and(|p| matches!(p.kind(), "quantifier_expr" | "aggregate_expr"))
-            {
-                errors.push(separator_error(node.range()));
-            } else {
-                errors.push(classify_missing_token(node, source));
-            }
+            errors.push(classify_missing_token(node, source));
             continue;
         }
         if node.is_error() {
@@ -217,39 +112,6 @@ pub fn detect_syntactic_errors(
                 continue;
             }
 
-            // With an unrecognised quantifier the parser can consume
-            // "for" as a variable before recovering at the separator.
-            if let Some(word) = node.prev_named_sibling()
-                && source.get(word.byte_range()) == Some("for")
-                && node.children(&mut node.walk()).any(|n| n.kind() == "in")
-                && node.children(&mut node.walk()).any(|n| n.kind() == ".")
-            {
-                errors.push(RecoverableParseError::new(
-                    "Use `forAll` or `exists` to quantify over a collection.".to_owned(),
-                    Some(word.range()),
-                ));
-                continue;
-            }
-            if let Some(range) = implication_instead_of_arm(&node, source) {
-                errors.push(RecoverableParseError::new(
-                    "Use `-->` between a match pattern and its result. `->` is implication."
-                        .to_owned(),
-                    Some(range),
-                ));
-                continue;
-            }
-            if let Some(range) = missing_else(&node) {
-                errors.push(RecoverableParseError::new(
-                    "An `if` expression also needs an `else` branch.".to_owned(),
-                    Some(range),
-                ));
-                continue;
-            }
-            if let Some(range) = missing_separator(&node) {
-                errors.push(separator_error(range));
-                continue;
-            }
-
             if let Some(missing_expression) = classify_such_that_missing_expression(&node, source) {
                 errors.push(missing_expression);
                 continue;
@@ -261,7 +123,7 @@ pub fn detect_syntactic_errors(
                 let end_byte = node.end_byte();
 
                 let last_char = source.lines().nth(line).map_or(0, |l| l.len());
-                errors.push(RecoverableParseError::new(
+                errors.push(RecoverableParseError::custom(
                     generate_malformed_line_message(line, source),
                     Some(tree_sitter::Range {
                         start_byte,
@@ -307,7 +169,7 @@ fn classify_int_domain_missing_rparen(
         return None;
     }
     let insertion_col = line.trim_end().len();
-    Some(RecoverableParseError::new(
+    Some(RecoverableParseError::custom(
         "Missing )".to_string(),
         Some(point_range_at(source, start.row, insertion_col)),
     ))
@@ -321,7 +183,7 @@ fn classify_such_that_missing_expression(
     if source[node.start_byte()..node.end_byte()].trim() != "such that" {
         return None;
     }
-    Some(RecoverableParseError::new(
+    Some(RecoverableParseError::custom(
         "Missing Expression".to_string(),
         Some(point_range_at(
             source,
@@ -350,7 +212,7 @@ fn classify_missing_token(node: Node, source: &str) -> RecoverableParseError {
         format!("Missing {}", user_friendly_token_name(node.kind(), false))
     };
 
-    RecoverableParseError::new(message, Some(range))
+    RecoverableParseError::custom(message, Some(range))
 }
 
 /// Classifies an unexpected token error node and generates a diagnostic.
@@ -386,7 +248,7 @@ fn classify_unexpected_token_error(node: Node, source_code: &str) -> Recoverable
         "Unexpected token".to_string()
     };
 
-    RecoverableParseError::new(message, Some(range))
+    RecoverableParseError::custom(message, Some(range))
 }
 
 /// Determines if an error node represents a malformed line error.
@@ -548,14 +410,14 @@ mod test {
 
     /// Helper function for tests to compare the actual error with the expected one.
     fn assert_essence_parse_error_eq(a: &RecoverableParseError, b: &RecoverableParseError) {
-        assert_eq!(a.msg, b.msg, "error messages differ");
+        assert_eq!(a.kind, b.kind, "error messages differ");
         assert_eq!(a.range, b.range, "error ranges differ");
     }
 
     #[test]
     fn malformed_line() {
         let source = " a,a,b: int(1..3)";
-        let (tree, _) = get_tree(source).expect("Should parse");
+        let tree = get_tree(source).expect("Should parse");
         let root_node = tree.root_node();
 
         let error_node = WalkDFS::with_retract(&root_node, &|_node| false)
@@ -567,21 +429,21 @@ mod test {
 
     #[test]
     fn malformed_find_message() {
-        let source = "find >=,b,c: int(1..3)";
+        let source = "find >=lex,b,c: int(1..3)";
         let message = super::generate_malformed_line_message(0, source);
         assert_eq!(
             message,
-            "Expected a find declaration statement, but got 'find >=,b,c: int(1..3)'"
+            "Expected a find declaration statement, but got 'find >=lex,b,c: int(1..3)'"
         );
     }
 
     #[test]
     fn malformed_top_level_message() {
-        let source = "a >=,b,c: int(1..3)";
+        let source = "a >=lex,b,c: int(1..3)";
         let message = super::generate_malformed_line_message(0, source);
         assert_eq!(
             message,
-            "Expected a valid top-level statement, but got 'a >=,b,c: int(1..3)'"
+            "Expected a valid top-level statement, but got 'a >=lex,b,c: int(1..3)'"
         );
     }
 
@@ -662,7 +524,7 @@ mod test {
     #[test]
     fn missing_domain() {
         let source = "find x:";
-        let (tree, _) = get_tree(source).expect("Should parse");
+        let tree = get_tree(source).expect("Should parse");
         let mut errors = vec![];
         detect_syntactic_errors(source, &tree, &mut errors);
         assert_eq!(errors.len(), 1, "Expected exactly one diagnostic");
@@ -671,7 +533,7 @@ mod test {
 
         assert_essence_parse_error_eq(
             error,
-            &RecoverableParseError::new(
+            &RecoverableParseError::custom(
                 "Missing Domain".to_string(),
                 Some(tree_sitter::Range {
                     start_byte: 7,

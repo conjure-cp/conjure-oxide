@@ -32,11 +32,11 @@ fn parse_savilerow_objective_models() {
     for (path, expected_direction) in cases {
         let path = path.to_str().unwrap();
         let model = parse_essence_file_native(path, Arc::clone(&context))
-            .unwrap_or_else(|err| conjure_cp_core::bug!("failed to parse {path}: {err:?}"));
+            .unwrap_or_else(|err| panic!("failed to parse {path}: {err:?}"));
         let objective = model
             .objective
             .as_ref()
-            .unwrap_or_else(|| conjure_cp_core::bug!("missing objective in {path}"));
+            .unwrap_or_else(|| panic!("missing objective in {path}"));
         assert_eq!(objective.direction, expected_direction, "{path}");
     }
 }

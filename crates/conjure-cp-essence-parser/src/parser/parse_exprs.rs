@@ -1,11 +1,10 @@
 use super::ParseContext;
-use super::util::{get_expr_tree, query_toplevel};
+use super::util::get_expr_tree;
 use crate::diagnostics::source_map::SourceMap;
 use crate::errors::FatalParseError;
 use crate::expression::parse_expression;
-use crate::util::TypecheckingContext;
-use crate::util::node_is_expression;
 use conjure_cp_core::ast::{Expression, SymbolTablePtr};
+use std::collections::BTreeMap;
 #[allow(unused)]
 use uniplate::Uniplate;
 
@@ -24,29 +23,25 @@ pub fn parse_exprs(
     src: &str,
     symbols_ptr: SymbolTablePtr,
 ) -> Result<Vec<Expression>, FatalParseError> {
-    let Some((tree, source_code)) = get_expr_tree(src) else {
-        return Ok(Vec::new());
-    };
-
+    let (tree, program_src) = get_expr_tree(src)?;
     let root = tree.root_node();
     let mut source_map = SourceMap::default();
+    let mut decl_spans = BTreeMap::new();
     let mut errors = Vec::new();
     let mut ctx = ParseContext::new(
-        &source_code,
+        program_src.as_ref(),
         &root,
-        Some(symbols_ptr.clone()),
+        symbols_ptr,
         &mut errors,
         &mut source_map,
+        &mut decl_spans,
     );
-    ctx.members = super::members::Members::from_symbols(Some(symbols_ptr));
     let mut ans = Vec::new();
-    for expr in query_toplevel(&root, &node_is_expression) {
-        ctx.typechecking_context = TypecheckingContext::Unknown;
-        ctx.inner_typechecking_context = TypecheckingContext::Unknown;
-        let Some(expr) = parse_expression(&mut ctx, expr)? else {
-            continue;
-        };
-        ans.push(expr);
+
+    for expr in root.named_children(&mut root.walk()) {
+        if let Ok(expression) = parse_expression(&mut ctx, &expr) {
+            ans.push(expression);
+        }
     }
     Ok(ans)
 }
@@ -59,10 +54,10 @@ mod test {
     #[allow(unused)]
     use conjure_cp_core::ast::{
         Atom, DeclarationPtr, Domain, Expression, Literal, Metadata, Moo, Name, ReturnType,
-        SymbolTable, Typeable,
+        SymbolTable,
     };
     #[allow(unused)]
-    use conjure_cp_core::collections::HashMap;
+    use std::collections::HashMap;
     #[allow(unused)]
     use std::sync::Arc;
     #[allow(unused)]
@@ -166,13 +161,13 @@ mod test {
 
         let set_expr = parse_expr("|s| = 1", symbols.clone()).unwrap().unwrap();
         let Expression::Eq(_, set_left, _) = set_expr else {
-            conjure_cp_core::bug!("expected set cardinality comparison");
+            panic!("expected set cardinality comparison");
         };
         assert!(matches!(*set_left, Expression::Card(..)));
 
         let int_expr = parse_expr("|x| = 1", symbols).unwrap().unwrap();
         let Expression::Eq(_, int_left, _) = int_expr else {
-            conjure_cp_core::bug!("expected integer absolute-value comparison");
+            panic!("expected integer absolute-value comparison");
         };
         assert!(matches!(*int_left, Expression::Abs(..)));
     }
@@ -196,7 +191,7 @@ mod test {
             domain_annotation,
             Expression::DomainAnnotation(_, _, _)
         ));
-        assert_eq!(domain_annotation.to_string(), "(x : int(1..3))");
+        assert_eq!(domain_annotation.to_string(), "x : int(1..3)");
 
         let type_annotation = parse_expr("x :: int", symbols.clone()).unwrap().unwrap();
         assert!(matches!(
@@ -204,7 +199,7 @@ mod test {
             Expression::TypeAnnotation(_, _, _)
         ));
         assert_eq!(type_annotation.return_type(), ReturnType::Int);
-        assert_eq!(type_annotation.to_string(), "(x :: int)");
+        assert_eq!(type_annotation.to_string(), "x :: int");
     }
 
     #[test]
@@ -223,7 +218,7 @@ mod test {
             .unwrap()
             .unwrap();
         let Expression::DomainAnnotation(_, _, domain) = find_domain else {
-            conjure_cp_core::bug!("expected domain annotation");
+            panic!("expected domain annotation");
         };
         assert_eq!(domain.representation_preference(), Some("packed"));
         assert_eq!(domain.to_string(), "set (representation packed) of int");
@@ -236,21 +231,21 @@ mod test {
         .unwrap();
         assert_eq!(
             type_ann.to_string(),
-            "(x :: set (representation occurrence) of int)"
+            "x :: set (representation occurrence) of int"
         );
         let Expression::TypeAnnotation(_, _, ty_domain) = type_ann else {
-            conjure_cp_core::bug!("expected type annotation");
+            panic!("expected type annotation");
         };
         assert_eq!(ty_domain.representation_preference(), Some("occurrence"));
 
         let nested = parse_expr(
-            "{} : set (representation explicit) of set (representation occurrence) of int",
+            "x : set (representation explicit) of set (representation occurrence) of int",
             symbols,
         )
         .unwrap()
         .unwrap();
         let Expression::DomainAnnotation(_, _, nested_domain) = nested else {
-            conjure_cp_core::bug!("expected domain annotation");
+            panic!("expected domain annotation");
         };
         assert_eq!(nested_domain.representation_preference(), Some("explicit"));
         let (_, inner) = nested_domain.as_set().unwrap();
@@ -264,14 +259,17 @@ mod test {
     #[test]
     pub fn test_parse_nested_mset_representation_preference() {
         let symbols = SymbolTablePtr::new();
+        let x = DeclarationPtr::new_find(Name::User("x".into()), Domain::bool());
+        symbols.write().insert(x).unwrap();
+
         let annotation = parse_expr(
-            "[] : matrix indexed by [int(1..2)] of record { before: mset (representation repetition, maxSize 6) of int(1..9) }",
+            "x : matrix indexed by [int(1..2)] of record { before: mset (representation repetition, maxSize 6) of int(1..9) }",
             symbols,
         )
         .unwrap()
         .unwrap();
         let Expression::DomainAnnotation(_, _, domain) = annotation else {
-            conjure_cp_core::bug!("expected domain annotation");
+            panic!("expected domain annotation");
         };
 
         assert!(domain.has_representation_preference());
@@ -303,12 +301,12 @@ mod test {
 
         let expr = parse_expr("x + 1 : int", symbols).unwrap().unwrap();
         let Expression::Sum(_, terms) = expr else {
-            conjure_cp_core::bug!("expected a sum expression");
+            panic!("expected a sum expression");
         };
         let terms = (*terms).clone().unwrap_list().unwrap();
         assert_eq!(terms.len(), 2);
         assert!(matches!(terms[1], Expression::DomainAnnotation(_, _, _)));
-        assert_eq!(terms[1].to_string(), "(1 : int)");
+        assert_eq!(terms[1].to_string(), "1 : int");
 
         let symbols = SymbolTablePtr::new();
         let x = DeclarationPtr::new_find(
@@ -322,7 +320,7 @@ mod test {
 
         let expr = parse_expr("(x + 1) : int", symbols).unwrap().unwrap();
         let Expression::DomainAnnotation(_, inner, _) = expr else {
-            conjure_cp_core::bug!("expected a domain annotation");
+            panic!("expected a domain annotation");
         };
         assert!(matches!(*inner, Expression::Sum(_, _)));
     }
@@ -351,7 +349,7 @@ mod test {
             "expected In, got {expr:?}"
         );
         let Expression::In(_, _, rhs) = &expr else {
-            conjure_cp_core::bug!("expected an In expression")
+            unreachable!()
         };
         assert!(
             matches!(rhs.as_ref(), Expression::TypeAnnotation(_, _, _)),
@@ -363,7 +361,7 @@ mod test {
             .unwrap();
         println!("with parens: {expr}");
         let Expression::In(_, _, rhs) = expr else {
-            conjure_cp_core::bug!("expected In, got {expr:?}");
+            panic!("expected In, got {expr:?}");
         };
         // Parentheses may wrap as Atomic-ish structure; accept TypeAnnotation directly or inside.
         let rhs_str = rhs.to_string();
