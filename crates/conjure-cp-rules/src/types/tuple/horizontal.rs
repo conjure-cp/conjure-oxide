@@ -114,8 +114,9 @@ fn tuple_index_to_bubble(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         let Expr::UnsafeIndex(_, subject, indices) = expr &&
         let Some(idx) = indices.first()                   &&
         let Some(idx_dom) = idx.domain_of()               &&
-        let Some(dom) = subject.domain_of()               &&
-        let Some(inner_doms) = dom.as_tuple()
+        // Tuple arity is a type property. A tuple containing variant
+        // literals need not have an inferred domain for every field.
+        let Some(conjure_cp::ast::ReturnType::Tuple(fields)) = subject.try_return_type()
         else {
             return Err(RuleNotApplicable);
         }
@@ -125,9 +126,17 @@ fn tuple_index_to_bubble(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         "tuple indexing expression must be integer"
     );
 
-    let len = inner_doms.len() as i32;
+    let len = fields.len() as i32;
     let bubble_cond = essence_expr!(r"(&idx >= 1) /\ (&idx <= &len)");
-    let bubble_expr = Expr::SafeIndex(Metadata::new(), subject.clone(), indices.clone());
+    // A computed tuple has no representation of its own. Expose its body so the
+    // same projection rules apply to `letting v be t[i]` and to `t[i][1]`.
+    let subject = match subject.as_ref() {
+        Expr::Atomic(_, Atom::Reference(r)) => r
+            .with_alias_body(|body| Moo::new(body.clone()))
+            .unwrap_or_else(|| subject.clone()),
+        _ => subject.clone(),
+    };
+    let bubble_expr = Expr::SafeIndex(Metadata::new(), subject, indices.clone());
 
     Ok(Reduction::pure(Expr::Bubble(
         Metadata::new(),
@@ -143,7 +152,8 @@ fn tuple_comparison_reorder(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
         let Some((lit, var)) = as_cmp_or_lex_op(expr)          &&
         let Expr::Atomic(_, Atom::Reference(_)) = var.as_ref() &&
-        is_tuple_lit(lit.as_ref())
+        is_tuple_lit(lit.as_ref()) &&
+        !is_tuple_lit(var.as_ref())
         else {
             return Err(RuleNotApplicable);
         }
@@ -206,7 +216,7 @@ mod tests {
             .apply(&expr, &SymbolTable::new())
             .expect("should index the outer field first");
         let Expr::SafeIndex(..) = &first.new_expression else {
-            panic!(
+            conjure_cp::bug!(
                 "expected a partially-applied SafeIndex, got {}",
                 first.new_expression
             );

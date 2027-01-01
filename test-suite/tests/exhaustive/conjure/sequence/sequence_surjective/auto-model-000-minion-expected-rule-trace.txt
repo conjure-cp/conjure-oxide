@@ -14,8 +14,12 @@ new constraints:
   or([1 <= 3,SafeIndex(x#explicit_1,[1]) = 1;int(1..)])
   or([2 <= 3,SafeIndex(x#explicit_1,[2]) = 1;int(1..)])
   or([3 <= 3,SafeIndex(x#explicit_1,[3]) = 1;int(1..)])
+  (SafeIndex(x#explicit_1,[1]) = 1) -> (SafeIndex(x#explicit_2,[1]) <= 1)
+  (SafeIndex(x#explicit_1,[2]) = 1) -> (SafeIndex(x#explicit_2,[1]) <= 2)
   SafeIndex(x#explicit_2,[1]) <= 3
   SafeIndex(x#explicit_1,[SafeIndex(x#explicit_2,[1])]) = 1
+  (SafeIndex(x#explicit_1,[1]) = 2) -> (SafeIndex(x#explicit_2,[2]) <= 1)
+  (SafeIndex(x#explicit_1,[2]) = 2) -> (SafeIndex(x#explicit_2,[2]) <= 2)
   SafeIndex(x#explicit_2,[2]) <= 3
   SafeIndex(x#explicit_1,[SafeIndex(x#explicit_2,[2])]) = 2
 
@@ -52,6 +56,54 @@ x#explicit_1
 
 --
 
+x#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_1
+
+--
+
+x#explicit_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_2
+
+--
+
+x#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_1
+
+--
+
+x#explicit_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_2
+
+--
+
+x#explicit_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_2
+
+--
+
+x#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_1
+
+--
+
+x#explicit_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_2
+
+--
+
+x#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#explicit_1
+
+--
+
 x#explicit_2
    ~~> select_representation ([("ReprGeneral", 10000)])
 x#explicit_2
@@ -85,6 +137,54 @@ x#explicit_2#components_2
 SafeIndex(x#explicit_2,[1])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
 x#explicit_2#components_1
+
+--
+
+SafeIndex(x#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_1#components_1
+
+--
+
+SafeIndex(x#explicit_2,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_2#components_1
+
+--
+
+SafeIndex(x#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_1#components_2
+
+--
+
+SafeIndex(x#explicit_2,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_2#components_1
+
+--
+
+SafeIndex(x#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_1#components_1
+
+--
+
+SafeIndex(x#explicit_2,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_2#components_2
+
+--
+
+SafeIndex(x#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_1#components_2
+
+--
+
+SafeIndex(x#explicit_2,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#explicit_2#components_2
 
 --
 
@@ -172,6 +272,118 @@ __minion_element_one([x#explicit_1#components_1,x#explicit_1#components_2,x#expl
 
 --
 
+x#explicit_1#components_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x#explicit_1#components_1,1)
+
+--
+
+x#explicit_1#components_2 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x#explicit_1#components_2,1)
+
+--
+
+x#explicit_1#components_1 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x#explicit_1#components_1,2)
+
+--
+
+x#explicit_1#components_2 = 2
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x#explicit_1#components_2,2)
+
+--
+
+(WatchedLiteral(x#explicit_1#components_1,1)) -> (x#explicit_2#components_1 <= 1)
+   ~~> flatten_imply ([("Minion", 4200)])
+(__0) -> (x#explicit_2#components_1 <= 1)
+new variables:
+  findAux __0: bool
+new constraints:
+  __0 =aux WatchedLiteral(x#explicit_1#components_1,1)
+
+--
+
+(__0) -> (x#explicit_2#components_1 <= 1)
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(x#explicit_2#components_1 <= 1, __0)
+
+--
+
+__0 =aux WatchedLiteral(x#explicit_1#components_1,1)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(WatchedLiteral(x#explicit_1#components_1,1), __0)
+
+--
+
+(WatchedLiteral(x#explicit_1#components_1,2)) -> (x#explicit_2#components_2 <= 1)
+   ~~> flatten_imply ([("Minion", 4200)])
+(__1) -> (x#explicit_2#components_2 <= 1)
+new variables:
+  findAux __1: bool
+new constraints:
+  __1 =aux WatchedLiteral(x#explicit_1#components_1,2)
+
+--
+
+(__1) -> (x#explicit_2#components_2 <= 1)
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(x#explicit_2#components_2 <= 1, __1)
+
+--
+
+__1 =aux WatchedLiteral(x#explicit_1#components_1,2)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(WatchedLiteral(x#explicit_1#components_1,2), __1)
+
+--
+
+(WatchedLiteral(x#explicit_1#components_2,1)) -> (x#explicit_2#components_1 <= 2)
+   ~~> flatten_imply ([("Minion", 4200)])
+(__2) -> (x#explicit_2#components_1 <= 2)
+new variables:
+  findAux __2: bool
+new constraints:
+  __2 =aux WatchedLiteral(x#explicit_1#components_2,1)
+
+--
+
+(__2) -> (x#explicit_2#components_1 <= 2)
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(x#explicit_2#components_1 <= 2, __2)
+
+--
+
+__2 =aux WatchedLiteral(x#explicit_1#components_2,1)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(WatchedLiteral(x#explicit_1#components_2,1), __2)
+
+--
+
+(WatchedLiteral(x#explicit_1#components_2,2)) -> (x#explicit_2#components_2 <= 2)
+   ~~> flatten_imply ([("Minion", 4200)])
+(__3) -> (x#explicit_2#components_2 <= 2)
+new variables:
+  findAux __3: bool
+new constraints:
+  __3 =aux WatchedLiteral(x#explicit_1#components_2,2)
+
+--
+
+(__3) -> (x#explicit_2#components_2 <= 2)
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(x#explicit_2#components_2 <= 2, __3)
+
+--
+
+__3 =aux WatchedLiteral(x#explicit_1#components_2,2)
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(WatchedLiteral(x#explicit_1#components_2,2), __3)
+
+--
+
 x#explicit_2#components_2 <= 3
    ~~> leq_to_ineq ([("Minion", 4100)])
 Ineq(x#explicit_2#components_2, 3, 0)
@@ -181,6 +393,30 @@ Ineq(x#explicit_2#components_2, 3, 0)
 x#explicit_2#components_1 <= 3
    ~~> leq_to_ineq ([("Minion", 4100)])
 Ineq(x#explicit_2#components_1, 3, 0)
+
+--
+
+x#explicit_2#components_1 <= 1
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(x#explicit_2#components_1, 1, 0)
+
+--
+
+x#explicit_2#components_2 <= 1
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(x#explicit_2#components_2, 1, 0)
+
+--
+
+x#explicit_2#components_2 <= 2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(x#explicit_2#components_2, 2, 0)
+
+--
+
+x#explicit_2#components_1 <= 2
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(x#explicit_2#components_1, 2, 0)
 
 --
 
@@ -194,6 +430,10 @@ find x#explicit_2#components_2: int(1..3)
 find x#explicit_1#components_1: int(1..2)
 find x#explicit_1#components_2: int(1..2)
 find x#explicit_1#components_3: int(1..2)
+findAux __0: bool
+findAux __1: bool
+findAux __2: bool
+findAux __3: bool
 
 such that
 
@@ -201,8 +441,16 @@ true,
 true,
 true,
 true,
+ReifyImply(Ineq(x#explicit_2#components_1, 1, 0), __0),
+ReifyImply(Ineq(x#explicit_2#components_1, 2, 0), __2),
 Ineq(x#explicit_2#components_1, 3, 0),
 __minion_element_one([x#explicit_1#components_1,x#explicit_1#components_2,x#explicit_1#components_3],x#explicit_2#components_1,1),
+ReifyImply(Ineq(x#explicit_2#components_2, 1, 0), __1),
+ReifyImply(Ineq(x#explicit_2#components_2, 2, 0), __3),
 Ineq(x#explicit_2#components_2, 3, 0),
-__minion_element_one([x#explicit_1#components_1,x#explicit_1#components_2,x#explicit_1#components_3],x#explicit_2#components_2,2)
+__minion_element_one([x#explicit_1#components_1,x#explicit_1#components_2,x#explicit_1#components_3],x#explicit_2#components_2,2),
+Reify(WatchedLiteral(x#explicit_1#components_1,1), __0),
+Reify(WatchedLiteral(x#explicit_1#components_1,2), __1),
+Reify(WatchedLiteral(x#explicit_1#components_2,1), __2),
+Reify(WatchedLiteral(x#explicit_1#components_2,2), __3)
 

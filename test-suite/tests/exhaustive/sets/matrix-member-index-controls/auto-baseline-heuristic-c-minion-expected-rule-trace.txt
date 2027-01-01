@@ -1,0 +1,48 @@
+Model before rewriting:
+
+find differentIndices: bool
+find identical: bool
+find setMember: bool
+find tupleMember: bool
+
+such that
+
+differentIndices = ({[1,2;int(1..2)]} subsetEq {[1,2;int(2..3)]}),
+identical = ({[1,2;int(1..2)]} subsetEq {[1,2;int(1..2)]}),
+tupleMember = ({([1,2;int(1..2)],3)} subsetEq {([1,2;int(2..3)],3)}),
+setMember = ({{[1,2;int(1..2)]}} subsetEq {{[1,2;int(2..3)]}})
+
+--
+
+differentIndices = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(differentIndices,false)
+
+--
+
+tupleMember = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(tupleMember,false)
+
+--
+
+setMember = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(setMember,false)
+
+--
+
+Final model:
+
+find differentIndices: bool
+find identical: bool
+find setMember: bool
+find tupleMember: bool
+
+such that
+
+WatchedLiteral(differentIndices,false),
+identical,
+WatchedLiteral(tupleMember,false),
+WatchedLiteral(setMember,false)
+

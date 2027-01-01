@@ -1,0 +1,10 @@
+find x : int(0..2)
+letting f be function((i,i%2) | i:int(0..2), i<=x)
+find mappings, keys, images, moved, rows, result : int(0..5)
+such that
+    mappings = |f|,
+    keys = |defined(f)|,
+    images = |range(f)|,
+    moved = |permutation((i,i+1) | i : int(0,2), i <= x)|,
+    rows = |relation((i%2,x) | i : int(0..2))|,
+    result = sum(mset(i+x | i : int(0..1)))

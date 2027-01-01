@@ -1,11 +1,8 @@
 //! Matrix held whole, as a solver's native array.
 //!
-//! Z3 has arrays, so a matrix can go to the solver in one piece rather than being taken apart into
-//! one variable per entry the way [`MatrixComponents`](super::super::MatrixComponents) does, or
-//! squeezed into a single integer the way [`MatrixPacked`](super::super::MatrixPacked) does. Which
-//! is better depends on the model: an array keeps the constraint compact and lets the solver reason
-//! about a variable index directly, while components expose each entry to the ordinary integer
-//! rules.
+//! Z3 can reason about a variable index directly on an array.
+//! [`MatrixComponents`](super::super::MatrixComponents) exposes each entry to
+//! the ordinary integer rules instead.
 //!
 //! This says nothing about how the entries themselves are held. The variable it leaves behind is
 //! still a matrix of integers, so it goes on to pick `lia` or `bv` like any other integer

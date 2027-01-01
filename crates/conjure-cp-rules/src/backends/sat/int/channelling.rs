@@ -9,12 +9,13 @@
 //! indicators; Offset adds the domain minimum and Rank maps canonical intervals to their
 //! numeric values. These temporary circuit operands do not create additional representations.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DomainPtr, Expression as Expr, Literal, Metadata, Moo, SATIntEncoding,
     SatEncodingDecision, SymbolTable,
 };
+use conjure_cp::collections::{HashSet, HashSetExt};
 use conjure_cp::into_matrix_expr;
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
@@ -26,14 +27,27 @@ use crate::backends::sat::boolean::{
 use crate::backends::sat::int::log::bit_magnitude;
 use uniplate::Uniplate;
 
+// The baseline rewriter visits lettings before their uses. Preserve a
+// wide linear expression for a threshold or minimum to refine. A matrix
+// literal alone cannot tell us how its enclosing operation uses the
+// operands. Encoding a weight there can introduce a full multiplier.
+fn wide_linear_expression(expr: &Expr) -> bool {
+    matches!(expr, Expr::Product(..) | Expr::Sum(..))
+        && expr.domain_of().is_none()
+        && crate::backends::sat::pseudo_boolean::integer_view(expr).is_some()
+}
+
 /// Put every `SATInt` operand of an operation into the logarithmic encoding.
 ///
 /// This is a fallback, and sits below every encoding-specific operation rule on purpose. An
 /// operation whose operands share an encoding that knows how to encode it is handled there and
 /// never reaches this rule. Remaining operands may have different encodings, use an encoding with
 /// no rule for the operation, or include Boolean indicators needing an actual-value circuit view.
-#[register_rule("SAT", 4000, [Eq, Neq, Lt, Gt, Leq, Geq, AllDiff, AllDifferentExcept, Table, NegativeTable, SatElement, SatObjective, Sum, Product, Min, Max, Abs, Neg, SafeDiv, SafeMod, SafePow])]
+#[register_rule("SAT", 4000, [Eq, Neq, Lt, Gt, Leq, Geq, AllDifferent, AllDifferentExcept, Table, NegativeTable, SatElement, SatObjective, Sum, Product, Min, Max, Abs, Neg, SafeDiv, SafeMod, SafePow])]
 fn unify_sat_int_encodings(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
+    if expr.is_matrix_literal() || wide_linear_expression(expr) {
+        return Err(RuleNotApplicable);
+    }
     let mut encodings = HashSet::new();
     let mut has_indicator = false;
     let mut operands_ready = true;
@@ -69,7 +83,7 @@ fn unify_sat_int_encodings(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     // Sparse rank still needs interval decoding; other numeric views are native.
     let retains_views = matches!(
         expr,
-        Expr::AllDiff(..)
+        Expr::AllDifferent(..)
             | Expr::AllDifferentExcept(..)
             | Expr::Table(..)
             | Expr::NegativeTable(..)
@@ -91,7 +105,7 @@ fn unify_sat_int_encodings(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     }
 
     let mut decisions = Vec::new();
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
 
     let mut convert = |input: Expr| {
         if (retains_views
@@ -185,7 +199,7 @@ fn operands(expr: &Expr) -> impl Iterator<Item = Expr> {
 fn to_log(expr: Expr, decisions: &mut Vec<SatEncodingDecision>, symbols: &mut SymbolTable) -> Expr {
     if ready_indicator(&expr) {
         let Expr::ToInt(_, input) = expr else {
-            unreachable!()
+            conjure_cp::bug!("expected a ToInt expression for a ready indicator")
         };
         return Expr::SATInt(
             Metadata::new(),
@@ -427,6 +441,9 @@ fn encode_sat_int_literals(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     };
 
+    if expr.is_matrix_literal() || wide_linear_expression(expr) {
+        return Err(RuleNotApplicable);
+    }
     let encode = |expr: Expr| match expr {
         Expr::Atomic(_, Atom::Literal(Literal::Int(value))) => sat_int_literal(&encoding, value),
         other => other,

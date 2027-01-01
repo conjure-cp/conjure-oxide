@@ -8,6 +8,9 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 
+/// Both signs of every binary coefficient must fit in an i64.
+pub(super) const MAX_LOG_BITS: usize = i64::BITS as usize - 1;
+
 #[derive(Default)]
 struct Linear {
     constant: i128,
@@ -15,6 +18,7 @@ struct Linear {
     groups: Vec<PbTermGroup>,
 }
 impl Linear {
+    /// Add the weighted terms of an integer expression to this linear form.
     fn add(&mut self, expression: &Expr, scale: i128) -> Option<()> {
         match expression {
             Expr::Atomic(_, Atom::Literal(Literal::Int(value))) => {
@@ -166,7 +170,8 @@ impl Linear {
                         None
                     }
                     SATIntEncoding::Log => {
-                        if bits.is_empty() || bits.len() > 32 {
+                        // Product circuits can be wider than the original operands.
+                        if bits.is_empty() || bits.len() > MAX_LOG_BITS {
                             return None;
                         }
                         for (index, bit) in bits.iter().enumerate() {
@@ -180,7 +185,12 @@ impl Linear {
                                 bit.clone(),
                             ));
                         }
-                        binary_structure(scale, i128::from(*low), i128::from(*high))
+                        if bits.len() > 32 {
+                            // The i32 domain bounds cannot describe this circuit.
+                            None
+                        } else {
+                            binary_structure(scale, i128::from(*low), i128::from(*high))
+                        }
                     }
                 };
                 if self.terms.len() > start
@@ -235,7 +245,7 @@ pub(super) fn integer_view(
             .iter()
             .try_fold(i128::from(constant), |value, (weight, input)| {
                 let Expr::Atomic(_, Atom::Literal(Literal::Bool(bit))) = input else {
-                    unreachable!()
+                    conjure_cp::bug!("expected a Boolean literal in a constant weighted sum")
                 };
                 value.checked_add(i128::from(*weight) * i128::from(*bit))
             })
@@ -322,8 +332,8 @@ fn product_boolean_indicators(expr: &Expr, _: &SymbolTable) -> ApplicationResult
 
 /// Extract ready, asserted linear comparisons before integer circuits consume them.
 #[register_rule("SAT", 19000, [Root])]
-fn select_pseudo_boolean(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
-    super::asserted::select_asserted(expr, symbols, |child| {
+fn select_pseudo_boolean(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    super::asserted::select_asserted(expr, |child| {
         let (left, right, relation, strict) = match child {
             Expr::Leq(_, left, right) => (left, right, CardinalityRelation::AtMost, false),
             Expr::Lt(_, left, right) => (left, right, CardinalityRelation::AtMost, true),
@@ -486,7 +496,7 @@ fn count_relation(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     };
     let inputs = super::boolean::count_inputs(sum).ok_or(RuleNotApplicable)?;
     let bound = i64::from(bound);
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let output = super::boolean::create_bool_aux(&mut symbols);
     Ok(RuleEffect::sat(
         output.clone(),
@@ -533,7 +543,7 @@ fn integer_relation(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
         .map(|(weight, input)| i64::try_from(weight).map(|weight| (weight, input)))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| RuleNotApplicable)?;
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let output = super::boolean::create_bool_aux(&mut symbols);
     Ok(RuleEffect::sat(
         output.clone(),
@@ -563,6 +573,6 @@ fn select_sat_objective(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult
             value,
             encoding: None,
         }],
-        symbols.clone(),
+        symbols.auxiliary_bindings(),
     ))
 }

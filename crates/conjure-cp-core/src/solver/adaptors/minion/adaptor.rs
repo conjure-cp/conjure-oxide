@@ -1,5 +1,4 @@
 use regex::Regex;
-use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use std::time::Duration;
 use ustr::Ustr;
@@ -14,9 +13,11 @@ use minion_sys::{
 
 use crate::Model as ConjureModel;
 use crate::ast::{self as conjure_ast, Expression, Name};
-use crate::settings::SolverFamily;
+use crate::collections::{HashMap, HashMapExt, HashSet};
+use crate::settings::{MinionPreprocessingLevel, SolverFamily, minion_preprocessing_level};
 use crate::solver::SolverCallback;
 use crate::solver::SolverMutCallback;
+use crate::solver::adaptors::SolveTimeBudget;
 use crate::stats::SolverStats;
 
 use crate::solver::SearchComplete::{HasSolutions, NoSolutions};
@@ -98,6 +99,19 @@ impl From<MinionValueOrder> for ValOrder {
     }
 }
 
+impl From<MinionPreprocessingLevel> for Propagation {
+    fn from(level: MinionPreprocessingLevel) -> Self {
+        Self {
+            level: match level {
+                MinionPreprocessingLevel::None => PropLevel::None,
+                MinionPreprocessingLevel::Gac => PropLevel::Gac,
+                MinionPreprocessingLevel::SacBoundsLimit => PropLevel::SacBounds,
+            },
+            limit: level == MinionPreprocessingLevel::SacBoundsLimit,
+        }
+    }
+}
+
 /// Converts a timeout to Minion's wall-clock limit.
 ///
 /// Minion's timer has one-second resolution, so a sub-second remainder rounds
@@ -128,15 +142,19 @@ fn parse_name(minion_name: &str) -> Name {
     }
 }
 
+/// A solution as reported by `minion_sys`, which uses a `std` HashMap.
+#[allow(clippy::disallowed_types)]
+type MinionSolution = std::collections::HashMap<minion_ast::VarName, minion_ast::Constant>;
+
 fn translate_solution(
-    solutions: HashMap<minion_ast::VarName, minion_ast::Constant>,
+    solutions: MinionSolution,
 ) -> HashMap<conjure_ast::Name, conjure_ast::Literal> {
     let mut conjure_solutions: HashMap<conjure_ast::Name, conjure_ast::Literal> = HashMap::new();
     for (minion_name, minion_const) in solutions.into_iter() {
         let conjure_const = match minion_const {
             minion_ast::Constant::Bool(x) => conjure_ast::Literal::Bool(x),
             minion_ast::Constant::Integer(x) => conjure_ast::Literal::Int(x),
-            _ => todo!(),
+            _ => crate::bug!("unexpected Minion constant {minion_const:?} for {minion_name}"),
         };
 
         let conjure_name = parse_name(&minion_name);
@@ -146,7 +164,7 @@ fn translate_solution(
 }
 
 fn translate_and_add_represented_values(
-    solutions: HashMap<minion_ast::VarName, minion_ast::Constant>,
+    solutions: MinionSolution,
     model_template: Option<&ConjureModel>,
 ) -> HashMap<conjure_ast::Name, conjure_ast::Literal> {
     // Variables added mid-search are reported in every subsequent solution.
@@ -226,18 +244,27 @@ impl Default for Minion {
     }
 }
 
-impl SolverAdaptor for Minion {
-    fn solve(
-        &mut self,
-        callback: SolverCallback,
-        _: private::Internal,
+impl Minion {
+    /// Run one search against the translated model. The optimisation and
+    /// satisfaction phases share a timeout and all the search settings.
+    fn search(
+        &self,
+        model: MinionModel,
+        budget: SolveTimeBudget,
+        mut callback: impl FnMut(HashMap<Name, conjure_ast::Literal>) -> bool,
     ) -> Result<SolveSuccess, SolverError> {
+        if budget.expired() {
+            return Ok(SolveSuccess {
+                stats: SolverStats::default(),
+                status: Incomplete(Timeout),
+            });
+        }
         let mut any_solutions = false;
         let mut user_terminated = false;
         let dominance_expression = self.dominance_expression.clone();
         let dominance_model_template = self.dominance_model_template.clone();
         let mut midsearch_error: Option<SolverError> = None;
-        let base_model = self.model.as_ref().expect("STATE MACHINE ERR");
+        let base_model = &model;
         let has_no_minion_vars = base_model.named_variables.get_variable_order().is_empty();
         let has_false_constraint = has_explicit_false_constraint(&base_model.constraints);
         let model_template = dominance_model_template.as_ref();
@@ -255,19 +282,14 @@ impl SolverAdaptor for Minion {
         };
 
         let solver_ctx = match run_minion_midsearch_with_options(
-            self.model.clone().expect("STATE MACHINE ERR"),
+            model,
             RunOptions {
                 seed: Some(self.solver_seed),
                 var_order,
                 randomise_order,
                 val_order: self.value_order.map_or_else(ValOrder::default, Into::into),
-                // SavileRow's default. Minion's own default is no
-                // preprocessing at all, which is much weaker.
-                preprocess: Propagation {
-                    level: PropLevel::SacBounds,
-                    limit: true,
-                },
-                time_limit: self.timeout.map(wall_time_limit),
+                preprocess: minion_preprocessing_level().into(),
+                time_limit: budget.remaining().map(wall_time_limit),
                 ..Default::default()
             },
             Box::new(|midctx, solutions| {
@@ -315,7 +337,7 @@ impl SolverAdaptor for Minion {
         if !any_solutions && has_no_minion_vars && !has_false_constraint {
             any_solutions = true;
             let conjure_solutions =
-                translate_and_add_represented_values(HashMap::new(), model_template);
+                translate_and_add_represented_values(MinionSolution::new(), model_template);
             if !callback(conjure_solutions) {
                 user_terminated = true;
             }
@@ -332,6 +354,56 @@ impl SolverAdaptor for Minion {
             stats: get_solver_stats(&solver_ctx),
             status,
         })
+    }
+}
+
+impl SolverAdaptor for Minion {
+    fn solve_with_ties(
+        &mut self,
+        callback: SolverCallback,
+        on_tie: Option<SolverCallback>,
+        _: private::Internal,
+    ) -> Result<SolveSuccess, SolverError> {
+        use minion_ast::{Constraint, Var};
+        let model = self
+            .model
+            .take()
+            .expect("Minion model loaded before solving");
+        let budget = SolveTimeBudget::new(self.timeout);
+        let (Some(optimise), Some(on_tie)) = (model.optimise.as_ref(), on_tie) else {
+            return self.search(model, budget, callback);
+        };
+        let Var::NameRef(ref name) = optimise.var else {
+            return Err(SolverError::ModelInvalid(
+                "expected a normalised objective variable".into(),
+            ));
+        };
+        let objective = parse_name(name);
+        let mut value = None;
+        let mut result = self.search(model.clone(), budget, |solution| {
+            value = solution.get(&objective).cloned();
+            callback(solution)
+        })?;
+        if result.status != Complete(HasSolutions) {
+            return Ok(result);
+        }
+        let Some(conjure_ast::Literal::Int(best)) = value else {
+            return Err(SolverError::Runtime(
+                "missing integer objective in Minion solution".into(),
+            ));
+        };
+
+        // All the original constraints, including definedness of the
+        // objective, still apply. Only the optimisation directive changes.
+        let mut fixed = model;
+        let var = fixed.optimise.take().expect("checked above").var;
+        fixed
+            .constraints
+            .push(Constraint::Eq(var, Var::ConstantAsVar(best)));
+        let ties = self.search(fixed, budget, on_tie)?;
+        result.stats.nodes = result.stats.nodes.zip(ties.stats.nodes).map(|(a, b)| a + b);
+        result.status = ties.status;
+        Ok(result)
     }
 
     fn solve_mut(

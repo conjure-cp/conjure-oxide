@@ -1,0 +1,26 @@
+letting Colour be new type enum {red, green, blue}
+letting Row be domain record {v: int}
+letting Choice be domain variant {None}
+letting identity(x) be x
+letting asSet(D, xs :: set of D) be xs
+letting value(r :: record {v: int}) be r.v
+letting lookup be function((1,2) --> true)
+letting row(r, x) be r(x, _)
+letting projected be row(relation((1,true),(2,false)), 1)
+letting Between(a, b) be domain Colour(a..b)
+letting empty be asSet(int, {})
+letting none be identity(variant{None})
+letting unit be identity(tuple())
+letting fields be identity(record {})
+letting x be value(record {v = 1})
+letting bounded(i) : int(1..3) be i
+letting filtered be [ i | i : int(1..5), bounded(i) > 1 ]
+find c: Between(red, green)
+
+such that
+
+image(lookup,(x,2)),
+image(lookup,identity((x,sum([x,1;int(1..)])))),
+c in Colour(red..green),
+table(identity([x;int(1..1)]), identity([[1;int(1..1)];int(1..1)]))
+

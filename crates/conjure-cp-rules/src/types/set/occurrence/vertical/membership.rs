@@ -5,6 +5,7 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 
+/// Look up constant members by value and guard each possible decision member.
 #[register_rule("ReprGeneral", 9500, [In])]
 fn membership_occurrence(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
@@ -18,7 +19,7 @@ fn membership_occurrence(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         let occurs = repr
             .occurs
             .iter()
-            .find(|(value, _)| value.essence_cmp(&member).is_eq())
+            .find(|(value, _)| value.essence_eq(&member))
             .map(|(_, declaration)| Expr::from(Reference::new(declaration.clone())))
             .unwrap_or_else(|| Expr::from(false));
         return Ok(RuleEffect::pure(occurs));
@@ -85,13 +86,13 @@ mod tests {
             .unwrap()
             .new_expression;
         let Expr::And(_, terms) = &lowered else {
-            panic!("expected guarded membership, got {lowered}");
+            conjure_cp::bug!("expected guarded membership, got {lowered}");
         };
         let terms = terms.unwrap_list_ref().unwrap();
         assert!(matches!(terms[0], Expr::Geq(..)));
         assert!(matches!(terms[1], Expr::Leq(..)));
         let Expr::SafeIndex(_, subject, indices) = &terms[2] else {
-            panic!("expected an indexed lookup, got {lowered}");
+            conjure_cp::bug!("expected an indexed lookup, got {lowered}");
         };
         assert_eq!(indices.len(), 1);
         assert_eq!(subject.unwrap_list().unwrap().len(), occurs.len());

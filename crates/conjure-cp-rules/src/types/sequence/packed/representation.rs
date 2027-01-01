@@ -1,6 +1,6 @@
 use crate::shared::representation_prelude::*;
 use crate::types::product::{canonical_product_literal, symmetry_values};
-use conjure_cp::ast::{GroundDomain, JectivityAttr, Moo, Range, Reference};
+use conjure_cp::ast::{GroundDomain, JectivityAttr, Moo, Reference};
 use conjure_cp::{domain_int, essence_expr, into_matrix_expr, matrix_expr, range};
 
 register_representation!(
@@ -12,6 +12,8 @@ register_representation!(
         pub values: Moo<Vec<Literal>>,
         /// Inclusive lower and upper bounds for the length.
         pub size_bounds: (i32, i32),
+        /// No allowed length fits the alphabet.
+        pub impossible: bool,
         /// Whether the most significant digit encodes the active length.
         pub has_length_digit: bool,
         /// Place value for each digit (length digit first, if present, then position 1..maxSize).
@@ -79,7 +81,7 @@ register_representation!(
             }
             for elem in elems {
                 let elem = canonical_product_literal(elem.clone());
-                let digit = self.values.iter().position(|candidate| candidate.essence_cmp(&elem).is_eq())?;
+                let digit = self.values.iter().position(|candidate| candidate.essence_eq(&elem))?;
                 digits.push(i32::try_from(digit).ok()?);
             }
             if digits.len() != self.places.len() {
@@ -90,6 +92,7 @@ register_representation!(
             })
         }
     }
+    /// Allocate only the positions that can occur in a sequence.
     fn init(dom: DomainPtr) -> Result<State<DomainPtr>, ReprInitError> {
         let domain_err = |msg: &str| ReprInitError::UnsupportedDomain(
             dom.clone(),
@@ -99,16 +102,10 @@ register_representation!(
         let Some(GroundDomain::Sequence(attr, inner_dom)) = dom.as_ground() else {
             return Err(domain_err("expected a ground sequence domain"));
         };
-        let size_bounds @ (min, max) = size_bounds(&attr.size)
+        let (size_bounds @ (min, max), impossible) = super::super::size_bounds(attr, inner_dom)
             .ok_or_else(|| domain_err("packed representation requires a bounded maximum size"))?;
-        if max == 0 {
-            return Err(domain_err("packed representation does not support an always-empty sequence"));
-        }
         let values = symmetry_values(inner_dom)
             .ok_or_else(|| domain_err("sequence inner domain is not a supported finite packed domain"))?;
-        if values.is_empty() {
-            return Err(domain_err("sequence inner domain is empty"));
-        }
         let value_radix = i32::try_from(values.len())
             .map_err(|_| domain_err("sequence inner domain is too large"))?;
 
@@ -134,6 +131,7 @@ register_representation!(
             packed: domain_int!(0..(total_size - 1)),
             values: Moo::new(values),
             size_bounds,
+            impossible,
             has_length_digit,
             places,
             radices,
@@ -141,10 +139,19 @@ register_representation!(
             jectivity: attr.jectivity.clone(),
         })
     }
+    /// Constrain inactive digits and enforce the sequence jectivity.
     fn structural(state: &State<DeclarationPtr>) -> Vec<Expression> {
-        let (_min, max) = state.size_bounds;
+        if state.impossible {
+            return vec![false.into()];
+        }
+        let (min, max) = state.size_bounds;
         let length = state.length_expr();
         let mut constraints = Vec::new();
+
+        for position in min..max {
+            let digit = state.digit_expr(position as usize + 1);
+            constraints.push(essence_expr!((&length <= &position) -> (&digit = 0)));
+        }
 
         let injective = matches!(
             state.jectivity,
@@ -155,12 +162,12 @@ register_representation!(
             JectivityAttr::Surjective | JectivityAttr::Bijective
         );
 
-        if injective {
+        if injective && max > 1 {
             if !state.has_length_digit {
-                // Fixed length: every position is always active, so a plain allDiff over the
+                // Fixed length: every position is always active, so a plain allDifferent over the
                 // decoded positions is exact.
                 let slots: Vec<Expression> = (1..=max).map(|i| state.slot_expr(i)).collect();
-                constraints.push(Expression::AllDiff(
+                constraints.push(Expression::AllDifferent(
                     Metadata::new(),
                     Moo::new(into_matrix_expr![slots]),
                 ));
@@ -227,6 +234,7 @@ register_representation!(
 
         constraints
     }
+    /// Encode the active values, padding only when the alphabet is nonempty.
     fn down(state: &State<DomainPtr>, value: Literal) -> Result<State<Literal>, ReprDownError> {
         let Literal::AbstractLiteral(AbstractLiteral::Sequence(mut elems)) = value else {
             return Err(ReprDownError::BadValue(value, String::from("expected a sequence literal")));
@@ -234,19 +242,15 @@ register_representation!(
 
         let (min, max) = state.size_bounds;
         let elems_sz = elems.len() as i32;
-        if elems_sz < min || elems_sz > max {
+        if state.impossible || elems_sz < min || elems_sz > max {
             return Err(ReprDownError::BadValue(
                 AbstractLiteral::Sequence(elems).into(),
                 format!("expected between {min} and {max} elements, got {elems_sz}"),
             ));
         }
-        let Some(padding) = state.values.first().cloned() else {
-            return Err(ReprDownError::BadValue(
-                AbstractLiteral::Sequence(elems).into(),
-                String::from("sequence inner domain is empty"),
-            ));
-        };
-        elems.resize(max as usize, padding);
+        if let Some(padding) = state.values.first() {
+            elems.resize(max as usize, padding.clone());
+        }
 
         let packed = state.encode(elems_sz, &elems).ok_or_else(|| ReprDownError::BadValue(
             AbstractLiteral::Sequence(elems.clone()).into(),
@@ -257,6 +261,7 @@ register_representation!(
             packed: Literal::Int(packed),
             values: state.values.clone(),
             size_bounds: state.size_bounds,
+            impossible: state.impossible,
             has_length_digit: state.has_length_digit,
             places: state.places.clone(),
             radices: state.radices.clone(),
@@ -301,15 +306,4 @@ fn contiguous_int_min(values: &[Literal]) -> Option<i32> {
         .enumerate()
         .all(|(offset, value)| *value == Literal::Int(*minimum + offset as i32))
         .then_some(*minimum)
-}
-
-/// Inclusive `(min, max)` length bounds for the packed representation.
-fn size_bounds(size: &Range<i32>) -> Option<(i32, i32)> {
-    let (min, max) = match size {
-        Range::Single(n) => (*n, *n),
-        Range::UnboundedR(_) | Range::Unbounded => return None,
-        Range::UnboundedL(max) => (0, *max),
-        Range::Bounded(min, max) => (*min, *max),
-    };
-    (0 <= min && min <= max).then_some((min, max))
 }

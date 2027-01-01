@@ -1,0 +1,10 @@
+letting Choice be domain variant { A : record { price : int }, B : int }
+find b : bool
+find x : int(1..2)
+letting result be if b then variant { A = record { price = x } }
+                         else variant { B = x }
+
+such that match result {
+    A(record { price = y }) --> y = 2,
+    B(y)                    --> y = 1
+}

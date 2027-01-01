@@ -1,12 +1,12 @@
-use conjure_cp::ast::serde::HasId as _;
+use conjure_cp::ast::letting::replace_reference;
 use conjure_cp::ast::{
-    AbstractLiteral, Atom, DeclarationPtr, Expression as Expr, Metadata, Moo, ReturnType,
-    SymbolTable, Typeable, comprehension::ComprehensionQualifier,
+    AbstractLiteral, DeclarationPtr, Domain, Expression as Expr, Literal, Metadata, Moo, Range,
+    ReturnType, SymbolTable, Typeable, comprehension::ComprehensionQualifier, eval_constant,
 };
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
-use uniplate::Uniplate as _;
+use uniplate::Biplate;
 
 /// Lower iteration over a sequence to iteration over its positions.
 ///
@@ -25,38 +25,47 @@ fn lower_sequence_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicat
         return Err(RuleNotApplicable);
     };
 
-    let Some((index, old_ptr, source)) =
-        comprehension
-            .qualifiers
-            .iter()
-            .enumerate()
-            .find_map(|(index, qualifier)| {
-                let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                    return None;
-                };
-                let source = (*ptr.as_quantified_expr()?).clone();
-                matches!(source.return_type(), ReturnType::Sequence(_))
-                    .then(|| (index, ptr.clone(), source))
-            })
+    let Some((index, old_ptr, source)) = comprehension
+        .matching_generators(|source| {
+            // Literal position/value pairs are handled directly by
+            // matrix_generator_items, without introducing image lookups.
+            (!matches!(
+                source,
+                Expr::AbstractLiteral(_, AbstractLiteral::Sequence(_))
+            ) && matches!(source.return_type(), ReturnType::Sequence(_)))
+            .then(|| source.clone())
+        })
+        .next()
     else {
         return Err(RuleNotApplicable);
     };
 
-    // The element domain of a sequence is the (position, value) pair; its first component is the
-    // range of positions to iterate over.
-    let element_domain = source
-        .domain_of()
-        .and_then(|domain| domain.element_domain())
-        .ok_or(RuleNotApplicable)?;
-    let position_domain = element_domain
-        .as_ground()
-        .and_then(|ground| match ground {
-            conjure_cp::ast::GroundDomain::Tuple(components, _) => components.first().cloned(),
-            _ => None,
-        })
-        .ok_or(RuleNotApplicable)?;
+    // A given may retain an unbounded declared sequence domain after its concrete value is
+    // supplied. Its literal length gives the exact position range, including an empty sequence.
+    let position_domain = if let Some(Literal::AbstractLiteral(AbstractLiteral::Sequence(values))) =
+        eval_constant(&source)
+    {
+        let last = values.len().try_into().map_err(|_| RuleNotApplicable)?;
+        Range::Bounded(1, last)
+    } else {
+        let (attrs, domain) = source
+            .domain_of()
+            .and_then(|d| d.as_sequence())
+            .ok_or(RuleNotApplicable)?;
+        let positions = attrs
+            .position_range(domain.length().ok())
+            .resolve()
+            .map_err(|_| RuleNotApplicable)?;
+        if !positions.is_finite() {
+            return Err(RuleNotApplicable);
+        }
+        positions
+    };
 
-    let position = DeclarationPtr::new_quantified(old_ptr.name().clone(), position_domain.into());
+    let position = DeclarationPtr::new_quantified(
+        old_ptr.name().clone(),
+        Domain::int_ground(vec![position_domain]),
+    );
     let position_ref = Expr::from(conjure_cp::ast::Reference::new(position.clone()));
     let pair = Expr::AbstractLiteral(
         Metadata::new(),
@@ -72,26 +81,14 @@ fn lower_sequence_expression_generator(expr: &Expr, _: &SymbolTable) -> Applicat
 
     // References to the generator variable stand for the whole pair, so they are replaced
     // expression-for-expression rather than by rebinding the declaration.
-    let old_id = old_ptr.id();
-    let substitute = |expr: Expr| {
-        expr.transform(&|expr| match &expr {
-            Expr::Atomic(_, Atom::Reference(reference)) if reference.id() == old_id => pair.clone(),
-            _ => expr,
-        })
-    };
-
+    let substitute = |expr| replace_reference(expr, &old_ptr, &pair);
     let mut comprehension = comprehension.as_ref().clone();
     comprehension.symbols = comprehension.symbols.detach();
     comprehension.return_expression = substitute(comprehension.return_expression);
     comprehension.qualifiers = comprehension
         .qualifiers
         .into_iter()
-        .map(|qualifier| match qualifier {
-            ComprehensionQualifier::Condition(condition) => {
-                ComprehensionQualifier::Condition(substitute(condition))
-            }
-            qualifier => qualifier,
-        })
+        .map(|qualifier| qualifier.transform_bi(&substitute))
         .collect();
 
     let within_length = Expr::Leq(

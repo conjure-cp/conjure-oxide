@@ -1,0 +1,8 @@
+find a : variant { None, Some : int(1..0) }
+find b : variant { NoRow, Row : record { x : int(1..0) } }
+find c : variant { NoUnit, Unit : record {} }
+such that
+    !active(a,Some),
+    catchUndefined(a[Some], 7) = 7,
+    !active(b,Row),
+    catchUndefined(b[Row][x], 9) = 9

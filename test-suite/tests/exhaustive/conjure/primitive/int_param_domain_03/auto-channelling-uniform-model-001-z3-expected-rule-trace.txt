@@ -2,7 +2,7 @@ Model before rewriting:
 
 letting s be {1,2,3,4,5}
 letting c be 3
-find x: int((min(s))..(max(s)))
+find x: int(3)
 
 such that
 
@@ -10,17 +10,11 @@ x = c
 
 --
 
-x
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x
+true
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+true
 new variables:
-  find x#lia_1: int(1..5)
-
---
-
-x
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-x#lia_1
+  find x#lia_1: int(3)
 
 --
 
@@ -28,10 +22,10 @@ Final model:
 
 letting s be {1,2,3,4,5}
 letting c be 3
-find x: int((min(s))..(max(s)))
-find x#lia_1: int(1..5)
+find x: int(3)
+find x#lia_1: int(3)
 
 such that
 
-x#lia_1 = 3
+true
 

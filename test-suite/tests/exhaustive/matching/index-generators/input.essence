@@ -1,0 +1,5 @@
+find tasks : sequence (maxSize 2) of variant { A : int(1..2), B }
+letting entries be [(i,w) | (i,A(w)) <- tasks]
+letting mid be sum (i,A(w)) in tasks . i*w
+letting good be forAll (i,A(w)) in tasks, i > 1 . w = 2
+such that good, mid = 4

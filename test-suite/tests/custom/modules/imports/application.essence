@@ -1,0 +1,14 @@
+import "lib/echo.essence" as Echo
+import "lib/reexport.essence" as A
+import "./lib/colours.essence" as B
+
+letting exactly(M, n) be solve(M, count) = n
+letting unsat(M) be !solve(M, sat)
+find a : int(5..6)
+find x : A.Palette.Colour
+find y : B.Colour
+letting N be Echo(x be a)
+such that x = y, x = B.red,
+          (a = 5) -> exactly(N, 10),
+          (a = 6) -> unsat(N),
+          (a = 6) -> (solve(N,count) = 0 /\ |solve(N,all)| = 0)

@@ -1,0 +1,16 @@
+letting Pairs(n) be module {
+    where n > 0
+    letting D be domain int(1..n)
+    letting inc(x) be x+1
+    find x, y : D
+    findAux z : int(1..3)
+    letting total be x+y
+    such that x < y
+}
+
+letting M be Pairs(n be 3)
+letting howMany be solve(M, count)
+letting sums be { s.total | s <- solve(M, all) }
+find n : M.D
+find r be M
+such that solve(M,sat), n = howMany, sums = {3,4,5}, r.SAT.total = M.inc(n)

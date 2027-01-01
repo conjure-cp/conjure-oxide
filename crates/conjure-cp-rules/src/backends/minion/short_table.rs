@@ -14,6 +14,9 @@ fn flatten_short_table(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult 
     };
     let inputs = table_ordered_entries(inputs).ok_or(RuleNotApplicable)?;
     let rows = table_rows(rows).ok_or(RuleNotApplicable)?;
+    if !inputs.iter().all(super::scalar_table_input) {
+        return super::table_by_equality(&inputs, &rows, false, true);
+    }
     let width = inputs.len();
     let mut symbols = symbols.clone();
     let mut top = vec![];

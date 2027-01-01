@@ -31,7 +31,7 @@ fn eq_relation_as_set_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult
         ) => (reference, tuples),
         _ => return Err(RuleNotApplicable),
     };
-    let Some(repr) = rel.ptr().get_repr::<RelationAsSet>() else {
+    let Some(repr) = rel.get_repr_as::<RelationAsSet>() else {
         return Err(RuleNotApplicable);
     };
 

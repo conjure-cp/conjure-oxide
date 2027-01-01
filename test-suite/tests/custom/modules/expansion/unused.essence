@@ -1,0 +1,11 @@
+letting M be module { find x : int(1..100) }
+letting first(x,y) be x
+letting q be solve(M, count)
+letting alias be q
+letting addOne(x) be x+1
+letting unused be solve(M,count)+1
+letting indirect be addOne(alias)
+letting counts be [solve(M,count) | i : int(1..2)]
+find k : int(1..3)
+such that k = first(2,alias), k = first(2,solve(M,count)),
+          k = first(2,unused), k = first(2,indirect), k = first(2,counts)

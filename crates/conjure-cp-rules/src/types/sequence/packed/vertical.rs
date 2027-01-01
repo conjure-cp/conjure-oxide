@@ -15,6 +15,21 @@ use parking_lot::MappedRwLockReadGuard;
 // solver family.
 register_rule_set!("ReprSequencePacked", ("Base"), |_| true);
 
+/// `|s| ~~> lengthDigit(s) + minSize` for a packed sequence of variable length.
+/// A fixed-length sequence uses its declared size.
+#[register_rule("ReprSequencePacked", 9700, [Card])]
+fn sequence_packed_card(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    guard!(
+        let Expr::Card(_, subject) = expr &&
+        let Expr::Atomic(_, Atom::Reference(reference)) = subject.as_ref() &&
+        let Some(repr) = reference.get_repr_as::<SequencePacked>()
+        else {
+            return Err(RuleNotApplicable);
+        }
+    );
+    Ok(Reduction::pure(repr.length_expr()))
+}
+
 /// Channelling constraint between SequenceExplicit and SequencePacked for the same variable.
 /// ```plain
 /// x#SequenceExplicit = x#SequencePacked

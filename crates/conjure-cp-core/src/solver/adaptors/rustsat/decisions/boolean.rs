@@ -1,6 +1,5 @@
 //! Keep assertion context and reuse RustSAT's atomic implication encodings.
 use super::*;
-use std::collections::HashSet;
 
 impl Compiler<'_> {
     /// Collect source literals whose truth is fixed by the assertion.

@@ -1,6 +1,6 @@
 Model before rewriting:
 
-find x: tuple (int(1..2), int(1..5))
+find x: tuple (int(2), int(3))
 
 such that
 
@@ -12,7 +12,7 @@ x
    ~~> select_representation ([("ReprGeneral", 10000)])
 x
 new variables:
-  find x#packed_1: int(0..9)
+  find x#packed_1: int(0..0)
 
 --
 
@@ -20,35 +20,23 @@ x = (2,3)
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 x = (2,3)
 new variables:
-  find x#packed_1#bv_1: int(0..9)
+  find x#packed_1#bv_1: int(0..0)
 
 --
 
 x = (2,3)
    ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
-x#packed_1 = 7
-
---
-
-x#packed_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#packed_1
-
---
-
-x#packed_1
-   ~~> smt_int_bv_variable ([("Smt", 9500)])
-x#packed_1#bv_1
+x#packed_1 = 0
 
 --
 
 Final model:
 
-find x: tuple (int(1..2), int(1..5))
-find x#packed_1: int(0..9)
-find x#packed_1#bv_1: int(0..9)
+find x: tuple (int(2), int(3))
+find x#packed_1: int(0..0)
+find x#packed_1#bv_1: int(0..0)
 
 such that
 
-x#packed_1#bv_1 = 7
+true
 

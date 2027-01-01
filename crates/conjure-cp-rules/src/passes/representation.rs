@@ -5,7 +5,7 @@ use crate::types::int::{
     IntOrder, SmtBv, SmtLia,
 };
 use conjure_cp::ast::pretty::pretty_find_with_representation;
-use conjure_cp::ast::{Domain, DomainPtr, HasDomain, UnresolvedDomain};
+use conjure_cp::ast::{Domain, DomainPtr, HasDomain, ResolvedReference, UnresolvedDomain};
 use conjure_cp::representation::ReprRule;
 use conjure_cp::settings::{
     Channelling, Heuristic, channelling, heuristic, next_heuristic_all_index,
@@ -27,11 +27,13 @@ use uniplate::Uniplate;
 // Applies for all solvers
 register_rule_set!("ReprGeneral", ("Base"), |_| true);
 
-/// Select a representation named in a `: domain` or `:: type` annotation.
+/// Select the representation in a type annotation, including the type
+/// left after lowering a domain annotation to a bubble.
 ///
-/// Example: `1 in (x :: set (representation packed) of int)` selects the packed representation for this use of `x`.
-/// Using different representations at different call sites requires channelling (`--channelling yes`).
-#[register_rule("ReprGeneral", 10200, [In, TypeAnnotation, DomainAnnotation])]
+/// `1 in (x :: set (representation packed) of int) ~~> 1 in x` with the
+/// packed representation for this reference, if it is applicable. Using
+/// different representations at different sites requires `--channelling yes`.
+#[register_rule("ReprGeneral", 10200, [In, TypeAnnotation])]
 fn select_representation_from_annotation(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     match expr {
         Expr::In(meta, left, right) => {
@@ -46,7 +48,7 @@ fn select_representation_from_annotation(expr: &Expr, _: &SymbolTable) -> Applic
                 symbols,
             ))
         }
-        Expr::TypeAnnotation(_, _, _) | Expr::DomainAnnotation(_, _, _) => {
+        Expr::TypeAnnotation(_, _, _) => {
             let Some((selected, symbols, constraints)) = select_repr_from_annotated_expr(expr)?
             else {
                 return Err(RuleNotApplicable);
@@ -62,9 +64,7 @@ fn select_repr_from_annotated_expr(
     expr: &Expr,
 ) -> Result<Option<(Expr, SymbolTable, Vec<Expr>)>, conjure_cp::rule_engine::ApplicationError> {
     let (inner, domain) = match expr {
-        Expr::TypeAnnotation(_, inner, domain) | Expr::DomainAnnotation(_, inner, domain) => {
-            (inner, domain)
-        }
+        Expr::TypeAnnotation(_, inner, domain) => (inner, domain),
         _ => return Ok(None),
     };
 
@@ -76,6 +76,11 @@ fn select_repr_from_annotated_expr(
         return Ok(None);
     };
 
+    let resolved = re.resolve().map_err(|_| RuleNotApplicable)?;
+    let re = match &resolved {
+        ResolvedReference::Decision(target) => target.as_ref(),
+        _ => re,
+    };
     if let Some(existing) = re.repr
         && existing.short_name() == pref
     {
@@ -93,13 +98,82 @@ fn select_repr_from_annotated_expr(
     Ok(Some((re.into(), symbols, constraints)))
 }
 
+/// `e :: T ~~> e` after type checking and representation selection.
+/// An empty matrix still needs the annotation to recover its element type.
+#[register_rule("Base", 10190, [TypeAnnotation])]
+fn erase_type_annotation(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::TypeAnnotation(_, inner, domain) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    if domain.has_representation_preference() || inner.is_empty_matrix_literal() {
+        return Err(RuleNotApplicable);
+    }
+    Ok(Reduction::pure(inner.as_ref().clone()))
+}
+
+/// Follow a decision, module application or conditional behind an alias before selecting a representation.
+/// `letting a be x; 0 in a ~~> 0 in x` when x is a find.
+/// `letting n be solve(M,count); n=k ~~> solve(M,count)=k` only at a use of n.
+#[register_rule("ReprGeneral", 10100, [Atomic / Reference])]
+fn follow_decision_alias(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Atomic(_, Atom::Reference(reference)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    match reference.resolve() {
+        Ok(ResolvedReference::Decision(target)) if target.id() != reference.id() => {
+            Ok(Reduction::pure(target.into_owned().into()))
+        }
+        Ok(ResolvedReference::Value(target)) => target
+            .with_one_binding(|value| {
+                value
+                    .expand_at_use()
+                    .then(|| Reduction::pure(value.clone()))
+            })
+            .flatten()
+            .ok_or(RuleNotApplicable),
+        _ => Err(RuleNotApplicable),
+    }
+}
+
+/// Compare the whole literal before projecting it onto the decision's domain.
+/// For `s : set of int(1)`, `s = {1,2} ~~> false` even when the bit for 1 is set.
+#[register_rule("ReprGeneral", 9550, [Eq, Neq])]
+fn outside_collection_domain(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    use conjure_cp::ast::{AbstractLiteral as Collection, Literal};
+
+    let (Expr::Eq(_, lhs, rhs) | Expr::Neq(_, lhs, rhs)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    for (variable, value) in [(lhs, rhs), (rhs, lhs)] {
+        let Expr::Atomic(
+            _,
+            Atom::Literal(
+                lit @ Literal::AbstractLiteral(
+                    Collection::Set(_) | Collection::MSet(_) | Collection::Relation(_),
+                ),
+            ),
+        ) = value.as_ref()
+        else {
+            continue;
+        };
+        if let Expr::Atomic(_, Atom::Reference(reference)) = variable.as_ref()
+            && let Ok(ResolvedReference::Decision(target)) = reference.resolve()
+            && target.domain_of().contains(lit) == Ok(false)
+        {
+            return Ok(Reduction::pure(matches!(expr, Expr::Neq(..)).into()));
+        }
+    }
+    Err(RuleNotApplicable)
+}
+
 /// Select a representation for abstract domains
 #[register_rule("ReprGeneral", 10000, [Atomic / Reference])]
 fn select_representation(expr: &Expr, symtab: &SymbolTable) -> ApplicationResult {
     guard!(
         let Expr::Atomic(_, Atom::Reference(re)) = expr &&
-        domain_needs_representation(&re.domain_of()) &&
-        re.repr.is_none()
+        re.repr.is_none() &&
+        let Some(domain) = re.try_domain_of() &&
+        domain_needs_representation(&domain)
         else {
             return Err(RuleNotApplicable)
         }
@@ -184,8 +258,8 @@ fn select_representation_unconstrained(expr: &Expr, symtab: &SymbolTable) -> App
 
     // Representation initialisation may introduce no constraints and DeclarationPtr clone-on-write
     // updates are not reliably observable through SymbolTable equality. A copied symbol table
-    // records successful initialisation explicitly, so zero-constraint layouts (matrix
-    // components/packed) still dirty the root and expose their auxiliary declarations.
+    // records successful initialisation explicitly, so layouts without constraints
+    // still dirty the root and expose their auxiliary declarations.
     let Some(symbols) = symbols else {
         return Err(RuleNotApplicable);
     };
@@ -237,8 +311,7 @@ fn choose_representation_rule(decl: &DeclarationPtr, symbols: &SymbolTable) -> O
     } else if decl.domain().is_some_and(|dom| is_matrix_domain(&dom)) {
         // A matrix decides its layout first. Whether its integers are held as machine words or as
         // mathematical integers is a question for whatever that layout leaves behind: one variable
-        // per entry under `components`, a single packed integer under `packed`, or the matrix
-        // itself under `array`. Offering both questions at once would make them look like one.
+        // per entry under `components`, or the matrix itself under `array`.
         candidates.retain(|(rule, _)| !is_encoding_repr(*rule));
     }
 
@@ -314,7 +387,7 @@ pub(super) fn representation_fallback_rank(rule: ReprRulePtr) -> usize {
     use crate::types::{
         enumerated::EnumAsInt,
         function::{FunctionAsRelation, FunctionExplicit, FunctionPacked},
-        matrix::{MatrixArray, MatrixComponents, MatrixPacked},
+        matrix::{MatrixArray, MatrixComponents},
         mset::{MSetCounts, MSetOccurrence, MSetPacked, MSetRepetition},
         partition::{PartitionAsSet, PartitionOccurrence, PartitionPacked},
         permutation::PermutationAsFunction,
@@ -342,7 +415,6 @@ pub(super) fn representation_fallback_rank(rule: ReprRulePtr) -> usize {
         SmtBv::id(),
         MatrixArray::id(),
         MatrixComponents::id(),
-        MatrixPacked::id(),
         MSetCounts::id(),
         MSetOccurrence::id(),
         MSetRepetition::id(),
@@ -443,7 +515,7 @@ fn source_has_encoding_repr(decl: &DeclarationPtr) -> bool {
 /// Find a representation already chosen for another declaration with the same domain.
 ///
 /// Any representation the sibling settled on is worth copying, component layouts included: a
-/// matrix chooses between `components`, `packed` and `array`, so `components` is a modelling
+/// matrix chooses between `components` and `array`, so `components` is a modelling
 /// choice like any other rather than a decomposition to see past.
 fn representation_for_identical_domain(
     decl: &DeclarationPtr,
@@ -550,10 +622,8 @@ pub(crate) fn domain_needs_representation(domain: &DomainPtr) -> bool {
 
 /// True if this domain is a matrix one, following domain lettings.
 ///
-/// Every matrix has a layout to choose -- one variable per entry, the whole thing packed into a
-/// single integer, or for a solver with arrays, the whole thing as an array -- so matrices go
-/// through representation selection like any other type, and the heuristic weighs the options
-/// against each other.
+/// A matrix can have one variable per entry or, for solvers with arrays,
+/// one array variable for the whole matrix.
 fn is_matrix_domain(domain: &DomainPtr) -> bool {
     match domain.as_ref() {
         Domain::Ground(gd) => matches!(gd.as_ref(), GroundDomain::Matrix(..)),
@@ -762,7 +832,7 @@ mod tests {
             .unwrap()
             .new_expression;
         let Expression::AuxDeclaration(_, selected, _) = rewritten else {
-            panic!("expected an auxiliary declaration, got {rewritten}");
+            conjure_cp::bug!("expected an auxiliary declaration, got {rewritten}");
         };
         assert_eq!(selected.get_repr().unwrap().0.short_name(), "counts");
     }
@@ -788,7 +858,7 @@ mod tests {
 
         let result = select_representation_from_annotation(&annotated, &symbols).unwrap();
         let Expression::Atomic(_, Atom::Reference(selected)) = result.new_expression else {
-            panic!("expected a reference, got {}", result.new_expression);
+            conjure_cp::bug!("expected a reference, got {}", result.new_expression);
         };
         assert_eq!(selected.get_repr().unwrap().0.short_name(), "packed");
         assert_eq!(

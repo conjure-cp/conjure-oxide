@@ -36,6 +36,9 @@ fn introduce_element(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::SafeIndex(_, subject, indices) = expr else {
         return Err(RuleNotApplicable);
     };
+    if !expr.is_safe_resolving_lettings() {
+        return Err(RuleNotApplicable);
+    }
     if indices.len() != 1 || conjure_cp::ast::eval_constant(&indices[0]).is_some() {
         return Err(RuleNotApplicable);
     }
@@ -44,7 +47,7 @@ fn introduce_element(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
         return Err(RuleNotApplicable);
     }
     let domain = expr.domain_of().ok_or(RuleNotApplicable)?;
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let value = Reference::new(symbols.gen_find_auxiliary(&domain));
     let value: Expr = value.into();
     let definition = Expr::SatElement(
@@ -67,7 +70,7 @@ fn introduce_compound_element(expr: &Expr, symbols: &SymbolTable) -> Application
         return Err(RuleNotApplicable);
     }
     let (entries, labels) = matrix_data(subject).ok_or(RuleNotApplicable)?;
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let mut definitions = Vec::new();
     let comparisons = entries
         .into_iter()
@@ -124,6 +127,6 @@ fn select_element(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
             encoding: None,
             pb_encoding: None,
         }],
-        symbols.clone(),
+        symbols.auxiliary_bindings(),
     ))
 }

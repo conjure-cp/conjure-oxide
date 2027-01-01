@@ -1,22 +1,51 @@
 [//]: # (Author: Nicholas Davidson)
-[//]: # (Last Updated: 23/04/2026)
+[//]: # (Last Updated: 31/12/2026)
 
 # Variants
-## What Are Variants
-A variant domain stores key value domain pair fields. However, unlike a record, a variant literal can only use one of these fields at once. This field is referred to as active.
 
-Variants contain a list of fields, with domains, which they can take. They are defined for both `GroundDomain` and `UnresolvedDomain`, and stored as `Variant(Vec<FieldEntry>)`.
+A variant has one active alternative. For example, the following domain
+has two alternatives, one of which carries an integer.
 
-The result of a variant is a single field value. As such the `AbstractLiteral` for variants is defined as `Variant(Moo<FieldValue<T>>)`. This AbstractLiteral type means variants can be represented explicitly.
+```essence
+letting Maybe be domain variant { Some : int(1..42), None }
+letting answer be Some(42)
+letting missing be None
+```
+
+## Parsing values and patterns
+
+`Some(42)` and `variant { Some = 42 }` construct the same value. Likewise
+`None` and `variant { None }` both carry the empty tuple. In a pattern
+`Some(n)` and `variant { Some = n }` both bind `n` to the payload.
+See [the matching guide](../../../users-guide/matching.md#two-ways-to-write-a-variant)
+for examples in generators and quantified expressions.
+
+The parser resolves each name against the declarations in scope.
+Both spellings of a value produce `AbstractLiteral::Variant(Moo<Field<T>>)`.
+A constructor has a singleton variant type. `ReturnType::merge_literal_type`
+combines the alternatives by name in collections and branches. Shared
+alternatives must agree on the type of their payload.
+
+`missing.Some` is a well-typed integer expression, but its value is
+undefined. The parser resolves `Some` in the enclosing scope and stores
+the payload type in `Metadata::etype` on the projection. This keeps
+the projection typed even after folding the subject to `None`. The pretty
+printer uses `Metadata::variant_shorthand` to preserve the spelling.
 
 ## Operators
 
-There is one special operator which is defined on only variants.
+`active(answer, Some)` tests the tag and gives `true`. Both `answer.Some`
+and `answer[Some]` use `RecordField` and give 42. A projection is defined
+only when that alternative is active.
 
-- `Active(v, f)` - Returns whether field f is currently the field active in variant v.
+## Representations
 
-Variants can also be indexed, which makes use of Conjure-Oxide's `UnsafeIndex` and `SafeIndex`.
+The components representation uses a tag and one field per possible
+alternative. Inactive fields take a canonical value. The packed representation
+numbers the values of the alternatives consecutively. Both keep declaration
+order and omit alternatives whose domains have size zero. This gives the
+same tag indices when we channel between the two representations.
 
-## Note on Implementation
-
-Currently variants are defined within the AST of Conjure-Oxide and can be parsed with the 'legacy' parser. However, there is no support as of Apr-2026 for rewriting rules or solving.
+The original type still includes the omitted alternatives. Testing one with
+`active` gives false. Selecting it gives an undefined value of the appropriate
+type, so the usual rules for bubbles and `catchUndefined` apply.

@@ -12,6 +12,7 @@ mod table;
 
 use crate::{
     ast::{AbstractLiteral, Atom, Expression, Literal, Name, SatEncodingDecision},
+    collections::{HashMap, HashMapExt, HashSet, HashSetExt},
     solver::SolverError,
 };
 use rustsat::{
@@ -19,7 +20,7 @@ use rustsat::{
     instances::{Cnf, SatInstance},
     types::{Clause, Lit},
 };
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Term {
@@ -54,7 +55,7 @@ pub(super) fn compile_decisions_with_cache(
     };
     // Direct assertions determine whether a relation needs an assertion or equivalence.
     // Keep their units in the model so output literals remain correctly constrained.
-    let mut asserted = std::collections::HashSet::new();
+    let mut asserted = HashSet::new();
     for decision in decisions {
         let SatEncodingDecision::Assert(expression) = decision else {
             continue;
@@ -338,7 +339,7 @@ fn positive_pb_terms(
 
 /// Preserve every occurrence while satisfying providers' distinct-variable input contract.
 fn distinct_occurrence_literals(instance: &mut SatInstance, literals: &[Lit]) -> Vec<Lit> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     literals
         .iter()
         .copied()
@@ -375,6 +376,36 @@ fn validate_pb_groups(
     }
     Ok(())
 }
+/// Compile an objective comparison as an assumption. In particular, the
+/// UNSAT proof for the last strict bound must leave the optima available.
+pub(super) fn objective_comparison(
+    value: &crate::ast::sat_decision::SatIntegerView,
+    relation: crate::ast::sat_decision::IntegerRelation,
+    bound: i64,
+    algorithm: crate::ast::sat_decision::PbEncoding,
+    instance: &mut SatInstance,
+    variables: &mut BTreeMap<Name, Lit>,
+    cache: &mut EncodingCache,
+) -> Result<Lit, SolverError> {
+    let mut compiler = Compiler {
+        instance,
+        variables,
+        cache: Some(cache),
+        lettings: HashSet::new(),
+    };
+    let terms = value
+        .terms
+        .iter()
+        .map(|(weight, input)| compiler.encode(input).map(|term| (*weight, term)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let assumption = compiler.instance.new_lit();
+    let output = Term::Literal(assumption);
+    if !compiler.choice_relation(output, relation, bound, &terms, &value.groups) {
+        compiler.integer_relation(algorithm, output, relation, bound, &terms, &value.groups)?;
+    }
+    Ok(assumption)
+}
+
 /// Compile and normalise the fixed input set for a minimised objective cost.
 pub(super) fn compile_objective_terms(
     value: &crate::ast::sat_decision::SatIntegerView,
@@ -563,7 +594,7 @@ impl Compiler<'_> {
         let Expression::Atomic(_, Atom::Reference(reference)) = expression else {
             return Ok(None);
         };
-        let Some(body) = reference.resolve_expression() else {
+        let Some(body) = reference.resolve_one_binding() else {
             return Ok(None);
         };
         if !self.lettings.insert(reference.id()) {

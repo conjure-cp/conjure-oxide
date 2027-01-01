@@ -3,7 +3,7 @@ Model before rewriting:
 letting V be domain variant {a: bool, b: int(0, 4)}
 find x: V
 find y1: V
-find y2: V
+find y2: variant {a: bool, b: int(4)}
 find z: V
 find t1: V
 find t2: V
@@ -11,12 +11,12 @@ find someInt: int(0)
 
 such that
 
-x[a] = true,
+x.a = true,
 y1 = variant{a = false},
 y2 = variant{b = 4},
 x = z,
 t1 = variant{b = someInt},
-t2 = variant{b = t1[b]}
+t2 = variant{b = t1.b}
 
 --
 
@@ -32,7 +32,7 @@ y2
    ~~> select_representation ([("ReprGeneral", 10000)])
 y2
 new variables:
-  find y2#packed_1: int(0..3)
+  find y2#packed_1: int(0..2)
 
 --
 
@@ -88,30 +88,30 @@ t1
 
 --
 
-x[a] = true,
+x.a = true,
 y1 = variant{a = false},
 y2 = variant{b = 4},
 x = z,
 t1 = variant{b = someInt},
-t2 = variant{b = t1[b]}
+t2 = variant{b = t1.b}
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-x[a] = true,
+x.a = true,
 y1 = variant{a = false},
 y2 = variant{b = 4},
 x = z,
 t1 = variant{b = someInt},
-t2 = variant{b = t1[b]}
+t2 = variant{b = t1.b}
 new variables:
   find t1#packed_1#lia_1: int(0..3)
   find t2#packed_1#lia_1: int(0..3)
   find x#packed_1#lia_1: int(0..3)
   find y1#packed_1#lia_1: int(0..3)
-  find y2#packed_1#lia_1: int(0..3)
+  find y2#packed_1#lia_1: int(0..2)
   find z#packed_1#lia_1: int(0..3)
 
 --
 
-x[a] = true
+x.a = true
    ~~> variant_packed_field_eq ([("ReprVariantPacked", 9900)])
 or([and([x#packed_1 = 0,true = false;int(1..)]),and([x#packed_1 = 1,true = true;int(1..)]);int(1..)])
 
@@ -135,18 +135,6 @@ y1#packed_1
 
 --
 
-y2 = variant{b = 4}
-   ~~> variant_packed_var_eq_lit ([("ReprVariantPacked", 9700)])
-or([and([y2#packed_1 = 2,4 = 0;int(1..)]),and([y2#packed_1 = 3,4 = 4;int(1..)]);int(1..)])
-
---
-
-y2#packed_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-y2#packed_1
-
---
-
 x = z
    ~~> variant_packed_var_eq_var ([("ReprVariantPacked", 9700)])
 x#packed_1 = z#packed_1
@@ -162,6 +150,48 @@ x#packed_1
 z#packed_1
    ~~> select_representation ([("ReprGeneral", 10000)])
 z#packed_1
+
+--
+
+t2 = variant{b = t1.b}
+   ~~> variant_packed_var_eq_lit ([("ReprVariantPacked", 9700)])
+or([and([t2#packed_1 = 2,t1.b = 0;int(1..)]),and([t2#packed_1 = 3,t1.b = 4;int(1..)]);int(1..)])
+
+--
+
+t2#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+t2#packed_1
+
+--
+
+t2#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+t2#packed_1
+
+--
+
+t1.b = 0
+   ~~> variant_packed_field_eq ([("ReprVariantPacked", 9900)])
+or([and([t1#packed_1 = 2,0 = 0;int(1..)]),and([t1#packed_1 = 3,0 = 4;int(1..)]);int(1..)])
+
+--
+
+t1#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+t1#packed_1
+
+--
+
+t1.b = 4
+   ~~> variant_packed_field_eq ([("ReprVariantPacked", 9900)])
+or([and([t1#packed_1 = 2,4 = 0;int(1..)]),and([t1#packed_1 = 3,4 = 4;int(1..)]);int(1..)])
+
+--
+
+t1#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+t1#packed_1
 
 --
 
@@ -183,45 +213,21 @@ t1#packed_1
 
 --
 
-t2 = variant{b = t1[b]}
+y2 = variant{b = 4}
    ~~> variant_packed_var_eq_lit ([("ReprVariantPacked", 9700)])
-or([and([t2#packed_1 = 2,t1[b] = 0;int(1..)]),and([t2#packed_1 = 3,t1[b] = 4;int(1..)]);int(1..)])
+or([and([y2#packed_1 = 2,4 = 4;int(1..)]);int(1..)])
 
 --
 
-t2#packed_1
+y2#packed_1
    ~~> select_representation ([("ReprGeneral", 10000)])
-t2#packed_1
+y2#packed_1
 
 --
 
-t2#packed_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-t2#packed_1
-
---
-
-t1[b] = 0
-   ~~> variant_packed_field_eq ([("ReprVariantPacked", 9900)])
-or([and([t1#packed_1 = 2,0 = 0;int(1..)]),and([t1#packed_1 = 3,0 = 4;int(1..)]);int(1..)])
-
---
-
-t1#packed_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-t1#packed_1
-
---
-
-t1[b] = 4
-   ~~> variant_packed_field_eq ([("ReprVariantPacked", 9900)])
-or([and([t1#packed_1 = 2,4 = 0;int(1..)]),and([t1#packed_1 = 3,4 = 4;int(1..)]);int(1..)])
-
---
-
-t1#packed_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-t1#packed_1
+x#packed_1
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+x#packed_1#lia_1
 
 --
 
@@ -237,45 +243,39 @@ x#packed_1#lia_1
 
 --
 
-x#packed_1
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-x#packed_1#lia_1
-
---
-
 y1#packed_1
    ~~> smt_int_lia_variable ([("Smt", 9500)])
 y1#packed_1#lia_1
 
 --
 
+t2#packed_1
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+t2#packed_1#lia_1
+
+--
+
+t2#packed_1
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+t2#packed_1#lia_1
+
+--
+
+t1#packed_1
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+t1#packed_1#lia_1
+
+--
+
+t1#packed_1
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+t1#packed_1#lia_1
+
+--
+
 y2#packed_1
    ~~> smt_int_lia_variable ([("Smt", 9500)])
 y2#packed_1#lia_1
-
---
-
-t1#packed_1
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-t1#packed_1#lia_1
-
---
-
-t1#packed_1
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-t1#packed_1#lia_1
-
---
-
-t2#packed_1
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-t2#packed_1#lia_1
-
---
-
-t2#packed_1
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-t2#packed_1#lia_1
 
 --
 
@@ -309,15 +309,15 @@ and([y1#packed_1#lia_1 = 0;int(1..)])
 
 --
 
-or([and([y2#packed_1#lia_1 = 3;int(1..)]);int(1..)])
-   ~~> remove_unit_vector_or ([("Base", 8800)])
-and([y2#packed_1#lia_1 = 3;int(1..)])
-
---
-
 or([and([t1#packed_1#lia_1 = 2;int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
 and([t1#packed_1#lia_1 = 2;int(1..)])
+
+--
+
+or([and([y2#packed_1#lia_1 = 2;int(1..)]);int(1..)])
+   ~~> remove_unit_vector_or ([("Base", 8800)])
+and([y2#packed_1#lia_1 = 2;int(1..)])
 
 --
 
@@ -333,15 +333,15 @@ y1#packed_1#lia_1 = 0
 
 --
 
-and([y2#packed_1#lia_1 = 3;int(1..)])
-   ~~> remove_unit_vector_and ([("Base", 8800)])
-y2#packed_1#lia_1 = 3
-
---
-
 and([t1#packed_1#lia_1 = 2;int(1..)])
    ~~> remove_unit_vector_and ([("Base", 8800)])
 t1#packed_1#lia_1 = 2
+
+--
+
+and([y2#packed_1#lia_1 = 2;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+y2#packed_1#lia_1 = 2
 
 --
 
@@ -374,20 +374,20 @@ Final model:
 letting V be domain variant {a: bool, b: int(0, 4)}
 find x: V
 find y1: V
-find y2: V
+find y2: variant {a: bool, b: int(4)}
 find z: V
 find t1: V
 find t2: V
 find someInt: int(0)
 find y1#packed_1: int(0..3)
-find y2#packed_1: int(0..3)
+find y2#packed_1: int(0..2)
 find x#packed_1: int(0..3)
 find z#packed_1: int(0..3)
 find t1#packed_1: int(0..3)
 find t2#packed_1: int(0..3)
 find someInt#lia_1: int(0)
 find y1#packed_1#lia_1: int(0..3)
-find y2#packed_1#lia_1: int(0..3)
+find y2#packed_1#lia_1: int(0..2)
 find x#packed_1#lia_1: int(0..3)
 find z#packed_1#lia_1: int(0..3)
 find t1#packed_1#lia_1: int(0..3)
@@ -397,7 +397,7 @@ such that
 
 x#packed_1#lia_1 = 1,
 y1#packed_1#lia_1 = 0,
-y2#packed_1#lia_1 = 3,
+y2#packed_1#lia_1 = 2,
 x#packed_1#lia_1 = z#packed_1#lia_1,
 t1#packed_1#lia_1 = 2,
 or([and([t2#packed_1#lia_1 = 2,t1#packed_1#lia_1 = 2;int(1..)]),and([t2#packed_1#lia_1 = 3,t1#packed_1#lia_1 = 3;int(1..)]);int(1..)])

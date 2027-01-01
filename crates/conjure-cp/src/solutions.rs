@@ -1,17 +1,20 @@
 //! Collect solver results and reconstruct high-level Essence values.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::Model;
+use crate::ast::SymbolTablePtr;
 use crate::ast::categories::{Category, CategoryOf};
 use crate::ast::{Atom, DeclarationPtr, Expression, GroundDomain, Literal, Metadata, Name};
 use crate::bug_assert;
+use crate::collections::{HashMap, HashSet};
+use crate::representation::Representation;
 use crate::representation::util::try_up;
 use crate::settings::{configured_rule_trace_enabled, rule_trace_enabled, set_rule_trace_enabled};
-use crate::solver::{SearchStatus, Solver};
+use crate::solver::{SearchIncomplete, SearchStatus, Solver, SolverCallback};
 use uniplate::Uniplate;
 
 struct RuleTraceGuard(bool);
@@ -101,8 +104,9 @@ fn does_solution_dominate(
 
 /// Removes solutions that are dominated by another solution in the result set.
 fn retroactively_prune_dominated(
-    solutions: Vec<BTreeMap<Name, Literal>>,
+    solutions: &[BTreeMap<Name, Literal>],
     dominance_expression: &Expression,
+    limit: Option<usize>,
 ) -> Vec<BTreeMap<Name, Literal>> {
     solutions
         .iter()
@@ -111,37 +115,200 @@ fn retroactively_prune_dominated(
             let dominated = solutions.iter().enumerate().any(|(j, candidate)| {
                 i != j && does_solution_dominate(dominance_expression, candidate, solution)
             });
-
-            if dominated {
-                None
-            } else {
-                Some(solution.clone())
-            }
+            (!dominated).then(|| solution.clone())
         })
+        .take(limit.unwrap_or(usize::MAX))
         .collect()
 }
 
-fn validate_solution_collection_options(model: &Model, num_sols: i32) -> Result<(), anyhow::Error> {
-    if model.objective.is_some() && num_sols != 1 {
-        let got = if num_sols == 0 {
-            "all".to_string()
-        } else {
-            num_sols.to_string()
-        };
-        return Err(anyhow::anyhow!(
-            "optimisation problems require number-of-solutions=1 (got {got})"
-        ));
+type Solution = BTreeMap<Name, Literal>;
+
+/// Reconstruction is shared by post-processing and the callback that checks
+/// whether a tie represents a new Essence solution.
+struct Reconstruction {
+    symbols: SymbolTablePtr,
+    representations: Vec<(Name, Box<dyn Representation>)>,
+    structured_declarations: Vec<DeclarationPtr>,
+    primary: Vec<Name>,
+}
+
+impl Reconstruction {
+    fn new(symbols_ptr: &SymbolTablePtr) -> Self {
+        let symbols = symbols_ptr.read();
+
+        // Get the representations for each variable by name, since some variables are
+        // divided into multiple auxiliary variables(see crate::representation::Representation)
+        let names = symbols.clone().into_iter().map(|x| x.0).collect::<Vec<_>>();
+        let representations = names
+            .into_iter()
+            .filter_map(|x| symbols.representations_for(&x).map(|repr| (x, repr)))
+            .filter_map(|(name, reprs)| {
+                if reprs.is_empty() {
+                    return None;
+                }
+                bug_assert!(
+                    reprs.len() <= 1,
+                    "multiple representations for a variable is not yet implemented"
+                );
+
+                assert_eq!(
+                    reprs[0].len(),
+                    1,
+                    "nested representations are not yet implemented"
+                );
+                Some((name, reprs[0][0].clone()))
+            })
+            .collect::<Vec<_>>();
+
+        let structured_declarations: Vec<DeclarationPtr> = symbols
+            .iter_local()
+            .filter(|(name, declaration)| {
+                // `category_of` follows a value letting into its body, and from there into every
+                // letting that body names. Those declarations have no representations, so skip them
+                // before walking the chain.
+                matches!(name, Name::User(_))
+                    && !declaration.reprs().is_empty()
+                    && declaration.category_of() >= Category::Decision
+            })
+            .map(|(_, declaration)| declaration.clone())
+            .collect();
+
+        let primary = symbols
+            .iter_local()
+            .filter(|(name, decl)| {
+                matches!(name, Name::User(_))
+                    && decl.as_find().is_some()
+                    && !decl.is_find_auxiliary()
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        Self {
+            symbols: symbols_ptr.clone(),
+            representations,
+            structured_declarations,
+            primary,
+        }
     }
-    Ok(())
+
+    fn rebuild(&self, sol: &mut Solution) -> anyhow::Result<()> {
+        let symbols = self.symbols.read();
+        // Get the value of complex variables using their auxiliary variables
+        for (name, representation) in self.representations.iter() {
+            if sol.contains_key(name) {
+                continue;
+            }
+
+            let value = representation.value_up(sol).map_err(|err| {
+                anyhow::anyhow!(
+                    "failed to reconstruct value for variable {name} from solver solution: {err}"
+                )
+            })?;
+            sol.insert(name.clone(), value);
+        }
+
+        if !self.structured_declarations.is_empty() {
+            let raw_assignment: HashMap<Name, Literal> = sol.clone().into_iter().collect();
+            for declaration in &self.structured_declarations {
+                let value = try_up(declaration.clone(), &raw_assignment).map_err(|err| {
+                    anyhow::anyhow!(
+                        "failed to reconstruct value for variable {}: {err}",
+                        declaration.name()
+                    )
+                })?;
+                sol.insert(declaration.name().clone(), value);
+            }
+        }
+
+        // Minion represents native booleans as integers; return the declared Essence type.
+        for (name, value) in sol.iter_mut() {
+            let is_bool = symbols
+                .lookup(name)
+                .and_then(|declaration| declaration.domain())
+                .is_some_and(|domain| domain.is_bool());
+            if is_bool {
+                match value {
+                    Literal::Int(0) => *value = Literal::Bool(false),
+                    Literal::Int(1) => *value = Literal::Bool(true),
+                    _ => {}
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    fn key(&self, sol: &Solution) -> anyhow::Result<Vec<Literal>> {
+        self.primary
+            .iter()
+            .map(|name| {
+                sol.get(name)
+                    .map(Literal::canonical_value)
+                    .ok_or_else(|| anyhow::anyhow!("missing value for decision variable {name}"))
+            })
+            .collect()
+    }
+}
+
+#[derive(Default)]
+struct SearchResults {
+    solutions: Vec<Solution>,
+    /// Distinct projected assignments for satisfaction or proved optima.
+    projected: HashSet<Vec<Literal>>,
+    error: Option<anyhow::Error>,
+}
+
+impl SearchResults {
+    /// Only a callback stopping at its requested limit constitutes a
+    /// complete answer. An incumbent does not prove optimality.
+    fn check_status(
+        &self,
+        status: SearchStatus,
+        search_limit: Option<usize>,
+        limit: Option<usize>,
+    ) -> anyhow::Result<()> {
+        let reached = search_limit.is_some_and(|n| self.solutions.len() >= n)
+            || limit.is_some_and(|n| self.projected.len() >= n);
+        if let SearchStatus::Incomplete(reason) = status
+            && !(reason == SearchIncomplete::UserTerminated && reached)
+        {
+            return Err(anyhow::anyhow!("solver search incomplete: {reason:?}"));
+        }
+        Ok(())
+    }
+
+    fn add_tie(
+        &mut self,
+        reconstruction: &Reconstruction,
+        mut candidate: Solution,
+    ) -> anyhow::Result<()> {
+        if self.projected.is_empty() {
+            // The last improvement is the first optimum. Earlier improvements
+            // are kept in discovery order and do not count towards the limit.
+            for solution in &mut self.solutions {
+                reconstruction.rebuild(solution)?;
+            }
+            let first = self
+                .solutions
+                .last()
+                .ok_or_else(|| anyhow::anyhow!("tie reported before any optimum"))?;
+            self.projected.insert(reconstruction.key(first)?);
+        }
+        reconstruction.rebuild(&mut candidate)?;
+        if self.projected.insert(reconstruction.key(&candidate)?) {
+            self.solutions.push(candidate);
+        }
+        Ok(())
+    }
 }
 
 /// Options for collecting high-level solutions from a rewritten model.
 #[derive(Clone, Debug)]
 pub struct SolutionOptions {
     /// Positive solution limit, or zero to enumerate all solutions.
-    /// Optimisation requires a limit of one.
+    /// For dominance relations the limit counts undominated solutions.
+    /// For optimisation the limit counts distinct optimal solutions.
     pub number_of_solutions: i32,
-    /// Retain every improving optimisation solution instead of only the optimum.
+    /// Also retain earlier improving solutions, in the order the solver found them.
     pub keep_intermediate_solutions: bool,
     /// Write the solver's native input format to this path before searching.
     pub solver_input_file: Option<PathBuf>,
@@ -174,7 +341,7 @@ pub struct SolutionCollectionTimings {
 /// Collect and reconstruct model solutions.
 ///
 /// `num_sols` is a positive limit, or zero to enumerate all solutions. Optimisation
-/// requires a limit of one and retains the optimum unless intermediate solutions are requested.
+/// counts distinct optima. Earlier improvements may be retained without using up the limit.
 pub fn get_solutions(
     solver: Solver,
     model: Model,
@@ -206,7 +373,10 @@ pub fn get_solutions_with_timings(
     let _rule_trace = RuleTraceGuard(rule_trace_enabled());
     set_rule_trace_enabled(rule_trace_cdp && configured_rule_trace_enabled());
 
-    validate_solution_collection_options(&model, num_sols)?;
+    anyhow::ensure!(
+        num_sols >= 0,
+        "number of solutions must be non-negative (zero requests all)"
+    );
 
     let is_optimisation = model.objective.is_some();
 
@@ -237,166 +407,104 @@ pub fn get_solutions_with_timings(
 
     tracing::info!(target: "conjure::stage", adaptor = adaptor_name, "running solver");
 
-    // Create two arcs, one to pass into the solver callback, one to get solutions out later
-    let all_solutions_ref = Arc::new(Mutex::<Vec<BTreeMap<Name, Literal>>>::new(vec![]));
-    let all_solutions_ref_2 = all_solutions_ref.clone();
+    let setup_started_at = Instant::now();
+    let reconstruction = Arc::new(Reconstruction::new(&symbols_ptr));
+    let setup_time = setup_started_at.elapsed();
+    let results = Arc::new(Mutex::new(SearchResults::default()));
+    let limit = usize::try_from(num_sols).ok().filter(|&n| n > 0);
+    // An improving solution may be suboptimal. A later candidate can also
+    // dominate any of the first n. Only satisfaction can stop immediately.
+    let search_limit = limit.filter(|_| !is_optimisation && dominance_expression.is_none());
+    let ordinary = results.clone();
+    let project = !is_optimisation
+        && symbols_ptr
+            .read()
+            .iter_local()
+            .any(|(name, d)| matches!(name, Name::User(_)) && d.is_find_auxiliary());
+    let satisfaction = (project && dominance_expression.is_none()).then(|| reconstruction.clone());
+    let callback: SolverCallback = Box::new(move |assignment| {
+        let mut results = ordinary.lock().unwrap();
+        if is_optimisation && !keep_intermediate_solutions {
+            results.solutions.clear();
+        }
+        let mut solution = assignment.into_iter().collect();
+        if let Some(reconstruction) = &satisfaction {
+            match reconstruction
+                .rebuild(&mut solution)
+                .and_then(|()| reconstruction.key(&solution))
+            {
+                Ok(key) => {
+                    if !results.projected.insert(key) {
+                        return true;
+                    }
+                }
+                Err(err) => {
+                    results.error = Some(err);
+                    return false;
+                }
+            }
+        }
+        results.solutions.push(solution);
+        search_limit.is_none_or(|n| results.solutions.len() < n)
+    });
+    let on_tie: Option<SolverCallback> = if is_optimisation && limit != Some(1) {
+        let results = results.clone();
+        let reconstruction = reconstruction.clone();
+        Some(Box::new(move |assignment| {
+            let mut results = results.lock().unwrap();
+            if let Err(error) = results.add_tie(&reconstruction, assignment.into_iter().collect()) {
+                results.error = Some(error);
+                return false;
+            }
+            limit.is_none_or(|n| results.projected.len() < n)
+        }))
+    } else {
+        None
+    };
 
     let search_started_at = Instant::now();
-    let solver = if is_optimisation {
-        solver
-            .solve(Box::new(move |sols| {
-                let mut all_solutions = (*all_solutions_ref_2).lock().unwrap();
-                let solution = sols.into_iter().collect();
-                if keep_intermediate_solutions {
-                    all_solutions.push(solution);
-                } else {
-                    all_solutions.clear();
-                    all_solutions.push(solution);
-                }
-                true
-            }))
-            .map_err(|err| anyhow::anyhow!("solver failed while collecting solutions: {err}"))?
-    } else if num_sols > 0 {
-        // Get num_sols solutions
-        let sols_left = Mutex::new(num_sols);
-
-        solver
-            .solve(Box::new(move |sols| {
-                let mut all_solutions = (*all_solutions_ref_2).lock().unwrap();
-                all_solutions.push(sols.into_iter().collect());
-                let mut sols_left = sols_left.lock().unwrap();
-                *sols_left -= 1;
-
-                *sols_left != 0
-            }))
-            .map_err(|err| anyhow::anyhow!("solver failed while collecting solutions: {err}"))?
-    } else {
-        // Get all solutions
-        solver
-            .solve(Box::new(move |sols| {
-                let mut all_solutions = (*all_solutions_ref_2).lock().unwrap();
-                all_solutions.push(sols.into_iter().collect());
-                true
-            }))
-            .map_err(|err| anyhow::anyhow!("solver failed while collecting solutions: {err}"))?
-    };
+    let solver = solver
+        .solve_with_ties(callback, on_tie)
+        .map_err(|err| anyhow::anyhow!("solver failed while collecting solutions: {err}"))?;
 
     let search_time_s = search_started_at.elapsed().as_secs_f64();
     let processing_started_at = Instant::now();
     let search_status = solver.search_status();
     solver.save_stats_to_context();
 
-    // Get the collections of solutions and model symbols
-    #[allow(clippy::unwrap_used)]
-    let mut sols_guard = (*all_solutions_ref).lock().unwrap();
-    let sols = &mut *sols_guard;
-
-    // Stopping after a requested finite number of satisfaction solutions is intentional. Every
-    // other incomplete search -- notably a solver timeout or interrupt while proving UNSAT -- must
-    // not be accepted as a complete (possibly empty) solution set.
-    let requested_limit_reached = !is_optimisation
-        && num_sols > 0
-        && sols.len() >= usize::try_from(num_sols).unwrap_or(usize::MAX);
-    if let SearchStatus::Incomplete(reason) = search_status
-        && !requested_limit_reached
-    {
-        return Err(anyhow::anyhow!("solver search incomplete: {reason:?}"));
+    let results = std::mem::take(&mut *results.lock().unwrap());
+    if let Some(error) = results.error {
+        return Err(error);
     }
+    results.check_status(search_status, search_limit, limit)?;
 
-    let symbols = symbols_ptr.read();
-
-    // Get the representations for each variable by name, since some variables are
-    // divided into multiple auxiliary variables(see crate::representation::Representation)
-    let names = symbols.clone().into_iter().map(|x| x.0).collect::<Vec<_>>();
-    let representations = names
-        .into_iter()
-        .filter_map(|x| symbols.representations_for(&x).map(|repr| (x, repr)))
-        .filter_map(|(name, reprs)| {
-            if reprs.is_empty() {
-                return None;
-            }
-            bug_assert!(
-                reprs.len() <= 1,
-                "multiple representations for a variable is not yet implemented"
-            );
-
-            assert_eq!(
-                reprs[0].len(),
-                1,
-                "nested representations are not yet implemented"
-            );
-            Some((name, reprs[0][0].clone()))
-        })
-        .collect::<Vec<_>>();
-
-    let structured_declarations: Vec<DeclarationPtr> = symbols
-        .iter_local()
-        .filter(|(name, declaration)| {
-            // `category_of` follows a value letting into its body, and from there into every
-            // letting that body names. Those declarations have no representations, so skip them
-            // before walking the chain.
-            matches!(name, Name::User(_))
-                && !declaration.reprs().is_empty()
-                && declaration.category_of() >= Category::Decision
-        })
-        .map(|(_, declaration)| declaration.clone())
-        .collect();
-
-    for sol in sols.iter_mut() {
-        // Get the value of complex variables using their auxiliary variables
-        for (name, representation) in representations.iter() {
-            if sol.contains_key(name) {
-                continue;
-            }
-
-            let value = representation.value_up(sol).map_err(|err| {
-                anyhow::anyhow!(
-                    "failed to reconstruct value for variable {name} from solver solution: {err}"
-                )
-            })?;
-            sol.insert(name.clone(), value);
+    let mut sols = results.solutions;
+    if results.projected.is_empty() {
+        for solution in &mut sols {
+            reconstruction.rebuild(solution)?;
         }
-
-        let raw_assignment: HashMap<Name, Literal> = sol.clone().into_iter().collect();
-        for declaration in &structured_declarations {
-            let value = try_up(declaration.clone(), &raw_assignment).map_err(|err| {
-                anyhow::anyhow!(
-                    "failed to reconstruct value for variable {}: {err}",
-                    declaration.name()
-                )
-            })?;
-            sol.insert(declaration.name().clone(), value);
-        }
-
-        // Minion represents native booleans as integers; return the declared Essence type.
-        for (name, value) in sol.iter_mut() {
-            let is_bool = symbols
-                .lookup(name)
-                .and_then(|declaration| declaration.domain())
-                .is_some_and(|domain| matches!(domain.as_ground(), Some(GroundDomain::Bool)));
-            if is_bool {
-                match value {
-                    Literal::Int(0) => *value = Literal::Bool(false),
-                    Literal::Int(1) => *value = Literal::Bool(true),
-                    _ => {}
-                }
-            }
-        }
-
-        // Remove auxiliary variables since we've found the value of the
-        // variable they represent
-        *sol = sol
-            .clone()
-            .into_iter()
-            .filter(|(name, _)| {
-                !matches!(name, Name::Represented(_)) && !matches!(name, Name::Machine(_))
-            })
-            .collect();
     }
 
     if let Some(dominance_expression) = dominance_expression.as_ref() {
         let pre_prune_len = sols.len();
-        let pruned = retroactively_prune_dominated(sols.clone(), dominance_expression);
+        let mut pruned = retroactively_prune_dominated(
+            &sols,
+            dominance_expression,
+            if project { None } else { limit },
+        );
+        if project {
+            let mut seen = HashSet::default();
+            let mut projected = Vec::new();
+            for solution in pruned {
+                if seen.insert(reconstruction.key(&solution)?) {
+                    projected.push(solution);
+                }
+                if Some(projected.len()) == limit {
+                    break;
+                }
+            }
+            pruned = projected;
+        }
         let post_prune_len = pruned.len();
 
         tracing::info!(
@@ -406,16 +514,21 @@ pub fn get_solutions_with_timings(
             "pruned dominated solutions"
         );
 
-        *sols = pruned;
+        sols = pruned;
     }
 
-    let solutions = sols.clone();
+    // Dominance can compare auxiliary objective values. Discard them only
+    // after pruning, once all comparisons have used the solver's values.
+    for sol in sols.iter_mut() {
+        sol.retain(|name, _| !matches!(name, Name::Represented(_) | Name::Machine(_)));
+    }
     Ok((
-        solutions,
+        sols,
         SolutionCollectionTimings {
             backend_time_s,
             search_time_s,
-            solution_processing_time_s: processing_started_at.elapsed().as_secs_f64(),
+            solution_processing_time_s: (setup_time + processing_started_at.elapsed())
+                .as_secs_f64(),
         },
     ))
 }
@@ -424,6 +537,27 @@ pub fn get_solutions_with_timings(
 mod tests {
     use super::*;
     use crate::ast::{Domain, Moo, Reference};
+
+    #[test]
+    fn improvements_do_not_complete_an_interrupted_optimisation() {
+        let stopped = SearchStatus::Incomplete(SearchIncomplete::UserTerminated);
+        let timeout = SearchStatus::Incomplete(SearchIncomplete::Timeout);
+        let mut results = SearchResults {
+            solutions: vec![Solution::new(), Solution::new()],
+            ..Default::default()
+        };
+        // Two improving solutions still require a proof.
+        assert!(results.check_status(stopped, None, Some(2)).is_err());
+        assert!(results.check_status(timeout, None, Some(1)).is_err());
+        // The proof is complete, but the enumeration is not.
+        results.projected.insert(vec![Literal::Int(1)]);
+        assert!(results.check_status(stopped, None, Some(2)).is_err());
+        assert!(results.check_status(timeout, None, Some(2)).is_err());
+        results.projected.insert(vec![Literal::Int(2)]);
+        results.check_status(stopped, None, Some(2)).unwrap();
+        assert!(results.check_status(stopped, None, None).is_err());
+        assert!(results.check_status(timeout, None, Some(2)).is_err());
+    }
 
     #[test]
     fn retroactive_pruning_removes_dominated_prior_solution() {
@@ -452,8 +586,11 @@ mod tests {
         let mut sol_false = BTreeMap::new();
         sol_false.insert(x, Literal::Int(0));
 
-        let pruned =
-            retroactively_prune_dominated(vec![sol_true, sol_false.clone()], &dominance_expression);
+        let pruned = retroactively_prune_dominated(
+            &[sol_true, sol_false.clone()],
+            &dominance_expression,
+            None,
+        );
 
         assert_eq!(pruned, vec![sol_false]);
     }

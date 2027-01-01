@@ -1,0 +1,21 @@
+letting Line be domain record { x : int(1..3) }
+letting Plane be domain record { x : int(1..3), y : int(1..3) }
+letting Point be domain record { x : int(1..3), y : int(1..3), z : int(1..3) }
+letting p be record { z = 3, x = 1, y = 2 }
+letting q be record { x = 1, y = 2 }
+letting s be record { x = 1 }
+
+letting keep(r :: Line) be r
+letting first(r) be match r { record { x = i } --> i }
+letting test(r :: Line) be match r { record { x = 1 } --> 2, _ --> 3 }
+letting Read(a :: Line) be module { letting b be a.x }
+
+find w : Point
+such that
+    test(w) = 2,
+    keep(w).z = 2,
+    first(p) + first(q) + first(s) = 3,
+    Read(p).b = 1,
+    (match (p,q) { (record { x = 1 }, record { y = 2 }) --> true, _ --> false }),
+    sum record { x = i } in [p,p] . i = 2,
+    sum([1 | record { y = 2 } <- [p,p]]) = 2

@@ -14,7 +14,7 @@ fn singleton_reference(expr: &Expr) -> Option<Reference> {
 /// Compare packed-set values through their integer ranks.
 ///
 /// Outer explicit-set structural constraints compare adjacent inner values as singleton
-/// matrices. Once those values are packed, `<lex` / `<=lex` over the singleton lowers to
+/// matrices. Once those values are packed, `<` / `<=` over the singleton lowers to
 /// ordinary integer comparison of the packed ranks.
 ///
 /// Rank order is only comparable when both sides share the same inner-domain ordering
@@ -46,7 +46,7 @@ fn lex_packed_sets(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let rewritten = match expr {
         Expr::LexLt(..) => Expr::Lt(Metadata::new(), Moo::new(lhs_packed), Moo::new(rhs_packed)),
         Expr::LexLeq(..) => Expr::Leq(Metadata::new(), Moo::new(lhs_packed), Moo::new(rhs_packed)),
-        _ => unreachable!(),
+        _ => conjure_cp::bug!("expected LexLt or LexLeq for set ordering"),
     };
     Ok(RuleEffect::pure(rewritten))
 }

@@ -21,13 +21,23 @@ find fizz: multiset of int(1..10)               $ there must be a upper-bounded 
 find buzz: multiset (minSize 3) of int(1..10)   $ this is a lower bound, there is no upper bound on the size attribute
 ```
 
-## Operators
+## Frequency
 
-There are four operators which are defined on functions. These are represented as `Expressions` in Conjure-Oxide.
+`freq(m,x)` is the number of occurrences of `x` in the multiset `m`.
+For example, if `m = mset(1,1,3)`, then `freq(m,1) = 2` and `freq(m,2) = 0`.
 
-- `hist(m)` - histogram of multi-set `m`
-- `max(m)` - largest element in ordered multiset `m`
-- `min(m)` - largest element in ordered multiset `m`
-- `freq(m,e)` - counts occurrences of element `e` in multiset `m`
+Both arguments can contain decision variables.
 
-> As of 29th April 2026, `Min` and `Max` have been added as Expressions, but `Hist` and `Freq` have not. There is no support for rewriting rules or solving.
+```essence
+find m : mset (size 3) of int(1..3)
+find x : int(1..3)
+such that freq(m,x) = 2
+```
+
+This requires one of the three values to occur twice. The third element must
+be different from `x`. Writing `x in m` would allow one, two or three
+occurrences.
+
+The constant evaluator compares the elements using Essence equality.
+For a decision multiset, the occurrence, counts, repetition and packed
+representations each use the same count as their membership test.

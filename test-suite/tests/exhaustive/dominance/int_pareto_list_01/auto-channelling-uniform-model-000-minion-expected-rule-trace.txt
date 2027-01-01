@@ -2,10 +2,14 @@ Model before rewriting:
 
 find x: int(0..3)
 find y: int(0..3)
+findAux __0: int(1..4)
 
 such that
 
-sum([x,y;int(1..)]) >= 2
+sum([x,y;int(1..)]) >= 2,
+__0 =aux sum([x,1;int(1..)])
+
+dominance relation and([__0 <= fromSolution(__0),y <= fromSolution(y),or([__0 < fromSolution(__0),y < fromSolution(y);int(1..)]);int(1..)])
 
 --
 
@@ -15,12 +19,22 @@ SumGeq([x, y], 2)
 
 --
 
+__0 =aux sum([x,1;int(1..)])
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([1, x], __0),SumGeq([1, x], __0);int(1..)])
+
+--
+
 Final model:
 
 find x: int(0..3)
 find y: int(0..3)
+findAux __0: int(1..4)
 
 such that
 
-SumGeq([x, y], 2)
+SumGeq([x, y], 2),
+and([SumLeq([1, x], __0),SumGeq([1, x], __0);int(1..)])
+
+dominance relation and([__0 <= fromSolution(__0),y <= fromSolution(y),or([__0 < fromSolution(__0),y < fromSolution(y);int(1..)]);int(1..)])
 

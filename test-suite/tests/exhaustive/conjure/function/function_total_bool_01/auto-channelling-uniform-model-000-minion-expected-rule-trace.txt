@@ -32,7 +32,7 @@ and([ (SafeIndex(i,[1]) = SafeIndex(j,[1])) -> (SafeIndex(i,[2]) = SafeIndex(j,[
 new variables:
   find x#as_relation_1#as_set_1#explicit_1: matrix indexed by [int(1..2)] of tuple (bool, int(13, 17))
 new constraints:
-  or([2 < 2,([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
+  or([2 < 2,([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
   or([1 <= 2,SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (false,13);int(1..)])
   or([2 <= 2,SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (false,13);int(1..)])
 
@@ -55,13 +55,13 @@ x#as_relation_1#as_set_1#explicit_1
 
 true,
 and([ (SafeIndex(i,[1]) = SafeIndex(j,[1])) -> (SafeIndex(i,[2]) = SafeIndex(j,[2])) | i <- x#as_relation_1, j <- x#as_relation_1 ]),
-or([([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
 true,
 true
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 true,
 and([ (SafeIndex(i,[1]) = SafeIndex(j,[1])) -> (SafeIndex(i,[2]) = SafeIndex(j,[2])) | i <- x#as_relation_1, j <- x#as_relation_1 ]),
-or([([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
 true,
 true
 new variables:
@@ -72,9 +72,9 @@ new variables:
 
 --
 
-or([([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
+or([([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
-([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)])
+([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)])
 
 --
 
@@ -126,7 +126,7 @@ x#as_relation_1#as_set_1#explicit_1#components_2
 
 --
 
-([x#as_relation_1#as_set_1#explicit_1#components_1;int(1..)] <lex [x#as_relation_1#as_set_1#explicit_1#components_2;int(1..)])
+([x#as_relation_1#as_set_1#explicit_1#components_1;int(1..)] < [x#as_relation_1#as_set_1#explicit_1#components_2;int(1..)])
    ~~> tuple_var_cmp_var ([("ReprGeneral", 9400)])
 FlatLexLt([x#as_relation_1#as_set_1#explicit_1#components_1#components_1, x#as_relation_1#as_set_1#explicit_1#components_1#components_2], [x#as_relation_1#as_set_1#explicit_1#components_2#components_1, x#as_relation_1#as_set_1#explicit_1#components_2#components_2])
 
@@ -546,75 +546,27 @@ and([or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (false,13),x#as_re
 
 --
 
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
+x#as_relation_1#as_set_1#explicit_1#components_2
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_1
+x#as_relation_1#as_set_1#explicit_1#components_2
    ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
+x#as_relation_1#as_set_1#explicit_1#components_2
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_1 = (false,17)
+x#as_relation_1#as_set_1#explicit_1#components_2 = (false,17)
    ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)])
+and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)])
 
 --
 
-or([and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]),SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (false,17);int(1..)])
+or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (false,17),and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)])
    ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (false,17),x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (false,17),x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)])
-
---
-
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1 = (true,13)
-   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)])
-
---
-
-or([and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]),SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (true,13);int(1..)])
-   ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (true,13),x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (true,13),x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)])
-
---
-
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1 = (true,17)
-   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)])
-
---
-
-or([and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]),SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (true,17);int(1..)])
-   ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (true,17),x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (true,17),x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)])
+and([or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (false,17),x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false;int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (false,17),x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)])
 
 --
 
@@ -630,9 +582,39 @@ x#as_relation_1#as_set_1#explicit_1#components_2
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_2 != (false,17)
+x#as_relation_1#as_set_1#explicit_1#components_2 = (true,13)
    ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 != false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 != 17;int(1..)])
+and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = true,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)])
+
+--
+
+or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (true,13),and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]);int(1..)])
+   ~~> distribute_or_over_and ([("Base", 8400)])
+and([or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (true,13),x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (true,13),x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]);int(1..)])
+
+--
+
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#as_relation_1#as_set_1#explicit_1#components_2
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#as_relation_1#as_set_1#explicit_1#components_2
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_2 = (true,17)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = true,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)])
+
+--
+
+or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (true,17),and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)])
+   ~~> distribute_or_over_and ([("Base", 8400)])
+and([or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (true,17),x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (true,17),x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)])
 
 --
 
@@ -654,6 +636,78 @@ or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != false,x#as_
 
 --
 
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1 != (false,13)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 13;int(1..)])
+
+--
+
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1 != (true,17)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 17;int(1..)])
+
+--
+
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1 != (true,13)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 13;int(1..)])
+
+--
+
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#as_relation_1#as_set_1#explicit_1#components_2
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#as_relation_1#as_set_1#explicit_1#components_2
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_2 != (false,17)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 != false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 != 17;int(1..)])
+
+--
+
 SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
 x#as_relation_1#as_set_1#explicit_1#components_2
@@ -672,21 +726,21 @@ or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 != false,x#as_
 
 --
 
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
+x#as_relation_1#as_set_1#explicit_1#components_2
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_1
+x#as_relation_1#as_set_1#explicit_1#components_2
    ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
+x#as_relation_1#as_set_1#explicit_1#components_2
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_1 != (false,13)
+x#as_relation_1#as_set_1#explicit_1#components_2 != (true,13)
    ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 13;int(1..)])
+or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 != 13;int(1..)])
 
 --
 
@@ -720,27 +774,21 @@ x#as_relation_1#as_set_1#explicit_1#components_1
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_1 != (true,17)
+x#as_relation_1#as_set_1#explicit_1#components_1 = (false,13)
    ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 17;int(1..)])
+and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)])
 
 --
 
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_2
+or([and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]),x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)])
+   ~~> distribute_or_over_and ([("Base", 8400)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)])
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_2
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_2
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_2 != (true,13)
-   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 != 13;int(1..)])
+and([or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (false,13),x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false;int(1..)]),and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (false,13),x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)])
 
 --
 
@@ -756,9 +804,51 @@ x#as_relation_1#as_set_1#explicit_1#components_1
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_1 != (true,13)
+x#as_relation_1#as_set_1#explicit_1#components_1 = (true,13)
    ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 13;int(1..)])
+and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)])
+
+--
+
+or([and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]),x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)])
+   ~~> distribute_or_over_and ([("Base", 8400)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)])
+
+--
+
+and([and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (true,13),x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (true,13),x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]);int(1..)])
+
+--
+
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1 = (true,17)
+   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
+and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)])
+
+--
+
+or([and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]),x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)])
+   ~~> distribute_or_over_and ([("Base", 8400)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)])
+
+--
+
+and([and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (true,17),x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (true,17),x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)])
 
 --
 
@@ -786,99 +876,9 @@ and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x
 
 --
 
-and([and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (false,13),x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]);int(1..)])
+and([and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)])
    ~~> normalise_associative_commutative ([("Base", 8900)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (false,13),x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]);int(1..)])
-
---
-
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_2
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_2
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_2
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_2 = (false,17)
-   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)])
-
---
-
-or([and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]),x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)])
-   ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)])
-
---
-
-and([and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (false,17),x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)])
-   ~~> normalise_associative_commutative ([("Base", 8900)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (false,17),x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)])
-
---
-
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_2
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_2
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_2
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_2 = (true,13)
-   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = true,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)])
-
---
-
-or([and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]),x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)])
-   ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]);int(1..)])
-
---
-
-and([and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]);int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (true,13),x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)])
-   ~~> normalise_associative_commutative ([("Base", 8900)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (true,13),x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)])
-
---
-
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_2
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_2
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_2
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_2 = (true,17)
-   ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = true,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)])
-
---
-
-or([and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]),x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)])
-   ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)])
-
---
-
-and([and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (true,17),x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)])
-   ~~> normalise_associative_commutative ([("Base", 8900)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]),or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (true,17),x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)])
 
 --
 
@@ -894,111 +894,111 @@ x#as_relation_1#as_set_1#explicit_1#components_1
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_1 = (false,13)
+x#as_relation_1#as_set_1#explicit_1#components_1 = (false,17)
    ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)])
+and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)])
 
 --
 
-or([and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]),x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)])
+or([and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]),x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)])
    ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)])
 
 --
 
-and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]),and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)]);int(1..)])
+and([or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (false,17),x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false;int(1..)]),and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)]);int(1..)])
    ~~> normalise_associative_commutative ([("Base", 8900)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)])
+and([or([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (false,17),x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)])
 
 --
 
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_2
+x#as_relation_1#as_set_1#explicit_1#components_1
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_2
+x#as_relation_1#as_set_1#explicit_1#components_1
    ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_2
+x#as_relation_1#as_set_1#explicit_1#components_1
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_2 = (true,13)
+x#as_relation_1#as_set_1#explicit_1#components_1 = (true,17)
    ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = true,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)])
+and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)])
 
 --
 
-or([and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]),x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)])
+or([and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]),x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)])
    ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]);int(1..)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)])
 
 --
 
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]),and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]);int(1..)]);int(1..)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]),and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)]);int(1..)])
    ~~> normalise_associative_commutative ([("Base", 8900)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)]);int(1..)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)])
 
 --
 
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_2
+x#as_relation_1#as_set_1#explicit_1#components_1
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_2
+x#as_relation_1#as_set_1#explicit_1#components_1
    ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_2
+x#as_relation_1#as_set_1#explicit_1#components_1
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_2 = (false,17)
+x#as_relation_1#as_set_1#explicit_1#components_1 = (true,13)
    ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)])
+and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)])
 
 --
 
-or([and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]),x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)])
+or([and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]),x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13;int(1..)])
    ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)])
 
 --
 
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]),and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)]);int(1..)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]),and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)]);int(1..)])
    ~~> normalise_associative_commutative ([("Base", 8900)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13;int(1..)]);int(1..)])
 
 --
 
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_2
+x#as_relation_1#as_set_1#explicit_1#components_1
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_2
+x#as_relation_1#as_set_1#explicit_1#components_1
    ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_2
+x#as_relation_1#as_set_1#explicit_1#components_1
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_2 = (true,17)
+x#as_relation_1#as_set_1#explicit_1#components_1 = (false,17)
    ~~> tuple_var_eq_lit ([("ReprGeneral", 9400)])
-and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = true,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)])
+and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)])
 
 --
 
-or([and([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]),x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)])
+or([and([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]),x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false;int(1..)])
    ~~> distribute_or_over_and ([("Base", 8400)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)])
 
 --
 
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]),and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)]);int(1..)])
+and([and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)])
    ~~> normalise_associative_commutative ([("Base", 8900)])
-and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17;int(1..)]);int(1..)])
+and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17;int(1..)]);int(1..)])
 
 --
 
@@ -1050,9 +1050,27 @@ WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13)
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13
+x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13)
+WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17)
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17)
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17)
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17)
 
 --
 
@@ -1062,9 +1080,9 @@ WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13)
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13
+x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 13
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13)
+WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13)
 
 --
 
@@ -1074,9 +1092,9 @@ WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13)
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false
+x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 13
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false)
+WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13)
 
 --
 
@@ -1092,18 +1110,6 @@ WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,fal
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17)
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17)
-
---
-
 x#as_relation_1#as_set_1#explicit_1#components_2#components_1 = false
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
 WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false)
@@ -1122,6 +1128,12 @@ WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17)
 
 --
 
+x#as_relation_1#as_set_1#explicit_1#components_1#components_1 = false
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false)
+
+--
+
 x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
 WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17)
@@ -1131,18 +1143,6 @@ WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17)
 x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
 WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17)
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1#components_2 = 17
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17)
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_2#components_2 = 17
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17)
 
 --
 
@@ -1168,19 +1168,19 @@ ReifyImply(and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_
 
 --
 
-(and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13),x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13);int(1..)]);int(1..)])) -> (and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 17;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 != 17;int(1..)]);int(1..)]))
+(and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13),x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13);int(1..)]);int(1..)])) -> (and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 17;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 != 17;int(1..)]);int(1..)]))
    ~~> flatten_imply ([("Minion", 4200)])
 (__1) -> (and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 17;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 != 17;int(1..)]);int(1..)]))
 new variables:
   findAux __1: bool
 new constraints:
-  __1 =aux and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13),x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13);int(1..)]);int(1..)])
+  __1 =aux and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13),x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13);int(1..)]);int(1..)])
 
 --
 
-__1 =aux and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13),x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13);int(1..)]);int(1..)])
+__1 =aux and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13),x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13);int(1..)]);int(1..)])
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13),x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13);int(1..)]);int(1..)]), __1)
+Reify(and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13),x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13);int(1..)]);int(1..)]), __1)
 
 --
 
@@ -1190,19 +1190,19 @@ ReifyImply(and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_
 
 --
 
-(and([or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]);int(1..)])) -> (and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 13;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 != false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 != 13;int(1..)]);int(1..)]))
+(and([or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]);int(1..)])) -> (and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 13;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 != false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 != 13;int(1..)]);int(1..)]))
    ~~> flatten_imply ([("Minion", 4200)])
 (__2) -> (and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != false,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 13;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 != false,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 != 13;int(1..)]);int(1..)]))
 new variables:
   findAux __2: bool
 new constraints:
-  __2 =aux and([or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]);int(1..)])
+  __2 =aux and([or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]);int(1..)])
 
 --
 
-__2 =aux and([or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]);int(1..)])
+__2 =aux and([or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]);int(1..)])
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(and([or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]);int(1..)]), __2)
+Reify(and([or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]);int(1..)]), __2)
 
 --
 
@@ -1212,19 +1212,19 @@ ReifyImply(and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_
 
 --
 
-(and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]);int(1..)])) -> (and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 13;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 != 13;int(1..)]);int(1..)]))
+(and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]);int(1..)])) -> (and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 13;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 != 13;int(1..)]);int(1..)]))
    ~~> flatten_imply ([("Minion", 4200)])
 (__3) -> (and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_1#components_2 != 13;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1 != true,x#as_relation_1#as_set_1#explicit_1#components_2#components_2 != 13;int(1..)]);int(1..)]))
 new variables:
   findAux __3: bool
 new constraints:
-  __3 =aux and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]);int(1..)])
+  __3 =aux and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]);int(1..)])
 
 --
 
-__3 =aux and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]);int(1..)])
+__3 =aux and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]);int(1..)])
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]);int(1..)]), __3)
+Reify(and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]);int(1..)]), __3)
 
 --
 
@@ -1259,7 +1259,7 @@ FlatLexLt([x#as_relation_1#as_set_1#explicit_1#components_1#components_1, x#as_r
 true,
 true,
 Reify(and([or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13);int(1..)]);int(1..)]), __0),
-Reify(and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13),x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13);int(1..)]);int(1..)]), __1),
-Reify(and([or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]);int(1..)]), __2),
-Reify(and([or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_1#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),x#as_relation_1#as_set_1#explicit_1#components_2#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17);int(1..)]);int(1..)]), __3)
+Reify(and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13),x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,13),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,13);int(1..)]);int(1..)]), __1),
+Reify(and([or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_1,false),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_1,false);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]);int(1..)]), __2),
+Reify(and([or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([x#as_relation_1#as_set_1#explicit_1#components_2#components_1,WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),x#as_relation_1#as_set_1#explicit_1#components_1#components_1;int(1..)]),or([WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#components_2,17),WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#components_2,17);int(1..)]);int(1..)]), __3)
 

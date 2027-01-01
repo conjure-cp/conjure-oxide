@@ -1,21 +1,20 @@
-use std::{
-    collections::HashMap,
-    sync::{Arc, RwLock},
-};
+use std::sync::{Arc, RwLock};
 
 use crate::types::matrix::try_lower_const_unsafe_index_matrix_components;
 use conjure_cp::{
     ast::{
         Atom, DecisionVariable, DeclarationKind, DeclarationPtr, Expression, GroundDomain, Literal,
-        Metadata, Model, Name, Range, Reference, SymbolTable,
+        Metadata, Model, Moo, Name, Range, Reference, SymbolTable,
         ac_operators::ACOperatorKind,
+        categories::{Category, CategoryOf},
         comprehension::{Comprehension, ComprehensionQualifier},
+        eval::materialise_constant,
         eval_constant, run_partial_evaluator,
         serde::{HasId as _, ObjId},
     },
     bug,
+    collections::{HashMap, HashMapExt},
     context::Context,
-    into_matrix_expr,
     representation::{ReprStore, util::try_up},
     rule_engine::{
         RuleSet,
@@ -24,9 +23,26 @@ use conjure_cp::{
     settings::{Rewriter, SolverFamily, with_compact_heuristic, with_solver_family},
     solver::SolverError,
 };
-use uniplate::{Biplate as _, Uniplate as _};
+use uniplate::{Biplate, Uniplate as _};
 
 use super::expand_via_solver;
+pub(super) use conjure_cp::ast::comprehension::scope::detach_comprehension_scopes;
+
+/// Whether any domain generator of `comprehension` ranges over nothing.
+pub(super) fn comprehension_has_empty_generator(comprehension: &Comprehension) -> bool {
+    comprehension.qualifiers.iter().any(|qualifier| {
+        let ComprehensionQualifier::Generator { ptr } = qualifier else {
+            return false;
+        };
+        ptr.domain().is_some_and(|domain| {
+            domain
+                .resolve()
+                .ok()
+                .and_then(|resolved| resolved.values().ok())
+                .is_some_and(|mut values| values.next().is_none())
+        })
+    })
+}
 
 /// Configures a temporary model for solver-based comprehension expansion.
 pub(super) fn with_temporary_model(model: Model, search_order: Option<Vec<Name>>) -> Model {
@@ -36,17 +52,29 @@ pub(super) fn with_temporary_model(model: Model, search_order: Option<Vec<Name>>
     model
 }
 
-/// Gives `model` a symbol table of its own, so the declarations a temporary model's rewrite
-/// introduces stay inside that model.
-///
-/// A generator model shares the comprehension's own symbol table, and both building and rewriting
-/// it add declarations -- auxiliaries from flattening, dummy variables standing in for non-local
-/// fragments. Left in the comprehension's scope they reappear in the *next* model built from that
-/// scope, as finds with nothing constraining them (and sometimes with domains that only made sense
-/// in the model they came from).
-pub(super) fn detach_symbols(model: &mut Model) {
+/// Keep solver auxiliaries out of the caller's scope. If local values are present,
+/// copy their declarations too. Otherwise rewriting a bound or guard in the
+/// temporary model can change the value used to construct subsequent elements.
+pub(super) fn generator_model(comprehension: &Comprehension) -> Model {
+    if comprehension.has_local_lettings() {
+        let expr = Expression::Comprehension(Metadata::new(), Moo::new(comprehension.clone()));
+        let Expression::Comprehension(_, detached) = detach_comprehension_scopes(expr) else {
+            conjure_cp::bug!("detaching scopes must preserve the comprehension")
+        };
+        let mut model = detached.to_generator_model();
+        // Symbolic guards and the result use the original lettings after
+        // enumeration. Rewriting a local row here could select a representation
+        // for an outer matrix and leave its components in this temporary model.
+        model.symbols_mut().retain_local(|_, decl| {
+            decl.as_value_letting()
+                .is_none_or(|value| value.category_of() != Category::Decision)
+        });
+        return model;
+    }
+    let mut model = comprehension.to_generator_model();
     let detached = model.symbols_ptr_unchecked_mut().detach();
     *model.symbols_ptr_unchecked_mut() = detached;
+    model
 }
 
 /// Rewrites a temporary model using the currently configured rewriter and Minion-oriented rule
@@ -60,11 +88,13 @@ pub(super) fn rewrite_model_with_configured_rewriter<'a>(
     model: Model,
     rule_sets: &Vec<&'a RuleSet<'a>>,
     configured_rewriter: Rewriter,
-) -> Model {
+) -> Result<Model, SolverError> {
     with_solver_family(SolverFamily::Minion, || {
         with_compact_heuristic(|| {
+            // An unsupported temporary model can still be expanded
+            // natively by the caller.
             rewrite_model_with_configured_rewriter_core(model, rule_sets, configured_rewriter)
-                .unwrap()
+                .map_err(|e| SolverError::ModelFeatureNotSupported(e.to_string()))
         })
     })
 }
@@ -100,36 +130,40 @@ pub(super) fn split_symbolic_guards(
     (stripped, symbolic_guards)
 }
 
-/// The domain bound to substitute for a guarded-out element in a min/max skip operation: the
-/// return expression's own upper bound (for `min`) or lower bound (for `max`). Minion requires
-/// every decision variable to have a finite, bounded domain, so this is always expected to
-/// resolve; if it somehow doesn't, that's a genuine "can't expand this comprehension" failure
-/// (not a bug to hide), surfaced as a model-feature error rather than a panic.
+/// A guarded-out element must not decrease a minimum or increase a maximum.
 pub(super) fn min_max_skip_value(
     return_expression: &Expression,
-    want_max: bool,
-) -> Result<Literal, SolverError> {
+    operator: Option<ACOperatorKind>,
+) -> Result<Option<Literal>, SolverError> {
+    let bound = match operator {
+        Some(ACOperatorKind::Min) => Range::high,
+        Some(ACOperatorKind::Max) => Range::low,
+        _ => return Ok(None),
+    };
     let not_supported = || {
         SolverError::ModelFeatureNotSupported(format!(
             "min/max comprehension with a symbolic guard: could not determine a bounded domain \
              for the return expression {return_expression} to build a safe skip value"
         ))
     };
-    let ranges = return_expression
-        .domain_of()
-        .and_then(|domain| domain.as_ground().cloned())
-        .and_then(|ground| match ground {
-            GroundDomain::Int(ranges, _) => Some(ranges),
-            _ => None,
-        })
+    // An integer letting may have a symbolic singleton domain, e.g. int(2/i).
+    // We need a bound across all decisions, before i has a value.
+    let resolved_domain = |expr: &Expression| expr.domain_of()?.resolve().ok();
+    let domain = resolved_domain(return_expression)
+        .or_else(|| return_expression.with_resolved(resolved_domain).flatten())
         .ok_or_else(not_supported)?;
-    let spanning = Range::spanning(&ranges);
-    let bound = if want_max {
-        spanning.high()
-    } else {
-        spanning.low()
+    // Projecting or flattening a generated row keeps its element bounds.
+    let element = match domain.as_ref() {
+        GroundDomain::Matrix(element, _, _) => element.as_ref(),
+        scalar => scalar,
     };
-    Ok(Literal::Int(*bound.ok_or_else(not_supported)?))
+    let GroundDomain::Int(ranges, _) = element else {
+        return Err(not_supported());
+    };
+    let spanning = Range::spanning(ranges);
+    Ok(Some(Literal::Int(
+        *bound(&spanning).ok_or_else(not_supported)?,
+    )))
 }
 
 /// Instantiates rewritten return expressions with quantified assignments.
@@ -152,15 +186,15 @@ pub(super) fn instantiate_return_expressions_from_values(
     // As in the native expander, the safe value to substitute for a guarded-out min/max element
     // must come from the return expression's *general* domain, computed once before any quantified
     // variable is bound to a concrete value.
-    let min_max_skip_value = match skip_operator {
-        Some(op @ (ACOperatorKind::Min | ACOperatorKind::Max)) if !symbolic_guards.is_empty() => {
-            let return_expression = return_expression_model.clone().into_single_expression();
-            Some(min_max_skip_value(
-                &return_expression,
-                op == ACOperatorKind::Max,
-            )?)
-        }
-        _ => None,
+    let min_max_skip_value = if symbolic_guards.is_empty()
+        || !matches!(
+            skip_operator,
+            Some(ACOperatorKind::Min | ACOperatorKind::Max)
+        ) {
+        None
+    } else {
+        let return_expression = return_expression_model.clone().into_single_expression();
+        min_max_skip_value(&return_expression, skip_operator)?
     };
 
     for value in values {
@@ -182,12 +216,12 @@ pub(super) fn instantiate_return_expressions_from_values(
         let _temp_value_bindings =
             temporarily_bind_quantified_vars_to_values(&child_symtab, &binding_targets, &value);
 
-        let Some(guards) = instantiate_symbolic_guards(symbolic_guards)? else {
+        let Some(guards) = instantiate_symbolic_guards(&child_symtab, symbolic_guards)? else {
             // A guard is false under this assignment: the element is skipped entirely.
             continue;
         };
 
-        return_expression = concretise_resolved_reference_atoms(return_expression);
+        return_expression = instantiate_expression(return_expression, &child_symtab);
         return_expression = expand_nested_comprehensions(return_expression)?;
         let Some(mut return_expression) = strip_guarded_safe_index_conditions(return_expression)
         else {
@@ -239,7 +273,6 @@ fn expand_nested_comprehensions(expr: Expression) -> Result<Expression, SolverEr
     let Expression::Comprehension(_, comprehension) = &expr else {
         return Ok(expr);
     };
-    let comprehension = comprehension.as_ref().clone();
 
     let has_expression_generator = comprehension.qualifiers.iter().any(|qualifier| {
         matches!(
@@ -247,14 +280,27 @@ fn expand_nested_comprehensions(expr: Expression) -> Result<Expression, SolverEr
             ComprehensionQualifier::ExpressionGenerator { .. }
         )
     });
+    if has_expression_generator {
+        let mut symbols = comprehension.symbols().clone();
+        return match super::lower_nested_matrix(comprehension, &mut symbols) {
+            Some(lowered) => expand_nested_comprehensions(lowered),
+            None => Ok(expr),
+        };
+    }
+    let comprehension = comprehension.as_ref().clone();
     let (_, symbolic_guards) = split_symbolic_guards(&comprehension);
-    if has_expression_generator
-        || (comprehension.skip_operator.is_none() && !symbolic_guards.is_empty())
-    {
+    if comprehension.skip_operator.is_none() && !symbolic_guards.is_empty() {
         return Ok(expr);
     }
 
-    Ok(into_matrix_expr!(expand_via_solver(comprehension)?))
+    let expanded =
+        super::expanded_collection(&comprehension, expand_via_solver(comprehension.clone())?)?;
+    let expanded = super::guard_extremum_presence(&comprehension, expanded);
+    if matches!(expanded, Expression::Bubble(..)) {
+        expand_nested_comprehensions(expanded)
+    } else {
+        Ok(expanded)
+    }
 }
 
 /// Instantiates the held-back guards under the bindings currently in force.
@@ -262,12 +308,14 @@ fn expand_nested_comprehensions(expr: Expression) -> Result<Expression, SolverEr
 /// Returns `Ok(None)` when a guard is false (the element is skipped), otherwise the guards that
 /// are still symbolic and so have to be attached to the element.
 fn instantiate_symbolic_guards(
+    symbols: &SymbolTable,
     symbolic_guards: &[Expression],
 ) -> Result<Option<Vec<Expression>>, SolverError> {
     let mut remaining = vec![];
 
     for guard in symbolic_guards {
-        let guard = simplify_expression(concretise_resolved_reference_atoms(guard.clone()));
+        let guard = instantiate_expression(guard.clone(), symbols);
+        let guard = simplify_expression(expand_nested_comprehensions(guard)?);
         match eval_constant(&guard) {
             Some(Literal::Bool(true)) => {}
             Some(Literal::Bool(false)) => return Ok(None),
@@ -311,6 +359,24 @@ pub(super) fn retain_quantified_solution_values(
     quantified_values
 }
 
+/// A stored matrix is independent of the current generator bindings. Keep its
+/// reference so a parent index can borrow the cells. Temporary bindings still
+/// have to be captured before leaving the current iteration.
+fn stored_matrix(reference: &Reference) -> bool {
+    matches!(
+        &*reference.ptr().kind(),
+        DeclarationKind::ValueLetting(
+            Expression::Atomic(
+                _,
+                Atom::Literal(Literal::AbstractLiteral(
+                    conjure_cp::ast::AbstractLiteral::Matrix(..)
+                ))
+            ),
+            _
+        )
+    )
+}
+
 /// Simplifies an instantiated comprehension element before it enters the rewriter worklist.
 ///
 /// Applies constant folding and deep partial evaluation (including boolean `x = true` lowering in
@@ -321,8 +387,11 @@ pub(super) fn simplify_expression(mut expr: Expression) -> Expression {
     // Keep applying evaluators to a fixed point, or until no changes are made.
     for _ in 0..128 {
         let next = expr.clone().transform_bi(&|subexpr: Expression| {
+            if matches!(&subexpr, Expression::Atomic(_, Atom::Reference(r)) if stored_matrix(r)) {
+                return subexpr;
+            }
             if let Some(lit) = eval_constant(&subexpr) {
-                return Expression::Atomic(Metadata::new(), Atom::Literal(lit));
+                return materialise_constant(&subexpr, lit);
             }
             if let Some(lowered) = try_lower_const_unsafe_index_matrix_components(&subexpr) {
                 return lowered;
@@ -347,8 +416,8 @@ pub(super) fn simplify_expression(mut expr: Expression) -> Expression {
 ///
 /// When a source comprehension already has a guard that filters out dummy/out-of-domain values,
 /// earlier rewrites can turn that filter into a conjunction like
-/// `and([SafeIndex(...), __inDomain(index, domain)])`. If we instantiate that directly, a
-/// false `__inDomain` becomes a literal `false` element, which changes the comprehension from
+/// `and([SafeIndex(...), index in domain])`. If we instantiate that directly, a
+/// false membership test becomes a literal `false` element, which changes the comprehension from
 /// "skip this element" to "include false".
 ///
 /// We recover the original filtering behaviour only for this narrow internal pattern:
@@ -421,15 +490,67 @@ fn guard_targets_safe_index_index(guard: &Expression, expr: &Expression) -> bool
     })
 }
 
-fn concretise_resolved_reference_atoms(expr: Expression) -> Expression {
-    expr.transform_bi(&|atom: Atom| match atom {
-        Atom::Reference(reference) => reference
-            .resolve_constant()
-            .map_or_else(|| Atom::Reference(reference), Atom::Literal),
-        other => other,
+/// Capture only the bindings used by this element while its generators are bound.
+/// A symbolic local value can still depend on decisions in the enclosing model.
+pub(super) fn instantiate_expression(expr: Expression, symbols: &SymbolTable) -> Expression {
+    let expr = detach_comprehension_scopes(expr);
+    if !symbols
+        .iter_local()
+        .any(|(_, decl)| matches!(&*decl.kind(), DeclarationKind::ValueLetting(..)))
+        && !expr.any_expression(|e| matches!(e, Expression::Match(..)))
+    {
+        return expr.transform_bi(&|atom: Atom| match atom {
+            Atom::Reference(reference) if stored_matrix(&reference) => Atom::Reference(reference),
+            Atom::Reference(reference) => reference
+                .resolve_constant()
+                // Keep a named empty matrix until simplify_expression can
+                // attach its domain. Temporary bindings must be captured now.
+                .filter(|value| {
+                    !value.has_empty_matrix_axis()
+                        || matches!(
+                            &*reference.ptr().kind(),
+                            DeclarationKind::TemporaryValueLetting(_)
+                        )
+                })
+                .map_or_else(|| Atom::Reference(reference), Atom::Literal),
+            other => other,
+        });
+    }
+    expr.transform(&|expr| {
+        if let Expression::Match(md, subject, arms) = expr {
+            // A nested comprehension inside an arm may be visited only
+            // after the outer generator has lost its temporary value.
+            let bindings = symbols
+                .iter_local()
+                .filter_map(|(_, ptr)| Some((ptr.clone(), ptr.as_value_letting()?.clone())))
+                .collect::<Vec<_>>();
+            let arms = arms.iter().map(|arm| arm.substitute(&bindings)).collect();
+            return Expression::Match(md, subject, arms);
+        }
+        if let Expression::LettingApplication(meta, call) = &expr {
+            return Expression::LettingApplication(
+                meta.clone(),
+                call.map_values(|arg| instantiate_expression(arg, symbols)),
+            );
+        }
+        let Expression::Atomic(_, Atom::Reference(reference)) = &expr else {
+            return expr;
+        };
+        if let Some(value) = reference.resolve_constant() {
+            return materialise_constant(&expr, value);
+        }
+        if let Some(local) = symbols.lookup_local(&reference.name())
+            && local.id() == reference.id()
+            && let Some(value) = local.as_value_letting()
+        {
+            return instantiate_expression(value.clone(), symbols);
+        }
+        expr
     })
 }
 
+/// Lift solver auxiliaries only. A temporarily bound generator is still local
+/// even when a tuple pattern gave it a machine-generated name.
 pub(super) fn lift_machine_references_into_parent_scope(
     expr: Expression,
     child_symtab: &SymbolTable,
@@ -438,10 +559,12 @@ pub(super) fn lift_machine_references_into_parent_scope(
     let mut machine_name_translations: HashMap<ObjId, DeclarationPtr> = HashMap::new();
 
     for (name, decl) in child_symtab.iter_local() {
-        // Do not add quantified declarations for quantified vars to the parent symbol table.
         if matches!(
             &decl.kind() as &DeclarationKind,
             DeclarationKind::Quantified(_)
+                | DeclarationKind::QuantifiedExpr(_)
+                | DeclarationKind::TemporaryValueLetting(_)
+                | DeclarationKind::ValueLetting(..)
         ) {
             continue;
         }
@@ -531,6 +654,14 @@ fn temporarily_bind_quantified_vars_to_values(
         .iter()
         .flat_map(uniplate::Biplate::<DeclarationPtr>::universe_bi)
     {
+        // A spelling match is only a fallback for earlier quantified declarations.
+        // Decisions and lettings can have the same name in an enclosing scope.
+        if !matches!(
+            &*decl.kind(),
+            DeclarationKind::Quantified(_) | DeclarationKind::QuantifiedExpr(_)
+        ) {
+            continue;
+        }
         let name = decl.name().clone();
         let Some(lit) = values.get(&name) else {
             continue;

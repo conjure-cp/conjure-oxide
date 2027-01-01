@@ -62,26 +62,38 @@ install: build
 	@install -m 755 $(CARGO_TARGET_DIR)/release/conjure-oxide $(CARGO_BIN_DIR)/conjure-oxide
 	@install -m 755 $(CARGO_TARGET_DIR)/debug/conjure-oxide $(CARGO_BIN_DIR)/conjure-oxide-debug
 
+.PHONY: test-examples
+## Builds and runs the workspace examples
+test-examples: SHELL := /bin/bash
+test-examples:
+	@set -eo pipefail; \
+	cargo build --release $(CARGO_LOCKED) $(CARGO_FEATURES) --workspace --examples --message-format=json-render-diagnostics | \
+		jq -r 'select(.target.kind == ["example"]) | .executable // empty' | \
+		while IFS= read -r example; do \
+			echo "Running $$example"; \
+			"$$example" </dev/null; \
+		done
+
 .PHONY: test
 ## Runs tests (optional: TEST_ARGS="name_filter")
-test: install .installed-cargo-nextest.checkpoint
+test: install install-cargo-nextest test-examples
 	$(CARGO_DOC_TEST_WORKSPACE)
 	$(CARGO_TEST_WORKSPACE)
 
 .PHONY: test-coverage
 ## Runs all tests and produces a coverage report
-test-coverage:
+test-coverage: test-examples
 	./tools/coverage.sh
 
 .PHONY: test-accept
 ## Runs tests in accept mode (also updates expected run times; optional: TEST_ARGS="name_filter")
-test-accept: install .installed-cargo-nextest.checkpoint
+test-accept: install install-cargo-nextest test-examples
 	ACCEPT=true $(CARGO_DOC_TEST_WORKSPACE)
 	ACCEPT=true $(CARGO_TEST_WORKSPACE)
 
 .PHONY: test-accept-with-max-times
 ## Runs tests in accept mode, only raising expected run times (optional: TEST_ARGS="name_filter")
-test-accept-with-max-times: install .installed-cargo-nextest.checkpoint
+test-accept-with-max-times: install install-cargo-nextest test-examples
 	ACCEPT=with-max-times $(CARGO_DOC_TEST_WORKSPACE)
 	ACCEPT=with-max-times $(CARGO_TEST_WORKSPACE)
 
@@ -109,9 +121,9 @@ install-cargo-extensions: .installed-cargo-extensions.checkpoint
 	cargo install cargo-shear
 	touch .installed-cargo-extensions.checkpoint
 
-.installed-cargo-nextest.checkpoint: Makefile
+.PHONY: install-cargo-nextest
+install-cargo-nextest:
 	@if ! command -v cargo-nextest >/dev/null 2>&1; then cargo install cargo-nextest --locked; fi
-	touch .installed-cargo-nextest.checkpoint
 
 test-clean:
 	cd test-suite/tests/exhaustive/; find -type f -path '**generated**' -delete

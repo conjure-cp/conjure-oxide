@@ -479,7 +479,7 @@ and([SumLeq([a, b, c], 1),SumGeq([a, b, c], 1);int(1..)])
 
 sum([toInt(a),toInt(a),toInt(__12),1;int(1..)]) = 2
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([FlatWeightedSumLeq([1, 1, 2],[1, __12, a],2),FlatWeightedSumGeq([1, 1, 2],[1, __12, a],2);int(1..)])
+and([FlatWeightedSumLeq([(1, 1), (1, __12), (2, a)],2),FlatWeightedSumGeq([(1, 1), (1, __12), (2, a)],2);int(1..)])
 
 --
 
@@ -527,7 +527,7 @@ Reify(__4 != 1, ne),
 Reify(Ineq(1, __5, 0), ge),
 Reify(SumGeq([-1, a, b, c], 1), gt),
 Reify(Ineq(__6, 1, 0), reversed),
-Reify(and([FlatWeightedSumLeq([1, 1, 2],[1, __12, a],2),FlatWeightedSumGeq([1, 1, 2],[1, __12, a],2);int(1..)]), duplicate),
+Reify(and([FlatWeightedSumLeq([(1, 1), (1, __12), (2, a)],2),FlatWeightedSumGeq([(1, 1), (1, __12), (2, a)],2);int(1..)]), duplicate),
 ReifyImply(Ineq(__7, 1, 0), g),
 or([__11 != 2,g;int(1..)]),
 and([SumLeq([eq, g, ne], __0),SumGeq([eq, g, ne], __0);int(1..)]),

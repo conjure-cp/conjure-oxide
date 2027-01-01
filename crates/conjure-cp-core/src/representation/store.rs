@@ -1,10 +1,10 @@
 use super::registry::get_repr_by_name;
 use super::stored::{ReprRuleStored, ReprStateStored};
 use super::types::ReprRule;
+use crate::collections::{HashMap, HashMapExt};
 use serde::de::{MapAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::collections::HashMap;
 use std::fmt;
 use std::fmt::Debug;
 

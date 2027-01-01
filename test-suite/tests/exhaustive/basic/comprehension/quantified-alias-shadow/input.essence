@@ -1,0 +1,13 @@
+language Essence 1.3
+$ Aliases retain the outer decisions while a comprehension shadows x.
+find x, z : int(0..1)
+letting y be x
+letting plain be z
+letting fixedSize be 0
+letting fixedAlias be fixedSize
+find count, when_zero, unshadowed, constant_count : int(0..20)
+such that
+    count = sum([y | x : int(1..3)]),
+    when_zero = sum([1 | x : int(1..3), y=0]),
+    unshadowed = sum([plain | i : int(1..3)]),
+    constant_count = sum([fixedAlias | fixedSize : int(1..3)])

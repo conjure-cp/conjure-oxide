@@ -131,14 +131,6 @@ SafeDiv(a#packed_1#lia_1, 2) % 2
 [ 1 | __0 : int(1), __0 in (a intersect {1}) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
 [product([toInt(1 in (a intersect {1})),1;int(1..)]);int(1..)]
-new variables:
-  findAux __0: int(1)
-
---
-
-sum([product([toInt(1 in (a intersect {1})),1;int(1..)]);int(1..)])
-   ~~> remove_unit_vector_sum ([("Base", 8800)])
-product([toInt(1 in (a intersect {1})),1;int(1..)])
 
 --
 
@@ -154,13 +146,9 @@ toInt(1 in (a intersect {1}))
 
 --
 
-toInt(1 in (a intersect {1})) = 1,
-and([sum([SafeMod(SafeDiv(a#packed_1#lia_1, 1),2),SafeMod(SafeDiv(a#packed_1#lia_1, 2),2);int(1..)]) >= 0,sum([SafeMod(SafeDiv(a#packed_1#lia_1, 1),2),SafeMod(SafeDiv(a#packed_1#lia_1, 2),2);int(1..)]) <= 2;int(1..)])
-   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-toInt(1 in (a intersect {1})) = 1,
-and([sum([SafeMod(SafeDiv(a#packed_1#lia_1, 1),2),SafeMod(SafeDiv(a#packed_1#lia_1, 2),2);int(1..)]) >= 0,sum([SafeMod(SafeDiv(a#packed_1#lia_1, 1),2),SafeMod(SafeDiv(a#packed_1#lia_1, 2),2);int(1..)]) <= 2;int(1..)])
-new variables:
-  findAux __0#lia_1: int(1)
+sum([toInt(1 in (a intersect {1}));int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+toInt(1 in (a intersect {1}))
 
 --
 
@@ -211,8 +199,6 @@ Final model:
 find a: set (representation packed) of int(1..2)
 find a#packed_1: int(0..3)
 find a#packed_1#lia_1: int(0..3)
-findAux __0: int(1)
-findAux __0#lia_1: int(1)
 
 such that
 

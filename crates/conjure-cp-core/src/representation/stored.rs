@@ -1,13 +1,14 @@
 use super::errors::{ReprInstantiateError, ReprUpError};
 use super::types::{LookupFn, ReprAssignment, ReprDeclLevel, ReprGetOrInitResult, ReprResult};
 use crate::ast::{DeclarationPtr, DomainPtr, Expression, Literal, Name};
+use crate::collections::HashMap;
 use crate::representation::ReprRule;
 use conjure_cp_core::representation::ReprError;
 use parking_lot::MappedRwLockReadGuard;
 use serde::Deserialize;
 use serde_json;
 use std::any::Any;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::fmt::Debug;
 use std::hash::{Hash, Hasher};
 

@@ -27,7 +27,7 @@ register_representation!(
         /// (e.g. set/record/tuple) -- its index is always plain `int(1..n)`, so it never
         /// contributes abstractness. This asks about the element *type*, not about whether the
         /// matrix has a layout to choose: every matrix has one of those, and it says nothing about
-        /// what the elements are. Minion's native `AllDiff` only
+        /// what the elements are. Minion's native `AllDifferent` only
         /// supports a matrix of already-scalar elements, so an abstract codomain must fall back to
         /// pairwise `Neq` instead.
         pub values_matrix_is_abstract: bool
@@ -121,9 +121,9 @@ register_representation!(
         // compound) domain -- see the `values_matrix` field doc.
         let n = domain_values.len() as i32;
         let values_matrix = Domain::matrix(codomain.clone().into(), vec![domain_int!(1..n)]);
-        // Minion's native AllDiff only supports a matrix of already-scalar elements; a compound
+        // Minion's native AllDifferent only supports a matrix of already-scalar elements; a compound
         // codomain makes `values_matrix` itself need representation, which rules out a plain
-        // AllDiff.
+        // AllDifferent.
         let values_matrix_is_abstract =
             crate::passes::representation::is_abstract_domain(&values_matrix);
         let flags_matrix = match attr.partiality {
@@ -188,10 +188,10 @@ register_representation!(
         if injective {
             if state.flags_matrix.is_none() && !state.values_matrix_is_abstract {
                 // Total, and values_matrix is a plain scalar-indexed-by-scalar matrix: every
-                // position is always defined and Minion's native AllDiff only supports scalar
-                // elements, so a plain allDiff is exact and efficient.
+                // position is always defined and Minion's native AllDifferent only supports scalar
+                // elements, so a plain allDifferent is exact and efficient.
                 let matrix_ref = Reference::new(state.values_matrix.clone()).into();
-                constraints.push(Expression::AllDiff(Metadata::new(), Moo::new(matrix_ref)));
+                constraints.push(Expression::AllDifferent(Metadata::new(), Moo::new(matrix_ref)));
             } else {
                 for i in 1..=n {
                     for j in (i + 1)..=n {
@@ -246,28 +246,18 @@ register_representation!(
 
         let mut values = Vec::with_capacity(state.domain_values.len());
         let mut flags = Vec::with_capacity(state.domain_values.len());
-        let mut matched = 0usize;
-        for domain_value in state.domain_values.iter() {
-            if let Some((_, v)) = pairs.iter().find(|(k, _)| k == domain_value) {
-                values.push(v.clone());
-                flags.push(Literal::Bool(true));
-                matched += 1;
-            } else {
-                values.push(state.padding.clone());
-                flags.push(Literal::Bool(false));
+        let images = crate::types::function::images_in_domain_order(&state.domain_values, &pairs)
+            .map_err(|message| ReprDownError::BadValue(
+                AbstractLiteral::Function(pairs.clone()).into(), message.into()))?;
+        for image in images {
+            if image.is_none() && state.flags_matrix.is_none() {
+                return Err(ReprDownError::BadValue(
+                    AbstractLiteral::Function(pairs.clone()).into(),
+                    String::from("total function literal is missing an entry for some domain value"),
+                ));
             }
-        }
-        if matched != pairs.len() {
-            return Err(ReprDownError::BadValue(
-                AbstractLiteral::Function(pairs).into(),
-                String::from("function literal has a key outside its domain"),
-            ));
-        }
-        if state.flags_matrix.is_none() && matched != state.domain_values.len() {
-            return Err(ReprDownError::BadValue(
-                AbstractLiteral::Function(pairs).into(),
-                String::from("total function literal is missing an entry for some domain value"),
-            ));
+            values.push(image.unwrap_or(&state.padding).clone());
+            flags.push(Literal::Bool(image.is_some()));
         }
 
         let index_dom = match state.values_matrix.as_ref() {

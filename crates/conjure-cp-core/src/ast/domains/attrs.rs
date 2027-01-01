@@ -233,6 +233,29 @@ impl<A> SequenceAttr<A> {
     }
 }
 
+impl<A: Clone + From<i32>> SequenceAttr<A> {
+    /// An empty alphabet has no positions. An injective sequence can use each value once.
+    pub fn position_range(&self, alphabet_size: Option<u64>) -> Range<A> {
+        let max = match alphabet_size {
+            Some(0) => Some(0.into()),
+            n => self.size.high().cloned().or_else(|| {
+                if matches!(
+                    self.jectivity,
+                    JectivityAttr::Injective | JectivityAttr::Bijective
+                ) {
+                    Some(i32::try_from(n?).ok()?.into())
+                } else {
+                    None
+                }
+            }),
+        };
+        match max {
+            Some(last) => Range::Bounded(1.into(), last),
+            None => Range::UnboundedR(1.into()),
+        }
+    }
+}
+
 impl<A> Default for SequenceAttr<A> {
     fn default() -> Self {
         SequenceAttr {
@@ -366,7 +389,7 @@ impl<A> Default for PermutationAttr<A> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Quine)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Quine)]
 pub enum PartialityAttr {
     Total,
     Partial,
@@ -381,7 +404,7 @@ impl Display for PartialityAttr {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Quine)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Quine)]
 pub enum JectivityAttr {
     None,
     Injective,
@@ -448,7 +471,7 @@ impl<A: Display> Display for RelAttr<A> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Quine)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Quine)]
 pub enum BinaryAttr {
     Reflexive,
     Irreflexive,

@@ -1,0 +1,8 @@
+import "lib/width.essence" as Test
+letting Maybe be domain variant { Some : int(1..3), None }
+letting Point be domain record { x : int(1..3), y : int(1..3) }
+letting p be record { x = 2, y = 3 }
+letting q be record { x = 3, y = 2 }
+find answer : bool
+such that answer = solve(Test(point be p, choice be Some(2)), sat),
+          !solve(Test(point be q, choice be Some(3)), sat)

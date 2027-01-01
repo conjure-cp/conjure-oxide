@@ -1,0 +1,10 @@
+letting Maybe be domain variant { Some : int(1..42), None }
+letting answers be [None, Some(42)]
+find i : int(1..2)
+find n : int(0,42)
+such that
+    n = catchUndefined(answers[i].Some, 0),
+    (n = 42) <-> active(answers[i], Some),
+    !(None.Some = n),
+    catchUndefined((None,1)[1].Some, 42) = 42,
+    catchUndefined(function(1 --> None)(1).Some, 42) = 42

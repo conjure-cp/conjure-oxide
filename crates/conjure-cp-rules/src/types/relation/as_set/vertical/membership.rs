@@ -14,7 +14,7 @@ fn membership_relation_as_set(expr: &Expr, _: &SymbolTable) -> ApplicationResult
     let Expr::Atomic(_, Atom::Reference(reference)) = collection.as_ref() else {
         return Err(RuleNotApplicable);
     };
-    let Some(representation) = reference.ptr().get_repr::<RelationAsSet>() else {
+    let Some(representation) = reference.get_repr_as::<RelationAsSet>() else {
         return Err(RuleNotApplicable);
     };
 

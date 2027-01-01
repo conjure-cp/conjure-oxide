@@ -216,9 +216,7 @@ pub fn literal_to_ast(ints: IntTheory, lit: &Literal) -> SolverResult<Dynamic> {
             IntTheory::Lia => Int::from(*n).into(),
             IntTheory::Bv => BV::from_i64(*n as i64, BV_SIZE).into(),
         }),
-        // A constant matrix becomes a Z3 array, so that indexing one by a variable works. The
-        // packed matrix layout decodes through exactly this: a table of the element domain's
-        // values, indexed by a digit computed from the packed integer.
+        // A Z3 array lets us index a constant matrix with a variable.
         Literal::AbstractLiteral(AbstractLiteral::Matrix(elements, index_domain)) => {
             let values: Vec<Dynamic> = elements
                 .iter()

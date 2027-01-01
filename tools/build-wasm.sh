@@ -17,8 +17,18 @@ cargo rustc -p conjure-cp-cli --bin conjure-oxide --locked --release \
     -C link-arg=-sALLOW_MEMORY_GROWTH=1 -C link-arg=-sSTACK_SIZE=8388608 \
     -C link-arg=-sENVIRONMENT=web,worker
 mkdir -p "$output"
-cp "$target_dir/wasm32-unknown-emscripten/release/conjure-oxide.js" "$output/conjure.mjs"
-cp "$target_dir/wasm32-unknown-emscripten/release/conjure_oxide.wasm" "$output/"
+release_dir="$target_dir/wasm32-unknown-emscripten/release"
+cp "$release_dir/conjure-oxide.js" "$output/conjure.mjs"
+
+# Rust crate metadata survives debug stripping and is unused by the browser.
+# Point the bundled rust-objcopy at the toolchain's LLVM library on Linux and macOS.
+rust_lib="$(rustc --print sysroot)/lib"
+objcopy="$rust_lib/rustlib/$(rustc --print host-tuple)/bin/rust-objcopy"
+LD_LIBRARY_PATH="$rust_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+DYLD_LIBRARY_PATH="$rust_lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
+    "$objcopy" --remove-section=.rmeta --remove-section=.rmeta-link \
+    "$release_dir/conjure_oxide.wasm" "$output/conjure_oxide.wasm"
+
 cp tools/wasm/*.mjs tools/wasm/*.mts tools/wasm/*.html "$output/"
 cp tools/wasm/package.json LICENSE "$output/"
 printf 'Wasm package built in %s\n' "$output"

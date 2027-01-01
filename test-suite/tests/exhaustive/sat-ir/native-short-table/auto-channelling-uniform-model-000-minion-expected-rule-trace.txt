@@ -9,28 +9,28 @@ find universal: bool
 
 such that
 
-(match) <-> (shortTable(sequence(x,y), {{(1,y)},{(2,-1)}})),
-(impossible) <-> (shortTable(sequence(x,x), {{(1,-1),(2,1)}})),
-(universal) <-> (shortTable(sequence(x,y), {{}})),
+(match) <-> (shortTable(sequence(x,y), {function(1 --> y),function(2 --> -1)})),
+(impossible) <-> (shortTable(sequence(x,x), {function(1 --> -1,2 --> 1)})),
+(universal) <-> (shortTable(sequence(x,y), {function()})),
 (empty) <-> (shortTable(sequence(x,y), {}))
 
 --
 
-(match) <-> (shortTable(sequence(x,y), {{(1,y)},{(2,-1)}}))
+(match) <-> (shortTable(sequence(x,y), {function(1 --> y),function(2 --> -1)}))
    ~~> iff_to_eq ([("Minion", 4400)])
-Reify(shortTable(sequence(x,y), {{(1,y)},{(2,-1)}}), match)
+Reify(shortTable(sequence(x,y), {function(1 --> y),function(2 --> -1)}), match)
 
 --
 
-(impossible) <-> (shortTable(sequence(x,x), {{(1,-1),(2,1)}}))
+(impossible) <-> (shortTable(sequence(x,x), {function(1 --> -1,2 --> 1)}))
    ~~> iff_to_eq ([("Minion", 4400)])
-Reify(shortTable(sequence(x,x), {{(1,-1),(2,1)}}), impossible)
+Reify(shortTable(sequence(x,x), {function(1 --> -1,2 --> 1)}), impossible)
 
 --
 
-(universal) <-> (shortTable(sequence(x,y), {{}}))
+(universal) <-> (shortTable(sequence(x,y), {function()}))
    ~~> iff_to_eq ([("Minion", 4400)])
-Reify(shortTable(sequence(x,y), {{}}), universal)
+Reify(shortTable(sequence(x,y), {function()}), universal)
 
 --
 
@@ -40,13 +40,13 @@ Reify(shortTable(sequence(x,y), {}), empty)
 
 --
 
-shortTable(sequence(x,x), {{(1,-1),(2,1)}})
+shortTable(sequence(x,x), {function(1 --> -1,2 --> 1)})
    ~~> flatten_short_table ([("Minion", 4050)])
 FlatShortTable([x, x], [[(0, -1), (1, 1)]])
 
 --
 
-shortTable(sequence(x,y), {{}})
+shortTable(sequence(x,y), {function()})
    ~~> flatten_short_table ([("Minion", 4050)])
 FlatShortTable([x, y], [[]])
 
@@ -58,7 +58,7 @@ FlatShortTable([x, y], [])
 
 --
 
-shortTable(sequence(x,y), {{(1,y)},{(2,-1)}})
+shortTable(sequence(x,y), {function(1 --> y),function(2 --> -1)})
    ~~> flatten_short_table ([("Minion", 4050)])
 FlatShortTable([x, y, __0], [[(2, 1)], [(1, -1)]])
 new variables:

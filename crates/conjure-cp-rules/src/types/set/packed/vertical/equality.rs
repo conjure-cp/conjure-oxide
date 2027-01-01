@@ -37,11 +37,11 @@ fn eq_packed_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     ))
 }
 
-/// Lower equality between two packed sets to equality of their ranks.
+/// `a = b ~~> packed(a) = packed(b)` when each bit denotes the same element.
 ///
-/// Rank equality is only sound when both sides share the same inner-domain
-/// ordering and cardinality bounds; otherwise fall through to horizontal
-/// `a ⊆ b ∧ b ⊆ a` (via membership), which handles overlapping domains.
+/// Size bounds restrict which masks are valid. Tightening them independently
+/// leaves the bits unchanged. Different element orders still require membership
+/// checks in both directions.
 #[register_rule("ReprGeneral", 9500, [Eq])]
 fn eq_packed(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
@@ -55,9 +55,7 @@ fn eq_packed(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         }
     );
 
-    if lhs_repr.elements.as_ref() != rhs_repr.elements.as_ref()
-        || lhs_repr.cardinality != rhs_repr.cardinality
-    {
+    if lhs_repr.elements.as_ref() != rhs_repr.elements.as_ref() {
         return Err(RuleNotApplicable);
     }
 

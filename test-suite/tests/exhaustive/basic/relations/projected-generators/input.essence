@@ -1,0 +1,13 @@
+language Essence 1.3
+find r : relation (size 2) of (int(1..2) * bool)
+find i : int(0..2)
+letting both be relation((1,false),(1,true))
+letting slice be r(i,_)
+letting alias be slice
+find n, trues : int(0..2)
+find contained, hasMore : bool
+such that
+    n = |alias|,
+    trues = sum([toInt(p[1]) | p <- alias]),
+    contained = (r(1,_) subsetEq alias),
+    hasMore = or([toInt(p[1]) > n | p <- both(1,_)])

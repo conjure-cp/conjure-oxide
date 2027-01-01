@@ -1,9 +1,31 @@
 //! Materialise linear operands through equalities handled by the selected PB provider.
-use conjure_cp::ast::{Expression as Expr, Metadata, Moo, Reference, SATIntEncoding, SymbolTable};
+use conjure_cp::ast::{
+    Atom, Expression as Expr, Metadata, Moo, Reference, SATIntEncoding, SymbolTable,
+};
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 use uniplate::Uniplate;
+
+/// `letting n be sum(xs)` lets us write `n = y ~~> sum(xs) = y`.
+/// Expose the sum at each use so the SAT encoder can also see exact uses.
+/// The baseline rewriter may have visited the declaration first. A
+/// one-element filtered sum can then be a weighted indicator, e.g.
+/// `sum true in [b] . 3 ~~> 3 * toInt(b)`, or an encoded integer.
+#[register_rule("SAT", 10050, [Atomic / Reference])]
+fn inline_named_sum(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Atomic(_, Atom::Reference(reference)) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    reference
+        .with_alias_body(|body| match body {
+            Expr::Sum(..) | Expr::Product(..) | Expr::ToInt(..) | Expr::SATInt(..) => {
+                Ok(RuleEffect::pure(body.clone()))
+            }
+            _ => Err(RuleNotApplicable),
+        })
+        .ok_or(RuleNotApplicable)?
+}
 
 /// Leave linear comparisons intact; only circuits need an intermediate represented value.
 #[register_rule("SAT", 9450, [Root])]
@@ -11,7 +33,7 @@ fn materialise_linear_operand(expr: &Expr, symbols: &SymbolTable) -> Application
     let mut path = Vec::new();
     let input = find_operand(expr, false, &mut path).ok_or(RuleNotApplicable)?;
     let domain = input.domain_of().ok_or(RuleNotApplicable)?;
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let result: Expr = Reference::new(symbols.gen_find_auxiliary(&domain)).into();
     let definition = Expr::Eq(Metadata::new(), Moo::new(result.clone()), Moo::new(input));
     let rewritten = replace_at(expr, &path, result);

@@ -1,0 +1,134 @@
+Model before rewriting:
+
+find s: sequence (representation packed, maxSize 1) of int(0..1)
+find n: int(0..1)
+
+such that
+
+n = |s|
+
+--
+
+s
+   ~~> select_representation ([("ReprGeneral", 10000)])
+s
+new variables:
+  find s#packed_1: int(0..3)
+new constraints:
+  ((s#packed_1 / 2) <= 0) -> (s#packed_1 % 2 = 0)
+
+--
+
+|s|
+   ~~> sequence_packed_card ([("ReprSequencePacked", 9700)])
+(s#packed_1 / 2)
+
+--
+
+(s#packed_1 / 2)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(s#packed_1, 2) @ 2 != 0}
+
+--
+
+n = {SafeDiv(s#packed_1, 2) @ 2 != 0}
+   ~~> bubble_up ([("Bubble", 8800)])
+{n = SafeDiv(s#packed_1, 2) @ 2 != 0}
+
+--
+
+(s#packed_1 / 2)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(s#packed_1, 2) @ 2 != 0}
+
+--
+
+{SafeDiv(s#packed_1, 2) @ 2 != 0} <= 0
+   ~~> bubble_up ([("Bubble", 8800)])
+{SafeDiv(s#packed_1, 2) <= 0 @ 2 != 0}
+
+--
+
+s#packed_1 % 2
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(s#packed_1,2) @ 2 != 0}
+
+--
+
+{SafeMod(s#packed_1,2) @ 2 != 0} = 0
+   ~~> bubble_up ([("Bubble", 8800)])
+{SafeMod(s#packed_1,2) = 0 @ 2 != 0}
+
+--
+
+n = SafeDiv(s#packed_1, 2)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(s#packed_1, 2, n)
+
+--
+
+SafeDiv(s#packed_1, 2) <= 0
+   ~~> flatten_generic ([("Minion", 4200)])
+__0 <= 0
+new variables:
+  findAux __0: int(0..1)
+new constraints:
+  __0 =aux SafeDiv(s#packed_1, 2)
+
+--
+
+(__0 <= 0) -> ({SafeMod(s#packed_1,2) = 0 @ 2 != 0})
+   ~~> flatten_imply ([("Minion", 4200)])
+(__1) -> ({SafeMod(s#packed_1,2) = 0 @ 2 != 0})
+new variables:
+  findAux __1: bool
+new constraints:
+  __1 =aux __0 <= 0
+
+--
+
+(__1) -> (SafeMod(s#packed_1,2) = 0)
+   ~~> introduce_reifyimply_ineq_from_imply ([("Minion", 4400)])
+ReifyImply(SafeMod(s#packed_1,2) = 0, __1)
+
+--
+
+__1 =aux __0 <= 0
+   ~~> bool_eq_to_reify ([("Minion", 4400)])
+Reify(__0 <= 0, __1)
+
+--
+
+SafeMod(s#packed_1,2) = 0
+   ~~> introduce_modeq ([("Minion", 4200)])
+ModEq(s#packed_1, 2, 0)
+
+--
+
+__0 =aux SafeDiv(s#packed_1, 2)
+   ~~> introduce_diveq ([("Minion", 4200)])
+DivEq(s#packed_1, 2, __0)
+
+--
+
+__0 <= 0
+   ~~> leq_to_ineq ([("Minion", 4100)])
+Ineq(__0, 0, 0)
+
+--
+
+Final model:
+
+find s: sequence (representation packed, maxSize 1) of int(0..1)
+find n: int(0..1)
+find s#packed_1: int(0..3)
+findAux __0: int(0..1)
+findAux __1: bool
+
+such that
+
+DivEq(s#packed_1, 2, n),
+ReifyImply(ModEq(s#packed_1, 2, 0), __1),
+DivEq(s#packed_1, 2, __0),
+Reify(Ineq(__0, 0, 0), __1)
+

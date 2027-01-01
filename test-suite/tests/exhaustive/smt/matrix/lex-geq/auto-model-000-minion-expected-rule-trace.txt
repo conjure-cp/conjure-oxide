@@ -5,7 +5,7 @@ find b: matrix indexed by [int(1..2)] of int(1..2)
 
 such that
 
-(a >=lex b),
+a >= b,
 a[1] = 1
 
 --
@@ -19,9 +19,9 @@ new variables:
 
 --
 
-(a >=lex b)
+a >= b
    ~~> uniform_repr_in_comparison_op ([("ReprGeneral", 10100)])
-(a >=lex b)
+a >= b
 new variables:
   find b#components_1: int(1..2)
   find b#components_2: int(1..2)
@@ -34,9 +34,15 @@ a
 
 --
 
-(a >=lex b)
+a >= b
+   ~~> promote_abstract_cmp_to_lex ([("Base", 9100)])
+(a >= b)
+
+--
+
+(a >= b)
    ~~> normalise_lex_gt_geq ([("Base", 9000)])
-(b <=lex a)
+(b <= a)
 
 --
 
@@ -52,13 +58,13 @@ WatchedLiteral(a#components_1,1)
 
 --
 
-(b <=lex a)
+(b <= a)
    ~~> expand_matrix_components_reference ([("ReprMatrixComponents", 2000)])
-([b#components_1,b#components_2;int(1..2)] <=lex [a#components_1,a#components_2;int(1..2)])
+([b#components_1,b#components_2;int(1..2)] <= [a#components_1,a#components_2;int(1..2)])
 
 --
 
-([b#components_1,b#components_2;int(1..2)] <=lex [a#components_1,a#components_2;int(1..2)])
+([b#components_1,b#components_2;int(1..2)] <= [a#components_1,a#components_2;int(1..2)])
    ~~> flatten_lex_lt_leq ([("Minion", 2000)])
 FlatLexLeq([b#components_1, b#components_2], [a#components_1, a#components_2])
 

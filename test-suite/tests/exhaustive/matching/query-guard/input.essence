@@ -1,0 +1,9 @@
+letting Choice be domain variant { A : int, B }
+letting Even(n) be module {
+    find x : int(1..2)
+    such that 2*x = n
+}
+letting ts be [variant { A = 1 }, variant { B }]
+letting vs be [i+w | i : int(1..4), solve(Even(i), sat), A(w) <- ts]
+find t : int(0..20)
+such that t = sum(vs)

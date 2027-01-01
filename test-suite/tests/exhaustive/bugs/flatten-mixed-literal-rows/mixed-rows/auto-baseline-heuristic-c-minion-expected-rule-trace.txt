@@ -1,0 +1,32 @@
+Model before rewriting:
+
+find a: bool
+find b: bool
+
+such that
+
+sum(flatten([[1,1;int(1..2)],[toInt(a),toInt(b);int(1..2)];int(1..2)])) = 4
+
+--
+
+flatten([[1,1;int(1..2)],[toInt(a),toInt(b);int(1..2)];int(1..2)])
+   ~~> flatten_matrix_literal ([("Base", 8000)])
+[1,1,toInt(a),toInt(b);int(1..)]
+
+--
+
+sum([toInt(a),toInt(b),2;int(1..)]) = 4
+   ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
+and([SumLeq([2, a, b], 4),SumGeq([2, a, b], 4);int(1..)])
+
+--
+
+Final model:
+
+find a: bool
+find b: bool
+
+such that
+
+and([SumLeq([2, a, b], 4),SumGeq([2, a, b], 4);int(1..)])
+

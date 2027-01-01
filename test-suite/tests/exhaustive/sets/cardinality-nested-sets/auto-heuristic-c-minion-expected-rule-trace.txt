@@ -70,9 +70,6 @@ SumLeq([a#occurrence_1, a#occurrence_2], 2)
 [ 1 | __0 : int(1..2), __0 in (a intersect (b union {1})) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
 [product([toInt(1 in (a intersect (b union {1}))),1;int(1..)]),product([toInt(2 in (a intersect (b union {1}))),1;int(1..)]);int(1..)]
-new variables:
-  findAux __0: int(1)
-  findAux __1: int(2)
 
 --
 
@@ -156,27 +153,27 @@ a#occurrence_1
 
 sum([toInt(a#occurrence_1),toInt(and([a#occurrence_2,b#occurrence_2;int(1..)]));int(1..)]) = 1
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([__2, a#occurrence_1], 1),SumGeq([__2, a#occurrence_1], 1);int(1..)])
+and([SumLeq([__0, a#occurrence_1], 1),SumGeq([__0, a#occurrence_1], 1);int(1..)])
 new variables:
-  findAux __2: int(0..1)
+  findAux __0: int(0..1)
 new constraints:
-  __2 =aux toInt(and([a#occurrence_2,b#occurrence_2;int(1..)]))
+  __0 =aux toInt(and([a#occurrence_2,b#occurrence_2;int(1..)]))
 
 --
 
 toInt(and([a#occurrence_2,b#occurrence_2;int(1..)]))
    ~~> flatten_generic ([("Minion", 4200)])
-toInt(__3)
+toInt(__1)
 new variables:
-  findAux __3: bool
+  findAux __1: bool
 new constraints:
-  __3 =aux and([a#occurrence_2,b#occurrence_2;int(1..)])
+  __1 =aux and([a#occurrence_2,b#occurrence_2;int(1..)])
 
 --
 
-__3 =aux and([a#occurrence_2,b#occurrence_2;int(1..)])
+__1 =aux and([a#occurrence_2,b#occurrence_2;int(1..)])
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(and([a#occurrence_2,b#occurrence_2;int(1..)]), __3)
+Reify(and([a#occurrence_2,b#occurrence_2;int(1..)]), __1)
 
 --
 
@@ -188,16 +185,14 @@ find a#occurrence_1: bool
 find a#occurrence_2: bool
 find b#occurrence_1: bool
 find b#occurrence_2: bool
-findAux __0: int(1)
-findAux __1: int(2)
-findAux __2: int(0..1)
-findAux __3: bool
+findAux __0: int(0..1)
+findAux __1: bool
 
 such that
 
-and([SumLeq([__2, a#occurrence_1], 1),SumGeq([__2, a#occurrence_1], 1);int(1..)]),
+and([SumLeq([__0, a#occurrence_1], 1),SumGeq([__0, a#occurrence_1], 1);int(1..)]),
 and([SumGeq([a#occurrence_1, a#occurrence_2], 0),SumLeq([a#occurrence_1, a#occurrence_2], 2);int(1..)]),
 and([SumGeq([b#occurrence_1, b#occurrence_2], 0),SumLeq([b#occurrence_1, b#occurrence_2], 2);int(1..)]),
-__2 =aux toInt(__3),
-Reify(and([a#occurrence_2,b#occurrence_2;int(1..)]), __3)
+__0 =aux toInt(__1),
+Reify(and([a#occurrence_2,b#occurrence_2;int(1..)]), __1)
 

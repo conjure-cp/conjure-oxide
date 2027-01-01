@@ -1,4 +1,3 @@
-// Supset rule for sets
 use conjure_cp::ast::Metadata;
 use conjure_cp::ast::{Expression as Expr, Moo, ReturnType, SymbolTable, Typeable};
 use conjure_cp::rule_engine::RuleEffect;
@@ -6,12 +5,15 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, register_rule,
 };
 
+/// Negate set equality once both operands have exposed their guards.
 #[register_rule("Base", 8700, [Neq])]
 fn neq_not_eq_sets(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     match expr {
         Expr::Neq(_, a, b)
             if matches!(a.as_ref().return_type(), ReturnType::Set(_))
-                && matches!(b.as_ref().return_type(), ReturnType::Set(_)) =>
+                && matches!(b.as_ref().return_type(), ReturnType::Set(_))
+                && !super::defer_set_lowering(a)
+                && !super::defer_set_lowering(b) =>
         {
             Ok(RuleEffect::pure(Expr::Not(
                 Metadata::new(),

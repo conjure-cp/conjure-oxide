@@ -1,10 +1,12 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 
 use clap_complete::Shell;
 use conjure_cp::settings::{
-    Channelling, DEFAULT_HEURISTIC_SEED, Heuristic, QuantifiedExpander, Rewriter, SolverFamily,
+    Channelling, DEFAULT_HEURISTIC_SEED, Heuristic, MinionPreprocessingLevel, QuantifiedExpander,
+    Rewriter, SolverFamily,
 };
 use conjure_cp::solver::adaptors::{MinionValueOrder, MinionVariableOrder, SatBackend};
 use git_version::git_version;
@@ -84,6 +86,10 @@ pub struct GlobalArgs {
     )]
     pub verbose: u8,
 
+    /// Warn when a declaration hides a name from an enclosing scope.
+    #[arg(long, global = true, help_heading = LOGGING_HELP_HEADING)]
+    pub warn_shadows: bool,
+
     /// Disable warning and progress logs on stderr
     #[arg(long, short = 'q', global = true, help_heading = LOGGING_HELP_HEADING)]
     pub quiet: bool,
@@ -141,6 +147,12 @@ pub struct GlobalArgs {
         help_heading = MODELLING_HELP_HEADING
     )]
     pub comprehension_expander: QuantifiedExpander,
+
+    /// Refine a solve call by folding it into this model or solving a separate
+    /// problem. Repeat to override a default at `[FILE:]LINE:COLUMN` (1-based).
+    /// For example, `--module-query fold --module-query 8:11=separate`.
+    #[arg(long = "module-query", global = true, value_name = "[SITE=]fold|separate", help_heading = MODELLING_HELP_HEADING)]
+    pub module_queries: Vec<conjure_cp::module_queries::Choice>,
 
     /// Heuristic for selecting an answer when multiple modelling choices are applicable.
     ///
@@ -268,6 +280,10 @@ pub struct GlobalArgs {
     )]
     pub minion_discrete_threshold: Option<usize>,
 
+    /// Choose the propagation level applied before Minion search.
+    #[arg(long, global = true, value_enum, ignore_case = true, default_value_t, help_heading = CONFIGURATION_HELP_HEADING)]
+    pub minion_preprocessing_level: MinionPreprocessingLevel,
+
     /// Override Minion variable ordering.
     ///
     /// Possible values: `static`, `sdf`, `srf`, `ldf`, `random`, `conflict`, `wdeg`,
@@ -307,8 +323,13 @@ pub struct GlobalArgs {
     /// Stop the solver after the given cumulative wall-clock timeout.
     ///
     /// Minion has one-second timeout resolution, so finer durations are rounded up.
-    #[arg(long, global = true, help_heading = CONFIGURATION_HELP_HEADING)]
-    pub solver_timeout: Option<humantime::Duration>,
+    #[arg(
+        long,
+        global = true,
+        value_parser = parse_solver_timeout,
+        help_heading = CONFIGURATION_HELP_HEADING
+    )]
+    pub solver_timeout: Option<Duration>,
 
     /// Write general logs to this file
     #[arg(long, value_name = "PATH", global = true, help_heading = LOGGING_HELP_HEADING)]
@@ -328,8 +349,10 @@ impl GlobalArgs {
     pub(crate) fn library_config(&self) -> conjure_cp::pipeline::Config {
         use conjure_cp::pipeline::{Config, TraceConfig};
         Config {
+            warn_shadows: self.warn_shadows,
             rewriter: self.rewriter,
             comprehension_expander: self.comprehension_expander,
+            module_queries: self.module_queries.clone(),
             solver: self.solver,
             extra_rule_sets: self.extra_rule_sets.clone(),
             heuristic: self.heuristic,
@@ -343,11 +366,12 @@ impl GlobalArgs {
             table_encoding: self.table_encoding,
             alldifferent_encoding: self.alldifferent_encoding,
             minion_discrete_threshold: self.minion_discrete_threshold,
+            minion_preprocessing_level: self.minion_preprocessing_level,
             minion_varorder: self.minion_varorder,
             minion_valorder: self.minion_valorder,
             sat_backend: self.sat_backend,
             solver_seed: self.solver_seed,
-            solver_timeout: self.solver_timeout.map(std::time::Duration::from),
+            solver_timeout: self.solver_timeout,
             trace: TraceConfig {
                 rules: self.rule_trace.is_some(),
                 attempts: self.rule_attempt_trace.is_some(),
@@ -407,6 +431,12 @@ fn parse_cli_channelling(input: &str) -> Result<Channelling, String> {
 
 fn parse_rewriter(input: &str) -> Result<Rewriter, String> {
     input.parse::<Rewriter>()
+}
+
+/// Parse `--solver-timeout` as a duration, e.g. `500ms` or `2h30m`.
+/// Jiff treats days and weeks as calendar units, so use `24h` for a day and `168h` for a week.
+fn parse_solver_timeout(input: &str) -> Result<Duration, jiff::Error> {
+    jiff::fmt::friendly::SpanParser::new().parse_unsigned_duration(input)
 }
 
 fn parse_solver_family(input: &str) -> Result<SolverFamily, String> {

@@ -1,0 +1,36 @@
+name: Prune PR reports to fit the Pages budget
+
+on:
+  schedule:
+    - cron: '24 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: conjure-oxide-reports-deploy
+      queue: max
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+
+    - name: Create reports app token
+      id: reports-token
+      uses: actions/create-github-app-token@v3
+      with:
+        client-id: ${{ secrets.CONJURE_BOT_ID }}
+        private-key: ${{ secrets.CONJURE_BOT_PRIVATE_KEY }}
+        owner: ${{ github.repository_owner }}
+        repositories: conjure-oxide-reports
+        permission-contents: write
+
+    - name: Prune reports
+      uses: ./.github/actions/update-reports
+      with:
+        reports-token: ${{ steps.reports-token.outputs.token }}

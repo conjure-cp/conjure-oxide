@@ -16,7 +16,7 @@ such that
 $ Each codeword (row) must contain each symbol lambda times. 
 
 forAll row : int(0..numCodeWords-1) .  
-    gcc( c[row,..], [ i | i : int(0..q-1)], [ lam | i : int(0..q-1)] ),
+    globalCardinality(c[row,..], function(i --> lam | i : int(0..q-1))),
 
 $ Each pair of codewords must differ in exactly d places.
 
@@ -27,7 +27,7 @@ forAll row1,row2 : int(0..numCodeWords-1).
 $ Symmetry-breaking
 
 forAll row : int(0..numCodeWords-2).
-    c[row,..] <lex c[row+1,..],
+    c[row,..] < c[row+1,..],
 
 forAll col : int(0..wordLength-2).
-    c[..,col] <=lex c[..,col+1]
+    c[..,col] <= c[..,col+1]

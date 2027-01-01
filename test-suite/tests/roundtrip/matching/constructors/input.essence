@@ -1,0 +1,13 @@
+letting Maybe be domain variant { Some : int(1..42), None }
+letting OtherBounds be domain variant { Some : int(1..100), None }
+letting Row be domain record { key : int(1..2), item : Maybe }
+letting rows be [
+    record { key = 1, item = Some(42) },
+    record { item = None, key = 2 }
+]
+letting explicit be [variant { Some = 42 }, variant { None }]
+letting get(r) be match r.item { Some(x) --> x, None --> 0 }
+letting shadow(Some, None) be Some + None
+letting ok be [get(r) | r <- rows] = [shadow(40,2), 0]
+letting wrap(v :: variant { Some : bool, None }) be if true then Some(true) else v
+letting n be match Some(42) { variant { Some = x } --> x, None --> 0 }

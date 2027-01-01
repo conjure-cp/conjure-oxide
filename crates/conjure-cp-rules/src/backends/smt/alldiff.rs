@@ -19,9 +19,9 @@ use conjure_cp::rule_engine::{
 };
 
 /// Hand `allDifferent` to Z3 as its native `distinct`.
-#[register_rule("Smt", 4000, [AllDiff])]
+#[register_rule("Smt", 4000, [AllDifferent])]
 fn alldiff_as_smt_distinct(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    let Expr::AllDiff(_, m) = expr else {
+    let Expr::AllDifferent(_, m) = expr else {
         return Err(RuleNotApplicable);
     };
     Ok(RuleEffect::pure(Expr::SmtDistinct(
@@ -31,9 +31,9 @@ fn alldiff_as_smt_distinct(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 }
 
 /// Encode `allDifferent` as "no value occurs more than once" instead of using `distinct`.
-#[register_rule("Smt", 4000, [AllDiff])]
+#[register_rule("Smt", 4000, [AllDifferent])]
 fn unwrap_alldiff(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
-    let Expr::AllDiff(_, m) = expr else {
+    let Expr::AllDifferent(_, m) = expr else {
         return Err(RuleNotApplicable);
     };
 

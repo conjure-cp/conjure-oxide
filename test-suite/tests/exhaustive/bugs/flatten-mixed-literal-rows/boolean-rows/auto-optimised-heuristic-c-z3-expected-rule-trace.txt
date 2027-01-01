@@ -1,0 +1,26 @@
+Model before rewriting:
+
+find a: bool
+find b: bool
+
+such that
+
+and(flatten([[true,true;int(1..2)],[a,b;int(1..2)];int(1..2)]))
+
+--
+
+flatten([[true,true;int(1..2)],[a,b;int(1..2)];int(1..2)])
+   ~~> flatten_matrix_literal ([("Base", 8000)])
+[true,true,a,b;int(1..)]
+
+--
+
+Final model:
+
+find a: bool
+find b: bool
+
+such that
+
+and([a,b;int(1..)])
+

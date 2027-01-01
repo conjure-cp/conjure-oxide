@@ -1,6 +1,5 @@
 use std::collections::VecDeque;
 
-use conjure_cp::ast::eval_constant;
 use conjure_cp::ast::{
     AbstractLiteral, Atom, DeclarationPtr, DomainPtr, Expression as Expr, GroundDomain, Literal,
     Metadata, Moo, Range, Reference, SymbolTable,
@@ -8,6 +7,7 @@ use conjure_cp::ast::{
     comprehension::{Comprehension, ComprehensionQualifier},
     records::Field,
 };
+use conjure_cp::collections::{HashSet, HashSetExt};
 use conjure_cp::representation::get_applicable_repr_by_short_name;
 use conjure_cp::rule_engine::{ApplicationError, ApplicationError::RuleNotApplicable, RuleEffect};
 use conjure_cp::{bug, bug_assert, bug_assert_eq, essence_expr, into_matrix_expr, matrix_expr};
@@ -16,16 +16,23 @@ use itertools::{Itertools, izip};
 use tracing::{instrument, trace};
 use uniplate::{Biplate, Uniplate};
 
+pub(crate) use conjure_cp::ast::undefined_value;
+
 /// True iff `expr` is an `Atom`.
 pub fn is_atom(expr: &Expr) -> bool {
     matches!(expr, Expr::Atomic(_, _))
 }
 
-/// True iff `expr` is an `Atom` or `Not(Atom)`.
+/// An atom or negated atom ready for encoding. A letting whose value
+/// must be expanded at its use still needs to go through the rewriter.
 pub fn is_literal(expr: &Expr) -> bool {
-    match expr {
-        Expr::Atomic(_, _) => true,
-        Expr::Not(_, inner) => matches!(**inner, Expr::Atomic(_, _)),
+    let atom = match expr {
+        Expr::Not(_, inner) => inner.as_ref(),
+        _ => expr,
+    };
+    match atom {
+        Expr::Atomic(_, Atom::Reference(r)) => r.with_alias_body(Expr::expand_at_use) != Some(true),
+        Expr::Atomic(_, Atom::Literal(_)) => true,
         _ => false,
     }
 }
@@ -75,46 +82,32 @@ pub fn with_single_vec_child(expr: &Expr, child: Vec<Expr>) -> Expr {
     expr.with_children_bi(VecDeque::from([child]))
 }
 
-pub fn eval_to_usize(expr: &Expr) -> usize {
-    match eval_constant(expr) {
-        Some(Literal::Int(n)) if n >= 0 => n as usize,
-        Some(lit) => bug!("expected a non-negative integer, got `{lit}`"),
-        None => bug!("expected a constant expression, got `{expr}`"),
-    }
-}
-
-/// True iff the expression is a tuple literal.
+/// Does the expression name or contain a tuple literal at its head?
 pub fn is_tuple_lit(expr: &Expr) -> bool {
-    matches!(
-        expr,
-        Expr::AbstractLiteral(_, AbstractLiteral::Tuple(..))
-            | Expr::Atomic(
-                _,
-                Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Tuple(..)))
-            )
-    )
+    expr.with_resolved(|expr| {
+        matches!(
+            expr,
+            Expr::AbstractLiteral(_, AbstractLiteral::Tuple(..))
+                | Expr::Atomic(
+                    _,
+                    Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Tuple(..)))
+                )
+        )
+    })
+    .unwrap_or(false)
 }
 
-/// Gets the entries of a tuple expression, if it is one.
+/// Read the fields of a tuple literal.
 pub fn tuple_expr_entries(expr: &Expr) -> Option<Vec<Expr>> {
-    match expr {
-        Expr::AbstractLiteral(_, AbstractLiteral::Tuple(elems)) => Some(elems.clone()),
-        Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Tuple(elems)))) => {
-            Some(elems.iter().cloned().map(Expr::from).collect())
-        }
-        _ => None,
-    }
+    expr.tuple_entries()
 }
 
 /// Resolve a value letting used as a table operand.
 pub fn table_operand(expr: &Expr) -> Expr {
-    if let Expr::Atomic(_, Atom::Reference(reference)) = expr {
-        if let Some(value) = reference.resolve_expression() {
-            return value;
-        }
-        if let Some(value) = reference.resolve_constant() {
-            return value.into();
-        }
+    if let Expr::Atomic(_, Atom::Reference(reference)) = expr
+        && let Ok(resolved) = reference.resolve()
+    {
+        return resolved.into_expression();
     }
     expr.clone()
 }
@@ -142,28 +135,6 @@ pub fn table_rows(expr: &Expr) -> Option<Vec<Expr>> {
     }
 }
 
-/// Read a sparse row of tuple pairs; sets permit different row sizes without ragged matrices.
-pub fn short_table_row_entries(expr: &Expr) -> Option<Vec<Expr>> {
-    let (entries, is_set) = match table_operand(expr) {
-        Expr::AbstractLiteral(_, AbstractLiteral::Set(entries)) => (entries, true),
-        Expr::Atomic(_, Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Set(entries)))) => {
-            (entries.into_iter().map(Expr::from).collect(), true)
-        }
-        expr => (table_ordered_entries(&expr)?, false),
-    };
-    if !is_set {
-        return Some(entries);
-    }
-    // Repeated members of a set must not become repeated position assignments.
-    let mut unique = Vec::with_capacity(entries.len());
-    for entry in entries {
-        if !unique.contains(&entry) {
-            unique.push(entry);
-        }
-    }
-    Some(unique)
-}
-
 pub fn as_eq_or_neq(expr: &Expr) -> Result<(&Expr, &Expr, bool), ApplicationError> {
     match expr {
         Expr::Eq(_, left, right) => Ok((left.as_ref(), right.as_ref(), false)),
@@ -187,7 +158,7 @@ where
 }
 
 /// An atom is only genuinely ready for a flat solver-level comparison (`FlatLexLt`/`FlatLexLeq`,
-/// `AllDiff`, ...) when it is a literal, or a reference whose own domain is already scalar. A
+/// `AllDifferent`, ...) when it is a literal, or a reference whose own domain is already scalar. A
 /// reference to a still-abstract domain (e.g. a set or tuple field) is wrapped in `Expr::Atomic`
 /// like any other atom, but treating it as ready would leak the abstract declaration's name
 /// straight into the backend instead of chasing through to whatever concrete representation it
@@ -296,6 +267,14 @@ pub fn as_lex_comparison_op(expr: &Expr) -> Option<(Moo<Expr>, Moo<Expr>)> {
     }
 }
 
+/// Match only order comparisons, including when the baseline rewriter tries a rule on equality.
+pub fn as_ordering_op(expr: &Expr) -> Option<(Moo<Expr>, Moo<Expr>)> {
+    match expr {
+        Expr::Eq(..) | Expr::Neq(..) => None,
+        _ => as_cmp_or_lex_op(expr),
+    }
+}
+
 pub fn as_cmp_or_lex_op(expr: &Expr) -> Option<(Moo<Expr>, Moo<Expr>)> {
     as_lex_comparison_op(expr).or_else(|| as_comparison_op(expr))
 }
@@ -337,8 +316,7 @@ pub fn expressions_to_atoms(exprs: &Vec<Expr>) -> Option<Vec<Atom>> {
 /// Replaces every direct child of `expr` that needs one with a fresh auxiliary variable.
 ///
 /// `applies` decides whether the rewrite goes ahead, given the number of children that need an
-/// auxiliary and the total number of children. It is consulted before the model-wide symbol table
-/// is cloned, so a rule that does not apply pays neither for the clone nor for the rebuild.
+/// auxiliary and the total number of children. Declining the rewrite avoids the rebuild.
 ///
 /// Child domains are derived once and reused for the rewrite. Deriving the domain of an expression
 /// can enumerate its whole value set, and expression clones start with an empty domain cache, so
@@ -359,7 +337,7 @@ pub fn flatten_children_to_aux_vars(
         return None;
     }
 
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let mut new_tops: Vec<Expr> = vec![];
     let mut new_children: VecDeque<Expr> = VecDeque::with_capacity(children.len());
     for (child, domain) in children.into_iter().zip(child_domains) {
@@ -436,6 +414,7 @@ fn is_element_lowerable_subject(expr: &Expr) -> bool {
     Range::is_contiguous(ranges)
 }
 
+/// Only lift a value to a top-level auxiliary once its guards have been handled.
 fn to_aux_var_domain(expr: &Expr) -> Option<DomainPtr> {
     // No need to put an atom in an aux_var
     if is_atom(expr) {
@@ -447,23 +426,23 @@ fn to_aux_var_domain(expr: &Expr) -> Option<DomainPtr> {
 
     // Anything that should be bubbled, bubble
     let mut safe = true;
-    let mut categories = std::collections::HashSet::new();
+    let mut categories = HashSet::new();
     expr.for_each_expression(&mut |subexpr| {
-        safe &= !matches!(
-            subexpr,
-            Expr::UnsafeDiv(_, _, _)
-                | Expr::UnsafeMod(_, _, _)
-                | Expr::UnsafePow(_, _, _)
-                | Expr::UnsafeIndex(_, _, _)
-                | Expr::Bubble(_, _, _)
-                | Expr::UnsafeSlice(_, _, _)
-        );
+        safe &= !subexpr.is_partial_operation();
         categories.insert(subexpr.category_of());
     });
     if !safe {
         if cfg!(debug_assertions) {
             trace!(why = "expression is unsafe", "to_aux_var() failed");
         }
+        return None;
+    }
+
+    // Wait for the rows to expand. Minion cannot assign a list of
+    // generated cells to a single auxiliary before indexing it.
+    if matches!(expr, Expr::Comprehension(_, c) if c.kind.is_matrix())
+        || matches!(expr, Expr::Flatten(..) | Expr::SafeSlice(..))
+    {
         return None;
     }
 
@@ -715,7 +694,7 @@ pub fn replace_expression_generator_source(
             | ComprehensionQualifier::Generator { ptr } => {
                 comprehension.symbols.write().update_insert(ptr.clone());
             }
-            ComprehensionQualifier::Condition(_) => {}
+            ComprehensionQualifier::Letting { .. } | ComprehensionQualifier::Condition(_) => {}
         }
     }
 
@@ -842,24 +821,23 @@ fn unpack_compound_literal_digit(digit: &Expr, values: &[Literal]) -> Option<Exp
     }
 }
 
-/// Validate sparse tuple assignments and convert Essence positions to zero-based offsets.
+/// Short rows map one-based input positions to values. Omitted keys are wildcards.
 pub(crate) fn checked_short_table_row(expr: &Expr, width: usize) -> Option<Vec<(usize, Expr)>> {
-    let mut positions = std::collections::HashSet::new();
-    short_table_row_entries(expr)?
-        .into_iter()
-        .map(|pair| {
-            let entries = tuple_expr_entries(&pair)?;
-            let [position, value] = entries.as_slice() else {
-                return None;
-            };
-            let Literal::Int(position) = conjure_cp::ast::eval_constant(position)? else {
-                return None;
-            };
-            let position = usize::try_from(position.checked_sub(1)?).ok()?;
-            if position >= width || !positions.insert(position) {
-                return None;
-            }
-            Some((position, value.clone()))
-        })
-        .collect()
+    let mut positions = HashSet::new();
+    let mut row = Vec::new();
+    for (key, value) in conjure_cp::ast::eval::function_mappings(expr)? {
+        let Literal::Int(position) = conjure_cp::ast::eval_constant(&key)? else {
+            return None;
+        };
+        let index = usize::try_from(position.checked_sub(1)?).ok()?;
+        if index >= width {
+            return None;
+        }
+        if positions.insert(index) {
+            row.push((index, value));
+        } else if !row.contains(&(index, value)) {
+            return None;
+        }
+    }
+    Some(row)
 }

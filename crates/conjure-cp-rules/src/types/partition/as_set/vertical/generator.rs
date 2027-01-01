@@ -1,4 +1,6 @@
 use super::super::PartitionAsSet;
+use conjure_cp::ast::ReprLookup;
+use conjure_cp::ast::letting::replace_reference;
 use conjure_cp::ast::{
     Atom, DeclarationPtr, Expression as Expr, Moo, Reference, SymbolTable,
     comprehension::ComprehensionQualifier,
@@ -6,16 +8,7 @@ use conjure_cp::ast::{
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
-use uniplate::{Biplate, Uniplate};
-
-fn replace_reference(expr: Expr, old_ptr: &DeclarationPtr, replacement: &Expr) -> Expr {
-    expr.transform(&|candidate| match candidate {
-        Expr::Atomic(_, Atom::Reference(reference)) if reference.ptr() == old_ptr => {
-            replacement.clone()
-        }
-        other => other,
-    })
-}
+use uniplate::Biplate;
 
 /// A partition channelled through [`PartitionAsSet`] is, value-for-value, the same set of parts.
 /// Retarget `i <- parts(p)` onto `i <- set_decl` so that whichever set representation `set_decl`
@@ -27,29 +20,19 @@ fn lower_partition_as_set_expression_generator(expr: &Expr, _: &SymbolTable) -> 
         return Err(RuleNotApplicable);
     };
 
-    // See `lower_relation_as_set_expression_generator`'s comment for why the declaration's own
-    // repr store, not the `Reference`'s per-instance cache, is the reliable source of truth here.
-    let Some((index, old_ptr, set_decl)) =
-        comprehension
-            .qualifiers
-            .iter()
-            .enumerate()
-            .find_map(|(index, qualifier)| {
-                let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                    return None;
-                };
-                let source = (*ptr.as_quantified_expr()?).clone();
-                let Expr::Parts(_, partition_expr) = source else {
-                    return None;
-                };
-                let Expr::Atomic(_, Atom::Reference(reference)) = partition_expr.as_ref() else {
-                    return None;
-                };
-                reference
-                    .ptr()
-                    .get_repr::<PartitionAsSet>()
-                    .map(|representation| (index, ptr.clone(), representation.set_decl.clone()))
+    let Some((index, old_ptr, set_decl)) = comprehension
+        .matching_generators(|source| {
+            let Expr::Parts(_, partition_expr) = source else {
+                return None;
+            };
+            let Expr::Atomic(_, Atom::Reference(reference)) = partition_expr.as_ref() else {
+                return None;
+            };
+            reference.with_repr::<PartitionAsSet, _>(ReprLookup::SelectedOrStored, |r| {
+                r.set_decl.clone()
             })
+        })
+        .next()
     else {
         return Err(RuleNotApplicable);
     };

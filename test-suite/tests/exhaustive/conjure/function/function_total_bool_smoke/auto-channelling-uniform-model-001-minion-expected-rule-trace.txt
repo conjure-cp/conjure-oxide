@@ -32,7 +32,7 @@ and([ (SafeIndex(i,[1]) = SafeIndex(j,[1])) -> (SafeIndex(i,[2]) = SafeIndex(j,[
 new variables:
   find x#as_relation_1#as_set_1#explicit_1: matrix indexed by [int(1..2)] of tuple (bool, int(13, 17))
 new constraints:
-  or([2 < 2,([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
+  or([2 < 2,([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
   or([1 <= 2,SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]) = (false,13);int(1..)])
   or([2 <= 2,SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]) = (false,13);int(1..)])
 
@@ -55,13 +55,13 @@ x#as_relation_1#as_set_1#explicit_1
 
 true,
 and([ (SafeIndex(i,[1]) = SafeIndex(j,[1])) -> (SafeIndex(i,[2]) = SafeIndex(j,[2])) | i <- x#as_relation_1, j <- x#as_relation_1 ]),
-or([([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
 true,
 true
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 true,
 and([ (SafeIndex(i,[1]) = SafeIndex(j,[1])) -> (SafeIndex(i,[2]) = SafeIndex(j,[2])) | i <- x#as_relation_1, j <- x#as_relation_1 ]),
-or([([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
+or([([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)]),
 true,
 true
 new variables:
@@ -70,9 +70,9 @@ new variables:
 
 --
 
-or([([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
+or([([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)]);int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
-([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] <lex [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)])
+([SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1]);int(1..)] < [SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2]);int(1..)])
 
 --
 
@@ -124,7 +124,7 @@ x#as_relation_1#as_set_1#explicit_1#components_2
 
 --
 
-([x#as_relation_1#as_set_1#explicit_1#components_1;int(1..)] <lex [x#as_relation_1#as_set_1#explicit_1#components_2;int(1..)])
+([x#as_relation_1#as_set_1#explicit_1#components_1;int(1..)] < [x#as_relation_1#as_set_1#explicit_1#components_2;int(1..)])
    ~~> tuple_packed_var_cmp_var ([("ReprTuplePacked", 9700)])
 x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 < x#as_relation_1#as_set_1#explicit_1#components_2#packed_1
 
@@ -550,24 +550,6 @@ x#as_relation_1#as_set_1#explicit_1#components_2#packed_1 = 0
 
 --
 
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1 = (false,17)
-   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
-x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 1
-
---
-
 SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
 x#as_relation_1#as_set_1#explicit_1#components_2
@@ -583,24 +565,6 @@ x#as_relation_1#as_set_1#explicit_1#components_2
 x#as_relation_1#as_set_1#explicit_1#components_2 = (false,17)
    ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
 x#as_relation_1#as_set_1#explicit_1#components_2#packed_1 = 1
-
---
-
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1 = (true,13)
-   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
-x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 2
 
 --
 
@@ -622,24 +586,6 @@ x#as_relation_1#as_set_1#explicit_1#components_2#packed_1 = 2
 
 --
 
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1 = (true,17)
-   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
-x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 3
-
---
-
 SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
 x#as_relation_1#as_set_1#explicit_1#components_2
@@ -655,24 +601,6 @@ x#as_relation_1#as_set_1#explicit_1#components_2
 x#as_relation_1#as_set_1#explicit_1#components_2 = (true,17)
    ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
 x#as_relation_1#as_set_1#explicit_1#components_2#packed_1 = 3
-
---
-
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1 = (false,13)
-   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
-x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 0
 
 --
 
@@ -694,24 +622,6 @@ x#as_relation_1#as_set_1#explicit_1#components_2#packed_1 != 1
 
 --
 
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1 != (false,17)
-   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
-x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 != 1
-
---
-
 SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
 x#as_relation_1#as_set_1#explicit_1#components_2
@@ -730,24 +640,6 @@ x#as_relation_1#as_set_1#explicit_1#components_2#packed_1 != 0
 
 --
 
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1 != (false,13)
-   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
-x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 != 0
-
---
-
 SafeIndex(x#as_relation_1#as_set_1#explicit_1,[2])
    ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
 x#as_relation_1#as_set_1#explicit_1#components_2
@@ -763,24 +655,6 @@ x#as_relation_1#as_set_1#explicit_1#components_2
 x#as_relation_1#as_set_1#explicit_1#components_2 != (true,17)
    ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
 x#as_relation_1#as_set_1#explicit_1#components_2#packed_1 != 3
-
---
-
-SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
-   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1
-   ~~> select_representation ([("ReprGeneral", 10000)])
-x#as_relation_1#as_set_1#explicit_1#components_1
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1 != (true,17)
-   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
-x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 != 3
 
 --
 
@@ -814,6 +688,132 @@ x#as_relation_1#as_set_1#explicit_1#components_1
 
 --
 
+x#as_relation_1#as_set_1#explicit_1#components_1 = (false,17)
+   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
+x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 1
+
+--
+
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1 = (true,17)
+   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
+x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 3
+
+--
+
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1 != (false,17)
+   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
+x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 != 1
+
+--
+
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1 != (true,17)
+   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
+x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 != 3
+
+--
+
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1 = (true,13)
+   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
+x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 2
+
+--
+
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1 != (false,13)
+   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
+x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 != 0
+
+--
+
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1 = (false,13)
+   ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
+x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 0
+
+--
+
+SafeIndex(x#as_relation_1#as_set_1#explicit_1,[1])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#as_relation_1#as_set_1#explicit_1#components_1
+
+--
+
 x#as_relation_1#as_set_1#explicit_1#components_1 != (true,13)
    ~~> tuple_packed_var_eq_lit ([("ReprTuplePacked", 9700)])
 x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 != 2
@@ -826,21 +826,9 @@ WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#packed_1,0)
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 1
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#packed_1,1)
-
---
-
 x#as_relation_1#as_set_1#explicit_1#components_2#packed_1 = 1
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
 WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#packed_1,1)
-
---
-
-x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 2
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#packed_1,2)
 
 --
 
@@ -850,15 +838,27 @@ WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#packed_1,2)
 
 --
 
+x#as_relation_1#as_set_1#explicit_1#components_2#packed_1 = 3
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#packed_1,3)
+
+--
+
+x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 1
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#packed_1,1)
+
+--
+
 x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 3
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
 WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#packed_1,3)
 
 --
 
-x#as_relation_1#as_set_1#explicit_1#components_2#packed_1 = 3
+x#as_relation_1#as_set_1#explicit_1#components_1#packed_1 = 2
    ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_2#packed_1,3)
+WatchedLiteral(x#as_relation_1#as_set_1#explicit_1#components_1#packed_1,2)
 
 --
 

@@ -1,7 +1,7 @@
 use std::fmt::{Debug, Formatter};
 use std::sync::{Arc, RwLock};
 
-use derivative::Derivative;
+use educe::Educe;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_with::skip_serializing_none;
@@ -11,12 +11,17 @@ use crate::settings::SolverFamily;
 use crate::stats::Stats;
 
 #[skip_serializing_none]
-#[derive(Clone, Serialize, Default, Derivative, JsonSchema)]
+#[derive(Clone, Serialize, Default, Educe, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-#[derivative(Eq, PartialEq)]
+#[educe(Eq, PartialEq)]
 #[non_exhaustive]
 pub struct Context<'a> {
     pub target_solver_family: Option<SolverFamily>,
+
+    /// Emit shadowing warnings during parsing. This does not affect the model.
+    #[serde(skip)]
+    #[educe(PartialEq(ignore))]
+    pub warn_shadows: bool,
 
     pub essence_file_name: Option<String>,
     pub param_file_name: Option<String>,
@@ -29,7 +34,7 @@ pub struct Context<'a> {
     #[serde(skip)]
     pub rule_sets: Vec<&'a RuleSet<'a>>,
 
-    #[derivative(PartialEq = "ignore")]
+    #[educe(PartialEq(ignore))]
     pub stats: Stats,
 }
 

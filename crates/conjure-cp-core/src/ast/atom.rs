@@ -4,19 +4,18 @@ use uniplate::Uniplate;
 use crate::ast::enumerated::EnumVariant;
 
 use super::{
-    AbstractLiteral, DeclarationPtr, DomainPtr, Expression, Literal, Moo, Name,
+    AbstractLiteral, DeclarationPtr, DomainPtr, Expression, Literal, Moo, Name, ReturnType,
+    Typeable,
     categories::{Category, CategoryOf},
     domains::HasDomain,
     records::Field,
 };
-use derivative::Derivative;
 use parking_lot::MappedRwLockReadGuard;
 use polyquine::Quine;
 use serde::{Deserialize, Serialize};
 
 /// An `Atom` is an indivisible expression, such as a literal or a reference.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Uniplate, Derivative, Quine)]
-#[derivative(Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Uniplate, Quine)]
 #[uniplate()]
 #[biplate(to=Literal)]
 #[biplate(to=Expression)]
@@ -40,7 +39,7 @@ impl Atom {
     pub fn into_declaration(self) -> DeclarationPtr {
         match self {
             Atom::Reference(reference) => reference.into_ptr(),
-            _ => panic!("Called into_declaration on a non-reference Atom"),
+            _ => crate::bug!("Called into_declaration on a non-reference Atom"),
         }
     }
 }
@@ -50,6 +49,15 @@ impl CategoryOf for Atom {
         match self {
             Atom::Literal(_) => Category::Constant,
             Atom::Reference(reference) => reference.category_of(),
+        }
+    }
+}
+
+impl Typeable for Atom {
+    fn return_type(&self) -> ReturnType {
+        match self {
+            Atom::Literal(value) => value.return_type(),
+            Atom::Reference(reference) => reference.return_type(),
         }
     }
 }

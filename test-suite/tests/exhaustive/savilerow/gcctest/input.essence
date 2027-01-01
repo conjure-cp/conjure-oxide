@@ -9,8 +9,8 @@ given v: matrix indexed by [int(1..5)] of int(1..10)
 such that
 
 
-gcc(m, [1,2,3,4,5,6,7,8,9,10], m),
+globalCardinality(m, function(i --> m[i] | i : int(1..10))),
 
-gcc(m, [1,2,3], [2,2,2]),
+globalCardinality(m, function(1 --> 2, 2 --> 2, 3 --> 2)),
 
-(m[1]=5) -> (gcc(m, v, [2,2,2,2,2]) \/ gcc(m, [1,2,3], [2,2,2]))
+(m[1]=5) -> (globalCardinality(m, function(v[i] --> 2 | i : int(1..5))) \/ globalCardinality(m, function(1 --> 2, 2 --> 2, 3 --> 2)))

@@ -62,7 +62,7 @@ SumGeq([-1, y], x)
 
 sum([product([2,x;int(1..)]),-(y);int(1..)]) <= 3
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-FlatWeightedSumLeq([2, -1],[x, y],3)
+FlatWeightedSumLeq([(2, x), (-1, y)],3)
 
 --
 
@@ -102,9 +102,9 @@ Reify(x >= y, ge)
 
 --
 
-(weighted) <-> (FlatWeightedSumLeq([2, -1],[x, y],3))
+(weighted) <-> (FlatWeightedSumLeq([(2, x), (-1, y)],3))
    ~~> iff_to_eq ([("Minion", 4400)])
-Reify(FlatWeightedSumLeq([2, -1],[x, y],3), weighted)
+Reify(FlatWeightedSumLeq([(2, x), (-1, y)],3), weighted)
 
 --
 
@@ -164,7 +164,7 @@ Reify(SumGeq([-1, y], x), lt),
 Reify(Ineq(x, y, 0), le),
 Reify(Ineq(y, x, -1), gt),
 Reify(Ineq(y, x, 0), ge),
-Reify(FlatWeightedSumLeq([2, -1],[x, y],3), weighted),
+Reify(FlatWeightedSumLeq([(2, x), (-1, y)],3), weighted),
 ReifyImply(Ineq(x, y, 0), eq),
 or([WatchedLiteral(lt,false),WatchedLiteral(gt,false);int(1..)])
 

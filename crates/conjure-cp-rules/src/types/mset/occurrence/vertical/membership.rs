@@ -12,3 +12,24 @@ fn membership_occurrence_mset(expr: &Expr, _: &SymbolTable) -> ApplicationResult
         representation.membership_expr((**member).clone()),
     ))
 }
+
+/// Count matching occurrences in an occurrence multiset.
+/// `freq(m,x) ~~> sum([toInt(x = v) * count[v] | v : values])`.
+#[register_rule("ReprGeneral", 9500, [Freq])]
+fn frequency_occurrence_mset(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let Expr::Freq(_, multiset, member) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let Expr::Atomic(_, Atom::Reference(reference)) = multiset.as_ref() else {
+        return Err(RuleNotApplicable);
+    };
+    let representation = reference
+        .get_repr_as::<MSetOccurrence>()
+        .ok_or(RuleNotApplicable)?;
+    if !member.is_safe_resolving_lettings() {
+        return Err(RuleNotApplicable);
+    }
+    Ok(RuleEffect::pure(
+        representation.frequency_expr((**member).clone()),
+    ))
+}

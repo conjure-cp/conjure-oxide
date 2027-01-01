@@ -25,6 +25,7 @@ use super::serde::{AsId, DefaultWithId, HasId, IdPtr, ObjId, PtrAsInner};
 use super::{
     DeclarationPtr, DomainPtr, Expression, GroundDomain, Model, Moo, Name, ReturnType, Typeable,
 };
+use crate::collections::{IndexMap, IndexMapExt};
 use itertools::{Itertools as _, izip};
 use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use serde::{Deserialize, Serialize};
@@ -32,7 +33,6 @@ use serde_with::serde_as;
 use tracing::trace;
 use uniplate::{Biplate, Tree, Uniplate};
 
-use indexmap::IndexMap;
 use indexmap::map::Entry;
 
 /// Global counter of symbol tables.
@@ -177,7 +177,9 @@ where
                 (
                     Tree::One(self_as_to),
                     Box::new(move |x| {
-                        let Tree::One(x) = x else { panic!() };
+                        let Tree::One(x) = x else {
+                            crate::bug!("expected Tree::One")
+                        };
 
                         let x_as_self = std::mem::transmute::<&To, &Self>(&x);
                         x_as_self.clone()
@@ -223,6 +225,20 @@ impl PartialEq for SymbolTablePtrInner {
 
 impl Eq for SymbolTablePtrInner {}
 
+/// A one-based source position, independent of any parser's source map.
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub struct SourceLocation {
+    pub file: Arc<str>,
+    pub line: usize,
+    pub column: usize,
+}
+
+impl std::fmt::Display for SourceLocation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}:{}", self.file, self.line, self.column)
+    }
+}
+
 /// The global symbol table, mapping names to their definitions.
 ///
 /// Names in the symbol table are unique, including between different types of object stored in the
@@ -266,6 +282,11 @@ pub struct SymbolTable {
     #[serde_as(as = "Option<AsId>")]
     parent: Option<SymbolTablePtr>,
 
+    /// Source locations retained for diagnostics when parsing another
+    /// file with this scope, e.g. a model followed by its parameters.
+    #[serde(skip)]
+    pub declaration_locations: Option<Arc<BTreeMap<Name, SourceLocation>>>,
+
     next_machine_name: i32,
 
     #[serde(default, skip_serializing)]
@@ -288,6 +309,7 @@ impl Clone for SymbolTable {
         Self {
             table: self.table.clone(),
             parent: self.parent.clone(),
+            declaration_locations: self.declaration_locations.clone(),
             next_machine_name: self.next_machine_name,
             local_bindings_xor: self.local_bindings_xor,
             local_bindings_generation: self.local_bindings_generation,
@@ -313,6 +335,15 @@ impl SymbolTable {
         SymbolTable::new_inner(None)
     }
 
+    /// Start an append-only rule effect. References already carry their declarations,
+    /// so rules which only allocate auxiliaries need the name supply, not a copy of
+    /// the old bindings. Merge the selected effect back with `extend`.
+    pub fn auxiliary_bindings(&self) -> Self {
+        let mut additions = Self::new();
+        additions.next_machine_name = self.next_machine_name;
+        additions
+    }
+
     /// Creates an empty symbol table with the given parent.
     pub fn with_parent(parent: SymbolTablePtr) -> SymbolTable {
         SymbolTable::new_inner(Some(parent))
@@ -329,6 +360,7 @@ impl SymbolTable {
         );
         SymbolTable {
             table: IndexMap::new(),
+            declaration_locations: None,
             next_machine_name: 0,
             parent,
             local_bindings_xor: 0,
@@ -470,6 +502,10 @@ impl SymbolTable {
     pub fn insert(&mut self, declaration: DeclarationPtr) -> Option<()> {
         self.ensure_local_binding_hashes_current();
         let name = declaration.name().clone();
+        // Imported names must also be reserved in subsequent auxiliary effects.
+        if let Name::Machine(id) = name {
+            self.next_machine_name = self.next_machine_name.max(id.saturating_add(1));
+        }
         let contribution = Self::binding_contribution(&name, &declaration);
         if let Entry::Vacant(e) = self.table.entry(name) {
             self.local_bindings_xor ^= contribution;
@@ -485,6 +521,10 @@ impl SymbolTable {
     pub fn update_insert(&mut self, declaration: DeclarationPtr) {
         self.ensure_local_binding_hashes_current();
         let name = declaration.name().clone();
+        // Imported names must also be reserved in subsequent auxiliary effects.
+        if let Name::Machine(id) = name {
+            self.next_machine_name = self.next_machine_name.max(id.saturating_add(1));
+        }
         if let Some(existing) = self.table.get(&name).cloned() {
             self.xor_binding_out(&name, &existing);
         }
@@ -553,20 +593,25 @@ impl SymbolTable {
         self.invalidate_context_hash_cache();
     }
 
+    /// Filter the declarations in this scope without changing its parent.
+    pub fn retain_local(&mut self, mut keep: impl FnMut(&Name, &DeclarationPtr) -> bool) {
+        self.table.retain(|name, decl| keep(name, decl));
+        self.recompute_local_bindings_xor();
+        self.invalidate_context_hash_cache();
+    }
+
     /// Retains only local bindings that are new or changed relative to `baseline`.
     ///
     /// Rules traditionally build their effects by cloning the model symbol table and mutating the
     /// clone. Compacting that snapshot before application turns it into a small effect delta, so
     /// impact analysis and `extend` do not repeatedly process every unchanged declaration.
     pub(crate) fn retain_local_changes_from(&mut self, baseline: &SymbolTable) {
-        self.table.retain(|name, declaration| {
+        self.retain_local(|name, declaration| {
             baseline
                 .table
                 .get(name)
                 .is_none_or(|old| !declaration.content_eq(old))
         });
-        self.recompute_local_bindings_xor();
-        self.invalidate_context_hash_cache();
     }
 
     /// Creates a new [`DeclarationKind::Find`] declaration in this symbol table with a unique name.
@@ -588,11 +633,15 @@ impl SymbolTable {
         decl
     }
 
-    // Reserves a unique machine name in the symbol table
+    /// Reserve a fresh local name, including in scopes populated with existing declarations.
     pub fn gen_sym(&mut self) -> Name {
-        let num = self.next_machine_name;
-        self.next_machine_name += 1;
-        Name::Machine(num)
+        loop {
+            let name = Name::Machine(self.next_machine_name);
+            self.next_machine_name += 1;
+            if !self.table.contains_key(&name) {
+                return name;
+            }
+        }
     }
 
     /// Gets the parent of this symbol table as a mutable reference.
@@ -735,7 +784,7 @@ impl Biplate<Expression> for SymbolTable {
         let self2 = self.clone();
         let ctx = Box::new(move |tree| {
             let Tree::Many(exprs) = tree else {
-                panic!("unexpected children structure");
+                crate::bug!("unexpected children structure");
             };
 
             let mut self3 = self2.clone();

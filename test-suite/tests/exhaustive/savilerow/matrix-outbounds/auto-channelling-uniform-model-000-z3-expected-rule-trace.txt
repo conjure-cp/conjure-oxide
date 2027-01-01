@@ -83,12 +83,6 @@ bibd#array_1
 
 --
 
-x
-   ~~> smt_int_bv_variable ([("Smt", 9500)])
-x#bv_1
-
---
-
 y
    ~~> smt_int_bv_variable ([("Smt", 9500)])
 y#bv_1
@@ -101,27 +95,21 @@ bibd#array_1#bv_1
 
 --
 
+x
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+x#bv_1
+
+--
+
 bibd#array_1#bv_1[bibd#array_1#bv_1[x#bv_1, y#bv_1], 0]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(bibd#array_1#bv_1,[bibd#array_1#bv_1[x#bv_1, y#bv_1], 0]) @ false}
+{0 @ false}
 
 --
 
-bibd#array_1#bv_1[x#bv_1, y#bv_1]
-   ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(bibd#array_1#bv_1,[x#bv_1, y#bv_1]) @ and([__inDomain(x#bv_1,int(1..3)),__inDomain(y#bv_1,int(1..3));int(1..)])}
-
---
-
-{SafeIndex(bibd#array_1#bv_1,[{SafeIndex(bibd#array_1#bv_1,[x#bv_1, y#bv_1]) @ and([__inDomain(x#bv_1,int(1..3)),__inDomain(y#bv_1,int(1..3));int(1..)])}, 0]) @ false} = 1
+{0 @ false} = 1
    ~~> bubble_up ([("Bubble", 8800)])
-{SafeIndex(bibd#array_1#bv_1,[{SafeIndex(bibd#array_1#bv_1,[x#bv_1, y#bv_1]) @ and([__inDomain(x#bv_1,int(1..3)),__inDomain(y#bv_1,int(1..3));int(1..)])}, 0]) = 1 @ false}
-
---
-
-{SafeIndex(bibd#array_1#bv_1,[{SafeIndex(bibd#array_1#bv_1,[x#bv_1, y#bv_1]) @ and([__inDomain(x#bv_1,int(1..3)),__inDomain(y#bv_1,int(1..3));int(1..)])}, 0]) = 1 @ false}
-   ~~> expand_bubble ([("Bubble", 8900)])
-and([SafeIndex(bibd#array_1#bv_1,[{SafeIndex(bibd#array_1#bv_1,[x#bv_1, y#bv_1]) @ and([__inDomain(x#bv_1,int(1..3)),__inDomain(y#bv_1,int(1..3));int(1..)])}, 0]) = 1,false;int(1..)])
+{0 = 1 @ false}
 
 --
 

@@ -193,14 +193,6 @@ DivEq(a#packed_1, 1, __7)
 [ 1 | __0 : int(1), __0 in (a intersect {1}) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
 [product([toInt(1 in (a intersect {1})),1;int(1..)]);int(1..)]
-new variables:
-  findAux __8: int(1)
-
---
-
-sum([product([toInt(1 in (a intersect {1})),1;int(1..)]);int(1..)])
-   ~~> remove_unit_vector_sum ([("Base", 8800)])
-product([toInt(1 in (a intersect {1})),1;int(1..)])
 
 --
 
@@ -212,6 +204,12 @@ product([toInt(1 in (a intersect {1}));int(1..)])
 
 product([toInt(1 in (a intersect {1}));int(1..)])
    ~~> remove_unit_vector_products ([("Base", 8800)])
+toInt(1 in (a intersect {1}))
+
+--
+
+sum([toInt(1 in (a intersect {1}));int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
 toInt(1 in (a intersect {1}))
 
 --
@@ -248,39 +246,39 @@ SafeDiv(a#packed_1, 1) % 2
 
 toInt(SafeMod(SafeDiv(a#packed_1, 1),2) = 1)
    ~~> flatten_generic ([("Minion", 4200)])
-toInt(__9)
+toInt(__8)
 new variables:
-  findAux __9: bool
+  findAux __8: bool
 new constraints:
-  __9 =aux SafeMod(SafeDiv(a#packed_1, 1),2) = 1
+  __8 =aux SafeMod(SafeDiv(a#packed_1, 1),2) = 1
 
 --
 
-__9 =aux SafeMod(SafeDiv(a#packed_1, 1),2) = 1
+__8 =aux SafeMod(SafeDiv(a#packed_1, 1),2) = 1
    ~~> bool_eq_to_reify ([("Minion", 4400)])
-Reify(SafeMod(SafeDiv(a#packed_1, 1),2) = 1, __9)
+Reify(SafeMod(SafeDiv(a#packed_1, 1),2) = 1, __8)
 
 --
 
 SafeMod(SafeDiv(a#packed_1, 1),2)
    ~~> flatten_generic ([("Minion", 4200)])
-SafeMod(__10,2)
+SafeMod(__9,2)
 new variables:
-  findAux __10: int(0..3)
+  findAux __9: int(0..3)
 new constraints:
-  __10 =aux SafeDiv(a#packed_1, 1)
+  __9 =aux SafeDiv(a#packed_1, 1)
 
 --
 
-__10 =aux SafeDiv(a#packed_1, 1)
+__9 =aux SafeDiv(a#packed_1, 1)
    ~~> introduce_diveq ([("Minion", 4200)])
-DivEq(a#packed_1, 1, __10)
+DivEq(a#packed_1, 1, __9)
 
 --
 
-SafeMod(__10,2) = 1
+SafeMod(__9,2) = 1
    ~~> introduce_modeq ([("Minion", 4200)])
-ModEq(__10, 2, 1)
+ModEq(__9, 2, 1)
 
 --
 
@@ -296,13 +294,12 @@ findAux __4: int(0..1)
 findAux __5: int(0..3)
 findAux __6: int(0..1)
 findAux __7: int(0..3)
-findAux __8: int(1)
-findAux __9: bool
-findAux __10: int(0..3)
+findAux __8: bool
+findAux __9: int(0..3)
 
 such that
 
-toInt(__9) = 1,
+toInt(__8) = 1,
 and([SumGeq([__0, __1], 0),SumLeq([__2, __3], 2);int(1..)]),
 ModEq(__7, 2, __0),
 ModEq(__4, 2, __1),
@@ -312,6 +309,6 @@ DivEq(a#packed_1, 2, __4),
 DivEq(a#packed_1, 1, __5),
 DivEq(a#packed_1, 2, __6),
 DivEq(a#packed_1, 1, __7),
-Reify(ModEq(__10, 2, 1), __9),
-DivEq(a#packed_1, 1, __10)
+Reify(ModEq(__9, 2, 1), __8),
+DivEq(a#packed_1, 1, __9)
 

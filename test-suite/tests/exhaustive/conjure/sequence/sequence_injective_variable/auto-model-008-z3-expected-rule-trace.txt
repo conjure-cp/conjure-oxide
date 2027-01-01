@@ -10,6 +10,8 @@ true
 new variables:
   find x#packed_1: int(0..26)
 new constraints:
+  ((x#packed_1 / 9) <= 0) -> ((x#packed_1 / 3) % 3 = 0)
+  ((x#packed_1 / 9) <= 1) -> (x#packed_1 % 3 = 0)
   or([1 > (x#packed_1 / 9),2 > (x#packed_1 / 9),sum([(x#packed_1 / 3) % 3,1;int(1..)]) != sum([x#packed_1 % 3,1;int(1..)]);int(1..)])
 
 --
@@ -41,6 +43,54 @@ x#packed_1
 --
 
 x#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#packed_1
+
+--
+
+x#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#packed_1
+
+--
+
+x#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#packed_1
+
+--
+
+x#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+x#packed_1
+
+--
+
+x#packed_1
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+x#packed_1#bv_1
+
+--
+
+x#packed_1
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+x#packed_1#bv_1
+
+--
+
+x#packed_1
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+x#packed_1#bv_1
+
+--
+
+x#packed_1
+   ~~> smt_int_bv_variable ([("Smt", 9500)])
+x#packed_1#bv_1
+
+--
+
+x#packed_1
    ~~> smt_int_bv_variable ([("Smt", 9500)])
 x#packed_1#bv_1
 
@@ -70,9 +120,33 @@ x#packed_1#bv_1
 
 --
 
+x#packed_1#bv_1 % 3
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(x#packed_1#bv_1,3) @ 3 != 0}
+
+--
+
 (x#packed_1#bv_1 / 9)
    ~~> div_to_bubble ([("Bubble", 6000)])
 {SafeDiv(x#packed_1#bv_1, 9) @ 9 != 0}
+
+--
+
+(x#packed_1#bv_1 / 9)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(x#packed_1#bv_1, 9) @ 9 != 0}
+
+--
+
+(x#packed_1#bv_1 / 9)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(x#packed_1#bv_1, 9) @ 9 != 0}
+
+--
+
+(x#packed_1#bv_1 / 3)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(x#packed_1#bv_1, 3) @ 3 != 0}
 
 --
 
@@ -94,6 +168,12 @@ SafeDiv(x#packed_1#bv_1, 3) % 3
 
 --
 
+SafeDiv(x#packed_1#bv_1, 3) % 3
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(x#packed_1#bv_1, 3),3) @ 3 != 0}
+
+--
+
 Final model:
 
 find x: sequence (maxSize 2, injective) of int(1..3)
@@ -103,5 +183,7 @@ find x#packed_1#bv_1: int(0..26)
 such that
 
 true,
+(SafeDiv(x#packed_1#bv_1, 9) <= 0) -> (SafeMod(SafeDiv(x#packed_1#bv_1, 3),3) = 0),
+(SafeDiv(x#packed_1#bv_1, 9) <= 1) -> (SafeMod(x#packed_1#bv_1,3) = 0),
 or([1 > SafeDiv(x#packed_1#bv_1, 9),2 > SafeDiv(x#packed_1#bv_1, 9),sum([SafeMod(SafeDiv(x#packed_1#bv_1, 3),3),1;int(1..)]) != sum([SafeMod(x#packed_1#bv_1,3),1;int(1..)]);int(1..)])
 

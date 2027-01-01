@@ -1,0 +1,9 @@
+letting Vertex be domain int(1..5)
+letting edges be {{1,2}, {2,6}}
+find x : int(1..6)
+find adjacent, notAdjacent : bool
+such that
+    adjacent = ({x : Vertex, 2 : Vertex} in edges),
+    notAdjacent = !({x : Vertex, 2 : Vertex} in edges),
+    adjacent = (x in Vertex /\ 2 in Vertex /\ {x,2} in edges),
+    ({x : Vertex, 2 : Vertex} in edges) -> x = 1

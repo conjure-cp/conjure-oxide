@@ -1,0 +1,27 @@
+letting Numbers be module { find x : int(1..3) }
+letting Hidden be module {
+    findAux r be Numbers
+    find y : int(0..1)
+    such that y = r.SAT.x % 2
+}
+letting Visible be module {
+    find r be Numbers
+    find y : int(0..1)
+    such that y = r.SAT.x % 2
+}
+letting Copy(a) be module {
+    find x : int(1..1)
+    letting z be x+a
+}
+letting Outer be module {
+    findAux h : int(0..1)
+    find r be Copy(h)
+}
+
+find r be Numbers
+letting Fixed be module {
+    find y : int(0..1)
+    such that y = r.SAT.x % 2
+}
+such that solve(Visible, count) = 3, solve(Hidden, count) = 2,
+          solve(Fixed, count) = 1, solve(Outer, count) = 2

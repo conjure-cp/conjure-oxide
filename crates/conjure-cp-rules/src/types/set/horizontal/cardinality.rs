@@ -1,42 +1,76 @@
 use conjure_cp::ast::{
-    Expression as Expr, Metadata, Moo, ReturnType, SymbolTable, SymbolTablePtr, Typeable,
-    ac_operators::ACOperatorKind, comprehension::ComprehensionBuilder,
+    Expression as Expr, Metadata, Moo, ReturnType, SymbolTable, Typeable,
+    ac_operators::ACOperatorKind,
 };
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 
-use super::is_set_valued_index;
+use super::defer_set_lowering;
 
-/// Count elements of a compound set; represented references keep their direct cardinality rules.
+/// Count elements of a compound set. Let partial members bubble out before
+/// turning a literal into a generator, where its guard would filter individual entries.
 #[register_rule("Base", 8500, [Card])]
 fn cardinality_set_expression(expr: &Expr, scope: &SymbolTable) -> ApplicationResult {
     let Expr::Card(_, source) = expr else {
         return Err(RuleNotApplicable);
     };
     if matches!(source.as_ref(), Expr::Atomic(..))
-        || is_set_valued_index(source)
+        || (matches!(source.as_ref(), Expr::AbstractLiteral(..))
+            && !source.is_safe_resolving_lettings())
+        || defer_set_lowering(source)
         || !matches!(source.return_type(), ReturnType::Set(_))
     {
         return Err(RuleNotApplicable);
     }
 
-    let mut parent_scope = scope.clone();
-    let name = parent_scope.gen_sym();
-    let parent = SymbolTablePtr::new();
-    *parent.write() = parent_scope;
-    let builder = ComprehensionBuilder::new(parent);
-    let mut comprehension = builder
-        .expression_generator(name, source.as_ref().clone())
-        .with_return_value(1.into());
-    comprehension.skip_operator = Some(ACOperatorKind::Sum);
+    crate::passes::comprehensions::aggregate::over_members(
+        scope,
+        source,
+        ACOperatorKind::Sum,
+        |_| 1.into(),
+    )
+}
 
+/// Count the first occurrence of each value when a common universe cannot be enumerated.
+/// `|{a,b}| ~~> 1 + toInt(!(b = a))` for total structured expressions.
+#[register_rule("Minion", 8700, [Card])]
+fn distinct_structured_members(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    use conjure_cp::{essence_expr, into_matrix_expr};
+    let Expr::Card(_, source) = expr else {
+        return Err(RuleNotApplicable);
+    };
+    let Expr::AbstractLiteral(_, conjure_cp::ast::AbstractLiteral::Set(items)) = source.as_ref()
+    else {
+        return Err(RuleNotApplicable);
+    };
+    if !matches!(
+        items.first().and_then(Expr::try_return_type),
+        Some(
+            ReturnType::MSet(_)
+                | ReturnType::Partition(_)
+                | ReturnType::Permutation(_)
+                | ReturnType::Variant(_)
+        )
+    ) || !source.is_safe_resolving_lettings()
+    {
+        return Err(RuleNotApplicable);
+    }
+    let terms = items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let comparisons: Vec<_> = items[..i]
+                .iter()
+                .map(|other| essence_expr!(!(&item = &other)))
+                .collect();
+            let first = Expr::And(Metadata::new(), Moo::new(into_matrix_expr![comparisons]));
+            Expr::ToInt(Metadata::new(), Moo::new(first))
+        })
+        .collect::<Vec<_>>();
     Ok(RuleEffect::pure(Expr::Sum(
         Metadata::new(),
-        Moo::new(Expr::Comprehension(
-            Metadata::new(),
-            Moo::new(comprehension),
-        )),
+        Moo::new(into_matrix_expr![terms]),
     )))
 }
 
@@ -60,17 +94,17 @@ mod tests {
             .unwrap()
             .new_expression;
         let Expr::Sum(_, child) = lowered else {
-            panic!("expected a sum")
+            conjure_cp::bug!("expected a sum")
         };
         let Expr::Comprehension(_, comprehension) = child.as_ref() else {
-            panic!("expected a comprehension")
+            conjure_cp::bug!("expected a comprehension")
         };
         assert_eq!(comprehension.return_expression, 1.into());
         assert_eq!(comprehension.skip_operator, Some(ACOperatorKind::Sum));
         let [ComprehensionQualifier::ExpressionGenerator { ptr }] =
             comprehension.qualifiers.as_slice()
         else {
-            panic!("expected one expression generator")
+            conjure_cp::bug!("expected one expression generator")
         };
         assert_eq!(ptr.as_quantified_expr().as_deref(), Some(&source));
     }
@@ -121,15 +155,15 @@ mod tests {
                 .unwrap()
                 .new_expression;
         let Expr::Sum(_, child) = result else {
-            panic!("expected sum")
+            conjure_cp::bug!("expected sum")
         };
         let Expr::Comprehension(_, comprehension) = child.as_ref() else {
-            panic!("expected comprehension")
+            conjure_cp::bug!("expected comprehension")
         };
         let [ComprehensionQualifier::ExpressionGenerator { ptr }] =
             comprehension.qualifiers.as_slice()
         else {
-            panic!("expected generator")
+            conjure_cp::bug!("expected generator")
         };
         let original_name = declaration.name().clone();
         assert_ne!(&*ptr.name(), &original_name);

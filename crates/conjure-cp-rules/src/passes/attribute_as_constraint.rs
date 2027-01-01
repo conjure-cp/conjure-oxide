@@ -16,7 +16,7 @@
 //! this does not cover) is left in place for the fallback expansion rule
 //! ([`crate::passes::attribute_as_constraint_fallback`]) to turn into an equivalent formula.
 
-use std::collections::HashMap;
+use conjure_cp::collections::{HashMap, HashMapExt};
 
 use conjure_cp::{
     ast::{
@@ -33,7 +33,7 @@ type Int = i32;
 
 /// Lifts every top-level `AttributeAsConstraint` whose target can be merged into a declaration
 /// domain, dropping it from the constraint list and updating the declaration in its place.
-#[register_rule("Base", 10300, [Root])]
+#[register_rule("Base", 10300, [Root / AttributeAsConstraint])]
 fn lift_attribute_as_constraints(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::Root(meta, children) = expr else {
         return Err(RuleNotApplicable);
@@ -46,7 +46,7 @@ fn lift_attribute_as_constraints(expr: &Expr, symbols: &SymbolTable) -> Applicat
     let mut updated: HashMap<Name, (DeclarationPtr, DomainPtr)> = HashMap::new();
 
     for child in children {
-        let Expr::AttributeAsConstraint(_, target, attr, value) = child else {
+        let Expr::AttributeAsConstraint(_, target, attr, value, _) = child else {
             kept_children.push(child.clone());
             continue;
         };
@@ -274,6 +274,7 @@ mod tests {
             Moo::new(target),
             Ustr::from(attr),
             value.map(Moo::new),
+            None,
         )
     }
 
@@ -305,7 +306,7 @@ mod tests {
         let result = rule().apply(&tree, &symbols).expect("should lift size");
 
         let Expr::Root(_, kept) = &result.new_expression else {
-            panic!("expected Root")
+            conjure_cp::bug!("expected Root")
         };
         assert!(
             kept.is_empty(),
@@ -333,7 +334,7 @@ mod tests {
         let result = rule().apply(&tree, &symbols).expect("should lift both");
 
         let Expr::Root(_, kept) = &result.new_expression else {
-            panic!("expected Root")
+            conjure_cp::bug!("expected Root")
         };
         assert!(kept.is_empty());
         // Only one declaration update should be recorded for `s`, reflecting both narrowings.
@@ -395,7 +396,7 @@ mod tests {
             .expect("should lift reflexive");
 
         let Expr::Root(_, kept) = &result.new_expression else {
-            panic!("expected Root")
+            conjure_cp::bug!("expected Root")
         };
         assert!(kept.is_empty());
     }

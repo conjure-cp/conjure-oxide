@@ -1,7 +1,7 @@
 //! Value-level collection bounds; domain unions remain common type envelopes.
 
 use super::{
-    Domain, DomainPtr, Expression, GroundDomain, IntVal, JectivityAttr, MSetAttr, Range,
+    Domain, DomainPtr, Expression, GroundDomain, IntVal, JectivityAttr, MSetAttr, Moo, Range,
     ReturnType, SetAttr, Typeable,
 };
 
@@ -82,6 +82,7 @@ pub(super) fn mset_size(attrs: &MSetAttr<IntVal>, inner: &DomainPtr) -> SizeBoun
     size.cap(capacity)
 }
 
+/// Bound the cardinality of a value using its collection attributes and base domain.
 pub(super) fn collection_size(domain: &DomainPtr) -> Option<SizeBounds> {
     if let Some((attrs, inner)) = domain.as_set() {
         Some(SizeBounds::from_size(&attrs.size).cap(capacity(&inner)))
@@ -93,6 +94,8 @@ pub(super) fn collection_size(domain: &DomainPtr) -> Option<SizeBounds> {
             Some(n) => SizeBounds::new(n, Some(n)),
             None => SizeBounds::new(0, None),
         })
+    } else if let Some((attrs, inner)) = domain.as_permutation() {
+        Some(SizeBounds::from_size(&attrs.num_moved).cap(capacity(&inner)))
     } else if let Some((attrs, domains)) = domain.as_relation() {
         Some(SizeBounds::from_size(&attrs.size).cap(product_capacity(&domains)))
     } else if let Some((attrs, inner)) = domain.as_sequence() {
@@ -136,7 +139,7 @@ pub(super) fn capacity(domain: &DomainPtr) -> Option<i64> {
     ground_capacity(domain.resolve().ok()?.as_ref())
 }
 
-fn ground_capacity(ground: &GroundDomain) -> Option<i64> {
+pub(super) fn ground_capacity(ground: &GroundDomain) -> Option<i64> {
     if let GroundDomain::Int(ranges, _) = ground {
         let mut intervals = ranges
             .iter()
@@ -191,15 +194,7 @@ pub(super) fn overlap_domain(a: &DomainPtr, b: &DomainPtr) -> DomainPtr {
             (GroundDomain::Empty(_), _) => return DomainPtr::from(a_ground),
             (_, GroundDomain::Empty(_)) => return DomainPtr::from(b_ground),
             (GroundDomain::Int(a_ranges, _), GroundDomain::Int(b_ranges, _)) => {
-                let ranges = a_ranges
-                    .iter()
-                    .flat_map(|a| {
-                        b_ranges
-                            .iter()
-                            .filter_map(move |b| Range::minimal(&[a.clone(), b.clone()]).ok())
-                    })
-                    .collect();
-                return Domain::int(ranges);
+                return GroundDomain::Int(Range::intersection(a_ranges, b_ranges), None).into();
             }
             _ => {}
         }
@@ -319,6 +314,41 @@ pub(super) fn set_operation_domain(
     Some(represented_set(bounds, inner, representation))
 }
 
+impl Domain {
+    /// Each part of a partition must contain at least one distinct participant.
+    /// This bounds `|parts(p)|` even without a `numParts` attribute. Use the
+    /// same bound when tightening declarations and naming an objective.
+    pub(crate) fn parts_domain(&self) -> Option<DomainPtr> {
+        let (attr, inner) = self.as_partition()?;
+        let mut count = attr.num_parts;
+        if count.high().is_none()
+            && let Ok(n) = inner.length_signed()
+        {
+            count = Range::Bounded(
+                count.low().cloned().unwrap_or(IntVal::Const(0)),
+                IntVal::Const(i64::from(n)),
+            );
+        }
+        Some(Domain::set(
+            SetAttr::new(count),
+            Domain::set(SetAttr::new(attr.part_len), inner),
+        ))
+    }
+}
+
+impl Moo<GroundDomain> {
+    /// Bound the size of a collection using the same capacities and attributes
+    /// as expression inference. The value domain itself can remain unbounded.
+    pub(crate) fn cardinality_bounds(&self) -> Option<Range<i32>> {
+        let domain = DomainPtr::from(self);
+        if let Some((attr, from, to)) = domain.as_function() {
+            super::function_domains::function_size(&attr, &from, &to).range()
+        } else {
+            collection_size(&domain)?.range()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,23 +411,23 @@ mod tests {
                     for a in a_values {
                         for b in b_values {
                             let Literal::AbstractLiteral(AbstractLiteral::Set(a)) = a else {
-                                unreachable!()
+                                crate::bug!("expected a set for the left operand")
                             };
                             let Literal::AbstractLiteral(AbstractLiteral::Set(b)) = b else {
-                                unreachable!()
+                                crate::bug!("expected a set for the right operand")
                             };
                             let a = a
                                 .iter()
                                 .map(|x| match x {
                                     Literal::Int(n) => *n,
-                                    _ => unreachable!(),
+                                    _ => crate::bug!("expected an integer in the left set"),
                                 })
                                 .collect::<BTreeSet<_>>();
                             let b = b
                                 .iter()
                                 .map(|x| match x {
                                     Literal::Int(n) => *n,
-                                    _ => unreachable!(),
+                                    _ => crate::bug!("expected an integer in the right set"),
                                 })
                                 .collect::<BTreeSet<_>>();
                             let elems = match op {

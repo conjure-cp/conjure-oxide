@@ -1,5 +1,17 @@
 version: 2
 
+multi-ecosystem-groups:
+  rust-toolchain:
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(deps)"
+    assignees:
+      - ozgurakgun
+    labels:
+      - "dependencies"
+      - "dependencies::rust"
+
 updates:
   - package-ecosystem: cargo
     directory: /
@@ -17,14 +29,18 @@ updates:
 
   - package-ecosystem: rust-toolchain
     directory: /
-    schedule:
-      interval: weekly
-    assignees:
-      - ozgurakgun
-    groups:
-      all:
-        patterns:
-          - "*"
+    patterns:
+      - "*"
+    multi-ecosystem-group: rust-toolchain
+    labels:
+      - "dependencies"
+      - "dependencies::rust"
+
+  - package-ecosystem: nix
+    directory: /
+    patterns:
+      - "rust-overlay"
+    multi-ecosystem-group: rust-toolchain
     labels:
       - "dependencies"
       - "dependencies::rust"

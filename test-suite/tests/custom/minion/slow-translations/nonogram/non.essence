@@ -1,0 +1,25 @@
+language Essence 1.3
+$ Direct translation of MiniZinc Challenge 2026/nonogram/non.mzn.
+
+$ Transitions and accepting states use the source nonmul and nonadd tables.
+$ Entering failure state 0 is forbidden by the state domain.
+given X,Y,maxlen : int(1..)
+letting Rows be domain int(1..Y)
+letting Cols be domain int(1..X)
+letting States be domain int(1..maxlen+1)
+letting Colour be domain int(1..2)
+given rowDfa : matrix indexed by [Rows,States,Colour] of int(0..maxlen+1)
+given rowEnd : matrix indexed by [Rows] of States
+given colDfa : matrix indexed by [Cols,States,Colour] of int(0..maxlen+1)
+given colEnd : matrix indexed by [Cols] of States
+
+find A : matrix indexed by [Rows,Cols] of Colour
+find rowState : matrix indexed by [Rows,int(0..X)] of States
+find colState : matrix indexed by [Cols,int(0..Y)] of States
+
+such that
+    forAll i : Rows . rowState[i,0]=1 /\ rowState[i,X]=rowEnd[i],
+    forAll j : Cols . colState[j,0]=1 /\ colState[j,Y]=colEnd[j],
+    forAll i : Rows . forAll j : Cols .
+        rowState[i,j] = rowDfa[i,rowState[i,j-1],A[i,j]] /\
+        colState[j,i] = colDfa[j,colState[j,i-1],A[i,j]]

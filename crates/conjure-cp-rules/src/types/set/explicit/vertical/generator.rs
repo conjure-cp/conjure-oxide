@@ -1,22 +1,15 @@
 use super::super::SetExplicit;
+use conjure_cp::ast::ReprLookup;
+use conjure_cp::ast::letting::replace_reference;
 use conjure_cp::ast::{
-    Atom, DeclarationPtr, Expression as Expr, Metadata, Moo, Reference, SymbolTable,
+    DeclarationPtr, Expression as Expr, Metadata, Moo, Reference, SymbolTable,
     comprehension::ComprehensionQualifier,
 };
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
 use conjure_cp::{domain_int, range};
-use uniplate::{Biplate, Uniplate};
-
-fn replace_reference(expr: Expr, old_ptr: &DeclarationPtr, replacement: &Expr) -> Expr {
-    expr.transform(&|candidate| match candidate {
-        Expr::Atomic(_, Atom::Reference(reference)) if reference.ptr() == old_ptr => {
-            replacement.clone()
-        }
-        other => other,
-    })
-}
+use uniplate::Biplate;
 
 /// Iterate explicit sets by active slots rather than testing every element-domain value.
 #[register_rule("Base", 8650, [Comprehension])]
@@ -25,22 +18,8 @@ fn lower_explicit_set_expression_generator(expr: &Expr, _: &SymbolTable) -> Appl
         return Err(RuleNotApplicable);
     };
 
-    let Some((index, old_ptr, representation)) = comprehension
-        .qualifiers
-        .iter()
-        .enumerate()
-        .find_map(|(index, qualifier)| {
-            let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                return None;
-            };
-            let source = (*ptr.as_quantified_expr()?).clone();
-            let Expr::Atomic(_, Atom::Reference(reference)) = source else {
-                return None;
-            };
-            reference
-                .get_repr_as::<SetExplicit>()
-                .map(|representation| (index, ptr.clone(), representation.clone()))
-        })
+    let Some((index, old_ptr, representation)) =
+        comprehension.represented_generator::<SetExplicit, _>(ReprLookup::Selected, Clone::clone)
     else {
         return Err(RuleNotApplicable);
     };
@@ -119,14 +98,14 @@ mod tests {
         .new_expression;
 
         let Expr::Comprehension(_, rewritten) = rewritten else {
-            panic!("expected a comprehension");
+            conjure_cp::bug!("expected a comprehension");
         };
         let [
             ComprehensionQualifier::Generator { ptr },
             ComprehensionQualifier::Condition(Expr::Leq(_, index, cardinality)),
         ] = rewritten.qualifiers.as_slice()
         else {
-            panic!("expected slot iteration followed by an active-slot guard");
+            conjure_cp::bug!("expected slot iteration followed by an active-slot guard");
         };
         assert_eq!(ptr.domain(), Some(domain_int!(1..2)));
         assert_eq!(index.as_ref(), &Expr::from(Reference::new(ptr.clone())));

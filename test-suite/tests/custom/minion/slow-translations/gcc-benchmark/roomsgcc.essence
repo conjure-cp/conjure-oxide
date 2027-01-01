@@ -1,0 +1,21 @@
+language Essence 1.3
+$ Direct translation of MiniZinc Challenge 2026/gcc-benchmark/roomsgcc.mzn.
+
+given nrDays, nrRooms, nrPatients, nrIncompatible : int(0..)
+letting Days be domain int(1..nrDays)
+letting Rooms be domain int(1..nrRooms)
+letting Patients be domain int(1..nrPatients)
+letting Pairs be domain int(1..nrIncompatible)
+given capacity : matrix indexed by [Rooms,Days] of int
+given excluded : matrix indexed by [Patients,Rooms] of int
+given present : matrix indexed by [Patients,Days] of int
+given incompatible : matrix indexed by [Pairs,int(1..2)] of Patients
+
+find x : matrix indexed by [Patients] of Rooms
+
+such that
+    forAll i : Patients . forAll r : Rooms . excluded[i,r] = 1 -> x[i] != r,
+    $ The domain of x supplies the closed cover of the cardinality constraint.
+    forAll j : Days . forAll r : Rooms .
+        sum([toInt(x[i] = r) | i : Patients, present[i,j] = 1]) <= capacity[r,j],
+    forAll i : Pairs . x[incompatible[i,1]] != x[incompatible[i,2]]

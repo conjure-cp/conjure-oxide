@@ -5,7 +5,7 @@ find q: matrix indexed by [int(1..2)] of tuple (int(1..2), bool)
 
 such that
 
-(p <lex q)
+p < q
 
 --
 
@@ -18,18 +18,18 @@ new variables:
 
 --
 
-(p <lex q)
+p < q
    ~~> uniform_repr_in_comparison_op ([("ReprGeneral", 10100)])
-(p <lex q)
+p < q
 new variables:
   find q#components_1: tuple (int(1..2), bool)
   find q#components_2: tuple (int(1..2), bool)
 
 --
 
-(p <lex q)
+p < q
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-(p <lex q)
+p < q
 new variables:
   find p#components_1#components_1: int(1..2)
   find p#components_1#components_2: bool
@@ -42,9 +42,15 @@ new variables:
 
 --
 
-(p <lex q)
+p < q
+   ~~> promote_abstract_cmp_to_lex ([("Base", 9100)])
+(p < q)
+
+--
+
+(p < q)
    ~~> expand_matrix_components_reference ([("ReprMatrixComponents", 2000)])
-([p#components_1,p#components_2;int(1..2)] <lex [q#components_1,q#components_2;int(1..2)])
+([p#components_1,p#components_2;int(1..2)] < [q#components_1,q#components_2;int(1..2)])
 
 --
 
@@ -72,7 +78,7 @@ q#components_2
 
 --
 
-([p#components_1,p#components_2;int(1..2)] <lex [q#components_1,q#components_2;int(1..2)])
+([p#components_1,p#components_2;int(1..2)] < [q#components_1,q#components_2;int(1..2)])
    ~~> flatten_lex_lt_leq ([("Minion", 2000)])
 FlatLexLt([p#components_1#components_1, p#components_1#components_2, p#components_2#components_1, p#components_2#components_2], [q#components_1#components_1, q#components_1#components_2, q#components_2#components_1, q#components_2#components_2])
 

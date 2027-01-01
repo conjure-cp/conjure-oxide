@@ -1,0 +1,13 @@
+letting C be new type enum {Zulu,Alpha}
+given costs : matrix indexed by [int(-1..0),bool,C] of int(1..4)
+given sparse : matrix indexed by [int(2,10)] of int(1..4)
+find x : matrix indexed by [int(-1..0)] of int(1..4)
+find y : matrix indexed by [bool] of int(1..4)
+find z : matrix indexed by [int(2,10)] of int(1..4)
+such that
+    x[-1] = costs[-1,false,Zulu],
+    x[0] = costs[0,true,Alpha],
+    y[false] = costs[-1,true,Zulu],
+    y[true] = costs[0,false,Alpha],
+    z[2] = sparse[2],
+    z[10] = sparse[10]

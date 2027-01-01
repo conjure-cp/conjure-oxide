@@ -80,7 +80,7 @@ register_representation!(
             let frequencies = self.elements.iter().map(|value| {
                 let count = elems
                     .iter()
-                    .filter(|elem| elem.essence_cmp(value).is_eq())
+                    .filter(|elem| elem.essence_eq(value))
                     .count() as i32;
                 Expression::Eq(
                     Metadata::new(),
@@ -181,7 +181,7 @@ register_representation!(
         }
         let (min_occurrence, max_occurrence) = state.occurrence;
         for candidate in state.elements.iter() {
-            let count = elems.iter().filter(|elem| elem.essence_cmp(candidate).is_eq()).count() as i32;
+            let count = elems.iter().filter(|elem| elem.essence_eq(candidate)).count() as i32;
             if count != 0 && (count < min_occurrence.max(1) || count > max_occurrence) {
                 return Err(ReprDownError::BadValue(original, format!("occurrence count for {candidate} is outside its bounds")));
             }

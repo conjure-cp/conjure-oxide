@@ -17,24 +17,6 @@ new constraints:
 
 --
 
-and([sum([(x#packed_1 / 9),1;int(1..)]) = 1;int(1..)])
-   ~~> remove_unit_vector_and ([("Base", 8800)])
-sum([(x#packed_1 / 9),1;int(1..)]) = 1
-
---
-
-and([sum([(x#packed_1 / 3) % 3,1;int(1..)]) = 1;int(1..)])
-   ~~> remove_unit_vector_and ([("Base", 8800)])
-sum([(x#packed_1 / 3) % 3,1;int(1..)]) = 1
-
---
-
-and([sum([x#packed_1 % 3,1;int(1..)]) = 1;int(1..)])
-   ~~> remove_unit_vector_and ([("Base", 8800)])
-sum([x#packed_1 % 3,1;int(1..)]) = 1
-
---
-
 and([sum([(x#packed_1 / 9),1;int(1..)]) = 2;int(1..)])
    ~~> remove_unit_vector_and ([("Base", 8800)])
 sum([(x#packed_1 / 9),1;int(1..)]) = 2
@@ -71,6 +53,24 @@ sum([x#packed_1 % 3,1;int(1..)]) = 3
 
 --
 
+and([sum([(x#packed_1 / 9),1;int(1..)]) = 1;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+sum([(x#packed_1 / 9),1;int(1..)]) = 1
+
+--
+
+and([sum([(x#packed_1 / 3) % 3,1;int(1..)]) = 1;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+sum([(x#packed_1 / 3) % 3,1;int(1..)]) = 1
+
+--
+
+and([sum([x#packed_1 % 3,1;int(1..)]) = 1;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+sum([x#packed_1 % 3,1;int(1..)]) = 1
+
+--
+
 (x#packed_1 / 9)
    ~~> div_to_bubble ([("Bubble", 6000)])
 {SafeDiv(x#packed_1, 9) @ 9 != 0}
@@ -167,9 +167,9 @@ SafeDiv(x#packed_1, 3) % 3
 
 --
 
-sum([SafeDiv(x#packed_1, 9),1;int(1..)]) = 2
+sum([SafeDiv(x#packed_1, 9),1;int(1..)]) = 3
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, __0], 2),SumGeq([1, __0], 2);int(1..)])
+and([SumLeq([1, __0], 3),SumGeq([1, __0], 3);int(1..)])
 new variables:
   findAux __0: int(0..2)
 new constraints:
@@ -177,9 +177,9 @@ new constraints:
 
 --
 
-sum([SafeMod(x#packed_1,3),1;int(1..)]) = 2
+sum([SafeMod(x#packed_1,3),1;int(1..)]) = 3
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, __1], 2),SumGeq([1, __1], 2);int(1..)])
+and([SumLeq([1, __1], 3),SumGeq([1, __1], 3);int(1..)])
 new variables:
   findAux __1: int(0..2)
 new constraints:
@@ -187,9 +187,9 @@ new constraints:
 
 --
 
-sum([SafeDiv(x#packed_1, 9),1;int(1..)]) = 3
+sum([SafeDiv(x#packed_1, 9),1;int(1..)]) = 1
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, __2], 3),SumGeq([1, __2], 3);int(1..)])
+and([SumLeq([1, __2], 1),SumGeq([1, __2], 1);int(1..)])
 new variables:
   findAux __2: int(0..2)
 new constraints:
@@ -197,9 +197,9 @@ new constraints:
 
 --
 
-sum([SafeMod(x#packed_1,3),1;int(1..)]) = 3
+sum([SafeMod(x#packed_1,3),1;int(1..)]) = 1
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, __3], 3),SumGeq([1, __3], 3);int(1..)])
+and([SumLeq([1, __3], 1),SumGeq([1, __3], 1);int(1..)])
 new variables:
   findAux __3: int(0..2)
 new constraints:
@@ -207,9 +207,9 @@ new constraints:
 
 --
 
-sum([SafeDiv(x#packed_1, 9),1;int(1..)]) = 1
+sum([SafeDiv(x#packed_1, 9),1;int(1..)]) = 2
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, __4], 1),SumGeq([1, __4], 1);int(1..)])
+and([SumLeq([1, __4], 2),SumGeq([1, __4], 2);int(1..)])
 new variables:
   findAux __4: int(0..2)
 new constraints:
@@ -217,9 +217,9 @@ new constraints:
 
 --
 
-sum([SafeMod(x#packed_1,3),1;int(1..)]) = 1
+sum([SafeMod(x#packed_1,3),1;int(1..)]) = 2
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, __5], 1),SumGeq([1, __5], 1);int(1..)])
+and([SumLeq([1, __5], 2),SumGeq([1, __5], 2);int(1..)])
 new variables:
   findAux __5: int(0..2)
 new constraints:
@@ -227,9 +227,9 @@ new constraints:
 
 --
 
-sum([SafeMod(SafeDiv(x#packed_1, 3),3),1;int(1..)]) = 1
+sum([SafeMod(SafeDiv(x#packed_1, 3),3),1;int(1..)]) = 2
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, __6], 1),SumGeq([1, __6], 1);int(1..)])
+and([SumLeq([1, __6], 2),SumGeq([1, __6], 2);int(1..)])
 new variables:
   findAux __6: int(0..2)
 new constraints:
@@ -237,9 +237,9 @@ new constraints:
 
 --
 
-sum([SafeMod(SafeDiv(x#packed_1, 3),3),1;int(1..)]) = 2
+sum([SafeMod(SafeDiv(x#packed_1, 3),3),1;int(1..)]) = 3
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, __7], 2),SumGeq([1, __7], 2);int(1..)])
+and([SumLeq([1, __7], 3),SumGeq([1, __7], 3);int(1..)])
 new variables:
   findAux __7: int(0..2)
 new constraints:
@@ -247,9 +247,9 @@ new constraints:
 
 --
 
-sum([SafeMod(SafeDiv(x#packed_1, 3),3),1;int(1..)]) = 3
+sum([SafeMod(SafeDiv(x#packed_1, 3),3),1;int(1..)]) = 1
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([SumLeq([1, __8], 3),SumGeq([1, __8], 3);int(1..)])
+and([SumLeq([1, __8], 1),SumGeq([1, __8], 1);int(1..)])
 new variables:
   findAux __8: int(0..2)
 new constraints:
@@ -471,9 +471,9 @@ such that
 
 true,
 __flat_alldiff([__13, __14, __15]),
-or([and([SumLeq([1, __4], 1),SumGeq([1, __4], 1);int(1..)]),and([SumLeq([1, __6], 1),SumGeq([1, __6], 1);int(1..)]),and([SumLeq([1, __5], 1),SumGeq([1, __5], 1);int(1..)]);int(1..)]),
-or([and([SumLeq([1, __0], 2),SumGeq([1, __0], 2);int(1..)]),and([SumLeq([1, __7], 2),SumGeq([1, __7], 2);int(1..)]),and([SumLeq([1, __1], 2),SumGeq([1, __1], 2);int(1..)]);int(1..)]),
-or([and([SumLeq([1, __2], 3),SumGeq([1, __2], 3);int(1..)]),and([SumLeq([1, __8], 3),SumGeq([1, __8], 3);int(1..)]),and([SumLeq([1, __3], 3),SumGeq([1, __3], 3);int(1..)]);int(1..)]),
+or([and([SumLeq([1, __2], 1),SumGeq([1, __2], 1);int(1..)]),and([SumLeq([1, __8], 1),SumGeq([1, __8], 1);int(1..)]),and([SumLeq([1, __3], 1),SumGeq([1, __3], 1);int(1..)]);int(1..)]),
+or([and([SumLeq([1, __4], 2),SumGeq([1, __4], 2);int(1..)]),and([SumLeq([1, __6], 2),SumGeq([1, __6], 2);int(1..)]),and([SumLeq([1, __5], 2),SumGeq([1, __5], 2);int(1..)]);int(1..)]),
+or([and([SumLeq([1, __0], 3),SumGeq([1, __0], 3);int(1..)]),and([SumLeq([1, __7], 3),SumGeq([1, __7], 3);int(1..)]),and([SumLeq([1, __1], 3),SumGeq([1, __1], 3);int(1..)]);int(1..)]),
 DivEq(x#packed_1, 9, __0),
 ModEq(x#packed_1, 3, __1),
 DivEq(x#packed_1, 9, __2),

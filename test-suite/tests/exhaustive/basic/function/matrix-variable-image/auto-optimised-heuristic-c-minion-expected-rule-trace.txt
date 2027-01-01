@@ -1,0 +1,241 @@
+Model before rewriting:
+
+find f: function (total) int(1..2) --> matrix indexed by [int(3)] of bool 
+find i: int(1..2)
+letting m be image(f,i)
+find b: bool
+
+such that
+
+b = m[3]
+
+--
+
+m
+   ~~> inline_matrix_expression ([("Minion", 10050)])
+image(f,i)
+
+--
+
+f
+   ~~> select_representation ([("ReprGeneral", 10000)])
+f
+new variables:
+  find f#explicit_1: matrix indexed by [int(1..2)] of matrix indexed by [int(3)] of bool
+
+--
+
+f
+   ~~> select_representation ([("ReprGeneral", 10000)])
+f
+
+--
+
+b = image(f,i)[3]
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+b = image(f,i)[3]
+new variables:
+  find f#explicit_1#components_1: matrix indexed by [int(3)] of bool
+  find f#explicit_1#components_2: matrix indexed by [int(3)] of bool
+
+--
+
+b = image(f,i)[3]
+   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
+b = image(f,i)[3]
+new variables:
+  find f#explicit_1#components_1#components_1: bool
+  find f#explicit_1#components_2#components_1: bool
+
+--
+
+image(f,i)
+   ~~> image_function_explicit ([("Base", 8400)])
+SafeIndex(f#explicit_1,[indexOf([1,2;int(1..2)], i)])
+
+--
+
+f#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+f#explicit_1
+
+--
+
+image(f,i)
+   ~~> image_function_explicit ([("Base", 8400)])
+SafeIndex(f#explicit_1,[indexOf([1,2;int(1..2)], i)])
+
+--
+
+f#explicit_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+f#explicit_1
+
+--
+
+SafeIndex(f#explicit_1,[indexOf([1,2;int(1..2)], i)])[3]
+   ~~> index_to_bubble ([("Bubble", 6000)])
+SafeIndex(SafeIndex(f#explicit_1,[indexOf([1,2;int(1..2)], i)]),[3])
+
+--
+
+SafeIndex(f#explicit_1,[indexOf([1,2;int(1..2)], i)])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+SafeIndex([f#explicit_1#components_1,f#explicit_1#components_2;int(1..)],[sum([product([1,(__0 - 1);int(1..)]),1;int(1..)])])
+new variables:
+  findAux __0: int(1..2)
+new constraints:
+  __0 =aux indexOf([1,2;int(1..2)], i)
+
+--
+
+f#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+f#explicit_1#components_1
+
+--
+
+f#explicit_1#components_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+f#explicit_1#components_2
+
+--
+
+SafeIndex([f#explicit_1#components_1,f#explicit_1#components_2;int(1..)],[sum([product([1,(__0 - 1);int(1..)]),1;int(1..)])])
+   ~~> select_matrix_row ([("Minion", 9100)])
+[SafeIndex([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1;int(1..)],[sum([product([1,(__0 - 1);int(1..)]),1;int(1..)])]);int(3)]
+
+--
+
+product([1,(__0 - 1);int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([(__0 - 1);int(1..)])
+
+--
+
+product([(__0 - 1);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+(__0 - 1)
+
+--
+
+(__0 - 1)
+   ~~> minus_to_sum ([("Base", 8400)])
+sum([__0,-(1);int(1..)])
+
+--
+
+sum([sum([__0,-1;int(1..)]),1;int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+sum([__0,-1,1;int(1..)])
+
+--
+
+sum([__0;int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+__0
+
+--
+
+SafeIndex(f#explicit_1,[indexOf([1,2;int(1..2)], i)])
+   ~~> index_matrix_components ([("ReprMatrixComponents", 5000)])
+SafeIndex([f#explicit_1#components_1,f#explicit_1#components_2;int(1..)],[sum([product([1,(__1 - 1);int(1..)]),1;int(1..)])])
+new variables:
+  findAux __1: int(1..2)
+new constraints:
+  __1 =aux indexOf([1,2;int(1..2)], i)
+
+--
+
+f#explicit_1#components_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+f#explicit_1#components_1
+
+--
+
+f#explicit_1#components_2
+   ~~> select_representation ([("ReprGeneral", 10000)])
+f#explicit_1#components_2
+
+--
+
+SafeIndex([f#explicit_1#components_1,f#explicit_1#components_2;int(1..)],[sum([product([1,(__1 - 1);int(1..)]),1;int(1..)])])
+   ~~> select_matrix_row ([("Minion", 9100)])
+[SafeIndex([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1;int(1..)],[sum([product([1,(__1 - 1);int(1..)]),1;int(1..)])]);int(3)]
+
+--
+
+product([1,(__1 - 1);int(1..)])
+   ~~> reorder_product ([("Base", 8800)])
+product([(__1 - 1);int(1..)])
+
+--
+
+product([(__1 - 1);int(1..)])
+   ~~> remove_unit_vector_products ([("Base", 8800)])
+(__1 - 1)
+
+--
+
+(__1 - 1)
+   ~~> minus_to_sum ([("Base", 8400)])
+sum([__1,-(1);int(1..)])
+
+--
+
+sum([sum([__1,-1;int(1..)]),1;int(1..)])
+   ~~> normalise_associative_commutative ([("Base", 8900)])
+sum([__1,-1,1;int(1..)])
+
+--
+
+sum([__1;int(1..)])
+   ~~> remove_unit_vector_sum ([("Base", 8800)])
+__1
+
+--
+
+__0 =aux indexOf([1,2;int(1..2)], i)
+   ~~> introduce_index_of_from_aux_decl ([("Minion", 4400)])
+__minion_element_one([1,2],__0,i)
+
+--
+
+__1 =aux indexOf([1,2;int(1..2)], i)
+   ~~> introduce_index_of_from_aux_decl ([("Minion", 4400)])
+__minion_element_one([1,2],__1,i)
+
+--
+
+SafeIndex([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1;int(1..)],[__0])
+   ~~> introduce_element_from_index ([("Minion", 4400)])
+__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__0,true)
+
+--
+
+b = SafeIndex([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1;int(1..)],[__1])
+   ~~> introduce_element_from_index ([("Minion", 4400)])
+__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__1,b)
+
+--
+
+Final model:
+
+find f: function (total) int(1..2) --> matrix indexed by [int(3)] of bool 
+find i: int(1..2)
+letting m be [__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__0,true);int(3)]
+find b: bool
+find f#explicit_1: matrix indexed by [int(1..2)] of matrix indexed by [int(3)] of bool
+find f#explicit_1#components_1: matrix indexed by [int(3)] of bool
+find f#explicit_1#components_2: matrix indexed by [int(3)] of bool
+find f#explicit_1#components_1#components_1: bool
+find f#explicit_1#components_2#components_1: bool
+findAux __0: int(1..2)
+findAux __1: int(1..2)
+
+such that
+
+__minion_element_one([f#explicit_1#components_1#components_1,f#explicit_1#components_2#components_1],__1,b),
+__minion_element_one([1,2],__0,i),
+__minion_element_one([1,2],__1,i)
+

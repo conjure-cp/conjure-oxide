@@ -1,0 +1,42 @@
+Model before rewriting:
+
+letting p be permutation((1,2,3))
+find x: int(1..3)
+find y: int(1..3)
+
+such that
+
+x = image(permInverse(p),1),
+y = image(compose(p,p),1)
+
+--
+
+image(compose(permutation((1,2,3)),permutation((1,2,3))),1)
+   ~~> image_of_compose ([("Base", 8600)])
+image(permutation((1,2,3)),image(permutation((1,2,3)),1))
+
+--
+
+x = 3
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(x,3)
+
+--
+
+y = 3
+   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
+WatchedLiteral(y,3)
+
+--
+
+Final model:
+
+letting p be permutation((1,2,3))
+find x: int(1..3)
+find y: int(1..3)
+
+such that
+
+WatchedLiteral(x,3),
+WatchedLiteral(y,3)
+

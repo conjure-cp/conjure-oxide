@@ -8,17 +8,18 @@ use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, register_rule,
 };
 
-use super::is_set_valued_index;
+use super::defer_set_lowering;
 use Expression::{And, Eq, SubsetEq};
 
+/// Compare sets by mutual inclusion once both operands are available.
 #[register_rule("Base", 8800, [Eq])]
 fn eq_to_subset_eq(expr: &Expression, _: &SymbolTable) -> ApplicationResult {
     match expr {
         Eq(_, a, b)
             if matches!(a.as_ref().return_type(), Set(_))
                 && matches!(b.as_ref().return_type(), Set(_))
-                && !is_set_valued_index(a)
-                && !is_set_valued_index(b) =>
+                && !defer_set_lowering(a)
+                && !defer_set_lowering(b) =>
         {
             let expr1 = SubsetEq(Metadata::new(), a.clone(), b.clone());
             let expr2 = SubsetEq(Metadata::new(), b.clone(), a.clone());

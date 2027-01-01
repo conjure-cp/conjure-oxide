@@ -1,9 +1,10 @@
 use super::errors::ReprUpError;
 use super::types::LookupFn;
 use crate::ast::{GroundDomain, Literal, Name};
+use crate::collections::HashMap;
 use conjure_cp_core::ast::DeclarationPtr;
-use std::collections::HashMap;
 
+/// Reconstruct a value and, in debug builds, check each channel using Essence equality.
 pub fn try_up_via(decl: DeclarationPtr, lu: &LookupFn<'_>) -> Result<Literal, ReprUpError> {
     // Look up the variable directly
     if let Some(mut result) = lu(&decl) {
@@ -36,10 +37,9 @@ pub fn try_up_via(decl: DeclarationPtr, lu: &LookupFn<'_>) -> Result<Literal, Re
     #[cfg(debug_assertions)]
     for (repr_name, repr) in itr {
         let res = repr.up_via(lu)?;
-        assert_eq!(
-            res,
-            fst_res,
-            "representations `{}` and `{}` disagree for variable `{}`",
+        assert!(
+            res.essence_eq(&fst_res),
+            "representations `{}` and `{}` disagree for variable `{}` ({fst_res} and {res})",
             _fst_name,
             repr_name,
             decl.name()

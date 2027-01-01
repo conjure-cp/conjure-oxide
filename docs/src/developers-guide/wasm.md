@@ -187,3 +187,7 @@ The C++ link setting supplies Minion's runtime. The larger stack supports parser
 rewriter and solver recursion. Memory growth allows Minion to allocate its search
 storage rather than abort at the default fixed heap limit. `std::time::Instant`
 works through Emscripten, so this path does not need a Wasm timing replacement.
+
+The browser does not need Rust crate metadata. When packaging the linked module,
+`tools/build-wasm.sh` uses the Rust toolchain's `rust-objcopy` to remove the
+`.rmeta` and `.rmeta-link` custom sections. Cargo's original module is unchanged.

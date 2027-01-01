@@ -1,7 +1,7 @@
 Model before rewriting:
 
-find a: int(1..10)
-find b: int(1..10)
+find a: int(5..10)
+find b: int(1..6)
 
 such that
 
@@ -17,16 +17,16 @@ sum([a,-(b);int(1..)])
 
 sum([a,-(b);int(1..)]) = 4
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-and([FlatWeightedSumLeq([1, -1],[a, b],4),FlatWeightedSumGeq([1, -1],[a, b],4);int(1..)])
+and([FlatWeightedSumLeq([(1, a), (-1, b)],4),FlatWeightedSumGeq([(1, a), (-1, b)],4);int(1..)])
 
 --
 
 Final model:
 
-find a: int(1..10)
-find b: int(1..10)
+find a: int(5..10)
+find b: int(1..6)
 
 such that
 
-and([FlatWeightedSumLeq([1, -1],[a, b],4),FlatWeightedSumGeq([1, -1],[a, b],4);int(1..)])
+and([FlatWeightedSumLeq([(1, a), (-1, b)],4),FlatWeightedSumGeq([(1, a), (-1, b)],4);int(1..)])
 

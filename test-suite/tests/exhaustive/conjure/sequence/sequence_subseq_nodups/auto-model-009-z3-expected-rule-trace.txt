@@ -14,14 +14,35 @@ b
 b
 new variables:
   find b#packed_1: int(0..26)
+new constraints:
+  ((b#packed_1 / 9) <= 0) -> ((b#packed_1 / 3) % 3 = 0)
+  ((b#packed_1 / 9) <= 1) -> (b#packed_1 % 3 = 0)
 
 --
 
-b subsequence sequence(3,1,2)
-   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-b subsequence sequence(3,1,2)
+b#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#packed_1
 new variables:
   find b#packed_1#lia_1: int(0..26)
+
+--
+
+b#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#packed_1
+
+--
+
+b#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#packed_1
+
+--
+
+b#packed_1
+   ~~> select_representation ([("ReprGeneral", 10000)])
+b#packed_1
 
 --
 
@@ -331,6 +352,30 @@ b#packed_1#lia_1
 
 --
 
+b#packed_1
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+b#packed_1#lia_1
+
+--
+
+b#packed_1
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+b#packed_1#lia_1
+
+--
+
+b#packed_1
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+b#packed_1#lia_1
+
+--
+
+b#packed_1
+   ~~> smt_int_lia_variable ([("Smt", 9500)])
+b#packed_1#lia_1
+
+--
+
 and([(b#packed_1#lia_1 / 9) <= 0;int(1..)])
    ~~> remove_unit_vector_and ([("Base", 8800)])
 (b#packed_1#lia_1 / 9) <= 0
@@ -403,6 +448,30 @@ sum([b#packed_1#lia_1 % 3,1;int(1..)]) = 2
 
 --
 
+b#packed_1#lia_1 % 3
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(b#packed_1#lia_1,3) @ 3 != 0}
+
+--
+
+(b#packed_1#lia_1 / 9)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(b#packed_1#lia_1, 9) @ 9 != 0}
+
+--
+
+(b#packed_1#lia_1 / 3)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(b#packed_1#lia_1, 3) @ 3 != 0}
+
+--
+
+(b#packed_1#lia_1 / 9)
+   ~~> div_to_bubble ([("Bubble", 6000)])
+{SafeDiv(b#packed_1#lia_1, 9) @ 9 != 0}
+
+--
+
 (b#packed_1#lia_1 / 9)
    ~~> div_to_bubble ([("Bubble", 6000)])
 {SafeDiv(b#packed_1#lia_1, 9) @ 9 != 0}
@@ -538,6 +607,12 @@ b#packed_1#lia_1 % 3
 (b#packed_1#lia_1 / 3)
    ~~> div_to_bubble ([("Bubble", 6000)])
 {SafeDiv(b#packed_1#lia_1, 3) @ 3 != 0}
+
+--
+
+SafeDiv(b#packed_1#lia_1, 3) % 3
+   ~~> mod_to_bubble ([("Bubble", 6000)])
+{SafeMod(SafeDiv(b#packed_1#lia_1, 3),3) @ 3 != 0}
 
 --
 
@@ -586,5 +661,7 @@ find b#packed_1#lia_1: int(0..26)
 
 such that
 
-or([SafeDiv(b#packed_1#lia_1, 9) <= 0,and([SafeDiv(b#packed_1#lia_1, 9) <= 1,or([1 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(SafeDiv(b#packed_1#lia_1, 3),3),1;int(1..)]) = 3;int(1..)]);int(1..)]),and([SafeDiv(b#packed_1#lia_1, 9) <= 1,or([1 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(SafeDiv(b#packed_1#lia_1, 3),3),1;int(1..)]) = 1;int(1..)]);int(1..)]),and([SafeDiv(b#packed_1#lia_1, 9) <= 1,or([1 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(SafeDiv(b#packed_1#lia_1, 3),3),1;int(1..)]) = 2;int(1..)]);int(1..)]),and([SafeDiv(b#packed_1#lia_1, 9) <= 2,or([1 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(SafeDiv(b#packed_1#lia_1, 3),3),1;int(1..)]) = 3;int(1..)]),or([2 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(b#packed_1#lia_1,3),1;int(1..)]) = 1;int(1..)]);int(1..)]),and([SafeDiv(b#packed_1#lia_1, 9) <= 2,or([1 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(SafeDiv(b#packed_1#lia_1, 3),3),1;int(1..)]) = 3;int(1..)]),or([2 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(b#packed_1#lia_1,3),1;int(1..)]) = 2;int(1..)]);int(1..)]),and([SafeDiv(b#packed_1#lia_1, 9) <= 2,or([1 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(SafeDiv(b#packed_1#lia_1, 3),3),1;int(1..)]) = 1;int(1..)]),or([2 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(b#packed_1#lia_1,3),1;int(1..)]) = 2;int(1..)]);int(1..)]);int(1..)])
+or([SafeDiv(b#packed_1#lia_1, 9) <= 0,and([SafeDiv(b#packed_1#lia_1, 9) <= 1,or([1 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(SafeDiv(b#packed_1#lia_1, 3),3),1;int(1..)]) = 3;int(1..)]);int(1..)]),and([SafeDiv(b#packed_1#lia_1, 9) <= 1,or([1 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(SafeDiv(b#packed_1#lia_1, 3),3),1;int(1..)]) = 1;int(1..)]);int(1..)]),and([SafeDiv(b#packed_1#lia_1, 9) <= 1,or([1 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(SafeDiv(b#packed_1#lia_1, 3),3),1;int(1..)]) = 2;int(1..)]);int(1..)]),and([SafeDiv(b#packed_1#lia_1, 9) <= 2,or([1 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(SafeDiv(b#packed_1#lia_1, 3),3),1;int(1..)]) = 3;int(1..)]),or([2 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(b#packed_1#lia_1,3),1;int(1..)]) = 1;int(1..)]);int(1..)]),and([SafeDiv(b#packed_1#lia_1, 9) <= 2,or([1 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(SafeDiv(b#packed_1#lia_1, 3),3),1;int(1..)]) = 3;int(1..)]),or([2 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(b#packed_1#lia_1,3),1;int(1..)]) = 2;int(1..)]);int(1..)]),and([SafeDiv(b#packed_1#lia_1, 9) <= 2,or([1 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(SafeDiv(b#packed_1#lia_1, 3),3),1;int(1..)]) = 1;int(1..)]),or([2 > SafeDiv(b#packed_1#lia_1, 9),sum([SafeMod(b#packed_1#lia_1,3),1;int(1..)]) = 2;int(1..)]);int(1..)]);int(1..)]),
+(SafeDiv(b#packed_1#lia_1, 9) <= 0) -> (SafeMod(SafeDiv(b#packed_1#lia_1, 3),3) = 0),
+(SafeDiv(b#packed_1#lia_1, 9) <= 1) -> (SafeMod(b#packed_1#lia_1,3) = 0)
 

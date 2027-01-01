@@ -28,7 +28,7 @@ sum([product([2,toInt(a);int(1..)]),product([3,toInt(b);int(1..)]),toInt(c);int(
 
 sum([product([2,toInt(a);int(1..)]),product([3,toInt(b);int(1..)]),toInt(c);int(1..)]) <= 4
    ~~> introduce_weighted_sumleq_sumgeq ([("Minion", 4600)])
-FlatWeightedSumLeq([2, 3, 1],[a, b, c],4)
+FlatWeightedSumLeq([(2, a), (3, b), (1, c)],4)
 
 --
 
@@ -76,9 +76,9 @@ Ineq(__1, 2, 0)
 
 --
 
-and([Ineq(1, __0, 0),Ineq(__1, 2, 0),FlatWeightedSumLeq([2, 3, 1],[a, b, c],4);int(1..2)])
+and([Ineq(1, __0, 0),Ineq(__1, 2, 0),FlatWeightedSumLeq([(2, a), (3, b), (1, c)],4);int(1..2)])
    ~~> matrix_to_list ([("Base", 1998)])
-and([Ineq(1, __0, 0),Ineq(__1, 2, 0),FlatWeightedSumLeq([2, 3, 1],[a, b, c],4);int(1..)])
+and([Ineq(1, __0, 0),Ineq(__1, 2, 0),FlatWeightedSumLeq([(2, a), (3, b), (1, c)],4);int(1..)])
 
 --
 
@@ -130,7 +130,7 @@ findAux __1: int(0..3)
 
 such that
 
-and([Ineq(1, __0, 0),Ineq(__1, 2, 0),FlatWeightedSumLeq([2, 3, 1],[a, b, c],4);int(1..)]),
+and([Ineq(1, __0, 0),Ineq(__1, 2, 0),FlatWeightedSumLeq([(2, a), (3, b), (1, c)],4);int(1..)]),
 and([SumLeq([a, b, c], y),SumGeq([a, b, c], y);int(1..)]),
 Reify(Ineq(y, 1, 0), p),
 and([SumLeq([a, b, c], __0),SumGeq([a, b, c], __0);int(1..)]),

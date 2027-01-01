@@ -46,9 +46,6 @@ sum([ 1 | __0 <- (a intersect (b union {1})) ])
 [ 1 | __0 : int(1..2), __0 in (a intersect (b union {1})) ]
    ~~> expand_comprehension_native ([("Base", 2000)])
 [product([toInt(1 in (a intersect (b union {1}))),1;int(1..)]),product([toInt(2 in (a intersect (b union {1}))),1;int(1..)]);int(1..)]
-new variables:
-  findAux __0: int(1)
-  findAux __1: int(2)
 
 --
 
@@ -76,16 +73,15 @@ toInt(2 in (a intersect (b union {1})))
 
 --
 
-sum([toInt(1 in (a intersect (b union {1}))),toInt(2 in (a intersect (b union {1})));int(1..)]) = 1,
-and([sum([toInt(a#occurrence_1),toInt(a#occurrence_2);int(1..)]) >= 0,sum([toInt(a#occurrence_1),toInt(a#occurrence_2);int(1..)]) <= 2;int(1..)]),
-and([sum([toInt(b#occurrence_1),toInt(b#occurrence_2);int(1..)]) >= 0,sum([toInt(b#occurrence_1),toInt(b#occurrence_2);int(1..)]) <= 2;int(1..)])
-   ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
-sum([toInt(1 in (a intersect (b union {1}))),toInt(2 in (a intersect (b union {1})));int(1..)]) = 1,
-and([sum([toInt(a#occurrence_1),toInt(a#occurrence_2);int(1..)]) >= 0,sum([toInt(a#occurrence_1),toInt(a#occurrence_2);int(1..)]) <= 2;int(1..)]),
-and([sum([toInt(b#occurrence_1),toInt(b#occurrence_2);int(1..)]) >= 0,sum([toInt(b#occurrence_1),toInt(b#occurrence_2);int(1..)]) <= 2;int(1..)])
-new variables:
-  findAux __0#lia_1: int(1)
-  findAux __1#lia_1: int(2)
+2 in (a intersect (b union {1}))
+   ~~> membership_in_intersection ([("Base", 8700)])
+and([2 in a,2 in (b union {1});int(1..)])
+
+--
+
+2 in a
+   ~~> membership_occurrence ([("ReprGeneral", 9500)])
+a#occurrence_2
 
 --
 
@@ -101,24 +97,6 @@ a#occurrence_1
 
 --
 
-2 in (a intersect (b union {1}))
-   ~~> membership_in_intersection ([("Base", 8700)])
-and([2 in a,2 in (b union {1});int(1..)])
-
---
-
-2 in a
-   ~~> membership_occurrence ([("ReprGeneral", 9500)])
-a#occurrence_2
-
---
-
-1 in (b union {1})
-   ~~> membership_in_union ([("Base", 8700)])
-or([1 in b,1 in {1};int(1..)])
-
---
-
 2 in (b union {1})
    ~~> membership_in_union ([("Base", 8700)])
 or([2 in b,2 in {1};int(1..)])
@@ -131,15 +109,21 @@ b#occurrence_2
 
 --
 
-and([a#occurrence_1;int(1..)])
-   ~~> remove_unit_vector_and ([("Base", 8800)])
-a#occurrence_1
-
---
-
 or([b#occurrence_2;int(1..)])
    ~~> remove_unit_vector_or ([("Base", 8800)])
 b#occurrence_2
+
+--
+
+1 in (b union {1})
+   ~~> membership_in_union ([("Base", 8700)])
+or([1 in b,1 in {1};int(1..)])
+
+--
+
+and([a#occurrence_1;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+a#occurrence_1
 
 --
 
@@ -151,10 +135,6 @@ find a#occurrence_1: bool
 find a#occurrence_2: bool
 find b#occurrence_1: bool
 find b#occurrence_2: bool
-findAux __0: int(1)
-findAux __1: int(2)
-findAux __0#lia_1: int(1)
-findAux __1#lia_1: int(2)
 
 such that
 

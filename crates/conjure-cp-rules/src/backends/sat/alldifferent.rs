@@ -7,10 +7,10 @@ use conjure_cp::rule_engine::{
 };
 
 /// Preserve ready numeric operands, including nested Boolean uses.
-#[register_rule("SAT", 18500, [AllDiff, AllDifferentExcept])]
+#[register_rule("SAT", 18500, [AllDifferent, AllDifferentExcept])]
 fn select_alldifferent(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let (matrix, except) = match expr {
-        Expr::AllDiff(_, matrix) => (matrix, None),
+        Expr::AllDifferent(_, matrix) => (matrix, None),
         Expr::AllDifferentExcept(_, matrix, except) => {
             let value = super::pseudo_boolean::integer_view(except).ok_or(RuleNotApplicable)?;
             (matrix, Some(value))
@@ -23,7 +23,7 @@ fn select_alldifferent(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult 
         .map(super::pseudo_boolean::integer_view)
         .collect::<Option<Vec<_>>>()
         .ok_or(RuleNotApplicable)?;
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let output = super::boolean::create_bool_aux(&mut symbols);
     Ok(RuleEffect::sat(
         output.clone(),
@@ -41,10 +41,10 @@ fn select_alldifferent(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult 
 }
 
 /// Construct whole-value comparisons before their representation-specific lowering.
-#[register_rule("SAT", 18400, [AllDiff, AllDifferentExcept])]
+#[register_rule("SAT", 18400, [AllDifferent, AllDifferentExcept])]
 fn introduce_compound_alldifferent(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let (matrix, except) = match expr {
-        Expr::AllDiff(_, matrix) => (matrix, None),
+        Expr::AllDifferent(_, matrix) => (matrix, None),
         Expr::AllDifferentExcept(_, matrix, except) => (matrix, Some(except)),
         _ => return Err(RuleNotApplicable),
     };
@@ -59,7 +59,7 @@ fn introduce_compound_alldifferent(expr: &Expr, symbols: &SymbolTable) -> Applic
     {
         return Err(RuleNotApplicable);
     }
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let mut definitions = Vec::new();
     let mut conditions = Vec::new();
     for (index, left) in inputs.iter().enumerate() {
@@ -114,7 +114,7 @@ fn select_compound_alldifferent(expr: &Expr, symbols: &SymbolTable) -> Applicati
     }) {
         return Err(RuleNotApplicable);
     }
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let output = super::boolean::create_bool_aux(&mut symbols);
     Ok(RuleEffect::sat(
         output.clone(),

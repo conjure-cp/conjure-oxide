@@ -7,11 +7,11 @@ find x: int(1..20)
 
 such that
 
-or([ allDifferent(flatten(i)) | i : matrix indexed by [int(a, b..c), int(a..b, c)] of int(0..9) ])
+exists i : matrix indexed by [int(a, b..c), int(a..b, c)] of int(0..9) . allDifferent(flatten(i))
 
 --
 
-or([ allDifferent(flatten(i)) | i : matrix indexed by [int(a, b..c), int(a..b, c)] of int(0..9) ])
+exists i : matrix indexed by [int(a, b..c), int(a..b, c)] of int(0..9) . allDifferent(flatten(i))
    ~~> exists_quantified_to_finds ([("Base", 2003)])
 allDifferent(flatten(__0))
 new variables:
@@ -19,9 +19,9 @@ new variables:
 
 --
 
-allDifferent(flatten(__0))
-   ~~> select_matrix_components ([("ReprMatrixComponents", 8500)])
-allDifferent(flatten(__0))
+__0
+   ~~> select_representation ([("ReprGeneral", 10000)])
+__0
 new variables:
   findAux __0#components_1: int(0..9)
   findAux __0#components_2: int(0..9)

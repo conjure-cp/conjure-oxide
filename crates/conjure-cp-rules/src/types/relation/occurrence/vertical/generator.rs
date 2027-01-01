@@ -1,22 +1,15 @@
 use super::super::RelationOccurrence;
 use crate::types::relation::common::fresh_column_declarations;
+use conjure_cp::ast::ReprLookup;
+use conjure_cp::ast::letting::replace_reference;
 use conjure_cp::ast::{
-    AbstractLiteral, Atom, DeclarationPtr, Expression as Expr, Metadata, Moo, Reference,
-    SymbolTable, comprehension::ComprehensionQualifier,
+    AbstractLiteral, DeclarationPtr, Expression as Expr, Metadata, Moo, Reference, SymbolTable,
+    comprehension::ComprehensionQualifier,
 };
 use conjure_cp::rule_engine::{
     ApplicationError::RuleNotApplicable, ApplicationResult, RuleEffect, register_rule,
 };
-use uniplate::{Biplate, Uniplate};
-
-fn replace_reference(expr: Expr, old_ptr: &DeclarationPtr, replacement: &Expr) -> Expr {
-    expr.transform(&|candidate| match candidate {
-        Expr::Atomic(_, Atom::Reference(reference)) if reference.ptr() == old_ptr => {
-            replacement.clone()
-        }
-        other => other,
-    })
-}
+use uniplate::Biplate;
 
 /// Iterate a dense relation by its column domains directly: one domain generator per column,
 /// guarded by that combination's matrix cell, yielding the tuple of column values.
@@ -29,28 +22,8 @@ fn lower_relation_occurrence_expression_generator(
         return Err(RuleNotApplicable);
     };
 
-    // Consult the referenced declaration's own stored representation directly, rather than the
-    // `Reference`'s per-instance `repr` cache: this generator source lives inside the
-    // comprehension's qualifiers, which the main rewrite pass never offers individually to
-    // `select_representation`, so that cache can never get populated here. Same reasoning as
-    // `RelationAsSet`'s generator rule.
     let Some((index, old_ptr, representation)) = comprehension
-        .qualifiers
-        .iter()
-        .enumerate()
-        .find_map(|(index, qualifier)| {
-            let ComprehensionQualifier::ExpressionGenerator { ptr } = qualifier else {
-                return None;
-            };
-            let source = (*ptr.as_quantified_expr()?).clone();
-            let Expr::Atomic(_, Atom::Reference(reference)) = source else {
-                return None;
-            };
-            reference
-                .ptr()
-                .get_repr::<RelationOccurrence>()
-                .map(|representation| (index, ptr.clone(), representation.clone()))
-        })
+        .represented_generator::<RelationOccurrence, _>(ReprLookup::SelectedOrStored, Clone::clone)
     else {
         return Err(RuleNotApplicable);
     };

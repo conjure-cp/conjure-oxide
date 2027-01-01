@@ -2,6 +2,34 @@ use crate::shared::representation_prelude::*;
 use conjure_cp::ast::{Domain, GroundDomain, Moo, Range, Reference};
 use conjure_cp::{domain_int, essence_expr, into_matrix_expr, matrix_expr, range};
 
+/// Adjacent slots can use different layouts under channelling. Order all inner
+/// sets by membership in the same alphabet, as in `Literal::essence_cmp`.
+fn channelled_set_alphabet(matrix: &DeclarationPtr) -> Option<Vec<Literal>> {
+    use conjure_cp::settings::{Channelling, channelling};
+
+    if channelling() != Channelling::Yes {
+        return None;
+    }
+    let (item, _) = matrix.domain()?.as_matrix()?;
+    let (_, domain) = item.as_set()?;
+    let mut values = domain.values().ok()?.collect::<Vec<_>>();
+    values.sort_unstable_by(Literal::essence_cmp);
+    Some(values)
+}
+
+impl SetExplicit {
+    /// Do adjacent slots need one equality per possible member to compare them?
+    pub(crate) fn orders_by_equality(member: &GroundDomain) -> bool {
+        matches!(
+            member,
+            GroundDomain::Function(..)
+                | GroundDomain::Relation(..)
+                | GroundDomain::Partition(..)
+                | GroundDomain::Permutation(..)
+        )
+    }
+}
+
 register_representation!(
     SetExplicit("explicit")
     struct State<T> {
@@ -157,7 +185,15 @@ register_representation!(
             .next()
             .ok_or_else(|| domain_err("set inner domain is empty"))?;
         let set_size = (min != max).then(|| domain_int!(min..max));
-        let elems_matrix = Domain::matrix(inner_dom.clone().into(), vec![domain_int!(1..max)]);
+        let mut elems_matrix = Domain::matrix(inner_dom.clone().into(), vec![domain_int!(1..max)]);
+        // Comparing compound slots needs their individual representations.
+        // With an SMT array, [parts[i]] < [parts[j]] cycles between scalar
+        // and lexicographic comparisons. The state is cached by domain, so
+        // the layout must be the same whichever solver first requested it.
+        if matches!(inner_dom.as_ref(), GroundDomain::Set(..))
+            || SetExplicit::orders_by_equality(inner_dom) {
+            elems_matrix = elems_matrix.with_representation_preference("components");
+        }
         Ok(State {
             elems_matrix,
             set_size,
@@ -168,6 +204,17 @@ register_representation!(
     fn structural(state: &State<DeclarationPtr>) -> Vec<Expression> {
         let (_, max) = state.cardinality;
         let _size = state.cardinality_expr();
+        let alphabet = channelled_set_alphabet(&state.elems_matrix);
+        let order_key = |value: Expression| {
+            let Some(elements) = &alphabet else {
+                return matrix_expr![value];
+            };
+            let entries = elements.iter().map(|item| {
+                let member = Expression::In(Metadata::new(), Moo::new(item.clone().into()), Moo::new(value.clone()));
+                Expression::ToInt(Metadata::new(), Moo::new(member))
+            }).collect::<Vec<_>>();
+            into_matrix_expr!(entries)
+        };
         let mut constraints = (2..=max)
             .map(|_i| {
                 let _prev = _i - 1;
@@ -175,8 +222,8 @@ register_representation!(
                 let elem = state.slot_expr(_i);
                 let ordering = Expression::LexLt(
                     Metadata::new(),
-                    Moo::new(matrix_expr![prev_elem]),
-                    Moo::new(matrix_expr![elem]),
+                    Moo::new(order_key(prev_elem)),
+                    Moo::new(order_key(elem)),
                 );
                 Expression::Or(
                     Metadata::new(),

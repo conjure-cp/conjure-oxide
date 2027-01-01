@@ -14,7 +14,7 @@ fn singleton_reference(expr: &Expr) -> Option<Reference> {
 /// Compare occurrence-set values through Conjure's symmetry-ordering vector.
 ///
 /// Outer explicit-set structural constraints compare adjacent inner values as singleton
-/// matrices. Once those values are occurrence-represented, expand `<lex` / `<=lex` to a
+/// matrices. Once those values are occurrence-represented, expand `<` / `<=` to a
 /// lexicographic comparison of `[-toInt(bit)]` over the inner domain, matching Conjure's
 /// `symmetryOrdering` for `Set_Occurrence`.
 #[register_rule("ReprGeneral", 9500, [LexLt, LexLeq])]
@@ -38,7 +38,7 @@ fn lex_occurrence_sets(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let rewritten = match expr {
         Expr::LexLt(..) => Expr::LexLt(Metadata::new(), Moo::new(lhs_order), Moo::new(rhs_order)),
         Expr::LexLeq(..) => Expr::LexLeq(Metadata::new(), Moo::new(lhs_order), Moo::new(rhs_order)),
-        _ => unreachable!(),
+        _ => conjure_cp::bug!("expected LexLt or LexLeq for set ordering"),
     };
     Ok(RuleEffect::pure(rewritten))
 }

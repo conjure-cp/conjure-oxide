@@ -117,7 +117,9 @@ where
         (
             Tree::Many(VecDeque::from([tree.clone()])),
             Box::new(move |x| {
-                let Tree::Many(trees) = x else { panic!() };
+                let Tree::Many(trees) = x else {
+                    crate::bug!("expected Tree::Many")
+                };
                 let new_tree = trees.into_iter().next().unwrap();
                 let mut this = Moo::clone(&this);
 
@@ -135,6 +137,18 @@ where
     }
 }
 
+// Option<T> only participates in Uniplate traversal if T implements
+// Biplate<Option<T>>. Treat optional expression pointers as opaque
+// when looking specifically for those pointers. Traversals targeting
+// expressions and their contents can then visit slice bounds and
+// attribute arguments through Option<Moo<Expression>> as usual.
+impl Biplate<Option<Moo<super::Expression>>> for Moo<super::Expression> {
+    fn biplate(&self) -> (Tree<Option<Self>>, Box<dyn Fn(Tree<Option<Self>>) -> Self>) {
+        let value = self.clone();
+        (Tree::Zero, Box::new(move |_| value.clone()))
+    }
+}
+
 impl<To, U> Biplate<To> for Moo<U>
 where
     To: Uniplate,
@@ -145,7 +159,9 @@ where
             // To = Self -> return self
             let tree = Tree::One(self_as_to.clone());
             let ctx = Box::new(move |x| {
-                let Tree::One(self_as_to) = x else { panic!() };
+                let Tree::One(self_as_to) = x else {
+                    crate::bug!("expected Tree::One")
+                };
 
                 let self_as_self = try_transmute_if_same_type::<To, Self>(&self_as_to);
 
@@ -164,7 +180,9 @@ where
             (
                 Tree::Many(VecDeque::from([tree.clone()])),
                 Box::new(move |x| {
-                    let Tree::Many(trees) = x else { panic!() };
+                    let Tree::Many(trees) = x else {
+                        crate::bug!("expected Tree::Many")
+                    };
                     let new_tree = trees.into_iter().next().unwrap();
                     let mut this = Moo::clone(&this);
 
@@ -353,12 +371,21 @@ mod replacement_tests {
                 Tree::One(self.clone()),
                 Box::new(|tree| {
                     let Tree::One(value) = tree else {
-                        panic!("expected one child")
+                        crate::bug!("expected one child")
                     };
                     value
                 }),
             )
         }
+    }
+
+    #[test]
+    fn an_optional_pointer_exposes_the_expression_to_substitution() {
+        use crate::ast::Expression;
+        let bound = Some(Moo::new(Expression::from(1)));
+        let replacement = bound.transform_bi(&|_: Expression| Expression::from(2));
+        assert_eq!(replacement.as_deref(), Some(&Expression::from(2)));
+        assert_eq!(bound.as_deref(), Some(&Expression::from(1)));
     }
 
     #[test]

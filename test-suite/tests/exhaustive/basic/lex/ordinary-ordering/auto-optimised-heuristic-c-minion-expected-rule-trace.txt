@@ -1,0 +1,42 @@
+Model before rewriting:
+
+letting xs be [1,2;int(1..2)]
+find a: bool
+find b: bool
+
+such that
+
+[a,b;int(1..2)] < [b,a;int(1..2)]
+
+--
+
+[a,b;int(1..2)] < [b,a;int(1..2)]
+   ~~> promote_abstract_cmp_to_lex ([("Base", 9100)])
+([a,b;int(1..2)] < [b,a;int(1..2)])
+
+--
+
+([a,b;int(1..2)] < [b,a;int(1..2)])
+   ~~> select_matrix_components ([("ReprMatrixComponents", 8500)])
+([a,b;int(1..2)] < [b,a;int(1..2)])
+
+--
+
+([a,b;int(1..2)] < [b,a;int(1..2)])
+   ~~> flatten_lex_lt_leq ([("Minion", 2000)])
+FlatLexLt([a, b], [b, a])
+
+--
+
+Final model:
+
+letting xs be [1,2;int(1..2)]
+find a: bool
+find b: bool
+letting xs#components_1 be 1
+letting xs#components_2 be 2
+
+such that
+
+FlatLexLt([a, b], [b, a])
+

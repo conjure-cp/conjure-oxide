@@ -1,7 +1,7 @@
 use super::TupleComponents;
 use crate::guard;
 use crate::shared::utils::{
-    as_cmp_or_lex_op, as_eq_or_neq, collect_cmp_exprs, collect_eq_or_neq, tuple_expr_entries,
+    as_eq_or_neq, as_ordering_op, collect_cmp_exprs, collect_eq_or_neq, tuple_expr_entries,
 };
 use conjure_cp::ast::{Atom, Expression as Expr, Literal, Metadata, Reference, SymbolTable};
 use conjure_cp::bug_assert;
@@ -130,8 +130,7 @@ fn tuple_var_eq_lit(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 )]
 fn tuple_var_cmp_var(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
-        as_eq_or_neq(expr).is_err() && // equality handled separately
-        let Some((lhs, rhs)) = as_cmp_or_lex_op(expr)               &&
+        let Some((lhs, rhs)) = as_ordering_op(expr)               &&
         let Some(lhs_re) = comparison_reference(lhs.as_ref())       &&
         let Some(rhs_re) = comparison_reference(rhs.as_ref())       &&
         let Some(lhs_repr) = lhs_re.get_repr_as::<TupleComponents>()    &&
@@ -163,8 +162,7 @@ fn tuple_var_cmp_var(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 )]
 fn tuple_var_cmp_lit(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
-        as_eq_or_neq(expr).is_err() && // equality handled separately
-        let Some((lhs, rhs)) = as_cmp_or_lex_op(expr)               &&
+        let Some((lhs, rhs)) = as_ordering_op(expr)               &&
         let Expr::Atomic(_, Atom::Reference(lhs_re)) = lhs.as_ref() &&
         let Some(lhs_repr) = lhs_re.get_repr_as::<TupleComponents>()    &&
         let Some(rhs_ents) = tuple_expr_entries(&rhs)

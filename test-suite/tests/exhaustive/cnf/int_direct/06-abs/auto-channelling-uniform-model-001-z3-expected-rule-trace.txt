@@ -1,7 +1,7 @@
 Model before rewriting:
 
-find a: int(-5..5)
-find b: int(0..5)
+find a: int(-3)
+find b: int(3)
 
 such that
 
@@ -11,43 +11,19 @@ b = 3
 
 --
 
-a
-   ~~> select_representation ([("ReprGeneral", 10000)])
-a
-new variables:
-  find a#lia_1: int(-5..5)
-
---
-
 b
    ~~> select_representation ([("ReprGeneral", 10000)])
 b
 new variables:
-  find b#lia_1: int(0..5)
-
---
-
-b
-   ~~> select_representation ([("ReprGeneral", 10000)])
-b
+  find b#lia_1: int(3)
 
 --
 
 a
    ~~> select_representation ([("ReprGeneral", 10000)])
 a
-
---
-
-a
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-a#lia_1
-
---
-
-b
-   ~~> smt_int_lia_variable ([("Smt", 9500)])
-b#lia_1
+new variables:
+  find a#lia_1: int(-3)
 
 --
 
@@ -65,14 +41,14 @@ a#lia_1
 
 Final model:
 
-find a: int(-5..5)
-find b: int(0..5)
-find a#lia_1: int(-5..5)
-find b#lia_1: int(0..5)
+find a: int(-3)
+find b: int(3)
+find b#lia_1: int(3)
+find a#lia_1: int(-3)
 
 such that
 
-a#lia_1 = -3,
+true,
 b#lia_1 = |a#lia_1|,
-b#lia_1 = 3
+true
 

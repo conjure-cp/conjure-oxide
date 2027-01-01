@@ -19,9 +19,8 @@ pub fn get_repr_by_name(name: &str) -> Option<ReprRulePtr> {
 
 /// Look up a representation by short name that is applicable to `decl`.
 ///
-/// Short names are not unique -- nine representations are called `packed` -- so a declaration is
-/// required to disambiguate, via [`ReprRuleStored::probe_for`]. There is deliberately no lookup by
-/// short name alone.
+/// Several rules share a short name such as `packed`. Use [`ReprRuleStored::probe_for`]
+/// to find the one that applies to this declaration.
 pub fn get_applicable_repr_by_short_name(
     decl: &crate::ast::DeclarationPtr,
     short_name: &str,

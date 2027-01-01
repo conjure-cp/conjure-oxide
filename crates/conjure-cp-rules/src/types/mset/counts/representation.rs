@@ -88,7 +88,7 @@ register_representation!(
             let mut entries: Vec<(Literal, i32)> = Vec::new();
             for value in sorted {
                 if let Some((previous, count)) = entries.last_mut()
-                    && previous.essence_cmp(&value).is_eq()
+                    && previous.essence_eq(&value)
                 {
                     *count += 1;
                 } else {
@@ -279,7 +279,7 @@ register_representation!(
             !state
                 .elements
                 .iter()
-                .any(|candidate| candidate.essence_cmp(elem).is_eq())
+                .any(|candidate| candidate.essence_eq(elem))
         }) {
             return Err(ReprDownError::BadValue(original, "multiset contains an element outside its domain".to_owned()));
         }
@@ -287,7 +287,7 @@ register_representation!(
         for elem in elems {
             if let Some((_, count)) = histogram
                 .iter_mut()
-                .find(|(candidate, _)| candidate.essence_cmp(&elem).is_eq())
+                .find(|(candidate, _)| candidate.essence_eq(&elem))
             {
                 *count += 1;
             } else {

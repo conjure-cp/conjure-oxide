@@ -20,13 +20,13 @@ new variables:
 
 m[x]
    ~~> index_to_bubble ([("Bubble", 6000)])
-{SafeIndex(m,[x]) @ __inDomain(x,int(1..2))}
+{SafeIndex(m,[x]) @ x in int(1..2)}
 
 --
 
-{SafeIndex(m,[x]) @ __inDomain(x,int(1..2))}
+{SafeIndex(m,[x]) @ x in int(1..2)}
    ~~> expand_bubble ([("Bubble", 8900)])
-and([SafeIndex(m,[x]),__inDomain(x,int(1..2));int(1..)])
+and([SafeIndex(m,[x]),x in int(1..2);int(1..)])
 
 --
 
@@ -72,7 +72,7 @@ __minion_element_one([m#components_1,m#components_2],x,true)
 
 --
 
-__inDomain(x,int(1..2))
+x in int(1..2)
    ~~> introduce_wininterval_set_from_indomain ([("Minion", 4400)])
 __minion_w_inintervalset(x,[1,2])
 

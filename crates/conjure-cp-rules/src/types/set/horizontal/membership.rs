@@ -43,7 +43,9 @@ fn membership_in_union(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
 }
 
 /// `x in {a, b, c}` ~~> `or([x = a, x = b, x = c])`.
+/// A constant matrix, e.g. `x in [1,2,3]`, has the same membership test.
 ///
+/// `x in {} ~~> false` for every member type, including records without a scalar representation.
 /// Membership in a set written out in full does not depend on a representation, so this holds for
 /// any element type. Minion's `w-inset` covers the common case of an atomic member and integer
 /// elements, so that case is left to `in_set`; this rule picks up everything else, such as a tuple
@@ -54,6 +56,16 @@ fn membership_in_set_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
         return Err(RuleNotApplicable);
     };
 
+    if let Expr::Atomic(
+        _,
+        Atom::Literal(Literal::AbstractLiteral(AbstractLiteral::Matrix(values, _))),
+    ) = collection.as_ref()
+    {
+        return Ok(expand_membership(
+            member,
+            values.iter().cloned().map(Expr::from).collect(),
+        ));
+    }
     let elements = set_literal_elements(collection).ok_or(RuleNotApplicable)?;
 
     if minion_w_inset_applies(&elements) {
@@ -63,9 +75,9 @@ fn membership_in_set_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
     Ok(expand_membership(member, elements))
 }
 
-/// SAT uses numeric equalities for the constant sets delegated to Minion's native constraint.
-#[register_rule("SAT", 8700, [In])]
-fn membership_in_integer_set_literal_sat(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+/// SAT and SMT use numeric equalities for the sets handled by Minion's native constraint.
+#[register_rule(["SAT", "Smt"], 8700, [In])]
+fn membership_in_integer_set_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let Expr::In(_, member, collection) = expr else {
         return Err(RuleNotApplicable);
     };
@@ -93,7 +105,7 @@ fn expand_membership(member: &Expr, elements: Vec<Expr>) -> RuleEffect {
 }
 
 /// The elements of a set written out in full, in either the literal or the expression form.
-fn set_literal_elements(collection: &Expr) -> Option<Vec<Expr>> {
+pub(super) fn set_literal_elements(collection: &Expr) -> Option<Vec<Expr>> {
     match collection {
         Expr::Atomic(
             _,
@@ -105,6 +117,9 @@ fn set_literal_elements(collection: &Expr) -> Option<Vec<Expr>> {
                 .collect(),
         ),
         Expr::AbstractLiteral(_, AbstractLiteral::Set(elements)) => Some(elements.clone()),
+        Expr::Atomic(_, Atom::Reference(reference)) => {
+            reference.with_alias_body(set_literal_elements)?
+        }
         _ => None,
     }
 }
@@ -115,7 +130,7 @@ fn set_literal_elements(collection: &Expr) -> Option<Vec<Expr>> {
 /// expression that later rules reduce to an atom, and pre-empting that here would replace a native
 /// `w-inset` with a disjunction.
 fn minion_w_inset_applies(elements: &[Expr]) -> bool {
-    elements.iter().all(|element| {
+    !elements.is_empty() && elements.iter().all(|element| {
         matches!(element, Expr::Atomic(_, Atom::Literal(literal)) if i32::try_from(literal).is_ok())
     })
 }
@@ -164,4 +179,91 @@ mod tests {
             }
         }
     }
+}
+
+/// Select a set by its original label, after any bounds guard has been separated.
+/// `x in [a,b][i] ~~> (i=1 /\ x in a) \/ (i=2 /\ x in b)`.
+/// `a[i] = s ~~> or([i = j /\ a[j] = s | j : I])` for labels I.
+/// `|a[i]| ~~> [|s| | s <- a][i]` retaining the same labels.
+#[register_rule("Minion", 8600, [In, Card, Eq, Neq])]
+fn indexed_set_operation(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    use conjure_cp::ast::{ReturnType, eval_constant};
+    let (set, other) = match expr {
+        Expr::In(_, _, set) | Expr::Card(_, set) => (set, None),
+        Expr::Eq(_, a, b) | Expr::Neq(_, a, b) => {
+            if matches!(a.as_ref(), Expr::SafeIndex(..)) {
+                (a, Some(b))
+            } else {
+                (b, Some(a))
+            }
+        }
+        _ => return Err(RuleNotApplicable),
+    };
+    let Expr::SafeIndex(_, matrix, indices) = set.as_ref() else {
+        return Err(RuleNotApplicable);
+    };
+    let [index] = indices.as_slice() else {
+        return Err(RuleNotApplicable);
+    };
+    if matches!(index, Expr::IndexOf(..))
+        || eval_constant(index).is_some()
+        || !matches!(set.try_return_type(), Some(ReturnType::Set(_)))
+    {
+        return Err(RuleNotApplicable);
+    }
+    let (sets, domain) = matrix
+        .as_ref()
+        .clone()
+        .unwrap_matrix_unchecked()
+        .ok_or(RuleNotApplicable)?;
+    if let Expr::Card(..) = expr {
+        let counts: Vec<_> = sets
+            .into_iter()
+            .map(|s| Expr::Card(Metadata::new(), Moo::new(s)))
+            .collect();
+        let matrix: Expr = AbstractLiteral::Matrix(counts, domain).into();
+        return Ok(RuleEffect::pure(Expr::SafeIndex(
+            Metadata::new(),
+            Moo::new(matrix),
+            indices.clone(),
+        )));
+    }
+
+    let labels: Vec<Literal> = if matrix.is_list() {
+        let n = i32::try_from(sets.len()).map_err(|_| RuleNotApplicable)?;
+        (1..=n).map(Literal::Int).collect()
+    } else {
+        domain.values().map_err(|_| RuleNotApplicable)?.collect()
+    };
+    if labels.len() != sets.len() {
+        return Err(RuleNotApplicable);
+    }
+    let mut choices = Vec::new();
+    for (label, entry) in labels.into_iter().zip(sets) {
+        let here = Expr::Eq(
+            Metadata::new(),
+            Moo::new(index.clone()),
+            Moo::new(label.into()),
+        );
+        let present = match expr {
+            Expr::In(_, member, _) => Expr::In(Metadata::new(), member.clone(), Moo::new(entry)),
+            Expr::Eq(..) | Expr::Neq(..) => {
+                let other = other.ok_or(RuleNotApplicable)?;
+                crate::shared::utils::eq_or_neq(
+                    matches!(expr, Expr::Neq(..)),
+                    entry,
+                    other.as_ref().clone(),
+                )
+            }
+            _ => return Err(RuleNotApplicable),
+        };
+        choices.push(Expr::And(
+            Metadata::new(),
+            Moo::new(conjure_cp::matrix_expr![here, present]),
+        ));
+    }
+    Ok(RuleEffect::pure(Expr::Or(
+        Metadata::new(),
+        Moo::new(into_matrix_expr![choices]),
+    )))
 }

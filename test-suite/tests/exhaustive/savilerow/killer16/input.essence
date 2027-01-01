@@ -19,15 +19,15 @@ find      field  : matrix indexed by [RANGE, RANGE] of RANGE
 such that
 $ all rows have to be different
 forAll row : RANGE .
-	allDiff(field[row,..]),
+	allDifferent(field[row,..]),
 
 $ all columns have to be different
 forAll col : RANGE .
-	allDiff(field[..,col]),
+	allDifferent(field[..,col]),
 
 $ all blocks have to be different
 forAll i,j : int(0..3) .
-    allDiff( [ field[row, col] | row : int(i*4+1..(i*4)+4), col : int(j*4+1..(j*4)+4) ] ),
+    allDifferent( [ field[row, col] | row : int(i*4+1..(i*4)+4), col : int(j*4+1..(j*4)+4) ] ),
 
 $ all cage constraints are satisfied
 $ Including the 'no duplicates within cage' rule. 
@@ -40,7 +40,7 @@ forAll i : NUMQD .
 		+ field[ cage[i,7], cage[i,8] ]
 		+ field[ cage[i,9], cage[i,10] ]
 	    ) /\
-	    allDiff([field[ cage[i,1], cage[i,2]], field[ cage[i,3], cage[i,4] ], field[ cage[i,5], cage[i,6] ], field[ cage[i,7], cage[i,8] ], field[ cage[i,9], cage[i,10] ]])
+	    allDifferent([field[ cage[i,1], cage[i,2]], field[ cage[i,3], cage[i,4] ], field[ cage[i,5], cage[i,6] ], field[ cage[i,7], cage[i,8] ], field[ cage[i,9], cage[i,10] ]])
 	) \/
 	( ( cage[i,9] = 0 ) /\ ( cage[i,7] != 0 ) /\
 	    ( cage[i,0] = field[ cage[i,1], cage[i,2] ]
@@ -48,20 +48,20 @@ forAll i : NUMQD .
 		+ field[ cage[i,5], cage[i,6] ]
 		+ field[ cage[i,7], cage[i,8] ]
 	    ) /\
-	    allDiff([field[ cage[i,1], cage[i,2]], field[ cage[i,3], cage[i,4] ], field[ cage[i,5], cage[i,6] ], field[ cage[i,7], cage[i,8] ]])
+	    allDifferent([field[ cage[i,1], cage[i,2]], field[ cage[i,3], cage[i,4] ], field[ cage[i,5], cage[i,6] ], field[ cage[i,7], cage[i,8] ]])
 	) \/
 	( ( cage[i,7] = 0 ) /\ ( cage[i,5] != 0 ) /\
 	    ( cage[i,0] = field[ cage[i,1], cage[i,2] ]
 		+ field[ cage[i,3], cage[i,4] ]
 		+ field[ cage[i,5], cage[i,6] ]
 	    ) /\
-	    allDiff([field[ cage[i,1], cage[i,2] ], field[ cage[i,3], cage[i,4] ], field[ cage[i,5], cage[i,6] ] ])
+	    allDifferent([field[ cage[i,1], cage[i,2] ], field[ cage[i,3], cage[i,4] ], field[ cage[i,5], cage[i,6] ] ])
 	) \/
 	( ( cage[i,5] = 0 ) /\ ( cage[i,3] != 0 ) /\
 	    ( cage[i,0] = field[ cage[i,1], cage[i,2] ]
 		+ field[ cage[i,3], cage[i,4] ]
 	    ) /\
-	    allDiff([field[ cage[i,1], cage[i,2] ], field[ cage[i,3], cage[i,4] ]])
+	    allDifferent([field[ cage[i,1], cage[i,2] ], field[ cage[i,3], cage[i,4] ]])
 	) \/
 	( ( cage[i,3] = 0 ) /\
 	    ( cage[i,0] = field[ cage[i,1], cage[i,2] ] )

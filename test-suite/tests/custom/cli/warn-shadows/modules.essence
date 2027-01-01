@@ -1,0 +1,35 @@
+letting x be 1
+letting y be 2
+letting M(x) be module {
+    letting y be 5
+    letting xs be [y | y : int(1..2)]
+}
+letting a be M(1).y
+letting b be M(true).y
+letting N be module {
+    letting M be 10
+    letting R be domain record { y : int }
+    letting V be domain variant { x : int, none }
+}
+import "library.essence" as Lib
+letting c be Lib.z
+
+letting Info be domain record { item : int }
+letting Flag be domain variant { Selected, Other }
+letting Read(item) be module {
+    letting a, Selected be module { letting value be 2 }
+    letting result be item.z + Selected.value
+}
+letting answer be Read(Lib).result
+
+letting Unused(n) be module {
+    letting x be n
+    find y : int(1..n)
+    letting Choice be domain variant { Selected, Unselected }
+    letting Another be domain variant { Selected, Unselected }
+}
+
+letting Typed(v :: variant { Selected, Other }) be module {
+    letting Selected be 1
+}
+letting last be Typed(Other).Selected

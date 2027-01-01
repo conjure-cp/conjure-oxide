@@ -81,7 +81,7 @@ fn neg_sat_order(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
 
     let (binding, old_min, old_max) = validate_order_int_operands(vec![value.as_ref().clone()])?;
     let [val_bits] = binding.as_slice() else {
-        return Err(RuleNotApplicable); // consider covered
+        return Err(RuleNotApplicable);
     };
 
     let new_min = -old_max;
@@ -90,7 +90,7 @@ fn neg_sat_order(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let n = val_bits.len();
     let mut out: Vec<Expr> = Vec::with_capacity(n);
 
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
     let mut new_sat_decisions = vec![];
 
     let ff = Expr::Atomic(Metadata::new(), Atom::Literal(Literal::Bool(false)));

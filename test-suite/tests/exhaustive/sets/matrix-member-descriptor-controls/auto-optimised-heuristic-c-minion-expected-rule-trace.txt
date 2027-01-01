@@ -1,0 +1,60 @@
+Model before rewriting:
+
+letting first be [true,false;int(1..2)]
+letting reordered be [true,false;int(1..2)]
+letting overlapping be [true,false;int(1..2)]
+find difference: bool
+find intersection: bool
+find isSubset: bool
+find matrixEq: bool
+find unionSize: bool
+
+such that
+
+matrixEq = (first = reordered),
+isSubset = ({first} subsetEq {reordered}),
+intersection = (|({first} intersect {overlapping})| = 1),
+difference = (|({first} - {reordered})| = 0),
+unionSize = (|({first} union {overlapping})| = 1)
+
+--
+
+matrixEq,
+isSubset,
+intersection,
+difference,
+unionSize
+   ~~> select_matrix_components ([("ReprMatrixComponents", 8500)])
+matrixEq,
+isSubset,
+intersection,
+difference,
+unionSize
+
+--
+
+Final model:
+
+letting first be [true,false;int(1..2)]
+letting reordered be [true,false;int(1..2)]
+letting overlapping be [true,false;int(1..2)]
+find difference: bool
+find intersection: bool
+find isSubset: bool
+find matrixEq: bool
+find unionSize: bool
+letting first#components_1 be true
+letting first#components_2 be false
+letting reordered#components_1 be true
+letting reordered#components_2 be false
+letting overlapping#components_1 be true
+letting overlapping#components_2 be false
+
+such that
+
+matrixEq,
+isSubset,
+intersection,
+difference,
+unionSize
+

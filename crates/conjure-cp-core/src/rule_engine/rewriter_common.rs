@@ -5,7 +5,7 @@ use super::{
     resolve_rules::{ResolveRulesError, RuleData},
 };
 use crate::ast::{
-    DeclarationPtr, Expression, Model, Name, SymbolTable,
+    Atom, DeclarationPtr, Expression, Model, Name, SymbolTable,
     pretty::{pretty_value_letting_declaration, pretty_variable_declaration, pretty_vec},
 };
 use crate::settings::{
@@ -317,6 +317,13 @@ type ApplicableLettingRule<'a> = (
     LettingCtxFn,
 );
 
+/// Keep module applications and conditional values at their uses.
+/// Their consumers decide which arguments or fields they need.
+pub(super) fn rewritable_letting(decl: &DeclarationPtr) -> Option<Expression> {
+    let expr = decl.as_value_letting()?;
+    (!expr.expand_at_use()).then(|| expr.clone())
+}
+
 pub(crate) fn try_rewrite_value_letting_once<O: RuleAttemptObserver>(
     model: &mut Model,
     rules_grouped: &Vec<(u16, Vec<RuleData<'_>>)>,
@@ -327,9 +334,18 @@ pub(crate) fn try_rewrite_value_letting_once<O: RuleAttemptObserver>(
 
     'top: for (priority, rules) in rules_grouped.iter() {
         for (_, decl) in symbols.iter_local() {
-            let Some(letting_expr) = decl.as_value_letting().map(|expr| expr.clone()) else {
+            let Some(letting_expr) = rewritable_letting(decl) else {
                 continue;
             };
+            // Erasing a type annotation can expose an alias of a decision.
+            // Keep that link until the use site selects its representation.
+            // Replacing it here with a SAT encoding hides the decision from
+            // every remaining reference to the alias.
+            if let Expression::Atomic(_, Atom::Reference(reference)) = &letting_expr
+                && reference.ptr().as_find().is_some()
+            {
+                continue;
+            }
 
             for (expr, ctx) in expression_ctx(letting_expr) {
                 let ctx = ctx.clone();
@@ -393,6 +409,34 @@ pub(crate) fn try_rewrite_value_letting_once<O: RuleAttemptObserver>(
 /// Represents errors that can occur during the model rewriting process.
 #[derive(Debug, Error)]
 pub enum RewriteError {
+    /// A search variable or generator still has no finite domain.
+    #[error(
+        "Cannot establish a finite domain for `{binding}` after tightening: `{domain}`{reason}"
+    )]
+    UnboundedDomain {
+        binding: String,
+        domain: String,
+        reason: &'static str,
+    },
+    /// Minion needs a finite scalar domain for a computed search variable.
+    #[error("Cannot determine a finite scalar domain for branching expression `{0}`")]
+    BranchingDomainUnavailable(String),
+    /// The operand is known but its factorial cannot be stored.
+    #[error("{0}! exceeds the 32-bit integer range (largest supported factorial is 12!)")]
+    FactorialOverflow(i32),
+    /// The second argument of globalCardinality must list each value at most once.
+    #[error("globalCardinality has repeated value {0} in its second argument")]
+    RepeatedGlobalCardinalityValue(String),
+    /// The image of an occurrence function must be a count.
+    #[error("Expected a non-negative occurrence count, got {0}")]
+    NegativeOccurrenceBound(i32),
+    #[error(transparent)]
+    AliasCycle(#[from] crate::ast::AliasCycle),
+    /// The Minion adaptor optimises a single variable.
+    #[error("Minion requires a scalar objective. Select a matrix entry or aggregate the entries.")]
+    MatrixObjective,
+    #[error("Could not infer a domain for the optimisation objective: {0}")]
+    ObjectiveDomainUnavailable(String),
     #[error("{0}")]
     UniformRepresentation(String),
     #[error("Error resolving rules {0}")]

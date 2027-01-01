@@ -1,6 +1,6 @@
 Model before rewriting:
 
-find t: tuple (tuple (int(7..8), bool), int(13, 17))
+find t: tuple (tuple (int(7), bool), int(13, 17))
 
 such that
 
@@ -12,7 +12,7 @@ t
    ~~> select_representation ([("ReprGeneral", 10000)])
 t
 new variables:
-  find t#components_1: tuple (int(7..8), bool)
+  find t#components_1: tuple (int(7), bool)
   find t#components_2: int(13, 17)
 
 --
@@ -21,7 +21,7 @@ t[1] = (7,false)
    ~~> select_representation_unconstrained ([("ReprGeneral", 9900)])
 t[1] = (7,false)
 new variables:
-  find t#components_1#components_1: int(7..8)
+  find t#components_1#components_1: int(7)
   find t#components_1#components_2: bool
 
 --
@@ -50,9 +50,9 @@ and([t#components_1#components_1 = 7,t#components_1#components_2 = false;int(1..
 
 --
 
-t#components_1#components_1 = 7
-   ~~> eq_atom_literal_to_wliteral ([("Minion", 4400)])
-WatchedLiteral(t#components_1#components_1,7)
+and([t#components_1#components_2 = false;int(1..)])
+   ~~> remove_unit_vector_and ([("Base", 8800)])
+t#components_1#components_2 = false
 
 --
 
@@ -64,13 +64,13 @@ WatchedLiteral(t#components_1#components_2,false)
 
 Final model:
 
-find t: tuple (tuple (int(7..8), bool), int(13, 17))
-find t#components_1: tuple (int(7..8), bool)
+find t: tuple (tuple (int(7), bool), int(13, 17))
+find t#components_1: tuple (int(7), bool)
 find t#components_2: int(13, 17)
-find t#components_1#components_1: int(7..8)
+find t#components_1#components_1: int(7)
 find t#components_1#components_2: bool
 
 such that
 
-and([WatchedLiteral(t#components_1#components_1,7),WatchedLiteral(t#components_1#components_2,false);int(1..)])
+WatchedLiteral(t#components_1#components_2,false)
 

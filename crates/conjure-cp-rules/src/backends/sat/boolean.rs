@@ -25,8 +25,9 @@ pub(super) fn create_bool_aux(symbols: &mut SymbolTable) -> Expr {
     )
 }
 
-/// Boolean order is false before true and shares the existing gate decisions.
-#[register_rule("SAT", 18500, [Lt, Gt, Leq, Geq])]
+/// Boolean order puts false before true. For Booleans,
+/// `a < b ~~> !a /\ b` and `a <= b ~~> a -> b`.
+#[register_rule(["SAT", "Smt"], 18500, [Lt, Gt, Leq, Geq])]
 fn boolean_order(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let (left, right, strict) = match expr {
         Expr::Lt(_, left, right) => (left, right, true),
@@ -186,8 +187,8 @@ fn gate(
 
 /// Preserve ready assertions before the ordinary equivalence-gate rules consume them.
 #[register_rule("SAT", 18000, [Root])]
-fn select_asserted_boolean(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
-    super::asserted::select_asserted(expr, symbols, |child| {
+fn select_asserted_boolean(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    super::asserted::select_asserted(expr, |child| {
         (child != &true.into() && ready_boolean(child))
             .then(|| SatEncodingDecision::Assert(child.clone()))
     })
@@ -229,7 +230,7 @@ fn apply_tseytin_and_or(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult
 
     let new_expr;
     let mut new_sat_decisions = vec![];
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
 
     match expr {
         Expr::And(_, _) => {
@@ -260,7 +261,7 @@ fn apply_tseytin_not(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     };
 
     let mut new_sat_decisions = vec![];
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
 
     let new_expr = tseytin_not(x.as_ref().clone(), &mut new_sat_decisions, &mut new_symbols);
 
@@ -281,7 +282,7 @@ fn apply_tseytin_iff_eq(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult
     };
 
     let mut new_sat_decisions = vec![];
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
 
     let new_expr = tseytin_iff(
         x.as_ref().clone(),
@@ -306,7 +307,7 @@ fn apply_tseytin_imply(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult 
 
     let new_expr;
     let mut new_sat_decisions = vec![];
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
 
     new_expr = tseytin_imply(
         x.as_ref().clone(),
@@ -330,7 +331,7 @@ fn apply_tseytin_xor_neq(expr: &Expr, symbols: &SymbolTable) -> ApplicationResul
     };
 
     let mut new_sat_decisions = vec![];
-    let mut new_symbols = symbols.clone();
+    let mut new_symbols = symbols.auxiliary_bindings();
 
     let new_expr = tseytin_xor(
         x.as_ref().clone(),
@@ -368,9 +369,9 @@ pub(super) fn count_inputs(sum: &Expr) -> Option<Vec<Expr>> {
 
 /// Preserve asserted Boolean counts until a library encoder is selected.
 #[register_rule("SAT", 20000, [Root])]
-fn select_cardinality(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
+fn select_cardinality(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     use conjure_cp::ast::sat_decision::CardinalityRelation;
-    super::asserted::select_asserted(expr, symbols, |child| {
+    super::asserted::select_asserted(expr, |child| {
         let (left, right, mut relation) = match child {
             Expr::Leq(_, left, right) => (left, right, CardinalityRelation::AtMost),
             Expr::Geq(_, left, right) => (left, right, CardinalityRelation::AtLeast),

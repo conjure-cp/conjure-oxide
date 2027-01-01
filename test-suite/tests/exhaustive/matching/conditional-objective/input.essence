@@ -1,0 +1,11 @@
+letting Task be domain variant { Assigned : int, Unassigned }
+find x : int(1..2)
+find y : int(3..4)
+find b : bool
+
+letting choose(c) be match c {
+    true  --> [variant { Assigned = x }],
+    false --> if y = 3 then [] else [variant { Unassigned }, variant { Assigned = y }]
+}
+
+maximising sum Assigned(w) in choose(b) . w

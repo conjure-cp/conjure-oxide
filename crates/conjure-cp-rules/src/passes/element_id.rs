@@ -38,7 +38,7 @@ fn element_id_to_identity_lookup(expr: &Expr, _: &SymbolTable) -> ApplicationRes
         return Ok(RuleEffect::pure(default));
     }
     // Convert Boolean entries before indexing so Boolean bubbling cannot turn an undefined
-    // lookup into false before catchUndef sees its numeric definedness condition.
+    // lookup into false before catchUndefined sees its numeric definedness condition.
     let domain = matrix.domain_of().ok_or(RuleNotApplicable)?;
     let (entries_domain, indices) = domain.as_matrix().ok_or(RuleNotApplicable)?;
     let subject = if entries_domain.is_bool() {
@@ -82,7 +82,7 @@ fn element_id_to_identity_lookup(expr: &Expr, _: &SymbolTable) -> ApplicationRes
     };
     let lookup = numeric(lookup).ok_or(RuleNotApplicable)?;
     let default = numeric((**index).clone()).ok_or(RuleNotApplicable)?;
-    Ok(RuleEffect::pure(Expr::CatchUndef(
+    Ok(RuleEffect::pure(Expr::CatchUndefined(
         Metadata::new(),
         Moo::new(lookup),
         Moo::new(default),

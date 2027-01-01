@@ -5,11 +5,58 @@ use conjure_cp::rule_engine::{
 };
 use conjure_cp::{into_matrix_expr, matrix_expr};
 
-fn singleton_reference(expr: &Expr) -> Option<Reference> {
+fn singleton_reference(expr: &Expr) -> Option<&Reference> {
     let [Expr::Atomic(_, Atom::Reference(reference))] = expr.unwrap_list_ref()? else {
         return None;
     };
-    Some(reference.clone())
+    Some(reference)
+}
+
+/// `[slot1] < [slot2] ~~> bits(slot1) < bits(slot2)` for adjacent slots
+/// with the same finite domain and no scalar comparison. Test equality
+/// to each value, greatest first. Exactly one bit is set, so the least
+/// member has its bit at the end and sorts first. Only enumerate when
+/// comparing actual slots, never when probing a representation.
+#[register_rule("ReprGeneral", 9500, [LexLt, LexLeq])]
+fn order_compound_slots(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    let (lhs, rhs) = match expr {
+        Expr::LexLt(_, lhs, rhs) | Expr::LexLeq(_, lhs, rhs) => (lhs, rhs),
+        _ => return Err(RuleNotApplicable),
+    };
+    let a = singleton_reference(lhs).ok_or(RuleNotApplicable)?;
+    let b = singleton_reference(rhs).ok_or(RuleNotApplicable)?;
+    let domain = a.domain().ok_or(RuleNotApplicable)?;
+    if !domain
+        .as_ground()
+        .is_some_and(SetExplicit::orders_by_equality)
+        || b.domain().as_ref() != Some(&domain)
+    {
+        return Err(RuleNotApplicable);
+    }
+
+    let mut members: Vec<_> = domain.values().map_err(|_| RuleNotApplicable)?.collect();
+    members.sort_unstable_by(|a, b| b.essence_cmp(a));
+    let bits = |value: &Reference| {
+        let value = Moo::new(Expr::from(value.clone()));
+        let entries = members
+            .iter()
+            .map(|item| {
+                let equal = Expr::Eq(
+                    Metadata::new(),
+                    Moo::new(item.clone().into()),
+                    value.clone(),
+                );
+                Expr::ToInt(Metadata::new(), Moo::new(equal))
+            })
+            .collect::<Vec<_>>();
+        Moo::new(into_matrix_expr!(entries))
+    };
+    let cmp = if matches!(expr, Expr::LexLt(..)) {
+        Expr::LexLt
+    } else {
+        Expr::LexLeq
+    };
+    Ok(RuleEffect::pure(cmp(Metadata::new(), bits(a), bits(b))))
 }
 
 /// Compare explicit-set values through their concrete representation.
@@ -53,7 +100,7 @@ fn lex_explicit_sets(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
         Expr::LexLeq(..) => {
             Expr::LexLeq(Metadata::new(), Moo::new(lhs_values), Moo::new(rhs_values))
         }
-        _ => unreachable!(),
+        _ => conjure_cp::bug!("expected LexLt or LexLeq for set ordering"),
     };
 
     Ok(RuleEffect::pure(Expr::Or(

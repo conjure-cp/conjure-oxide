@@ -34,28 +34,27 @@ capitalize = "0.3"
 clap = { version = "4.6.1", features = ["derive"] }
 clap_complete = "4.6.5"
 defile = "0.2.1"
-derivative = "2.2.0"
 educe = "0.8.1"
 elsa = "1.11.2"
 funcmap = "0.1.8"
 git-version = "0.3.9"
 glob = "0.3.2"
-humantime = "2.3.0"
 indexmap = {version = "2.2", features = ["serde"]}
-itertools = "0.15"
+itertools = "0.16"
 inventory = "0.3.24"
+jiff = { version = "1.0.3", default-features = false, features = ["std"] }
 log = "0.4.32"
-mimalloc = "0.1.52"
+mimalloc = "3.7.3"
 num-traits = "0.2.19"
 parking_lot = { version = "0.13.0", features = ["deadlock_detection"] }
 polyquine = "0.0.8"
 pretty_assertions = "1.4.1"
 proc-macro2 = "1.0.106"
-project-root = "0.2.2"
 quote = "1.0.44"
 rangemap = "1.5.1"
+rapidhash = "4.5.1"
 regex = "1.12.4"
-pindakaas = { version = "0.6.1", default-features = false }
+pindakaas = { version = "0.7.0", default-features = false }
 rustsat = "0.7.5"
 rustsat-batsat = "0.7.5"
 rustsat-cadical = "0.7.5"
@@ -75,7 +74,6 @@ tree-sitter = "0.28.0"
 uniplate = { git = "https://github.com/conjure-cp/uniplate", rev = "460cf519b424b9b8874811a22e88f77f72a47d37" }
 ustr = { version = "1.1.0", features = ["serde"] }
 versions = "8.0.0"
-walkdir = "2.5.0"
 
 # Emscripten supplies libc; this revision excludes Tree-sitter's bare-Wasm shims.
 # Pin the language crate too: the runtime uses it through an upstream path dependency.
@@ -102,6 +100,11 @@ overflow-checks = false
 incremental = false
 
 [workspace.lints.clippy]
+# Use bug! so panics include the version and reporting instructions.
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
 unwrap_used = "allow"
 expect_used = "allow"
 

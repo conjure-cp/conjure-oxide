@@ -127,7 +127,7 @@ fn flat_scalar_lex_comparison(expr: &Expression, symbols: &SymbolTable) -> Appli
 }
 
 /// A lex comparison whose entries include compound values (a set, say) compares the first
-/// entries, then the rest: `a <lex b` iff `a[1] < b[1]`, or `a[1] = b[1]` and the tails compare
+/// entries, then the rest: `a < b` iff `a[1] < b[1]`, or `a[1] = b[1]` and the tails compare
 /// the same way. A strict comparison of single entries is the entries' own order, which their
 /// representation rules provide, so it is left to them.
 #[register_rule("SAT", 9200, [LexLt, LexLeq])]
@@ -139,6 +139,23 @@ fn decompose_compound_lex(expr: &Expression, _: &SymbolTable) -> ApplicationResu
     };
     let lhs = super::counting::matrix_entries(lhs).ok_or(RuleNotApplicable)?;
     let rhs = super::counting::matrix_entries(rhs).ok_or(RuleNotApplicable)?;
+    // A set representation compares two members as singleton lists.
+    // For matrix members, [[a,b]] < [[c,d]] ~~> [a,b] < [c,d].
+    if let ([a], [b]) = (lhs.as_slice(), rhs.as_slice())
+        && a.is_matrix_literal()
+        && b.is_matrix_literal()
+    {
+        let op = if strict {
+            Expression::LexLt
+        } else {
+            Expression::LexLeq
+        };
+        return Ok(RuleEffect::pure(op(
+            Metadata::new(),
+            Moo::new(a.clone()),
+            Moo::new(b.clone()),
+        )));
+    }
     // Wait for every entry to be a variable or a scalar, so representation rules see references.
     let ready = |entry: &Expression| is_scalar(entry) || matches!(entry, Expression::Atomic(..));
     if lhs.iter().chain(&rhs).all(is_scalar)

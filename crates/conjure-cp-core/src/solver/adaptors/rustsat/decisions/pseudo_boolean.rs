@@ -165,7 +165,7 @@ impl Compiler<'_> {
             return self.cached_weighted_threshold(algorithm, output, bound as i64, &terms, &[]);
         }
         let Term::Literal(literal) = output else {
-            unreachable!()
+            crate::bug!("expected a literal for the reified upper bound")
         };
         let constraint = PbConstraint::new_ub_unsigned(
             positive
@@ -188,7 +188,7 @@ impl Compiler<'_> {
                     (terms, bound, CardinalityRelation::AtLeast)
                 }
                 PbConstraint::Eq(_) => {
-                    unreachable!("Implication of an upper bound remains an inequality")
+                    crate::bug!("implication of an upper bound must remain an inequality")
                 }
             };
             self.pseudo_boolean(
@@ -304,7 +304,7 @@ impl Compiler<'_> {
                     instance: self.instance,
                     variables: self.variables,
                     cache: None,
-                    lettings: std::collections::HashSet::new(),
+                    lettings: HashSet::new(),
                 };
                 one_shot.integer_relation(
                     algorithm,
@@ -530,7 +530,7 @@ impl Compiler<'_> {
             );
         }
         match algorithm {
-            PbEncoding::RustsatBinaryAdder => unreachable!("binary sums use digit comparators"),
+            PbEncoding::RustsatBinaryAdder => crate::bug!("binary sums use digit comparators"),
             PbEncoding::RustsatGeneralizedTotalizer | PbEncoding::RustsatDynamicPolyWatchdog => {
                 debug_assert!(guard.is_none());
                 use rustsat::{
@@ -570,7 +570,7 @@ impl Compiler<'_> {
                             self.instance.var_manager_mut(),
                         )
                     }
-                    _ => unreachable!(),
+                    _ => crate::bug!("unexpected RustSAT pseudo-Boolean encoding {algorithm:?}"),
                 };
                 result.map_err(|error| {
                     SolverError::Runtime(format!("Pseudo-Boolean encoder failed: {error}"))
@@ -582,7 +582,7 @@ impl Compiler<'_> {
             PbEncoding::PindakaasBdd | PbEncoding::PindakaasSwc => {
                 use pindakaas::{
                     Encoder,
-                    constraint::linear::{Comparator, LinAggregator, LinExp, Linear},
+                    constraint::linear::{Comparator, LinExp, Linear, LinearEncoder},
                     encoder::{
                         decision_diagram::DecisionDiagramEncoder,
                         sequential_counter::SequentialCounterEncoder,
@@ -600,7 +600,7 @@ impl Compiler<'_> {
                     && terms
                         .iter()
                         .map(|(_, term)| *term)
-                        .collect::<std::collections::HashSet<_>>()
+                        .collect::<HashSet<_>>()
                         .len()
                         == terms.len()
                 {
@@ -660,16 +660,19 @@ impl Compiler<'_> {
                     guard,
                 };
                 let result = input.and_then(|(expression, bound)| {
-                    let variant = LinAggregator::default()
-                        .aggregate(&mut sink, &Linear::new(expression, comparison, bound))?;
+                    let constraint = Linear::new(expression, comparison, bound);
                     match algorithm {
                         PbEncoding::PindakaasBdd => {
-                            DecisionDiagramEncoder::default().encode(&mut sink, &variant)
+                            LinearEncoder::new(DecisionDiagramEncoder::default())
+                                .encode(&mut sink, &constraint)
                         }
                         PbEncoding::PindakaasSwc => {
-                            SequentialCounterEncoder::default().encode(&mut sink, &variant)
+                            LinearEncoder::new(SequentialCounterEncoder::default())
+                                .encode(&mut sink, &constraint)
                         }
-                        _ => unreachable!(),
+                        _ => crate::bug!(
+                            "unexpected Pindakaas pseudo-Boolean encoding {algorithm:?}"
+                        ),
                     }
                 });
                 if result.is_err() {

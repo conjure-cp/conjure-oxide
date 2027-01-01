@@ -9,18 +9,25 @@ use std::{
 
 use clap::ValueHint;
 use conjure_cp::Model;
-use conjure_cp::ast::SatEncodingDecision;
-use conjure_cp::instantiate::{instantiate_model, validate_instantiation_conditions};
+use conjure_cp::ast::{
+    DeclarationPtr, Expression, Literal, Name, SatEncodingDecision, SymbolTablePtr, eval_solution,
+    letting::Substitution,
+};
+use conjure_cp::instantiate::validate_instantiation_conditions;
 use conjure_cp::pipeline::Pipeline;
+use conjure_cp::settings::SolverFamily;
 use conjure_cp::solutions::SolutionOptions;
 use conjure_cp_cli::stats::{
     RecordedRunConfig, RecordedRunStats, StatsFormat, replace_config_run_stats,
 };
-use conjure_cp_cli::utils::conjure::{solutions_to_essence, solutions_to_json};
+use conjure_cp_cli::utils::conjure::{
+    instantiate_parameter_file, solutions_to_essence_in_order,
+    solutions_to_essence_with_unnamed_types, solutions_to_json,
+};
 use conjure_cp_cli::utils::rule_trace::RuleApplicationCounter;
 use conjure_cp_cli::utils::simplified_json::{
-    domains_from_model, param_model_from_assignments, params_from_simplified_json_str,
-    solution_to_simplified_json, solutions_to_simplified_json_string,
+    solution_to_simplified_json, solutions_to_simplified_json_in_order,
+    solutions_to_simplified_json_string,
 };
 
 use crate::cli::{GlobalArgs, LOGGING_HELP_HEADING};
@@ -80,14 +87,17 @@ pub struct Args {
         value_parser = parse_stats_path, help_heading = LOGGING_HELP_HEADING)]
     pub stats: Option<PathBuf>,
 
-    /// Do not run the solver.
+    /// Print the rewritten model without solving the outer problem.
     ///
-    /// The rewritten model is printed to stdout in an Essence-style syntax
-    /// (but is not necessarily valid Essence).
+    /// Refinement can still run separate module queries and solver-backed
+    /// comprehension expansion. The output uses Essence-style syntax and
+    /// may contain internal constraints.
     #[arg(long, default_value_t = false)]
     pub no_run_solver: bool,
 
     /// Number of solutions to return. Use a positive integer, or `all`.
+    /// Counts optimal solutions when there is an objective. With a dominance
+    /// relation, search completes before the limit is applied to the undominated solutions.
     #[arg(
         long,
         short = 'n',
@@ -118,10 +128,14 @@ pub struct Args {
     #[arg(long, short = 'o', value_hint = ValueHint::FilePath,help_heading=LOGGING_HELP_HEADING)]
     pub output: Option<PathBuf>,
 
-    /// When optimising, retain every improving solution Minion reports instead of only the last
-    /// one.
+    /// When optimising, also return earlier improvements in discovery order.
+    /// Only optimal solutions count towards the limit.
     #[arg(long, default_value_t = false)]
     pub keep_intermediate_solutions: bool,
+
+    /// Include one consistent witness for user-declared auxiliaries and their lettings.
+    #[arg(long)]
+    pub show_auxiliaries: bool,
 }
 
 fn parse_stats_path(input: &str) -> Result<PathBuf, String> {
@@ -140,6 +154,7 @@ pub fn run_solve_command(
         .with_settings(|| run_solve(&pipeline, global_args, solve_args, rule_application_counts))
 }
 
+/// Instantiate and rewrite the model, then run the solver if requested.
 fn run_solve(
     pipeline: &Pipeline,
     global_args: GlobalArgs,
@@ -159,13 +174,10 @@ fn run_solve(
     }
 
     let translation_started_at = Instant::now();
-    let unified_model = pipeline.with_settings(|| -> anyhow::Result<Model> {
-        let problem_model = pipeline.parse_file(&essence_file)?;
+    let problem_model = pipeline.parse_file(&essence_file)?;
+    let unified_model = pipeline.with_module_queries(|| -> anyhow::Result<Model> {
         match param_file {
-            Some(param_file) => {
-                let param_model = parse_param(pipeline, &param_file, &problem_model)?;
-                Ok(instantiate_model(problem_model, param_model)?)
-            }
+            Some(param_file) => instantiate_parameter_file(problem_model, &param_file),
             None => {
                 let mut problem_model = problem_model;
                 validate_instantiation_conditions(&mut problem_model)?;
@@ -173,6 +185,19 @@ fn run_solve(
             }
         }
     })?;
+    // Conjure needs every declared unnamed carrier in an Essence solution, even if
+    // rewriting removes its only use or the returned collection is empty.
+    let unnamed_types = unified_model
+        .symbols()
+        .iter_local()
+        .filter_map(|(name, declaration)| {
+            declaration
+                .as_unnamed_type()
+                .and_then(|size| size.unnamed_size().ok())
+                .map(|size| (name.clone(), size))
+        })
+        .collect::<BTreeMap<_, _>>();
+    let output = OutputBindings::new(&unified_model, solve_args.show_auxiliaries);
     let rewritten_model = pipeline.rewrite(unified_model)?;
 
     // Capture representations and SAT encoding choices
@@ -188,10 +213,12 @@ fn run_solve(
         println!("{}", rewritten_model);
 
         if let Some(ref path) = global_args.save_solver_input_file {
-            pipeline.with_settings(|| -> anyhow::Result<()> {
+            pipeline.with_module_queries(|| -> anyhow::Result<()> {
                 let solver = pipeline.solver()?.load_model(rewritten_model)?;
-                let mut file: Box<dyn std::io::Write> = Box::new(File::create(path)?);
+                let mut file: Box<dyn std::io::Write> =
+                    Box::new(std::io::BufWriter::new(File::create(path)?));
                 solver.write_solver_input_file(&mut file)?;
+                file.flush()?;
                 Ok(())
             })?;
         }
@@ -203,6 +230,8 @@ fn run_solve(
             &global_args,
             &solve_args,
             rewritten_model,
+            &unnamed_types,
+            &output,
         )?)
     };
 
@@ -232,6 +261,7 @@ fn run_solve(
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "input".to_owned());
 
+        let is_minion = global_args.solver == SolverFamily::Minion;
         let mut row = RecordedRunStats {
             rewriter: config.rewriter.clone(),
             comprehension_expander: config.comprehension_expander.clone(),
@@ -241,6 +271,7 @@ fn run_solve(
             solver_seed: config.solver_seed,
             solver: config.solver.clone(),
             minion_discrete_threshold: global_args.minion_discrete_threshold,
+            minion_preprocessing_level: is_minion.then_some(global_args.minion_preprocessing_level),
 
             case_name,
             model_index: 0,
@@ -398,36 +429,58 @@ fn record_model_choices(model: &Model, row: &mut RecordedRunStats) {
         .into_iter()
         .collect();
 }
-/// Parse an Essence or simplified-JSON parameter file.
-pub(crate) fn parse_param(
-    pipeline: &Pipeline,
-    file_path: &Path,
-    problem_model: &Model,
-) -> anyhow::Result<Model> {
-    if file_path
-        .extension()
-        .is_some_and(|extension| extension == "json")
-    {
-        tracing::info!(target: "conjure::stage", path = %file_path.display(), "parsing parameter file");
-        let text = std::fs::read_to_string(file_path)?;
-        let given_domains = domains_from_model(problem_model);
-        let params = params_from_simplified_json_str(&text, &given_domains)?;
-        return Ok(param_model_from_assignments(
-            params,
-            &given_domains,
-            pipeline.context(),
-        ));
-    }
-    pipeline.parse_file(file_path)
+
+/// Capture source declarations before rewriting introduces its own auxiliaries.
+struct OutputBindings {
+    decisions: BTreeMap<Name, DeclarationPtr>,
+    derived: BTreeMap<Name, Expression>,
 }
 
+impl OutputBindings {
+    fn new(model: &Model, show: bool) -> Self {
+        let mut decisions = BTreeMap::new();
+        let mut derived = BTreeMap::new();
+        let subst = Substitution::new(SymbolTablePtr::new(), &[]);
+        for d in model.solution_declarations(show) {
+            let name = d.name().clone();
+            if let Some(value) = d.as_value_letting() {
+                derived.insert(name, subst.expression(&value));
+            } else {
+                decisions.insert(name, d);
+            }
+        }
+        Self { decisions, derived }
+    }
+
+    fn project(&self, solution: &mut BTreeMap<Name, Literal>) -> anyhow::Result<()> {
+        solution.retain(|n, _| self.decisions.contains_key(n));
+        if !self.derived.is_empty() {
+            let bindings = solution
+                .iter()
+                .map(|(n, v)| (self.decisions[n].clone(), Expression::from(v.clone())))
+                .collect::<Vec<_>>();
+            let subst = Substitution::new(SymbolTablePtr::new(), &bindings);
+            for (name, body) in &self.derived {
+                let value = eval_solution(&subst.expression(body)).ok_or_else(|| {
+                    anyhow::anyhow!("Cannot reconstruct solution letting '{name}'")
+                })?;
+                solution.insert(name.clone(), value);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Solve the rewritten model and record the time spent producing solutions.
 fn run_solver(
     pipeline: &Pipeline,
     global_args: &GlobalArgs,
     cmd_args: &Args,
     model: Model,
+    unnamed_types: &BTreeMap<conjure_cp::ast::Name, u32>,
+    output: &OutputBindings,
 ) -> anyhow::Result<(f64, f64, f64)> {
-    let (solutions, measured) = pipeline.solve_with_timings(
+    let (mut solutions, measured) = pipeline.solve_with_timings(
         model,
         &SolutionOptions {
             number_of_solutions: cmd_args.number_of_solutions.as_solver_limit(),
@@ -438,13 +491,19 @@ fn run_solver(
     )?;
 
     let output_started_at = Instant::now();
+    pipeline.with_module_queries(|| {
+        for solution in &mut solutions {
+            output.project(solution)?;
+        }
+        Ok(())
+    })?;
 
     tracing::debug!(
         solutions = %solutions_to_json(&solutions),
         "solver solutions"
     );
 
-    write_solutions(&solutions, cmd_args)?;
+    write_solutions(&solutions, cmd_args, unnamed_types)?;
 
     Ok((
         measured.backend_time_s,
@@ -453,13 +512,24 @@ fn run_solver(
     ))
 }
 
+/// Write solutions in the requested format, together or one per file.
 fn write_solutions(
     solutions: &[std::collections::BTreeMap<conjure_cp::ast::Name, conjure_cp::ast::Literal>],
     cmd_args: &Args,
+    unnamed_types: &BTreeMap<conjure_cp::ast::Name, u32>,
 ) -> anyhow::Result<()> {
     if cmd_args.solutions_in_one_file {
         let body = match cmd_args.output_format {
-            OutputFormat::Essence => solutions_to_essence(solutions),
+            OutputFormat::Essence if cmd_args.keep_intermediate_solutions => {
+                solutions_to_essence_in_order(solutions, unnamed_types)
+            }
+            OutputFormat::Json if cmd_args.keep_intermediate_solutions => {
+                let value = solutions_to_simplified_json_in_order(solutions)?;
+                format!("{}\n", serde_json::to_string_pretty(&value)?)
+            }
+            OutputFormat::Essence => {
+                solutions_to_essence_with_unnamed_types(solutions, unnamed_types)
+            }
             OutputFormat::Json => solutions_to_simplified_json_string(solutions)?,
         };
         match &cmd_args.output {
@@ -475,7 +545,10 @@ fn write_solutions(
     // One file / record per solution.
     for (index, solution) in solutions.iter().enumerate() {
         let body = match cmd_args.output_format {
-            OutputFormat::Essence => solutions_to_essence(std::slice::from_ref(solution)),
+            OutputFormat::Essence => solutions_to_essence_with_unnamed_types(
+                std::slice::from_ref(solution),
+                unnamed_types,
+            ),
             OutputFormat::Json => {
                 let value = solution_to_simplified_json(solution)?;
                 format!("{}\n", serde_json::to_string_pretty(&value)?)

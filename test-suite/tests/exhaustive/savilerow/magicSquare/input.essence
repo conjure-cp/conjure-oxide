@@ -17,7 +17,7 @@ find magicSquare : matrix indexed by [N,N] of int(1..n*n)
 
 such that 
 
-allDiff(flatten(magicSquare)),
+allDifferent(flatten(magicSquare)),
 
 $ upper bound for the sum
 theSum < (n*n*n - ( sum i : int(1..n-1).  i)),
@@ -47,12 +47,12 @@ $ comments from below.
 
 $ symmetry breaking: the rows
 forAll row : int(1..n-1) .
-   magicSquare[row,..] <lex magicSquare[row+1,..],
+   magicSquare[row,..] < magicSquare[row+1,..],
 
 
 $ symmetry breaking: the cols
 forAll col : int(1..n-1) .
-   magicSquare[..,col] <lex magicSquare[..,col+1]
+   magicSquare[..,col] < magicSquare[..,col+1]
 
 
 

@@ -29,7 +29,7 @@ sum([
     ( (-1) ** sum([ toInt(perm[idx1]>perm[idx2]) 
                   | idx1 : RANGE, idx2 : RANGE, idx1<idx2 ]) )*   
     product([ M[j, perm[j]] | j : RANGE ])
-| perm : matrix indexed by [RANGE] of RANGE, allDiff(perm)]) = det,
+| perm : matrix indexed by [RANGE] of RANGE, allDifferent(perm)]) = det,
 
 $ second constraint: square each entry of the matrix. Determinant of square matrix =1 or -1.
 
@@ -38,10 +38,10 @@ sum([
     ( (-1) ** sum([ toInt(perm[idx1]>perm[idx2]) 
                   | idx1 : RANGE, idx2 : RANGE, idx1<idx2 ]) )*   
     product([ M[j, perm[j]]*M[j, perm[j]] | j : RANGE ])
-| perm : matrix indexed by [RANGE] of RANGE, allDiff(perm)]) = squaredet,
+| perm : matrix indexed by [RANGE] of RANGE, allDifferent(perm)]) = squaredet,
 
 $ Break symmetry.
-forAll i : int(0..k-2).  M[i,..] <=lex M[i+1,..],
-forAll i : int(0..k-2).  M[..,i] <=lex M[..,i+1],
+forAll i : int(0..k-2).  M[i,..] <= M[i+1,..],
+forAll i : int(0..k-2).  M[..,i] <= M[..,i+1],
 
 true

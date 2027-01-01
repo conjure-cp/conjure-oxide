@@ -1,8 +1,9 @@
 //! Run the modelling pipeline without command-line arguments or global initialisation.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -17,32 +18,46 @@ use crate::ast::{Literal, Name};
 use crate::context::Context;
 use crate::defaults::DEFAULT_RULE_SETS;
 use crate::instantiate::{instantiate_model, validate_instantiation_conditions};
-use crate::parse::tree_sitter::errors::ParseErrorCollection;
+use crate::module_queries::Queries;
 use crate::rule_engine::{get_rules, resolve_rule_sets, rewrite_model};
-use crate::settings::{self, Channelling, Heuristic, QuantifiedExpander, Rewriter, SolverFamily};
+use crate::settings::{
+    self, Channelling, Heuristic, MinionPreprocessingLevel, QuantifiedExpander, Rewriter,
+    SolverFamily,
+};
 use crate::solutions::{SolutionCollectionTimings, SolutionOptions, get_solutions_with_timings};
 use crate::solver::Solver;
 use crate::solver::adaptors::*;
 
-thread_local! {
-    static ACTIVE_PIPELINE: Cell<*const Pipeline> = const { Cell::new(std::ptr::null()) };
+// A single operation can demand the same query in a where clause,
+// a domain and a constraint. Share choices and answers until it finishes.
+struct ActivePipeline {
+    pipeline: *const Pipeline,
+    queries: Rc<Queries>,
 }
 
-struct ActivePipelineGuard(*const Pipeline);
+thread_local! {
+    static ACTIVE_PIPELINE: RefCell<Option<ActivePipeline>> = const { RefCell::new(None) };
+}
+
+struct ActivePipelineGuard(Option<ActivePipeline>);
 
 impl Drop for ActivePipelineGuard {
     fn drop(&mut self) {
-        ACTIVE_PIPELINE.with(|active| active.set(self.0));
+        ACTIVE_PIPELINE.with(|active| active.replace(self.0.take()));
     }
 }
 
 /// Modelling and solver options shared by library callers and the CLI.
 #[derive(Clone, Debug)]
 pub struct Config {
+    /// Report shadowed Essence names while parsing.
+    pub warn_shadows: bool,
     /// Rewrite engine configuration.
     pub rewriter: Rewriter,
     /// Strategy for expanding comprehensions.
     pub comprehension_expander: QuantifiedExpander,
+    /// Optional default and per-occurrence overrides for module queries.
+    pub module_queries: Vec<crate::module_queries::Choice>,
     /// Target solver family.
     pub solver: SolverFamily,
     /// Additional registered rule sets, alongside the defaults and solver rules.
@@ -69,6 +84,8 @@ pub struct Config {
     pub alldifferent_encoding: Option<AllDifferentEncoding>,
     /// Optional Minion discrete-domain span threshold.
     pub minion_discrete_threshold: Option<usize>,
+    /// Propagation performed before Minion search.
+    pub minion_preprocessing_level: MinionPreprocessingLevel,
     /// Optional Minion search orders.
     pub minion_varorder: Option<MinionVariableOrder>,
     /// Optional Minion value ordering.
@@ -90,8 +107,10 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            warn_shadows: false,
             rewriter: Rewriter::default(),
             comprehension_expander: QuantifiedExpander::Auto,
+            module_queries: Vec::new(),
             solver: SolverFamily::Minion,
             extra_rule_sets: Vec::new(),
             heuristic: Heuristic::default(),
@@ -105,6 +124,7 @@ impl Default for Config {
             table_encoding: None,
             alldifferent_encoding: None,
             minion_discrete_threshold: None,
+            minion_preprocessing_level: MinionPreprocessingLevel::default(),
             minion_varorder: None,
             minion_valorder: None,
             #[cfg(any(
@@ -136,6 +156,7 @@ impl Config {
         settings::set_comprehension_expander(self.comprehension_expander);
         settings::set_current_solver_family(self.solver);
         settings::set_minion_discrete_threshold(self.minion_discrete_threshold);
+        settings::set_minion_preprocessing_level(self.minion_preprocessing_level);
         settings::set_heuristic(self.heuristic);
         settings::set_heuristic_seed(self.seed);
         settings::set_heuristic_responses(self.responses.clone());
@@ -198,6 +219,7 @@ impl Pipeline {
             rules,
             rule_sets,
         );
+        context.write().unwrap().warn_shadows = config.warn_shadows;
         Ok(Self { config, context })
     }
 
@@ -213,14 +235,30 @@ impl Pipeline {
     /// Keep the closure synchronous; settings are local to its current thread.
     pub fn with_settings<T>(&self, f: impl FnOnce() -> T) -> T {
         let pointer = std::ptr::from_ref(self);
-        if ACTIVE_PIPELINE.with(|active| active.get() == pointer) {
+        if ACTIVE_PIPELINE
+            .with_borrow(|active| active.as_ref().is_some_and(|p| p.pipeline == pointer))
+        {
             return f();
         }
         settings::with_saved_settings(|| {
-            let previous = ACTIVE_PIPELINE.with(|active| active.replace(pointer));
+            let current = ActivePipeline {
+                pipeline: pointer,
+                queries: Queries::new(&self.config),
+            };
+            let previous = ACTIVE_PIPELINE.with(|active| active.replace(Some(current)));
             let _active = ActivePipelineGuard(previous);
             self.config.apply();
-            f()
+            crate::ast::module::with_query_resolver(None, f)
+        })
+    }
+
+    /// Use this pipeline's query refinements during parameter instantiation.
+    /// The same policy applies automatically during rewriting.
+    pub fn with_module_queries<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.with_settings(|| {
+            let queries = ACTIVE_PIPELINE
+                .with_borrow(|p| p.as_ref().expect("active pipeline").queries.clone());
+            queries.run(f)
         })
     }
 
@@ -236,40 +274,34 @@ impl Pipeline {
         self.with_settings(|| {
             let source = std::fs::read_to_string(path)
                 .with_context(|| format!("could not read {}", path.display()))?;
-            self.parse_native(&source, Some(path.to_string_lossy().into_owned()))
+            self.parse_native(&source, Some(path))
         })
     }
 
-    fn parse_native(&self, source: &str, filename: Option<String>) -> Result<Model> {
-        let mut errors = Vec::new();
-        match crate::parse::tree_sitter::parse_essence_with_context(
+    fn parse_native(&self, source: &str, path: Option<&Path>) -> Result<Model> {
+        Ok(crate::parse::tree_sitter::parse_essence_source_at(
             source,
+            path,
             self.context(),
-            &mut errors,
-        ) {
-            Ok(Some(model)) => {
-                crate::ast::assertions::debug_assert_model_well_formed(&model, "tree-sitter");
-                Ok(model)
-            }
-            Ok(None) => {
-                Err(ParseErrorCollection::multiple(errors, Some(source.into()), filename).into())
-            }
-            Err(error) => Err(ParseErrorCollection::fatal(error).into()),
-        }
+        )?)
     }
 
     /// Parse, instantiate optional Essence parameters, and rewrite an in-memory problem.
     pub fn compile(&self, source: &str, parameters: Option<&str>) -> Result<Model> {
         self.with_settings(|| {
             let problem = self.parse(source)?;
-            let model = match parameters {
-                Some(parameters) => instantiate_model(problem, self.parse(parameters)?)?,
+            let model = self.with_module_queries(|| match parameters {
+                Some(parameters) => {
+                    let bindings =
+                        crate::parse::tree_sitter::parse_parameters(parameters, &problem)?;
+                    instantiate_model(problem, bindings)
+                }
                 None => {
                     let mut problem = problem;
                     validate_instantiation_conditions(&mut problem)?;
-                    problem
+                    Ok(problem)
                 }
-            };
+            })?;
             self.rewrite(model)
         })
     }
@@ -283,7 +315,7 @@ impl Pipeline {
                 "given `{name}` needs a parameter value before rewriting"
             );
         }
-        self.with_settings(|| {
+        self.with_module_queries(|| {
             tracing::debug!(model = %model, "initial model");
             let Rewriter::Rewrite(config) = self.config.rewriter;
             let rule_sets = self.context.read().unwrap().rule_sets.clone();
@@ -351,7 +383,7 @@ impl Pipeline {
             options.number_of_solutions >= 0,
             "number of solutions must be non-negative (zero requests all)"
         );
-        self.with_settings(|| {
+        self.with_module_queries(|| {
             get_solutions_with_timings(
                 self.solver()?,
                 model,

@@ -1,19 +1,16 @@
 use crate::guard;
 use crate::shared::utils::{as_eq_or_neq, collect_eq_or_neq};
 use conjure_cp::ast::{
-    AbstractLiteral, Atom, Expression as Expr, Literal, SymbolTable, records::Field,
+    AbstractLiteral, Atom, Expression as Expr, Literal, Metadata, Moo, ReturnType, SymbolTable,
+    records::Field,
 };
 use conjure_cp::bug_assert;
 use conjure_cp::rule_engine::ApplicationError::RuleNotApplicable;
 use conjure_cp::rule_engine::{ApplicationResult, RuleEffect as Reduction, register_rule};
 
-/// Gets the fields of a record literal expression, if it is one. Mirrors
-/// `types::tuple::horizontal`'s own `tuple_expr_entries`/`tuple_literal_eq_literal` -- see there for
-/// why an *inline* literal (as opposed to a reference into some record representation) needs its own
-/// rule at all: no representation-specific rule matches two freshly-built literal expressions, since
-/// they all key off an atomic reference on at least one side.
-fn record_expr_entries(expr: &Expr) -> Option<Vec<Field<Expr>>> {
-    match expr {
+/// Read the fields of a record literal through value lettings.
+pub(crate) fn record_expr_entries(expr: &Expr) -> Option<Vec<Field<Expr>>> {
+    expr.with_resolved(|expr| match expr {
         Expr::AbstractLiteral(_, AbstractLiteral::Record(fields)) => Some(fields.clone()),
         Expr::Atomic(
             _,
@@ -29,7 +26,7 @@ fn record_expr_entries(expr: &Expr) -> Option<Vec<Field<Expr>>> {
                 .collect(),
         ),
         _ => None,
-    }
+    })?
 }
 
 /// Compare two inline record literal expressions field by field, matching fields by name (a
@@ -64,7 +61,9 @@ fn record_literal_eq_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
             .iter()
             .position(|field| field.name == name)
             .unwrap_or_else(|| {
-                panic!("equality on record literals with mismatched field names: missing `{name}`")
+                conjure_cp::bug!(
+                    "equality on record literals with mismatched field names: missing `{name}`"
+                )
             });
         let rhs_value = rhs_fields.remove(position).value;
         pairs.push((lhs_value, rhs_value));
@@ -74,11 +73,8 @@ fn record_literal_eq_literal(expr: &Expr, _: &SymbolTable) -> ApplicationResult 
     Ok(Reduction::pure(new_expr))
 }
 
-/// Index directly into an inline record literal by field name, e.g. one just built by another rule
-/// on the fly rather than read from the input model.
-/// ```plain
-/// {a: 1, b: 2}.b ~> 2
-/// ```
+/// Select a field from a record literal, including through value lettings.
+/// `record { r = [x] }[r] ~~> [x]`.
 #[register_rule("Base", 8700, [RecordField])]
 fn record_literal_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     guard!(
@@ -92,14 +88,47 @@ fn record_literal_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
     let field = fields
         .into_iter()
         .find(|field| &field.name == field_name)
-        .unwrap_or_else(|| panic!("record literal has no field named `{field_name}`"));
+        .unwrap_or_else(|| conjure_cp::bug!("record literal has no field named `{field_name}`"));
     Ok(Reduction::pure(field.value))
+}
+
+/// `[record {f = a}, record {f = b}][i].f ~~> [a,b][i]`.
+/// Preserve the original index labels. Project only scalar fields of
+/// defined records so no other field loses a definedness condition.
+#[register_rule("Base", 8750, [RecordField / SafeIndex])]
+fn indexed_record_literal_field(expr: &Expr, _: &SymbolTable) -> ApplicationResult {
+    guard!(
+        let Expr::RecordField(_, subject, field) = expr &&
+        let Expr::SafeIndex(meta, matrix, indices) = subject.as_ref() &&
+        indices.len() == 1 &&
+        matches!(expr.try_return_type(), Some(ReturnType::Bool | ReturnType::Int)) &&
+        matrix.is_safe_resolving_lettings() &&
+        let Some((rows, labels)) = matrix.as_ref().clone().unwrap_matrix_unchecked() &&
+        !rows.is_empty()
+        else { return Err(RuleNotApplicable); }
+    );
+    let values = rows
+        .iter()
+        .map(|row| {
+            record_expr_entries(row)?
+                .into_iter()
+                .find(|f| &f.name == field)
+                .map(|f| f.value)
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or(RuleNotApplicable)?;
+    let column = Expr::AbstractLiteral(Metadata::new(), AbstractLiteral::Matrix(values, labels));
+    Ok(Reduction::pure(Expr::SafeIndex(
+        meta.clone(),
+        Moo::new(column),
+        indices.clone(),
+    )))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use conjure_cp::ast::{Metadata, Moo, Name};
+    use conjure_cp::ast::Name;
     use conjure_cp::range;
     use conjure_cp::rule_engine::get_rule_by_name;
     use uniplate::Uniplate;

@@ -8,7 +8,9 @@
 use super::Model;
 
 #[cfg(debug_assertions)]
-use std::collections::{BTreeSet, HashSet};
+use crate::collections::{HashSet, HashSetExt};
+#[cfg(debug_assertions)]
+use std::collections::{BTreeSet, VecDeque};
 
 #[cfg(debug_assertions)]
 use super::{Expression, Name, Reference, SymbolTablePtr, serde::HasId};
@@ -32,29 +34,42 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
     let mut declared_names: BTreeSet<Name> = BTreeSet::new();
     let mut referenced_names: BTreeSet<Name> = BTreeSet::new();
 
-    for table_ptr in collect_reachable_symbol_tables(model) {
+    // A temporary generator can see a snapshot of the outer names. The
+    // declarations themselves are shared: an outer letting may already refer
+    // to an auxiliary created after the snapshot. Check its body in its owner.
+    let mut seen = HashSet::new();
+    let mut pending = model_symbol_tables(model);
+    while let Some(table_ptr) = pending.pop_front() {
+        if !seen.insert(table_ptr.id()) {
+            continue;
+        }
         let table = table_ptr.read();
 
         for (name, decl) in table.iter_local() {
             declared_names.insert(name.clone());
+            super::model::scopes::in_declaration(decl, &mut pending);
 
             if let Some(expr) = decl.as_value_letting() {
-                referenced_names.extend(Biplate::<Reference>::universe_bi(&*expr).into_iter().map(
-                    |reference| {
-                        let name = reference.name();
-                        canonical_resolution_name(&name).clone()
-                    },
-                ));
+                referenced_names.extend(
+                    Biplate::<Reference>::universe_bi(&*expr)
+                        .into_iter()
+                        .filter_map(referenced_name),
+                );
             }
 
-            if let Some(domain) = decl.domain() {
+            // This is a structural check. Inferring a value's domain
+            // here can instantiate a call just to check a parsed model.
+            let stored_domain = match &*decl.kind() {
+                super::DeclarationKind::ValueLetting(_, domain) => domain.clone(),
+                super::DeclarationKind::QuantifiedExpr(_)
+                | super::DeclarationKind::TemporaryValueLetting(_) => None,
+                _ => decl.domain(),
+            };
+            if let Some(domain) = stored_domain {
                 referenced_names.extend(
                     Biplate::<Reference>::universe_bi(domain.as_ref())
                         .into_iter()
-                        .map(|reference| {
-                            let name = reference.name();
-                            canonical_resolution_name(&name).clone()
-                        }),
+                        .filter_map(referenced_name),
                 );
             }
         }
@@ -63,20 +78,14 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
     referenced_names.extend(
         Biplate::<Reference>::universe_bi(model.root())
             .into_iter()
-            .map(|reference| {
-                let name = reference.name();
-                canonical_resolution_name(&name).clone()
-            }),
+            .filter_map(referenced_name),
     );
 
     if let Some(dominance) = &model.dominance {
         referenced_names.extend(
             Biplate::<Reference>::universe_bi(dominance)
                 .into_iter()
-                .map(|reference| {
-                    let name = reference.name();
-                    canonical_resolution_name(&name).clone()
-                }),
+                .filter_map(referenced_name),
         );
     }
 
@@ -84,22 +93,29 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
         referenced_names.extend(
             Biplate::<Reference>::universe_bi(&objective.expression)
                 .into_iter()
-                .map(|reference| {
-                    let name = reference.name();
-                    canonical_resolution_name(&name).clone()
-                }),
+                .filter_map(referenced_name),
         );
     }
 
     for clause in model.sat_decisions() {
         for literal in clause.expressions().into_iter() {
-            referenced_names.extend(Biplate::<Reference>::universe_bi(literal).into_iter().map(
-                |reference| {
-                    let name = reference.name();
-                    canonical_resolution_name(&name).clone()
-                },
-            ));
+            referenced_names.extend(
+                Biplate::<Reference>::universe_bi(literal)
+                    .into_iter()
+                    .filter_map(referenced_name),
+            );
         }
+    }
+
+    // Enclosing declarations are still visible to references in this model.
+    let mut parent = model.symbols().parent().clone();
+    while let Some(ptr) = parent.take() {
+        if !seen.insert(ptr.id()) {
+            break;
+        }
+        let scope = ptr.read();
+        declared_names.extend(scope.iter_local().map(|(name, _)| name.clone()));
+        parent.clone_from(scope.parent());
     }
 
     let unresolved: Vec<Name> = referenced_names
@@ -116,6 +132,20 @@ pub fn debug_assert_all_names_resolved(model: &Model, origin: &str) {
 /// Debug-assert that all names referenced by expressions/domains resolve to declared symbols.
 #[cfg(not(debug_assertions))]
 pub fn debug_assert_all_names_resolved(_model: &Model, _origin: &str) {}
+
+#[cfg(debug_assertions)]
+fn referenced_name(reference: Reference) -> Option<Name> {
+    // An opened query can refer to another checked body owned by the
+    // original module. That private callee is resolved by identity and
+    // is not a variable of the temporary solver model.
+    if matches!(
+        &*reference.ptr().kind(),
+        super::DeclarationKind::ModuleBody(_) | super::DeclarationKind::ParameterisedLetting(_)
+    ) {
+        return None;
+    }
+    Some(canonical_resolution_name(&reference.name()).clone())
+}
 
 #[cfg(debug_assertions)]
 fn canonical_resolution_name(name: &Name) -> &Name {
@@ -162,42 +192,24 @@ pub fn debug_assert_root_at_top_level_only(model: &Model, origin: &str) {
 #[cfg(not(debug_assertions))]
 pub fn debug_assert_root_at_top_level_only(_model: &Model, _origin: &str) {}
 
+/// Scopes owned by this model, excluding snapshots of its enclosing scopes.
 #[cfg(debug_assertions)]
-fn collect_reachable_symbol_tables(model: &Model) -> Vec<SymbolTablePtr> {
-    let mut pending_tables: Vec<SymbolTablePtr> = vec![model.symbols_ptr_unchecked().clone()];
-    pending_tables.extend(Biplate::<SymbolTablePtr>::universe_bi(model.root()));
-
+fn model_symbol_tables(model: &Model) -> VecDeque<SymbolTablePtr> {
+    use super::model::scopes::in_expression;
+    let mut pending = VecDeque::from([model.symbols_ptr_unchecked().clone()]);
+    in_expression(model.root(), &mut pending);
     if let Some(dominance) = &model.dominance {
-        pending_tables.extend(Biplate::<SymbolTablePtr>::universe_bi(dominance));
+        in_expression(dominance, &mut pending);
     }
-
     if let Some(objective) = &model.objective {
-        pending_tables.extend(Biplate::<SymbolTablePtr>::universe_bi(
-            &objective.expression,
-        ));
+        in_expression(&objective.expression, &mut pending);
     }
-
-    for clause in model.sat_decisions() {
-        for literal in clause.expressions().into_iter() {
-            pending_tables.extend(Biplate::<SymbolTablePtr>::universe_bi(literal));
-        }
+    for literal in model
+        .sat_decisions()
+        .iter()
+        .flat_map(|clause| clause.expressions())
+    {
+        in_expression(literal, &mut pending);
     }
-
-    let mut seen_tables = HashSet::new();
-    let mut out = Vec::new();
-
-    while let Some(table_ptr) = pending_tables.pop() {
-        if !seen_tables.insert(table_ptr.id()) {
-            continue;
-        }
-
-        let parent = table_ptr.read().parent().clone();
-        if let Some(parent) = parent {
-            pending_tables.push(parent);
-        }
-
-        out.push(table_ptr);
-    }
-
-    out
+    pending
 }

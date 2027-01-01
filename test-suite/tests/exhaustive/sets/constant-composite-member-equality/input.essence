@@ -1,0 +1,14 @@
+language Essence 1.3
+letting first be {{1,2}}
+letting reordered be {{2,1}}
+find intersection, difference, unionSize, isSubsetEq, isSupsetEq, properSubset, properSupset, tupleMember, properSame : bool
+such that
+    intersection = ((first intersect reordered) = first),
+    difference = (|first - reordered| = 0),
+    unionSize = (|first union reordered| = 1),
+    isSubsetEq = (first subsetEq reordered),
+    isSupsetEq = (first supsetEq reordered),
+    properSubset = (first subset {{2,1},{3}}),
+    properSupset = ({{2,1},{3}} supset first),
+    tupleMember = (|{(1,{2,3})} intersect {(1,{3,2})}| = 1),
+    properSame = (first subset reordered)

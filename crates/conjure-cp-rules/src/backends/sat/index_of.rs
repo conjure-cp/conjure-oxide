@@ -45,7 +45,7 @@ fn index_of_constant_scalar_matrix(expr: &Expr, _: &SymbolTable) -> ApplicationR
 }
 
 /// Compound and variable entries compare whole values before representation lowering.
-#[register_rule("SAT", 18400, [IndexOf])]
+#[register_rule(["SAT", "Smt"], 18400, [IndexOf])]
 fn index_of_general_matrix(expr: &Expr, symbols: &SymbolTable) -> ApplicationResult {
     let Expr::IndexOf(_, matrix, value) = expr else {
         return Err(RuleNotApplicable);
@@ -60,6 +60,16 @@ fn index_of_general_matrix(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
         .map(i32::try_from)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| RuleNotApplicable)?;
+    // The inverse of [1,2,..,n] is the identity, also for a missing
+    // integer, where IndexOf falls back to the supplied value.
+    if value_type == ReturnType::Int
+        && entries
+            .iter()
+            .zip(&labels)
+            .all(|(entry, label)| eval_constant(entry) == Some(Literal::Int(*label)))
+    {
+        return Ok(RuleEffect::pure(value.as_ref().clone()));
+    }
     let domain = Domain::int(labels.iter().copied().map(Range::Single).collect());
     let domain = if value_type == ReturnType::Int {
         domain
@@ -72,7 +82,7 @@ fn index_of_general_matrix(expr: &Expr, symbols: &SymbolTable) -> ApplicationRes
     } else {
         domain
     };
-    let mut symbols = symbols.clone();
+    let mut symbols = symbols.auxiliary_bindings();
     let output: Expr = Reference::new(symbols.gen_find_auxiliary(&domain)).into();
     let mut definitions = Vec::new();
     let mut remaining: Expr = true.into();
