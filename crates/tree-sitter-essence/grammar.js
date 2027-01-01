@@ -559,20 +559,14 @@ module.exports = grammar({
           // explicit tuple value using the 'tuple' keyword (allows empty, singleton, multi-arity)
           seq("tuple", "(", optional(commaSep1($.expression)), ")"),
           // parenthesized tuple value without keyword (arity >= 2)
-          seq(
-            "(",
-            field("element", $.expression),
-            ",",
-            field("element", commaSep1($.expression)),
-            ")",
-          ),
+          seq("(", $.expression, ",", commaSep1($.expression), ")"),
         ),
       ),
 
     matrix_literal: ($) =>
       seq(
         "[",
-        optional(field("elements", commaSep1($.expression))),
+        optional(commaSep1(field("element", $.expression))),
         optional(seq(";", field("domain", $.domain))),
         "]",
       ),

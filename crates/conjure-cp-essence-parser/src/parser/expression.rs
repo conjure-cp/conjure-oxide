@@ -10,7 +10,8 @@ use crate::util::{collect, field, map_children_by_field, map_named_children};
 use conjure_cp_core::ast::ac_operators::ACOperatorKind;
 use conjure_cp_core::ast::comprehension::{Comprehension, ComprehensionQualifier};
 use conjure_cp_core::ast::{
-    AbstractLiteral, Atom, DeclarationPtr, Domain, Expression, Field, IntVal, Metadata, Moo, Name, Range, Reference, SymbolTablePtr,
+    AbstractLiteral, Atom, DeclarationPtr, Domain, Expression, Field, IntVal, Metadata, Moo, Name,
+    Range, Reference, SymbolTablePtr,
 };
 use conjure_cp_core::{domain_int, matrix_expr, range};
 use tree_sitter::Node;
@@ -100,7 +101,7 @@ pub fn parse_expression(ctx: &mut ParseContext, node: &Node) -> Result<Expressio
             Expression::AbstractLiteral(m, AbstractLiteral::Tuple(elems))
         }
         "matrix_literal" => {
-            let elems = map_children_by_field(node, "elements", |n| parse_expression(ctx, &n));
+            let elems = map_children_by_field(node, "element", |n| parse_expression(ctx, &n));
             let index_domain = node
                 .child_by_field_name("domain")
                 .map_or(Ok(Domain::int_ground(vec![])), |n| parse_domain(ctx, &n));
@@ -254,17 +255,17 @@ pub fn parse_expression(ctx: &mut ParseContext, node: &Node) -> Result<Expressio
             //     Ok::<_, FatalParseError>(())
             // });
             //
-            let generators = map_children_by_field(node, "generator", |n| {
-                let bindings =
-                    field(&n, "variable").and_then(|v| parse_pattern_bindings(ctx, &v))?;
-
-                symbols.read().gen_sym()
-                let name = Name::Machine()
-                if let Some(domain) = n.child_by_field_name("domain") {
-                    symbols.write().insert(DeclarationPtr::new_value_letting());
-                    // ComprehensionQualifier::Generator()
-                }
-            });
+            // let generators = map_children_by_field(node, "generator", |n| {
+            //     let bindings =
+            //         field(&n, "variable").and_then(|v| parse_pattern_bindings(ctx, &v))?;
+            //
+            //     symbols.read().gen_sym()
+            //     let name = Name::Machine()
+            //     if let Some(domain) = n.child_by_field_name("domain") {
+            //         symbols.write().insert(DeclarationPtr::new_value_letting());
+            //         // ComprehensionQualifier::Generator()
+            //     }
+            // });
             Expression::Comprehension(
                 m,
                 moo(Comprehension {
@@ -285,7 +286,7 @@ pub fn parse_expression(ctx: &mut ParseContext, node: &Node) -> Result<Expressio
             let domain = field(node, "domain").and_then(|n| parse_domain(ctx, &n));
             Expression::DomainAnnotation(m, moo(expr?), domain?)
         }
-        _ => unreachable!(),
+        _ => unreachable!("node kind {}", node.kind()),
     };
     Ok(expr)
 }
@@ -496,7 +497,7 @@ pub fn parse_binary_expression(
         "**"          => Expression::UnsafePow   (meta, moo(left), moo(right)),
         "->"          => Expression::Imply       (meta, moo(left), moo(right)),
         "<->"         => Expression::Iff         (meta, moo(left), moo(right)),
-        "=="          => Expression::Eq          (meta, moo(left), moo(right)),
+        "="           => Expression::Eq          (meta, moo(left), moo(right)),
         "!="          => Expression::Neq         (meta, moo(left), moo(right)),
         "<"           => Expression::Lt          (meta, moo(left), moo(right)),
         "<="          => Expression::Leq         (meta, moo(left), moo(right)),

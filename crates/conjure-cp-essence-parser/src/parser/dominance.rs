@@ -2,9 +2,7 @@ use crate::errors::{FatalParseError, ParseError, RecoverableParseError};
 use crate::expression::parse_expression;
 use crate::parser::ParseContext;
 use crate::util::{field, named_children};
-use conjure_cp_core::ast::{
-    Atom, DeclarationKind, Expression, Metadata, Moo, ReturnType, Typeable,
-};
+use conjure_cp_core::ast::{Atom, DeclarationKind, Expression, Metadata, Moo, ReturnType};
 use conjure_cp_core::into_matrix_expr;
 use tree_sitter::Node;
 use uniplate::Uniplate;

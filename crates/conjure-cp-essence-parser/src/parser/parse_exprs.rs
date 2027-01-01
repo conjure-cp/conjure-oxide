@@ -54,7 +54,7 @@ mod test {
     #[allow(unused)]
     use conjure_cp_core::ast::{
         Atom, DeclarationPtr, Domain, Expression, Literal, Metadata, Moo, Name, ReturnType,
-        SymbolTable, Typeable,
+        SymbolTable,
     };
     #[allow(unused)]
     use std::collections::HashMap;

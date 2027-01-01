@@ -1,64 +1,19 @@
-use conjure_cp_core::ast::{Domain, Field, GroundDomain, Moo};
-use ena::unify::{UnifyKey, UnifyValue};
-use im::HashSet;
+use std::fmt::{Display, Formatter};
 
-use crate::typing::TypeError;
+use itertools::Itertools;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct TypeVariable(u32);
+use conjure_cp_core::ast::Field;
 
-impl UnifyKey for TypeVariable {
-    type Value = TyVarValue;
-
-    fn index(&self) -> u32 {
-        self.0
-    }
-
-    fn from_index(id: u32) -> Self {
-        TypeVariable(id)
-    }
-
-    fn tag() -> &'static str {
-        "typevar"
-    }
-}
+use crate::typing::{constraint::TypeConstraint, table::TypeVariable};
 
 #[derive(Debug, Clone)]
 pub enum TyVarValue {
-    Unbound,
-    Restricted(HashSet<Type>),
+    Unresolved(TypeConstraint),
     Resolved(Type),
 }
 
-impl UnifyValue for TyVarValue {
-    type Error = TypeError;
-
-    fn unify_values(left: &Self, right: &Self) -> Result<Self, Self::Error> {
-        let unified = match (left, right) {
-            (Self::Unbound, Self::Unbound) => TyVarValue::Unbound,
-            (Self::Unbound, v) | (v, Self::Unbound) => v.clone(),
-            (Self::Restricted(left_opts), Self::Restricted(right_opts)) => {
-                let both_opts = left_opts.clone().intersection(right_opts.clone());
-                match both_opts.len() {
-                    0 => return Err(todo!()),
-                    1 => Self::Resolved(both_opts.into_iter().next().unwrap()),
-                    _ => Self::Restricted(both_opts),
-                }
-            }
-            (Self::Restricted(options), Self::Resolved(ty))
-            | (Self::Resolved(ty), Self::Restricted(options)) => {
-                if !options.contains(ty) {
-                    return Err(todo!());
-                }
-                Self::Resolved(ty.clone())
-            }
-            (Self::Resolved(_), Self::Resolved(_)) => unreachable!(),
-        };
-        Ok(unified)
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[allow(clippy::enum_variant_names)]
 pub enum Type {
     Variable(TypeVariable),
     Bool,
@@ -76,21 +31,60 @@ pub enum Type {
     Function(Box<Type>, Box<Type>),
     Relation(Vec<Type>),
     Partition(Box<Type>),
-    // EnumeratedType(Moo<EnumeratedType>),
-    // UnnamedType(Moo<UnnamedType>),
     Permutation(Box<Type>),
+    EnumeratedType,
+    UnnamedType,
 }
 
-impl std::fmt::Display for Type {
-    fn fmt(&self, _f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        todo!()
+impl Display for Type {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Type::Variable(var) => write!(f, "?{var}"),
+            Type::Bool => write!(f, "bool"),
+            Type::Int => write!(f, "int"),
+            Type::Tuple(types) => {
+                let inners = types.iter().map(|t| format!("{}", t)).join(", ");
+                write!(f, "tuple of ({inners})")
+            }
+            Type::Record(types) => {
+                let inners = types
+                    .iter()
+                    .map(|t| format!("{}: {}", t.name, t.value))
+                    .join(", ");
+                write!(f, "record of {{{inners}}}")
+            }
+            Type::Variant(types) => {
+                let inners = types
+                    .iter()
+                    .map(|t| format!("{}: {}", t.name, t.value))
+                    .join(", ");
+
+                write!(f, "variant {{{inners}}}")
+            }
+            Type::Matrix { inner_ty, .. } => write!(f, "matrix of {inner_ty}"),
+            Type::Sequence(inner) => write!(f, "sequence of {inner}"),
+            Type::Set(inner) => write!(f, "set of {inner}"),
+            Type::MSet(inner) => write!(f, "mset of {inner}"),
+            Type::Function(ty1, ty2) => {
+                write!(f, "function of ({ty1} --> {ty2})")
+            }
+            Type::Relation(types) => {
+                let inners = types.iter().map(|t| format!("{}", t)).join(", ");
+                write!(f, "relation of ({inners})")
+            }
+            Type::Partition(inner) => write!(f, "partition of {inner}"),
+            Type::EnumeratedType => write!(f, "enumerated type"),
+            Type::UnnamedType => write!(f, "unnamed type"),
+            Type::Permutation(inner) => write!(f, "permutation of {inner}"),
+        }
     }
 }
 
 impl Type {
     pub(crate) fn contains_variable(&self, v: TypeVariable) -> bool {
         match self {
-            Type::Variable(_) | Type::Bool | Type::Int => false,
+            Type::Variable(var) => *var == v,
+            Type::Bool | Type::Int => false,
             Type::Sequence(ty)
             | Type::Set(ty)
             | Type::MSet(ty)
@@ -109,6 +103,8 @@ impl Type {
             Type::Function(domain, codomain) => {
                 domain.contains_variable(v) || codomain.contains_variable(v)
             }
+            Type::EnumeratedType => false,
+            Type::UnnamedType => false,
         }
     }
 }

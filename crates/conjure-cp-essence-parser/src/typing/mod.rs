@@ -1,4 +1,6 @@
+mod constraint;
 mod inference;
+mod table;
 mod types;
 
 pub use inference::Infer;

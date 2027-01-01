@@ -237,7 +237,7 @@ mod test {
     use crate::parse_essence;
     #[allow(unused_imports)]
     use conjure_cp_core::ast::{
-        Atom, DeclarationKind, Expression, Metadata, Moo, Name, ReturnType, Typeable,
+        Atom, DeclarationKind, Expression, Metadata, Moo, Name, ReturnType,
     };
     #[allow(unused_imports)]
     use conjure_cp_core::{domain_int, matrix_expr, range};
