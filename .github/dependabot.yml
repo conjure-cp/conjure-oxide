@@ -1,5 +1,15 @@
 version: 2
 
+multi-ecosystem-groups:
+  rust-toolchain:
+    schedule:
+      interval: weekly
+    assignees:
+      - ozgurakgun
+    labels:
+      - "dependencies"
+      - "dependencies::rust"
+
 updates:
   - package-ecosystem: cargo
     directory: /
@@ -17,17 +27,15 @@ updates:
 
   - package-ecosystem: rust-toolchain
     directory: /
-    schedule:
-      interval: weekly
-    assignees:
-      - ozgurakgun
-    groups:
-      all:
-        patterns:
-          - "*"
-    labels:
-      - "dependencies"
-      - "dependencies::rust"
+    patterns:
+      - "*"
+    multi-ecosystem-group: rust-toolchain
+
+  - package-ecosystem: nix
+    directory: /
+    patterns:
+      - "rust-overlay"
+    multi-ecosystem-group: rust-toolchain
 
   - package-ecosystem: gitsubmodule
     directory: /
