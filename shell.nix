@@ -18,6 +18,8 @@ let
         pkgs.mdbook
         git
         gh
+        hyperfine
+        samply
     ];
 
     # System libraries go here (e.g. openssl, pkg-config)
